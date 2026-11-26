@@ -286,28 +286,26 @@ does not yet look at `gen-` rules.
 
 ### Light and dark, every style
 
-**Every style covers light mode and dark mode. No exceptions.** A colour, a
-background, a border, a shade, a shadow: each is decided for both, and seen
-in both before it is done. Until 0.45.7 the tabs were drawn for dark mode
-alone, and light mode had black text boxes, grey cards, dark dropdowns, and
-ticked checkboxes that looked empty.
+- **theme.1** **Every style covers light mode and dark mode. No exceptions.**
+  A colour, a background, a border, a shade, a shadow: each is decided for
+  both, and seen in both before it is done.
 
-- **Take the theme's colour where there is one** - `--body-text-color`,
+- **theme.2** **Take the theme's colour where there is one** - `--body-text-color`,
   `--background-fill-primary`, `--border-color-primary`,
   `--checkbox-background-color-selected` - with a fallback. Where it does
   not do in one mode, give that mode its own rule. This theme leaves
   `--input-background-fill` white even in dark mode, which is why the dark
   was once set outright, for both.
-- **A colour of its own for one mode goes under `.dark`**: the light rule
+- **theme.3** **A colour of its own for one mode goes under `.dark`**: the light rule
   first, `.dark .x { ... }` after it. A `.dark` rule outweighs a later
   `:hover`, `.active` or `[data-state]` rule of the same weight, so it goes
   before them, or names the state itself (`.dark .x:hover`).
-- **A shade is not a colour.** `rgba(0, 0, 0, 0.2)` darkens a dark page and
+- **theme.4** **A shade is not a colour.** `rgba(0, 0, 0, 0.2)` darkens a dark page and
   greys a light one: a light mode gets a lighter shade (0.03-0.06), and the
   dark one moves under `.dark`.
-- **Text on a dark badge over an image** - a date, a count, a button on a
+- **theme.5** **Text on a dark badge over an image** - a date, a count, a button on a
   tile - is dark in both modes, and says its own text colour.
-- **A grey is weighed on white.** `--body-text-color-subdued`, the
+- **theme.6** **A grey is weighed on white.** `--body-text-color-subdued`, the
   version's grey (`#9ca3af`), is 2.54:1 on white: under 4.5:1 for text and
   3:1 for an icon. A control always shown takes `--neutral-500` (`#6b7280`,
   4.83:1) in light mode and the subdued grey under `.dark`, as the gear and
@@ -316,98 +314,50 @@ ticked checkboxes that looked empty.
 
 **What the WebUI does to our markup, and what wins against it:**
 
-- **Gradio colours every element in an HTML block** -
-  `.gradio-container-4-40-0 .prose * { color: var(--body-text-color) }` -
-  at a weight one class cannot beat. A colour of ours is set with
-  `!important`, and so is every state rule that sets a colour on the same
-  element, so their order among themselves holds. Without it, a white date
-  on a dark badge was black in light mode, and a blue type badge showed the
-  theme's text colour in both. It reaches an icon's `<path>` too:
-  `stroke="currentColor"` reads the path's own colour, which that rule sets,
-  so the settings gear drew in the theme's full text colour (`rgb(31, 41,
-  55)` light, `rgb(243, 244, 246)` dark) until 0.85.0, and its hover
-  changed no colour. An icon takes the button's
-  colour with `svg, svg * { color: inherit !important }` (#443).
-- **Gradio's form reset draws every checkbox in its container itself**
+- **theme.7** **Gradio colours every element in an HTML block** -
+  `.gradio-container-4-40-0 .prose * { color: var(--body-text-color) }` - at a
+  weight one class cannot beat. A colour of ours is set with `!important`, and
+  so is every state rule that sets a colour on the same element, so their
+  order among themselves holds. It reaches an icon's `<path>` too: an icon
+  takes the button's colour with `svg, svg * { color: inherit !important }`.
+- **theme.8** **Gradio's form reset draws every checkbox in its container itself**
   (`appearance: none`, and once ticked a white tick) with no fill: a ticked
   box is filled in our tabs (`#model_manager_app [type="checkbox"]:checked`
   and the other two roots). The settings window and the dialogs are added to
   the page's body, outside the container, and keep native controls.
-- **It resets a `<button>`'s font, and not a link's.** A link dressed as a
-  button did not look like the buttons beside it, and two CSS fixes did not
-  make it: a button that opens a page is a `<button data-open-url>`
-  (`core.mjs`), not an `<a>`. Five were links until #144: the two inside a
-  tab drew 12.6 px text at weight 500 beside buttons at 14 px and 400, and
-  the three in dialogs matched - outside Gradio's container, its reset does
-  not reach. `link_buttons_test.py` fails on any `<a>` with `mm-btn` or
-  `cb-btn`. A button opens on a click alone: no middle click, no "Copy link".
-- **It gives an input a bottom margin**
+- **theme.9** **It resets a `<button>`'s font, and not a link's**, so a button
+  that opens a page is a `<button data-open-url>` (`core.mjs`), not an `<a>`:
+  `link_buttons_test.py` fails on any `<a>` with `mm-btn` or `cb-btn`. A
+  button opens on a click alone: no middle click, no "Copy link".
+- **theme.10** **It gives an input a bottom margin**
   (`.gradio-container-4-40-0 .prose input`, 4px), which only a last child
-  escapes (`.prose :last-child`): Show hidden's box, its count in a `<span>`
-  after it, sat 2px above Select's on 7870. A switch's box says `margin: 0`
-  (`.queue-select-switch > input[type="checkbox"]`).
-- **It sizes a text input itself** (`.gradio-container-4-40-0 [type="text"]`):
-  16px text, 8px 12px padding, a white box - Sync images' path box stood
-  42px tall beside a 28px Add on 7880, its one class beaten. Its type and
-  element name under a parent class win
-  (`.gen-sync-add > input.mm-settings-input[type="text"]`). A `<select>`
-  inside a tab loses the same way (#243).
+  escapes (`.prose :last-child`): a box with something after it says `margin:
+  0` (`.queue-select-switch > input[type="checkbox"]`).
+- **theme.11** **It sizes a text input itself** (`.gradio-container-4-40-0
+  [type="text"]`: 16px text, 8px 12px padding, a white box), beating one
+  class: its type and element name under a parent class win (`.gen-sync-add >
+  input.mm-settings-input[type="text"]`). A `<select>` inside a tab loses the
+  same way (#243).
 
-**Seen in both modes, in a real browser, before it is done.** linkedom has
-no layout and no cascade worth the name: headless Edge (`tests/README.md`,
-"Probes") on a page that loads what the WebUI
-loads - Gradio's `assets/index-*.css`, **the running theme** (Windows'
-`curl.exe http://127.0.0.1:<port>/theme.css`), the WebUI's `style.css` and
-**every extension's**, in the page's order (the page's own `<link>`s list
-them) - with one copy of the markup in light mode and one under `.dark`.
-Measure what the change is about with `getComputedStyle`, against the
-stylesheet before it (`git show HEAD:style.css`): what should not move, in
-either mode, must come out the same. A probe without the theme or the other
-extensions' styles measured buttons the same that were not. And measure a new
-control against the same control elsewhere in the window: #287's probe found
-every existing element unchanged, and missed that its own buttons were 10.2
-px beside the window's 13.6 - `mm-btn-small` is 0.85em, and the new block
-set 12px on itself rather than on its text. The owner saw it. And measure
-what it does to the box it sits in: #218's New version badge measured the
-type badge's size in both modes and both tabs, while on a card of fixed
-height it pushed the badge row to a second line, 39 px against 18, and cut
-the stats off on most cards that had it. The owner's screenshot found it.
-And a probe of a row's fit gives the row the width the live tab does: #377's
-toolbar probe measured one line at 1280 px on a 1,236 px toolbar, while Neo's
-tab gives it 1,170, and live it was two (59 px against 48).
-And a probe of a window's fit keeps the window's own placement, at a short
-window's height: #378's laid the Resources dialog out as plain markup
-(`position: static`), which skips its 80% cap, and measured it "taller by
-the block alone"; live at 720 px the dialog's foot held 575 px of 576, and
-the tick sat off the window. Headless Edge's `--window-size=1280,720` gives a
-628 px page; a 720 px page needs `1280,812`. And "unchanged where it fit" is
-measured at more than one height: the fix that let the foot scroll was told
-as changing nothing on a tall window, and at a 908 px page the resource list
-above it went from 60 to 155 px, the foot scrolling 95.
-And a change inside Forge's own markup is measured on the running test WebUI,
-not on copied markup: #400's Queue for N checkpoints passed every suite and a
-review, and live on 7880 stood below Queue (y 228 against 140 after the fix) -
-it is made after Queue in Forge's flex box, and only Generate was hidden.
-`order: -1` fixed it (0.76.2). And a control that switches a layout while it
-is open is measured switching, both ways, not each state on its own: 0.76.5
-kept two lines of room under the Resources dialog's list while its rows were
-tick boxes, measured with the dialog opened in each mode; 0.76.7's Select
-several then switched them in an open dialog, each tick added 44 px to the
-foot (494 against 450), the dialog grew and shrank, and on a window it had
-just fitted the foot took a scrollbar. The owner saw it; 0.76.13 moved the
-note into the usual settings block. And a probe of a list's room gives the list
-more rows than the room holds: #405's probe captured the Resources dialog with
-6 checkpoints, which always fit, and passed a build whose rows grew to their
-content - live, a tab of 17 drew them in full, the whole foot scrolled, and the
-settings block kept a scrollbar of its own. The owner's screenshot found it.
-With 46 checkpoints the probe showed it on that build: rows 2,024 px tall, the
-foot scrolling 1,616 to 2,156 px.
-And alignment is measured where the text ends, not where its box does: a
-grid cell stretches across its column, so #415's base model, left-aligned
-in a column a longer value had widened, ended at the row's edge by its box
-(8 px) while its text ended 49 to 68 px short. The probe read "aligned";
-the owner's screenshot found it. A Range over the text
-(`document.createRange().selectNodeContents(el)`) measures what is seen.
+- **theme.12** **Seen in both modes, in a real browser, before it is done.**
+  linkedom has no layout: probe in headless Edge (`tests/README.md`, "Probes")
+  on a page that loads what the WebUI loads - Gradio's `assets/index-*.css`,
+  the running theme (Windows' `curl.exe http://127.0.0.1:<port>/theme.css`),
+  the WebUI's `style.css` and every extension's, in the page's order (its own
+  `<link>`s list them) - one copy of the markup in light mode and one under
+  `.dark`. Measure what the change is about with `getComputedStyle`, against
+  the stylesheet before it (`git show HEAD:style.css`): what should not move,
+  in either mode, must come out the same. And measure a new control against
+  the same control elsewhere in the window; what it does to the box it sits
+  in; a row's fit at the width the live tab gives it; a window's fit in its
+  own placement at a short window's height (headless Edge's
+  `--window-size=1280,720` gives a 628 px page, a 720 px page needs
+  `1280,812`), and "unchanged where it fit" at more than one height; a change
+  inside Forge's own markup on the running test WebUI, not on copied markup; a
+  control that switches a layout while open, switching, both ways; a list's
+  room with more rows than the room holds; and alignment where the text ends,
+  with a Range over the text
+  (`document.createRange().selectNodeContents(el)`).
 
 ## Conventions
 
