@@ -7,10 +7,11 @@ where they come from.
 A model manager for SD WebUI Forge: it lists what is on disk, enriches it with
 Civitai metadata, and lets you browse and download more.
 
-This file and the AGENTS.md in each folder are everything an agent needs
-here: how to work with the owner, the shape of the codebase - what each part
-is *for*, and which of its rules were learned the hard way. This file holds
-the working agreement and what spans the whole repository; each folder's
+This file, `WORKFLOW.md` and the AGENTS.md in each folder are everything an
+agent needs here: how to work with the owner, the shape of the codebase -
+what each part is *for*, and which of its rules were learned the hard way.
+`WORKFLOW.md` holds the loop every change goes through; this file the rest
+of the working agreement and what spans the whole repository; each folder's
 holds the rules for its own code ("Folder files", under "Layout"). None is a
 file listing; `ls` does that better. A `CLAUDE.md` only imports the AGENTS.md
 beside it - the root's imports `WORKFLOW.md` first - and holds nothing of its
@@ -18,14 +19,15 @@ own: the root's once described the
 architecture as well, drifted, and named three modules that no longer
 existed.
 
-**Every item added to an AGENTS.md is checked first, on four counts.**
+**Every item added to an AGENTS.md or `WORKFLOW.md` is checked first, on four
+counts.**
 Verified: its facts and numbers read from the source - the diff, a
 read-only query, a run - not remembered. Required: an agent working here
 would get something wrong without it. Adding value: the code, its comments
 and git history do not already say it. Not a duplicate: searched for in
-every AGENTS.md and `tests/README.md`; an entry that covers it is updated
-instead. A proposed item says how it passed each. Of the #287 round's six
-proposed lessons, three failed when the owner asked: one was in
+every AGENTS.md, `WORKFLOW.md` and `tests/README.md`; an entry that covers it
+is updated instead. A proposed item says how it passed each. Of the #287
+round's six proposed lessons, three failed when the owner asked: one was in
 `tests/README.md` already, one in the suite's own comment, one readable from
 the code (2026-10-16).
 
@@ -35,6 +37,8 @@ the code (2026-10-16).
 
 - Understand the question before answering it. If the ask is ambiguous, say
   which reading you took.
+- **Public text - an issue, a comment, a commit message, a changelog line,
+  test data - holds nothing of the owner's library**: `WORKFLOW.md`, 5.4.
 - **User data is deleted only where the user decides.** A fix of rows an
   earlier version wrote wrong never runs as a migration or a startup tidy:
   #241's plan removed 13 early copies (104 image rows) in a migration to
@@ -222,10 +226,12 @@ files.** A plan drafted from greps alone would miss them.
 A rule lives in the folder that holds most of the code it governs. Another
 folder it governs gets a line in its own file, under "Kept elsewhere, and
 true here too". A rule for the whole repository, or for files at its top,
-stays here.
+stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
+(`WORKFLOW.md`, 9.4).
 
 | File | What it holds | Sections from here |
 | --- | --- | --- |
+| `WORKFLOW.md`, at the root | The loop every change goes through, from an issue to a commit: each step's rules, and where they come from. Not a folder's file: the root `CLAUDE.md` imports it first | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right |
 | `model_manager/AGENTS.md` | The Python package: what each module is for, and what its parts assume | Layout: `model_manager/`; Where each rule lives; The library: files, versions and rows; Civitai: sync and downloads; The page; Your generations; Two WebUIs: everything has to work in both; Known gaps; The data; The code; The environment |
 | `model_manager/db/AGENTS.md` | Everything that touches SQLite: tables, migrations, queries | Where each rule lives; The library: files, versions and rows; Civitai's images; Your generations; Proving a change; The data; The code |
 | `model_manager/civitai/AGENTS.md` | What Civitai's API does that its documentation does not say | Civitai: sync and downloads; The data |
@@ -637,9 +643,9 @@ only when the owner asks - and every push to `dev` and `main` takes them all
 ## Learned the hard way
 
 What earlier sessions got wrong, or took too long to find. Each of these cost
-real time once. The working agreement's own lessons are under "How to work
-here"; a suite's traps - what linkedom lacks, a test something else rescues,
-waits - are in `tests/README.md`.
+real time once. The working agreement's own lessons are in `WORKFLOW.md`
+and under "How to work here"; a suite's traps - what linkedom lacks, a test
+something else rescues, waits - are in `tests/README.md`.
 
 Lessons about Civitai's data and the files sit beside their code:
 `model_manager/AGENTS.md`, "The data"; `model_manager/db/AGENTS.md`, "The

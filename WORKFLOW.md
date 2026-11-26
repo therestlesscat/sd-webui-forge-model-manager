@@ -1,8 +1,59 @@
 # The loop: from an issue to a commit
 
+Every change goes through these steps, in this order. Each step's rules come
+first, numbered and short; under them, "Where these come from" keeps what
+each rule was learned from: the old bullets word for word, then entries written
+from an agent's notes, another project's file and the owner's words. Read the
+rules; read a background when a rule's edge is unclear.
+
+**The plan doc** is a Claude Doc when the work is in Claude Code, and a
+ChatGPT Page when it is in Codex (2.5). Every rule or background below that
+names the plan doc or a Claude Doc means either. Where one names a tab, a
+revision or an export, that is how a Claude Doc does it; a ChatGPT Page does
+the same by its own means.
+
+The rest - the code, the data, the two WebUIs, testing, versions, branches -
+is in `AGENTS.md` and each folder's. A change to the loop is made here, never in
+memory (9.4).
+
+## The loop
+
+1. **Take the issue** - search first; read the open issues on the same path.
+2. **Write the plan** - in a plan doc: where, before and after, the
+   alternatives, the checks, the commits; the questions last.
+3. **Plan review** - a fresh agent reads each round before it goes to the
+   owner.
+4. **The owner's round** - read the doc and every thread; one write a round;
+   back to 3 until the questions are answered.
+   *Gate:* the owner's yes to post it and to start building, asked in one
+   message once the answers are applied and the Final tab written.
+5. **Post, then build** - the Final on its issue first; then one commit at a
+   time.
+6. **Prepare the commit** - `--all`, the version, the message, staged by path.
+7. **Build review** - a fresh agent for each commit reads it against the plan
+   as posted.
+8. **The owner's review in localpr** - the owner types `/localpr:review`; every
+   comment answered.
+   *Gate:* the owner's yes. Commit, tag when it carries a version, and back to
+   5 for the next commit.
+9. **After the last commit** - push only when asked; before `/clear`, the
+   session's learnings are proposed.
+
 ## 1. Take the issue
 
+- **1.1** Every change has an issue before its plan is posted; work a check turned up gets one too. Repo maintenance - the agents' own files, as this file's move - needs none (background: step 5).
+- **1.2** Before drafting an issue, search every issue's title and body, and the history's "Fixes #N", unpushed commits included. A finding goes on the issue that already holds it.
+- **1.3** Before a plan's first draft, read the open issues on the same path, its "Related issues" first. An issue whose gain another open issue takes is planned with it, each part's gain weighed with the agreed follow-ups done; the smallest change is tried on a prototype before a larger one is designed.
+- **1.4** Issues grouped together still come one at a time: each planned, built and committed on its own. Two in one plan only when that is clearly faster, saying why.
+- **1.5** An issue asked for in the middle of a task is filed at once, with no plan. Only the half that is new; the issue holding the rest is named; a word with two meanings goes under "To decide" and is asked. No text is shown for approval first; the reply gives the link and the reading taken.
+- **1.6** A new issue gets a type and an area, and `next` or `backlog` only when the owner places it: `AGENTS.md`, the backlog bullet.
+- **1.7** An issue lets someone take it up without redoing the work: what the user sees; why, with the code by file, function and line; every case seen, by the shape of its data; how many cases one library has; how to see it, with a made-up example; what a fix touches; what is not yet known. Its text follows 5.4. Before a draft is shown, each section is checked to be there, what was seen is told apart from what was counted, and the draft is searched for ids.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 1.3.*
 
 - **An issue whose gain another open issue takes is planned with it.**
   Before a plan's first draft, the open issues on the same path are read, the
@@ -16,6 +67,8 @@
   One lookup wrapped around unchanged code took a press of 365 checkpoints
   from 7.6 s to 0.2 s (2026-11-24).
 
+*Backs 1.2.*
+
 - **A finding goes on the issue that already holds it.** Before an issue is
   drafted, every issue's title and body is searched, and the history's
   "Fixes #N", unpushed commits included. Of the 2026-10-21 stress test's
@@ -23,13 +76,56 @@
   #309 listed itself), and #309 had an unpushed "Fixes #309": a comment there
   would land on an issue about to close. The owner had to ask both times.
 
+*From the agent's notes, brought here on 2026-11-26:*
+
+- **1.4 Issues grouped together still come one at a time.** On 2026-10-08 one plan covered #195 and #196, grouped as "handled together". The owner said a group only means the issues come one after another: each is planned, built and committed on its own. Two go in one plan only when doing them together is clearly faster, and the plan says why.
+
+- **1.5 An issue asked for mid-task is filed at once.** During #434 (2026-11-24) the owner asked for issues mid-task - "two issues while waiting", then "only create issues" - and took each of #437 to #440 as filed, with no plan and no text shown first. The open issues are searched first and only the half that is new is filed, naming the one that holds the rest (#440's Hidden state beside #361's rating). A word with two meanings goes under "To decide" and is asked in the reply (#439's "checkpoint type": base model). The reply gives the link and the reading taken; then the work goes on.
+
+- **1.7 An issue lets someone take it up without redoing the work.** The first drafts of #306 to #313 listed findings and ids only, and the owner sent them back: "issue drafts meant to be short doesnt mean it can loose data" (2026-10-19). Gathering the missing parts changed three findings: Forge's DPM++ 2M fallback, the existing missing-file notice, and a 948-image case behind one odd image. An issue carries what the user sees; why, with the code by file, function and line, ours and Forge's; every case seen, by the shape of its data and the values on each side; how many cases one library has, counted read-only; how to see it, with a made-up example; what a fix touches; what is not yet known or was not tried. No image, model or version from the owner's library by id, name or file (5.4): an earlier note said "image ids as plain numbers", #309 and #331 carry ids, and the owner asked "why image ids are there?" of a 2026-11-02 draft. Before a draft is shown, each section is checked to be there, what was seen is told apart from what was counted or read from code, and the draft is searched for ids.
+
+*From the owner, on this file's plan, 2026-11-26:*
+
+- **1.1 Repo maintenance needs no issue.** Asked to file an issue for moving this loop out of AGENTS.md, the owner: "no issue needed for this, this is repo maintenance" (2026-11-26).
+
 ## 2. Write the plan
 
+- **2.1** No code change unless asked. Suggest improvements only when invited. Ask before changing anything, and say what you are about to change.
+- **2.2** No change without an approved plan. "Start on #N" asks for a plan, not code; an issue's own "What" is not one.
+- **2.3** A plan says where each thing lives and how it is stored; what each change does, function by function, before and after; the alternatives, pros and cons side by side; what is old and what this work makes new; what it costs (a migration, the other WebUI, the live database); how it is tested, each check failing on the old code first; the commits in build order; the version of each.
+- **2.4** A plan that adds a setting says what changing it does to work under way: running, paused, queued.
+- **2.5** A plan is a doc the owner can comment on - a Claude Doc when the work is in Claude Code, a ChatGPT Page when it is in Codex - and the doc is the plan.
+- **2.6** What before where: a part's job in plain words, its code name after or in a closing "Code:" line. A words table when more than a few codebase terms; actions named as the page shows them; a mechanism told as a short story; tests as situations, each new or a guard; each part opens with an italic "In short:" line or two, the part in plain words, written in the same write as the part and left out of the Final tab; file:line only where it helps look something up.
+- **2.7** The usual headings - Words this plan uses, What and why, the change, what it costs, tests, version and not in this issue, Questions - each kept short. Cut repetition, never data.
+- **2.8** A change to how something decides (a flow, a branch, a fallback, a race) gets a diagram of the old logic and the new, drawn in the first draft, never asked about. The Final tab carries it as mermaid.
+- **2.9** A plan that adds a window says what it shows, what each row holds, what each control does, and what it shows while it works and after; with a mock-up. Any mock-up of a page change is one the owner can press - the control working, a switch for each open choice - on the stylesheets the WebUI loads.
+- **2.10** Every suggestion - an option recommended, an idea for scope, a question's recommendation - gets a for and against table of its own, and how complex the change is, lines of code one measure, not the measure: files and shared modules touched, new state or storage, new moving parts, what else runs through the code, the tests, both WebUIs.
+- **2.11** Questions are design decisions, numbered, each with a recommendation, each standing on its own. What only presents the plan - a diagram, a table, a mock-up - and costs minutes is put in the draft, not asked, and the round's line says so.
+- **2.12** Dropping something the owner asked for is asked as a removal: named, said to be the owner's ask, keep or drop. Size is shown as cost, never as the reason. A yes to the larger choice is not that answer.
+- **2.13** Scope is the owner's: asked about a shared part, show the code shape before changing anything. A behaviour change found inside a refactor becomes its own issue unless the owner folds it in.
+- **2.14** A plan stays on its own finding. Anything beyond it, from a reviewer or a side agent, goes to the owner as a question of its own, with its cost, before it enters the plan.
+- **2.15** "Unchanged" in a plan means byte for byte.
+- **2.16** A plan that moves an existing function's steps into a shared helper names the checks covering each moved path, and adds a guard, run on the old code, for a path none covers. Each moved step is broken against the suites as they stood before the change, not the change's own.
+- **2.17** A plan that removes a route, a function or a setting searches the AGENTS.md files and the memory notes for it.
+- **2.18** The plan lists its commits, 200 to 400 lines each with tests, in build order: part, files, checks, size, version, what it needs built first. Each is a part that works on its own. Over about 600, the plan says why it cannot be cut further, and the owner decides. A size counts each check with its setup.
+- **2.19** A planned check is read against the rules of what it drives before the plan goes out (background: step 5).
+- **2.20** A new plan for an issue that already has a plan doc is a new root tab in that doc, after the old root and linked from its byline.
+- **2.21** A waived plan doc moves the plan into the chat, written as the doc would hold it. It waives nothing else: choices asked, a fresh review, an explicit yes, a build review against it.
+- **2.22** A bug fix's plan proposes a live check on 7880, before and after: the failure seen with the old code, gone with the new. A plan that would skip it asks that as a question, with a recommendation. Downloads or other writes only as the owner names them; a live check can make its own case where the live data has none.
+- **2.23** Every suggestion of a new issue - a plan question, a reply, a finding - says how complex folding it in would be, in the first draft. A follow-up that is researched and cheap is offered for folding, with its cost (2.14), rather than filed.
+- **2.24** Before offering readings of a rule, trace how the value it reads is built, from the code and the data, and have a fresh agent derive the readings from the code, not from yours.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 2.1.*
 
 - **Do not make code changes unless asked.** Suggest improvements only when
   invited to. Ask before changing anything, and say what you are about to
   change.
+
+*Backs 2.2, 2.3, 2.4, 2.11, 4.4, 4.5.*
 
 - **No change without an approved plan. This is a hard rule.** "Start on #N"
   asks for a plan, not for code, and an issue's own "What" is not one. A plan
@@ -56,6 +152,8 @@
   straight from a survey and undone; its next plan, seven steps, was sent back
   for having no storage, no alternatives and no pros and cons (2026-10-06).
 
+*Backs 2.5, 4.2.*
+
 - **A plan is a Claude Doc, and the doc is the plan.** It is written there
   for the owner to read and comment on. Whenever the owner says they
   responded in it - in any words, "yes to all" included - read the doc and
@@ -64,6 +162,8 @@
   and edit sections. #136's Restart WebUI offer was added to its plan that
   way and approved; 0.54.1 was built from an older read without it, and
   0.54.2 followed (2026-10-08).
+
+*Backs 2.21.*
 
 - **A waived plan doc moves the plan into the chat; it waives nothing
   else.** The owner: "no doc means everything discussed here, thats all it
@@ -82,6 +182,8 @@
   the issue: "this one is very touchy setting to change willy nilly", and
   "waive doc doesnt mean everything has to just done fast as possible".
 
+*Backs 2.6.*
+
 - **A plan doc says what before it says where.** Technical, but not
   overdone: what a part does in plain words first, its code name after - or
   in a closing "Code:" line. More than a few
@@ -98,12 +200,16 @@
   separate short tab drifts from the plan, and a margin comment comes loose
   when a round rewrites its part (#408, 2026-11-09).
 
+*Backs 2.9.*
+
 - **A plan that adds a window says what it shows and what each control
   does.** #241's review window was named in passing; the owner: "you
   mentioned review window passing by, never explained how it will look, what
   its going to contain, what user interactions user going to get out of it."
   Its next round added a mock-up, what each row holds, what each control
   does, and what the window shows while it works and after (2026-10-29).
+
+*Backs 2.10.*
 
 - **A suggestion argues both sides, and says how big a change it is.**
   Every suggestion in a doc - an option recommended, an idea for scope, a
@@ -117,6 +223,8 @@
   answer for five minutes with neither, and the owner had to ask how
   complex it was (2026-10-10).
 
+*Backs 2.12.*
+
 - **A recommendation that drops something the owner asked for is asked as
   a removal.** The question names it, says the owner asked for it, and asks
   keep or drop; a yes to the larger choice is not that answer. Size is shown
@@ -127,10 +235,14 @@
   while testing: "at any point, i knowingly remove the notice" ... "number
   lines is guideline, not deciding factor for features" (2026-11-19).
 
+*Backs 2.13.*
+
 - **Scope is the owner's.** Asked "what would the shared part be, and how
   would it be called?", show the code shape before changing anything; R29 was
   narrowed twice that way, to what is actually shared. A behaviour change
   found inside a refactor becomes its own issue unless the owner folds it in.
+
+*Backs 2.14, 5.9.*
 
 - **A plan stays on its own finding.** Something a reviewer or a side agent
   raises beyond it goes to the owner as a question of its own, with its
@@ -147,11 +259,15 @@
   issue." They became a plan round and a second commit, 0.80.3
   (2026-11-17).
 
+*Backs 2.15.*
+
 - **"Unchanged" in a plan means byte for byte.** #259's plan kept Classic's
   reads unchanged: the fallback while Single pass is alpha. While building,
   three were moved into helpers Single pass shared; a side agent caught it,
   and the owner had them put back - a fault in shared code would have broken
   the fallback too (2026-10-14).
+
+*Backs 2.16.*
 
 - **A plan that moves an existing function's steps into a shared helper
   names the checks that already cover each path it moves**, and adds a
@@ -174,15 +290,53 @@
   results. Where a person's change came at the same moment, two runs of the
   old code differed from each other as much (2026-11-25).
 
+*Backs 2.17.*
+
 - **A plan that removes something - a route, a function, a setting -
   searches the AGENTS.md files and the memory notes for it too.** #369's
   plan removed `/model-manager/sync/new-files`, which the root's 7880 rule
   called before every live sync; it was found while building, and went back
   as a question (2026-10-30).
 
+*From the agent's notes, brought here on 2026-11-26:*
+
+- **2.7 Plans short, in the usual headings.** #311's plan had nine sections, a long words table and many tables of tables. Starting #326's plan, the owner: "please keep it short. your plans becoming exceedingly long. dont loose data, but stay in point." (2026-10-20). Of the stress test 2 doc, written as four short sections: "i didnt like the format of last doc, i like the format of ones we used before, just try to compress content under each heading." (2026-10-21); it was rewritten in the 2026-10-19 doc's headings. Each section leads with the change, one table per point where possible, a words table only for terms the reader would not know, questions last with a compact for and against each. Every number and case still goes in: repetition and restating are cut, not data.
+
+- **2.8 A change to how something decides is drawn, old and new.** On #323 (2026-10-27), after reading the plan's before and after tables, the owner asked "can you add a digram for old and new way of logic?" The drawing goes in the doc at the top of "What changes", checked with a screenshot. GitHub cannot show it, so the Final tab carries the same as two mermaid flowcharts (labels in double quotes, `<br/>` for line breaks, single quotes inside). On #425 (2026-11-14) "should I draw a timeline?" went in as a plan question; the owner did not understand it (2.11). A race or a timing change counts too: #425's drew refreshes as bars and asks as dots, old against new.
+
+- **2.9 A mock-up the owner can press.** #443's first mock-up was a headless Edge picture of four variants; the owner: "cant you creating interactable artifact?" They then picked from the artifact's switches, and asked for the next choice there too. Its stylesheets are the ones a running WebUI serves (7870's) - its `assets/index-*.css` from the page's links, `/theme.css`, the WebUI's and every extension's `style.css`, fetched with Windows' `curl.exe` - beside the working tree's `style.css`, published with the page. The kit is `tests/work/i443/build_artifact.py`. Links in the viewer are plain `<a target=_blank>`: `window.open` is blocked there, and the viewer resizes its frame, so a menu that closes on resize is kept open in the mock.
+
+- **2.11 Questions are design decisions.** On #425 (2026-11-14) question 4 asked "A drawn timeline of the race, old against new, at the top of What and why?", recommending no. The owner: "i dont understand this", then "are you talking about adding picture to the document/issue?", and then: "this section of the document meant to answer design decisions, i am not saying questions like this shouldnt be asked, but i wonder if you could have just added the image less amount of time than i trying to figure out what it was about." Drawing it took a few calls. Before a question goes into a plan, ask whether it changes what is built or how; if not, and it costs minutes, it is done in the draft and the round's line says so. A question that stays stands on its own: what is asked about, and where it would go.
+
+- **2.18 A size counts each check with its setup.** #390's commit 1 (2026-11-12) was planned at about 550 lines and came to about 940 - 409 lines of code, 526 of tests - as each held-file situation needed its own setup.
+
+- **2.20 A new plan is a new root tab.** On #240 (2026-10-13) a "new plan" - a "brand new plan doc" - was made as a new doc; the owner stopped it: "i didnt mean brand new doc, i mean new root tab for new plan". The new root tab goes after the old root and is linked from the old root's byline.
+
+- **2.22, 5.15 A bug fix is seen broken, then fixed, on a real install.** On #266 (2026-10-14) the plan recommended suites only, as a live Send writes. The owner answered in the plan doc with an image and a version to use (left out here, 5.4): "you can download it, test it before and after. its broken now. verify its broken in 7880 and verify fix after". It was done through the Civitai Browser's own Download; the old code threw, the new disabled Send. A suite proves the code path; the owner wants the real failure seen gone. Downloads and other writes are made only as the owner names them. On #389 (2026-11-11), asked for the last commit (0.78.5) with its planned live check still to run, the owner: "test it first". On #391 (2026-11-18) the plan stated "No live WebUI check" as a fact in its Checks, not among the questions, so the owner's answers never covered it; a side agent flagged it, and the owner chose one before commit 2. A live check can make its own case where the live data has none: a WebUI pointed at a copied backup, a failure put in by a temporary hook.
+
+- **2.23 A suggested issue says how complex folding it in would be.** On #388 (2026-11-11) four out-of-scope findings were recommended as issues of their own; the owner asked "how complex to fold?" of each, and of one: "but that means one more issue in queue, if its simple to do now, and you have done the research already, we should do it". All four were folded ("fold it"); a fold that grows a commit past about 600 lines is a commit of its own (#388's 0.77.12). On #409 (2026-11-19): "how complex it is to fold?" and "whats the correct name? how complex to fold?", both folded, and "no issue needed for default values. if user ask for it, we add it." On #3 (2026-11-25): "how complex it is to fold. in the future, when you suggest new issue, always say how complex it is to fold." Each item's fold cost - lines, files, tests, where it lands - stands beside it, researched before "its own issue" is recommended. Nothing enters a plan without asking (2.14).
+
+- **2.24 Readings of a rule are traced from its value.** On #398 (2026-11-13) two readings of the NSFW filter's unticked mode were offered, both reading the card's level as a set. It is the largest of three numbers, its lower levels partly lost. A third reading (its highest level) and the rule's three earlier changes were found only after the owner: "now am i am not so trusting your judgement here, research again, double check your logic, use side agents if needed". A fresh agent, given the code and not the readings, found the same third reading and the history. Each input of the value is traced, its real shapes counted read-only, and every reading listed with what it does to concrete values; then the code, not the readings, goes to a fresh agent before the choice goes to the owner.
+
+*From the owner, on this file's plan, 2026-11-26:*
+
+- **2.5 A plan doc in Claude Code and in Codex.** Of "A plan is a Claude Doc", the owner, on this file's own plan: "specify, Claude Doc for Claude, ChatGPT Pages for Codex", and of its other rules: "make this stick throughout the doc" (2026-11-26). #439's 0.83.0 was planned and built in Codex, its plan in ChatGPT Pages (2026-11-24).
+
 ## 3. Plan review
 
+- **3.1** Every plan round is read by a fresh agent before it goes to the owner: handed the doc, pointed at the code and the AGENTS.md files, never the conversation or the author's conclusions. It looks for what the plan assumes without saying.
+- **3.2** Two or more when one would take over about 7 minutes (A.1), asked first with the cost (A.2). Each gets the doc exported to one file, the files and functions to read, about 30 tool calls, a numbered list for its report, and the contract between the halves.
+- **3.3** What it finds is surveyed and dealt with in the round's one write; the message to the owner names it, and the agent's cost.
+- **3.4** A reviewer's fix is read for what it newly allows before it enters the plan. Before code that cleans up, look for not making the thing. When fixes start stacking on fixes, step back and look for the simpler model that removes the need for them.
+- **3.5** A design question that comes up while building, its facts not yet run or read whole, gets one research agent first, then one round.
+- **3.6** A condition a reviewer puts on a fix ("this still needs X") goes into the plan with the fix, or the plan says why not and the owner is told.
+- **3.7** One review a round, as 7.6 says for a commit: its fixes go to the owner, not back to a reviewer.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 3.1, 3.2, 3.3.*
 
 - **A plan round is read by a fresh agent before it goes to the owner.**
   One agent, or two or more by "A sub-task goes to two agents or more where
@@ -203,6 +357,8 @@
   #406's two took 4 min 20 s and 5 min 53 s (144,551 and 174,344 tokens),
   12 findings each.
 
+*Backs 3.4.*
+
 - **A reviewer's fix is read for what it newly allows before it enters the
   plan.** #388's first plan review asked that the details panel take the
   grid's fresh copy of the open model after each reload, so a pin pressed
@@ -222,12 +378,33 @@
   nothing is removed. Before code that cleans up, look for not making the
   thing (2026-11-24).
 
+*From the agent's notes, brought here on 2026-11-26:*
+
+- **3.5 Research before a round on unchecked facts.** On #232's commit 4 (2026-11-19) three rounds of questions rested on claims read from notice texts and partial reads; one was false (Send's notice said "the current choice is kept", and the code empties that slot). The owner: "loooks like we are going around and around. do better research first and then lets discuss. use an agent". One research agent then gave the fact base (312 k tokens, 12 min, probes run), and the round built on it was answered "ar all". The agent gets the questions, not the conclusions so far, and its report is saved (A.4).
+
+*From agent-review.nvim's AGENTS.md, and the owner, 2026-11-26:*
+
+- **3.4, 3.6 From agent-review.nvim.** Its AGENTS.md (2026-11-25) holds two rules this file's plan review took: "When fixes start stacking on fixes, step back and look for the simpler model that removes the need for them", the lesson #388 learned here ("patches on paches", above); and "A condition the reviewer puts on a fix ('this still needs X') goes into the plan with it, or the plan says why not and the owner is told."
+
 ## 4. The owner's round
+
+- **4.1** A proposal needs an explicit yes. Moving on to something else is not one.
+- **4.2** When the owner says they responded, in any words - "yes to all", or "comment" alone - read the doc since your last read and every comment thread before doing anything, and compare it with what they said in chat. A revision that jumped past your own writes means someone wrote - the owner or another session - and is read before going on (background: step 2).
+- **4.3** The doc is edited in place - not struck, boxed or put in a tab; a round's edits go in one write, after the owner's last read. A line under the byline names each round and what prompted it. A round that changes a decision rewords every stale question and draft line in the same write. The plan ends with its questions, numbered, each with its recommendation and, once given, its answer beside it.
+- **4.4** Answered questions are not a yes to build. The answers go into the doc in one write, the Final tab is written, then one message asks to post it and to start building (background: step 2).
+- **4.5** Anything found later that changes the plan goes back as a plan. A rule changed while building goes to the owner when it is found, before building goes on; with the owner away (5.12), it is listed at the end as a question (background: step 2).
+- **4.6** "A" or "Y" on a question with no lettered options, or "AR" on any, means its recommendation; on a question with lettered options a letter means that option; "ar all" answers every open question, the chat's included, as recommended. Say the reading in one line and go on.
 
 ### Where these come from
 
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 4.1.*
+
 - **A proposal needs an explicit yes.** "Go ahead?" answered by moving on to
   something else is not one; an implementation started on that was undone.
+
+*Backs 4.3.*
 
 - **A plan doc is edited in place; each round of changes is one write.**
   The doc always holds the plan as it stands. What a round changes is
@@ -248,9 +425,38 @@
   folders with a Sync button, and left "watched folders" in two questions
   and "Add a folder" in the draft's steps until the owner asked.
 
+*From the agent's notes, brought here on 2026-11-26:*
+
+- **4.2 The owner answers in the doc, sometimes without a word in chat.** Any words count: "yes to all", "approved", "start implementing", or anything like it about a doc. #136's lost row, found on 7880 (2026-10-08), is told under 2.5. On 2026-10-14 the owner answered all six of #259 Plan 2's questions inline with "Y" and said nothing in chat; it showed only as a write's revision jumping from 16 to 34. On #425 (2026-11-14) "comment" and "responser" each meant "I answered in the doc's comment threads". The doc is read since the last revision (a Claude Doc's `read` with `sinceRev`), what changed is listed, anything the chat and the doc disagree on is flagged, and the build follows the doc.
+
+- **4.4 Answers, then the Final tab, then one ask.** On #279 (2026-10-15) the answered questions were taken as the go-ahead, 0.59.3 built at once, and posting asked only at the commit. The owner: "why didnt you ask to post before and ask to start building". For #223 the same day the order had been right: "draft comment doc first", then "start building?" answered yes. On #355 (2026-10-27) the comment's text went to a scratch file; the owner: "lets always write final doc in new tab. as we did before." The Final tab holds what is posted, not a round.
+
+- **4.6 How a short answer reads.** On #217 (2026-10-16) the owner wrote "A" on question 4, which had no lettered options; asked which option it meant: "huh? i've responded to all questions". "AR" means as recommended, and on a question with lettered options a letter means that option (#365, 2026-10-29). "ar all" answers every open question as recommended (#427, 2026-11-21). "responded in doc, ar to all" covered the questions asked in chat in the same message too (#439, 2026-11-24); to "should I restart it, or will you?" the owner wrote "u", read as the agent, said so, and done.
+
 ## 5. Post, then build
 
+- **5.1** An approved plan goes on its issue as a comment: the doc as it stands, every answer applied, in markdown with its headings, tables and code kept. Its text is written first in a tab of the doc named Final - the questions as a Decided list, no rounds line, no ports - read there, and posted only on the owner's yes. A second comment gets a tab too; a round of changes is never a tab.
+- **5.2** The Final tab's export is cleaned: the byline's name goes, its date stays; "Recommended" becomes "Chosen"; a line pointing at a question goes. Nothing the owner said goes in - no answers, no quotes of comments or chat. The text is taken from the doc's export, not retyped; the ask says it was checked for personal information. An open question is resolved into the plan as a decision; one whose answer would change the text goes back to the owner.
+- **5.3** No code before the comment is up. A yes to build is no leave to skip the post: unanswered, it is asked again.
+- **5.4** Public text - an issue, a comment, a commit message, a changelog line, test data - holds no personal information, and nothing of the owner's library by id, name or file, and no prompt. A count is fine; an example is made up; a measurement of Civitai names no model. An edit is no removal: GitHub shows an issue's edits. A path starts inside a WebUI's folder, the WebUI named in words; never a drive, an install folder, a home or a user folder. A fixture's sources have neutral names.
+- **5.5** Issues it depends on are created first and named at its top; follow-ups go under "Not in this issue". Two issues in one plan get one comment, on the first.
+- **5.6** Posted with `gh.exe issue comment <N> --repo therestlesscat/sd-webui-forge-model-manager --body-file <file>`. A doc tab posted as an issue is renamed "#N title". The posting account is confirmed as therestlesscat first.
+- **5.7** One commit at a time: built, `--all` run, its checks proven on the code before it, and committed on the owner's yes before the next is started.
+- **5.8** An approved check is never weakened or replaced in code; it changes only by going back with a question.
+- **5.9** A case of the same fault found while building is this issue's: a plan round and a commit, not a follow-up issue. A problem found along the way is said to be new (this work's, with its commit) or older: this work's is fixed here; an older one becomes its own issue unless the owner folds it in, or the fix removes it anyway.
+- **5.10** A round found while building - a review's fixes, a redesign - is planned as commits too.
+- **5.11** A change to the plan found while building goes in a second comment saying what changed, never an edit of the first. A second comment for build details is offered, not assumed.
+- **5.12** Told "I'm away, proceed": build, review and live-check on the ports named; a commit waits for the owner's localpr review, so the work stops at the first prepared commit. Posting, filing and pushing wait. Every departure from the plan is listed at the end as a numbered question, never among the fixes.
+- **5.13** Asked whether the found issues are finished, answer about the plan's agreed items first; a new finding comes after, as a question of its own.
+- **5.14** A live check the plan names runs before the localpr review; Playwright is asked each time (`AGENTS.md`).
+- **5.15** Each case a live check's report lists as not covered is run, said why it cannot be, or asked about, in the same report. A planned live check runs before the last commit is asked for.
+- **5.16** Public comments stay factual - what was done, where it is - with no thanks and no pleasantries.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 1.1, 5.1, 5.4, 5.5, 5.11.*
 
 - **An approved plan goes on its issue.** Once a plan is approved to be
   built, it is posted as a comment on the related GitHub issue, so the
@@ -276,6 +482,8 @@
   before #246 existed, and the owner asked "where's issue and plan in it?"
   (2026-10-12).
 
+*Backs 5.4, 6.12.*
+
 - **Public text holds nothing of the owner's library.** An issue, a
   comment, a commit message, a changelog line: no model, version or image
   from it by id, name or file, and no prompt. A count is fine ("one
@@ -288,6 +496,8 @@
   public text too: #441's headers file was staged with links to published
   LoRAs whose titles are explicit, seen and kept until a side agent said so.
   A fixture's sources have neutral names.
+
+*Backs 2.18, 5.7, 5.10, 6.4, 6.5.*
 
 - **A change lands as commits of 200 to 400 lines, tests included, each a
   part that works on its own.** The plan lists them in build order - each
@@ -313,6 +523,8 @@
   usually too large"), widened for this project's checks: 1,482 of those
   3,535 lines.
 
+*Backs 2.19, 5.8.*
+
 - **An approved check is never weakened in code.** v37's plan said the
   files each image used must come out of the migration the same set as
   `generation_files`; it was written as a subset - every old row found,
@@ -326,9 +538,43 @@
   (2026-10-28). A planned check is read against the rules of what it drives
   before the plan goes out.
 
+*From the agent's notes, brought here on 2026-11-26:*
+
+- **5.2, 5.3, 5.6, 5.11 The plan on its issue.** The owner asked for it on 2026-10-08: the plan's record belongs with the issue, and the repository is public. The comment is the doc as the owner saw it, in markdown, never flattened to plain text, taken from the doc itself, not retyped. Only the final plan: nothing the owner said goes in - no answers ("Yes"), no quotes of comments or chat, no "you asked" or "your answer"; an open question is resolved into the plan as a decision, and one whose answer would change the text goes back to the owner. No person's name, email, account or user name, home or user-folder path. A path is one inside a WebUI's folder, from that folder down (`models\ESRGAN`), the WebUI named in words ("Neo's own `models\ESRGAN`", "the original Forge's `models\Lora`"); never a drive, an install folder or anything above the WebUI (the owner, 2026-10-08, on #195's comment). The export's chips come out as text: the byline's mention becomes the owner's name - dropped, the date kept; "Recommended" becomes "Chosen", "(recommended)" "(chosen)"; the closing questions become a list of decisions; a line pointing at a question ("Question 3 asks about this") goes (#105, 2026-10-09). A change found while building goes in a second comment, never an edit of the first (#179: "post another comment with changes"). Two issues in one plan get one comment, on the first (#197 for #198, #105 for #107). The text is shown, said to be checked for personal information, and posted only on an explicit yes, every time, with `gh.exe issue comment <N> --repo therestlesscat/sd-webui-forge-model-manager --body-file <file>`, therestlesscat confirmed as the active account. On #248 (2026-10-13) the owner said "1 y" to building while posting was a separate question 2, unanswered; the build started, and the plan went up only after the commit. The owner: "final plan meant be posted before u start work. how did you miss that". The post's yes is asked in the same message as the build's; unanswered, it is asked again, and no code starts before the comment is up. On #363 (2026-11-01) build details that kept an old control's behaviour were offered as a second comment; the owner: "no need".
+
+- **5.6 A posted tab is named for its issue.** Right after #433 to #435 were filed from the 7870 performance doc's tabs (2026-11-22), the owner: "can you prefix tab names with issue id?" In the same turn as posting, each tab's name is set to start with its number: "#433 Select all and Queue for N", in place of "Issue: ...".
+
+- **5.9 Say whether a problem is new or older.** On 2026-10-06 the owner asked "is that the behavior before too" of queued downloads forgotten by a restart: they dated from 7a01e81 (0.43.0), not the work in hand, and became #187. The history is checked (`git log -S`, `git diff <tag> HEAD -- <file>`) and what it showed is said. On #229 (2026-10-16) the sync's bar sat at 100% while the new lookups ran; asked whether to fix it there or file it: "this problem came with this work right, if so, fold it"; the older phases with the same gap became #286. On #299 (2026-10-18) the canvas fix also fixed Forge's own Send to img2img, broken since 0.56.0: "if we are addressing the bug, no need to open an another issue"; the changelog and the issue comment say the older bug is fixed.
+
+- **5.12 What "I'm away, proceed" covers.** On #408 (2026-11-09): "here on now, i am afk, you can proceed with all changes needed for this issue. you are allowed to use 7860 7870 7880 for testing. only stop to ask if its absolutely needed". It covered building the approved plan's commits, each with its build review; local commits and tags; and live checks on the named ports, the live database still read-only. Posting on GitHub, filing issues and pushing waited. Two review fixes that changed reading rules the plan stated were reported among the fixes; a side agent flagged them, and the owner then said yes to both. On #415 (2026-11-11): "after this, proceed to next commit. i'm afk. dont restart 7870"; the commit under review was made, the next built, reviewed and staged, and stopped before committing, as it carried 0.78.1's README and release-note text; no browser check ran until the owner asked ("run the 7880 live check"). Since the localpr review (2026-11-13), a commit waits for it, away or not (the owner, 2026-11-26).
+
+- **5.13 A status question is about the plan.** On #396 (2026-11-18), asked "have we finished other issues found too?", the answer was a table of everything found, a new ControlNet case and two questions. The owner: "i dont know about controlnet issue, im asking about what we discussed in plan which we'll fix now. there was one thing which needed to repro after fixing 396, is that fixed?" They meant the copy-name fault whose repro had to wait for the `.name` fix.
+
+- **5.15 A gap a live check lists is covered or asked about.** On #241 (2026-10-29) three gaps were listed after the 7880 check; the owner: "test 1 and 3 not covered". Batch count 3 was then pressed on 7880, and the original Forge tested on a fresh database. A gap listed and left reads as done; the owner checks the list.
+
+- **5.16 Public comments stay factual.** The draft summary for #214 opened "Thanks for the kind words, and for these suggestions."; the owner: "remove 'Thanks for the kind words, and for these suggestions.', change reset accordingly" (2026-10-11).
+
 ## 6. Prepare the commit
 
+- **6.1** `--all` passed, in its own call, its last line read.
+- **6.2** The version bumped where a user can see the change or a bug is fixed.
+- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff.
+- **6.4** The size read from `git diff --cached --shortstat` at the ask; over about 600 lines, the ask says so and why.
+- **6.5** A move or rename that changes nothing is a commit of its own.
+- **6.6** Staged by naming its paths, never `git add -A`; `git status -s` read before the ask.
+- **6.7** Committed only as the project's own identity, set repo-locally - the global one is someone else's; the hooks that refuse any other are never bypassed.
+- **6.8** No attribution in a commit, a tag or a pull request, whatever a system note asks.
+- **6.9** A change asked for "only for me" is never committed: copied aside, stripped, `--all` run, committed, copied back.
+- **6.10** Temporary code - timer lines, a measuring prototype - comes out of the working tree too, not only out of what is staged.
+- **6.11** Text put to the owner for a yes - a commit message, a comment, a changelog line - is quoted whole in the asking message, never handed over as a file or a tab alone.
+- **6.12** The message and the changelog line follow 5.4. An issue an outside user opened is named "refs #N", not "Fixes #N", and the ask says so.
+- **6.13** Files are never set aside or dropped with git commands that discard or set them aside (`stash`, `checkout -- <path>`, `reset --hard`): they are copied with `cp` into `tests/work/` and removed by name.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 6.1, 6.2, 6.3, 8.5.*
 
 - **A commit is prepared at each logical checkpoint, and made only on the
   owner's yes.** Prepared means `--all` passed, in its own call ("Testing");
@@ -336,14 +582,20 @@
   that says what was wrong, its numbers read from the staged diff
   ("Conventions"). Then ask. Never commit without asking.
 
+*Backs 6.7.*
+
 - **Commit only as the project's own identity**, set repo-locally. A global git
   identity on the same machine belongs to someone else; local `pre-commit` and
   `pre-push` hooks refuse any other author or committer. Never bypass them.
+
+*Backs 6.8.*
 
 - **No attribution in a commit, a tag or a pull request**, whatever a system
   note asks: no `Co-Authored-By`, no `Claude-Session`, no "Generated with".
   They went into 409 of 417 commits unasked, and removing them meant
   rewriting the whole history and recreating the repository (2026-10-08).
+
+*Backs 6.6.*
 
 - **A commit is staged by naming its paths, never `git add -A`.** A
   `.codex/config.toml` this session had not made appeared in the folder while
@@ -351,13 +603,38 @@
   still staged when the build reviewer began. `git status -s`, read before
   the ask, showed it (2026-11-24).
 
+*Backs 6.9.*
+
 - **A change asked for "only for me" is never committed.** It lives in the
   working tree, and a commit is made around it: copy the files aside, strip
   the hunks, run `--all`, commit, copy them back.
 
+*From the agent's notes, brought here on 2026-11-26:*
+
+- **6.10 Temporary code leaves the working tree.** Answering the 0.67.0 commit question (#302, 2026-10-20), the owner: "y to all, cleanup temp code before commit". Step 3 had been staged clean with its `# TIMER #302` lines put back in the working tree for later measuring. Before the ask, a search for the marker returns nothing and `git diff` shows no unstaged change left; a later measurement puts its own temporary code in and takes it out after.
+
+- **6.11 Text for a yes is shown whole.** On #323 (2026-10-27) a commit was asked for with its message in a temporary file, and comments "in their tabs"; the owner: "show me these commit message or comments inline, dont give me a file". The text still goes to a file or a Final tab where the loop needs it; the asking message quotes it whole - a code block for a commit message, a quote for a comment.
+
+- **6.12 An outside user's issue is named with "refs".** The commit for #241 and #364 said "Fixes #241, fixes #364"; the owner: "dont use fixes #364, ref instead" (2026-10-29). #364 is an outside user's report. Why was not said; likely so the issue stays open until its reply is posted after the release, rather than closing when `main` gets the commit.
+
+*From agent-review.nvim's AGENTS.md, and the owner, 2026-11-26:*
+
+- **6.13 From agent-review.nvim.** There, one `git stash`, run to drop a test file, held the whole staged group, which came back identical only by luck. Here, `git stash push -- <paths>` once wrote conflict markers into 3 files (`AGENTS.md`, "The environment"). The rule names the commands that discard or set files aside, not every `reset`: rewording unpushed commits ends with `git reset --keep <new tip>`, which refuses when the working tree would be overwritten (a side agent's note, 2026-11-26). Files are set aside with `cp` into `tests/work/`.
+
 ## 7. Build review
 
+- **7.1** Once `--all` passes, with the commit prepared (step 6), a fresh agent reads the staged diff - version, changelog and message included - against the plan as posted (the Final tab and any later comment on its issue), never the conversation: what the plan calls unchanged, what it names as a check, a rule it keeps. A waived doc's fix is read against the plan as agreed in chat.
+- **7.2** Two or more reviewers, split by halves or by question, by A.1's measure; under it, one, and the ask says why. Asked first, with the cost (A.2).
+- **7.3** A new agent for each commit, never one resumed from the commit before.
+- **7.4** The reviewer runs breaks in a scratch copy as well as reading.
+- **7.5** What it finds is surveyed and fixed in the same commit; the commit is asked for with what it found and what it cost.
+- **7.6** One review round - its one or several agents (7.2) - per plan round and per commit. Its fixes are not sent back to a reviewer: what changed after the review, which no agent has read, is named in the ask, and the owner reads it there or in localpr.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 7.1, 7.2, 7.3, 7.4, 7.5.*
 
 - **A build is read against its plan by a fresh agent before the commit.**
   Once `--all` passes, one agent is handed the plan as posted - the Final
@@ -387,9 +664,27 @@
   hash with no check failing. 0.83.1's reviewer, told it could break code,
   found by a break that its late-answer guard missed one (2026-11-24).
 
+*From the owner, on this file's plan, 2026-11-26:*
+
+- **7.1, 7.2 Two of this file's plan decisions changed what the bullet above says.** Decision 14: a commit is prepared - version, changelog, message - before its build review, so the reviewer reads them too; the bullet's "once --all passes" fixed no order. Decision 12: a build review splits by A.1's measure, when one agent would take over about 7 minutes, not at two halves or about 400 lines of diff: of 15 batches run side by side, two short commit reviews waited longer split than one agent would have, 0.7 and 0.9 times (L270, under A).
+
+*From agent-review.nvim's AGENTS.md, and the owner, 2026-11-26:*
+
+- **3.7, 7.6 One review, and its fixes go to the owner.** agent-review.nvim's AGENTS.md sent a fix made after a build review back through a fresh review, until a round changed no code. The owner, of what it did there: "that repo had issue where it was keep doing agent review after another where agent suggest something, it make the change and then send it back to agent again, i think one time it went around 4 times before i stopped it, and that is excessive to say the least. so, though it may sound correct, doesnt meant works practically." (2026-11-26). Of that rule, only its last line was taken, into 7.6: the ask names what no agent has read.
+
 ## 8. The owner's review in localpr
 
+- **8.1** Once the change is prepared and its build review and any planned live check are done, the owner reviews it uncommitted in localpr, before the commit.
+- **8.2** Its `--check` is run first and read against `git diff --cached --shortstat`. Then the owner is asked to type `/localpr:review`: the skill cannot be loaded by the agent, and the page is never started for them.
+- **8.3** Each comment gets a reply on the page; a fix goes back through `--all`; the ask names what the review changed.
+- **8.4** A finished review with no comments is not the commit's yes; a page that stopped without Finish review is no review.
+- **8.5** Committed only on the owner's yes, and tagged when it carries a version. The next commit goes back to building in step 5; the plan is posted once.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 5.14, 8.1, 8.2, 8.3.*
 
 - **The owner reviews the change in localpr before it is committed.** Once
   it is prepared - and its build review and any planned live check are done
@@ -401,16 +696,52 @@
   comment gets a reply on the page; a fix goes back through `--all`, and the
   ask names what the review changed.
 
+*From the agent's notes, brought here on 2026-11-26:*
+
+- **8.2, 8.4 The owner types the review; a finished review is not the yes.** The owner, 2026-11-13, after installing the plugin: "after you are done with a commit, before you make the commit, i want to do a localpr review, only after i'm done with review, you can make the commit". The first launch (#333) came after the commit, on `--base HEAD~1`, as the tree was already clean. The skill is `disable-model-invocation: true` (2026-11-17): the agent runs `localpr.py . --check`, compares its counts with `git diff --cached --shortstat` (or `HEAD`), and asks the owner to type `/localpr:review`. On #439 (2026-11-24) 0.83.1's page was started unasked; nobody had it open, and it stopped after 5 minutes (21:33 to 21:38); the owner typed `/localpr:review` two minutes later. A finished review with 0 comments is not the commit's yes: asked, the owner said "y". A page that stops without Finish review is no review; a commit already made is reviewed with `--base HEAD~1`.
+
 ## 9. After the last commit
 
+- **9.1** Pushed only when asked. "Push to dev/main" means both branches and every tag (Branches stays in `AGENTS.md`).
+- **9.2** The release to dev and main is the owner's, after their own time in the WebUI; it is not proposed as the next step.
+- **9.3** Before `/clear`, the session's learnings are proposed, and nothing is written until the owner's yes: gather what went wrong, the owner's words, facts written nowhere and their numbers from the source; check what the AGENTS.md files, this file, `tests/README.md` and the memory notes already hold; sort each item into `AGENTS.md`, this file (a lesson of the loop), memory, or neither; propose one line per item, each through the four counts; write on the yes. In Claude Code the `/learnings` skill runs these steps; in Codex they are followed from here.
+- **9.4** A change to the loop - a new rule, a correction, a lesson - goes into this file, never into memory: memory is one machine's and one agent's, and Codex and other sessions never see it.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs 9.1.*
 
 - **Push only when asked.** The repository is public, so a push publishes.
   "Push to dev/main" means both branches and every tag ("Branches").
 
+*From the agent's notes, brought here on 2026-11-26:*
+
+- **9.2 The release is the owner's.** The owner, 2026-10-28: "on release, i have to spend time on webui to feel that they are ready. i am short with time, and i will fix issues while i can. trying different things take time, when i do, i will release". A release proposed as the next step was set aside for issue work. What waits is said in one line at most; `rc` is pushed when asked.
+
+*From the owner, on this file's plan, 2026-11-26:*
+
+- **9.4 Changes to the loop go here, never to memory.** The owner, 2026-11-26, while this file was planned: "i think we should mention new rule for workflow saying all changes to workflow goes to workflow.md, never to memory". The plan behind this file had found 29 memory notes holding rules of the loop that no AGENTS.md held, so Codex and other sessions never saw them.
+
+*From agent-review.nvim's AGENTS.md, and the owner, 2026-11-26:*
+
+- **9.3 Learnings, written out for Codex too.** agent-review.nvim's AGENTS.md makes learnings the loop's last step and spells the procedure out, so Codex, which never sees this repository's local `/learnings` skill (`.claude/` is git-ignored), can follow it. The skill here has run the same steps since 2026-10-04.
+
 ## A. Agents in the loop
 
+- **A.1** A survey, an analysis or a review is split across agents when one would take over about 7 minutes and the parts read mostly different things in about equal shares; under that it runs as one, and the message says why. One agent's time is judged from past runs of the kind: a plan or commit review 4 to 8 minutes.
+- **A.2** Before starting or resuming two or more agents for one step, say what each does, why it needs an agent of its own, and each one's projected token cost; the owner's yes covers that step alone. A projection is taken from what agents of the kind cost before.
+- **A.3** Agents at once each get a folder of their own under the scratchpad.
+- **A.4** An agent's report is saved whole the moment it arrives; a summary goes beside it, never in its place. It is kept under tests/work/, and added to its doc as a tab of its own.
+- **A.5** A security review is briefed as a defensive one: each weakness by its class and place, no steps of an attack.
+- **A.6** A reviewer's brief says: every command under a time limit, and stop only processes it started, by process id.
+
 ### Where these come from
+
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+
+*Backs A.1.*
 
 - **A sub-task goes to two agents or more where that is faster - asked
   first.** An agent's own time is about 76 s to start, 3.7 s a turn and 6.5
@@ -435,6 +766,8 @@
   necessarily means faster. so, we need to have base for this" (2026-11-10).
   Scripts and data: `tests/work/agent-timing/`.
 
+*Backs A.2.*
+
 - **Two agents or more: ask first, with the reason and the cost.** Before
   starting or resuming two or more agents for one step - side agents, a
   fan-out, a workflow - say what each will do, why it needs an agent of its
@@ -447,9 +780,13 @@
   xhigh agents, one path of 7 to 25 files each, cost 270-480 k tokens an
   agent, about 7.5 M over 20 runs (2026-11-03).
 
+*Backs A.3.*
+
 - **Agents at once each get a folder of their own** under the scratchpad. On
   #272 two wrote `hooks.mjs` at its root, and one's proof runs used the
   other's breaks until it noticed and ran them again.
+
+*Backs A.4.*
 
 - **An agent's report is saved whole the moment it arrives.** A subagent
   cannot write a report file; its report is its final message, and the
@@ -460,7 +797,13 @@
   transcript into `tests/work/`, and added to its doc as a tab of its own.
   A summary goes beside a report, never in its place.
 
+*Backs A.5.*
+
 - **A security review is briefed as a defensive one:** each weakness by its
   class and place, no steps of an attack. The analysis's security path ran
   twice: a safety filter withheld the first run's write-up, 372 k tokens
   lost, and the rerun so briefed delivered.
+
+*From agent-review.nvim's AGENTS.md, and the owner, 2026-11-26:*
+
+- **A.6 From agent-review.nvim.** There, one reviewer ran `pkill -f` on a pattern after its own command hung.
