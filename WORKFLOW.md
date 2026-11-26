@@ -46,12 +46,13 @@ memory (9.4).
 - **1.3** Before a plan's first draft, read the open issues on the same path, its "Related issues" first. An issue whose gain another open issue takes is planned with it, each part's gain weighed with the agreed follow-ups done; the smallest change is tried on a prototype before a larger one is designed.
 - **1.4** Issues grouped together still come one at a time: each planned, built and committed on its own. Two in one plan only when that is clearly faster, saying why.
 - **1.5** An issue asked for in the middle of a task is filed at once, with no plan. Only the half that is new; the issue holding the rest is named; a word with two meanings goes under "To decide" and is asked. No text is shown for approval first; the reply gives the link and the reading taken.
-- **1.6** A new issue gets a type and an area, and `next` or `backlog` only when the owner places it: `AGENTS.md`, the backlog bullet.
+- **1.6** A new issue gets a type (`bug`, `enhancement` or `code-refactor`) and an area. `next` (the next release's work, about ten issues, bug fixes mixed with changes a user sees) or `backlog` (the shortlist for the weeks after) goes on only when the owner places it; an issue with neither waits for later. Issues planned together are sub-issues of one parent issue.
 - **1.7** An issue lets someone take it up without redoing the work: what the user sees; why, with the code by file, function and line; every case seen, by the shape of its data; how many cases one library has; how to see it, with a made-up example; what a fix touches; what is not yet known. Its text follows 5.4. Before a draft is shown, each section is checked to be there, what was seen is told apart from what was counted, and the draft is searched for ids.
+- **1.8** An issue that does not reproduce, or works again with no commit shown to fix it, is not closed: it gets a comment - what was tested, on which version, what would settle it - and the labels `investigate` and `low-priority`.
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 1.3.*
 
@@ -75,6 +76,20 @@ memory (9.4).
   eight drafts, three belonged to existing issues (#297, #207, and a case
   #309 listed itself), and #309 had an unpushed "Fixes #309": a comment there
   would land on an issue about to close. The owner had to ask both times.
+
+*Backs 1.6, 1.8.*
+
+- **The backlog is GitHub's open issues, each with a type (`bug`,
+  `enhancement` or `code-refactor`) and an area.** `next` marks the work
+  planned for the next release, about ten issues mixing bug fixes with
+  changes a user sees; `backlog` the shortlist for the weeks after; an open
+  issue with neither waits for later. Issues planned together are
+  sub-issues of one parent issue. A new issue gets a type and an area, and
+  `next` or `backlog` only when the owner places it: until 2026-11-26
+  `backlog` went on every issue the owner opened, 92 of 114 open issues
+  carried it, and it said nothing. An issue that does not reproduce, or works again with no commit shown to fix it, is
+  not closed: it gets a comment - what was tested, on which version, what
+  would settle it - and the labels `investigate` and `low-priority`.
 
 *From the agent's notes, brought here on 2026-11-26:*
 
@@ -117,7 +132,7 @@ memory (9.4).
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 2.1.*
 
@@ -338,7 +353,7 @@ memory (9.4).
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 3.1, 3.2, 3.3.*
 
@@ -401,7 +416,7 @@ memory (9.4).
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 4.1.*
 
@@ -456,10 +471,11 @@ memory (9.4).
 - **5.15** Each case a live check's report lists as not covered is run, said why it cannot be, or asked about, in the same report. A planned live check runs before the last commit is asked for.
 - **5.16** Public comments stay factual - what was done, where it is - with no thanks and no pleasantries.
 - **5.17** Steps for the owner's own check are numbered: the setup as commands to paste, or named as the agent's where it runs them, one action a step with what it shows, the models and files by name, then the teardown. A step that needs a workaround says why, and whether the owner chose it; the steps say when the state the check needs is gone.
+- **5.18** A plan posted on its issue says its checks as planned, never as done.
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 1.1, 5.1, 5.4, 5.5, 5.11.*
 
@@ -563,9 +579,9 @@ memory (9.4).
 
 ## 6. Prepare the commit
 
-- **6.1** `--all` passed, in its own call, its last line read.
+- **6.1** `--all` passed, in its own call, its last line read before the commit, never chained to it.
 - **6.2** The version bumped where a user can see the change or a bug is fixed.
-- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff.
+- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff. It and the changelog line state only what was seen, and a count of what a review found is its reports' count.
 - **6.4** The size read from `git diff --cached --shortstat` at the ask; over about 600 lines, the ask says so and why.
 - **6.5** A move or rename that changes nothing is a commit of its own.
 - **6.6** Staged by naming its paths, never `git add -A`; `git status -s` read before the ask.
@@ -579,7 +595,7 @@ memory (9.4).
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 6.1, 6.2, 6.3, 8.5.*
 
@@ -616,6 +632,34 @@ memory (9.4).
   working tree, and a commit is made around it: copy the files aside, strip
   the hunks, run `--all`, commit, copy them back.
 
+*Backs 5.18, 6.3.*
+
+- A commit message says what was wrong and what it now does, with the numbers
+  that justify it - counted from the diff, not remembered: two messages in the
+  0.44 round said 219 lines for 147 and 27 handlers for 28, and had to be
+  amended. Stage, read `git diff --cached --shortstat`, then write the number:
+  in the 0.48 round three more were amended - +603 for +753, +519 for +512,
+  and "26 new checks" added up from memory. And a message - or a changelog
+  line - states only what was seen: "wrapped line after line" was never
+  looked at, and was taken out; 0.65.0's changelog first said the old Send
+  made Generate "inpaint with a canvas out of sight", read in the code, never
+  seen, until a side agent caught it before the commit. So is a count of what
+  a review found: 0.74.0's message first said two reviews "found eight
+  faults", each fixed; their reports said six (five fixed, one kept) and
+  four. Amended before the push, the issue's comment corrected by a
+  follow-up. So does a plan posted on its issue: its checks are said as
+  planned. #427's comment ended "Verified in a running WebUI by opening the
+  settings window from each tab's ⚙ after a restart" before the build
+  began; a side agent flagged it, and a second comment reported the check
+  once the owner had run it (2026-11-21).
+
+*Backs 6.1.*
+
+- **Read the run's result before committing.** A commit chained after the
+  run with `;` went in over "1 failed", and which suite could not be
+  recovered. The runner now names failing suites in its last line and keeps
+  their output in `tests/work/last_failures.log`.
+
 *From the agent's notes, brought here on 2026-11-26:*
 
 - **6.10 Temporary code leaves the working tree.** Answering the 0.67.0 commit question (#302, 2026-10-20), the owner: "y to all, cleanup temp code before commit". Step 3 had been staged clean with its `# TIMER #302` lines put back in the working tree for later measuring. Before the ask, a search for the marker returns nothing and `git diff` shows no unstaged change left; a later measurement puts its own temporary code in and takes it out after.
@@ -639,7 +683,7 @@ memory (9.4).
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 7.1, 7.2, 7.3, 7.4, 7.5.*
 
@@ -689,7 +733,7 @@ memory (9.4).
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 5.14, 8.1, 8.2, 8.3.*
 
@@ -716,7 +760,7 @@ memory (9.4).
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs 9.1.*
 
@@ -748,7 +792,7 @@ memory (9.4).
 
 ### Where these come from
 
-*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues" and "Getting it right" are where these bullets stood there.*
+*Each bullet below is as it stood in the root `AGENTS.md` until 2026-11-26. "This file" in one is that file. A section named in quotes with no file is one of its sections; "How to work here", "Asking, and changing", "Commits, pushes and issues", "Getting it right", "Conventions" and "Proving a change" are where these bullets stood there.*
 
 *Backs A.1.*
 

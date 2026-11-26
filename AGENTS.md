@@ -59,20 +59,6 @@ the code (2026-10-16).
   made from the local `dev`, which held commits not yet pushed, and had to be
   put back.
 
-### Commits, pushes and issues
-
-- **The backlog is GitHub's open issues, each with a type (`bug`,
-  `enhancement` or `code-refactor`) and an area.** `next` marks the work
-  planned for the next release, about ten issues mixing bug fixes with
-  changes a user sees; `backlog` the shortlist for the weeks after; an open
-  issue with neither waits for later. Issues planned together are
-  sub-issues of one parent issue. A new issue gets a type and an area, and
-  `next` or `backlog` only when the owner places it: until 2026-11-26
-  `backlog` went on every issue the owner opened, 92 of 114 open issues
-  carried it, and it said nothing. An issue that does not reproduce, or works again with no commit shown to fix it, is
-  not closed: it gets a comment - what was tested, on which version, what
-  would settle it - and the labels `investigate` and `low-priority`.
-
 ### Getting it right
 
 - **A log line is not a version.** "4534 of 4496" was read as 7870 still
@@ -231,7 +217,7 @@ stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
 
 | File | What it holds | Sections from here |
 | --- | --- | --- |
-| `WORKFLOW.md`, at the root | The loop every change goes through, from an issue to a commit: each step's rules, and where they come from. Not a folder's file: the root `CLAUDE.md` imports it first | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right |
+| `WORKFLOW.md`, at the root | The loop every change goes through, from an issue to a commit: each step's rules, and where they come from. Not a folder's file: the root `CLAUDE.md` imports it first | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right. Conventions: the commit message. Learned the hard way: one of Proving a change |
 | `model_manager/AGENTS.md` | The Python package: what each module is for, and what its parts assume | Layout: `model_manager/`; Where each rule lives; The library: files, versions and rows; Civitai: sync and downloads; The page; Your generations; Two WebUIs: everything has to work in both; Known gaps; The data; The code; The environment |
 | `model_manager/db/AGENTS.md` | Everything that touches SQLite: tables, migrations, queries | Where each rule lives; The library: files, versions and rows; Civitai's images; Your generations; Proving a change; The data; The code |
 | `model_manager/civitai/AGENTS.md` | What Civitai's API does that its documentation does not say | Civitai: sync and downloads; The data |
@@ -504,24 +490,6 @@ the owner's screenshot found it. A Range over the text
 
 - Comments explain **why**, not what. If a line needs saying twice, the second
   one is not a comment.
-- A commit message says what was wrong and what it now does, with the numbers
-  that justify it - counted from the diff, not remembered: two messages in the
-  0.44 round said 219 lines for 147 and 27 handlers for 28, and had to be
-  amended. Stage, read `git diff --cached --shortstat`, then write the number:
-  in the 0.48 round three more were amended - +603 for +753, +519 for +512,
-  and "26 new checks" added up from memory. And a message - or a changelog
-  line - states only what was seen: "wrapped line after line" was never
-  looked at, and was taken out; 0.65.0's changelog first said the old Send
-  made Generate "inpaint with a canvas out of sight", read in the code, never
-  seen, until a side agent caught it before the commit. So is a count of what
-  a review found: 0.74.0's message first said two reviews "found eight
-  faults", each fixed; their reports said six (five fixed, one kept) and
-  four. Amended before the push, the issue's comment corrected by a
-  follow-up. So does a plan posted on its issue: its checks are said as
-  planned. #427's comment ended "Verified in a running WebUI by opening the
-  settings window from each tab's ⚙ after a restart" before the build
-  began; a side agent flagged it, and a second comment reported the check
-  once the owner had run it (2026-11-21).
 - Tests assert what the code does, never what someone's library happens to
   contain. Four suites had to be fixed for exactly this.
 - **A stop needs a way back.** A dialog that blocks an action offers that
@@ -797,10 +765,6 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   original Forge's detector. A side agent noted it after the commit. A
   compile and a run of `picked_model` under that Python, then one dialog
   Send on 7860, showed it fixed there (2026-11-15).
-- **Read the run's result before committing.** A commit chained after the
-  run with `;` went in over "1 failed", and which suite could not be
-  recovered. The runner now names failing suites in its last line and keeps
-  their output in `tests/work/last_failures.log`.
 - **Scripted edits anchor on whole top-level lines.** A substring match put an
   import inside a function, twice (the match was an indented copy); a "cut
   to the next method" took a module's tail with the last method, and a cut
