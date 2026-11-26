@@ -372,3 +372,104 @@ in a column a longer value had widened, ended at the row's edge by its box
 (8 px) while its text ended 49 to 68 px short. The probe read "aligned";
 the owner's screenshot found it. A Range over the text
 (`document.createRange().selectNodeContents(el)`) measures what is seen.
+
+## Conventions
+
+**conv.2**
+
+- Tests assert what the code does, never what someone's library happens to
+  contain. Four suites had to be fixed for exactly this.
+
+**conv.3**
+
+- **A stop needs a way back.** A dialog that blocks an action offers that
+  action again once its cause is fixed: the Resources dialog's Send works once
+  the server says the checkpoint is there (0.47.3).
+
+**conv.4**
+
+- **The prompt is the user's.** The extension changes it only where the
+  person pressed for that; any other change sits behind a switch, named for
+  what it does to the prompt. #205's first name, "Rename LoRA tags to your
+  files", drew "this is about changing their prompt. So, it should be clear
+  on name", and became "Update LoRA tags in the prompt to your file names".
+  **A substitute is shown, and named, before the press:** the Resources
+  dialog fetched a model's newest version in a deleted version's place and
+  said so only after - "these should not be shown same way" (#372).
+
+**conv.5**
+
+- **A window opening reads no disk and scans nothing whole.** Sync images
+  walked every result folder and asked each image's size before it showed a
+  count or let Start be pressed: 78,611 images on a hard disk took 346.6 s
+  cold and 1.3 s warm, and a user reported 15 minutes or more (#365). Moving
+  those figures into a scan of the whole database was sent back too: "it
+  seems like this also awfully close to that" (2026-10-29). A figure that only
+  previews a job is dropped, and the job says it as it finds it. #368 and #369
+  are the same kind.
+
+**conv.6**
+
+- **Text that tells the user what another part does is read against that
+  part's code.** The restart popup said downloads "pause, and resume after";
+  `restore()` brought them back paused, and forgot one never started (#187).
+  A side agent's review found it after the commit, and two patches (0.51.7,
+  0.51.8) followed - the first one's wording unclear in turn. So is a
+  setting's own text, in both places that draw it: a setting with `switch`
+  is an on/off box in the settings window and a dropdown of its choices on
+  Forge's Settings page. #346's agreed description of Read tiles in one pass
+  told the user to choose "Per tile", which the window never shows; found
+  while building, it became on/off before the commit.
+
+**conv.7**
+
+- **What the user reads is whole sentences, each with a start, an end and a
+  meaning.** #320's settings were written as notes - "On: ... Off: ...",
+  "Empty: a folder named ...", "0: as many as the machine has processors",
+  one opening "Its full path." - and the owner asked for text "human
+  readable, not machine": 48 of 62 descriptions and 17 names were rewritten
+  (#346, 0.68.8). A rule worth stating comes with an example: "Spaces and
+  characters a folder name cannot hold become underscores" drew "what does
+  this mean"; it became the base model SDXL 1.0 becoming the folder
+  SDXL_1.0.
+
+**conv.8**
+
+- **A notice says what happened, whole, and never points at another.**
+  #404's fix proposed a first notice ending "as the next notice says"; the
+  owner: "one notice cant say to user that check other notice for some
+  info. notices are atomic information, it can tell things happening in
+  webui/extension, but it cant tell what other notice said, will say or
+  expected to say." The first notice now names the files selected, or says
+  none are (2026-11-15).
+
+## Versions
+
+**ver.1**
+
+- **A minor version**: a feature that means something on its own, even inside
+  an existing tab - the settings window, the trained NSFW model. Bump MINOR,
+  PATCH to 0. A change to what a core action does - Send, Sync, a download -
+  is one too: #134's Send change was retagged from 0.46.1 to 0.47.0. Unsure,
+  propose a minor and say why.
+
+**ver.3**
+
+- **A bug fix is always a version**, whether a user can see it or not: a
+  patch by default, a minor when the owner calls it one, and a changelog
+  line saying what was wrong. #141 - a flag nothing reads, written wrong -
+  was proposed with no bump, as nothing visible changed (2026-10-07).
+
+**ver.5**
+
+- **A change of several commits**: the first and the last carry a version;
+  one between may. The owner: "there can be versions in between if those have
+  functional content" (2026-11-24). A commit between that only moves code
+  carries none; the first carries one even when it only moves code (#357).
+  #433's plan said "those between none", from a note that had paraphrased
+  "doesnt have to be": "i didnt say such thing ever". Quote the owner's
+  words, not a note of them. A change that is a minor starts at 0.x.0 with
+  its first commit, then 0.x.1, 0.x.2: decide minor or patch for the whole
+  change before numbering any. #441's plan gave 0.83.2, 0.83.3 and 0.84.0;
+  commit 1 was remade as 0.84.0: "you missed the rule where new minior
+  version commit sets start with 0.x.0 and then go from there" (2026-11-24).
