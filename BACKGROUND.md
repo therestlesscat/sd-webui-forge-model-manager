@@ -868,3 +868,171 @@ the owner's screenshot found it. A Range over the text
   once a batch of downloads lands - since #193 its extra networks' hidden one
   too, and after a delete or a sync that changed files
   (`refreshWebUiModelLists`).
+
+### The environment
+
+**env.5**
+
+- WSL's shell here is zsh: `noclobber` is on - a refused `>` leaves the old
+  file in place to be read: an issue listing read an earlier session's
+  `issues.json` and gave 83 open issues for 65, and `>>` onto a file not
+  there yet is refused too ("no such file or directory"): write `>>|` - `cp`
+  asks before overwriting
+  (see `tests/AGENTS.md`, "Make sure the old code is what ran") and `rm`
+  before deleting - a chained `rm` waited for an answer that never came,
+  until the task was stopped: write `command rm -f`, though not inside
+  `find -exec`, where `command` is zsh's own and no program ("-exec command:
+  No such file or directory"): #365's clearing of cached bytecode did
+  nothing; write `-exec /bin/rm -rf {} +` - and `echo`
+  turns a Windows
+  path's backslashes into escapes - keep a path in a variable, or use
+  `printf`. A word starting with `=` is looked up as a command: `echo ======`
+  fails ("= not found"); use `printf -- '-----\n'`. A colon after a
+  variable is a modifier: `"refs/tags/$t:refs/tags/$t"` read `$t:r`, mangled
+  318 refspecs, and aborted a push - write `${t}:`. A glob that matches
+  nothing is an error, not a word: `grep -r --include=*.md` fails with "no
+  matches found" and runs nothing. Quote it: `--include='*.md'`. A word of
+  the form `${h:+-H "$h"}` is one argument: S1's check 2 handed `curl.exe`
+  `-H Origin: ...` as one word, no header was sent, and 0.77.2's "200"s
+  tested nothing. Pass a flag and its value as two words. A function named
+  as an alias is a parse error (`b()` and `get()` here: "defining function
+  based on alias"), and nothing of the call runs: a runner goes in a file,
+  run with `bash`.
+
+**env.6**
+
+- **7880's copy of the extension is its own**: a git clone with files copied
+  over it - not a link to this working tree - so its version is the last
+  copy's (0.61.0 on 2026-10-16, its database at v43). A change reaches it
+  by copying the changed files there, then a restart (`POST
+  /model-manager/restart`). It is not always running: when its port does not
+  listen, a live check waits for the owner to start it. A restart's first answers can come from the old
+  process: wait for the port's PID to change, then for
+  `/model-manager/asset-version` to answer - a 404 until the extension's
+  routes are added. 0.59.2's first live check restarted 7880 onto the old
+  code. An extension that fails to load cannot restart itself -
+  `/model-manager/restart` is its own route - but Forge's Extensions ->
+  Apply and restart UI can. Debug code goes in from a file and is parsed
+  before the restart: a heredoc turned a `\n` inside a string into a
+  newline, and 7880's extension failed to load (#299). It is started with
+  the original Forge's model folders shared (#348): a sync there writes
+  `.civitai.info` beside its files in those folders - 51 of its identified
+  files on 2026-10-26. A sync from the dialog walks every folder it was
+  given and identifies any file never asked about, whatever its scope
+  (`sync_metadata`), so before a live check's sync, ui-options'
+  `path_roots` must list only 7880's own folder. Its `webui-user.bat` names
+  the three shared folders, so that holds only after a start without them:
+  restarted from that file for #323's check (2026-10-27), a sync would have
+  read 6 files, 5 of them the original Forge's, 22.3 GB, and the owner
+  started it again without them. `paths` is gone since 0.69.2 (#355), and
+  the count of what a sync will read, `/model-manager/sync/new-files`,
+  since 0.70.7 (#369): the sync's log says it as it starts reading them.
+
+**env.7**
+
+- **The extension's Restart keeps the arguments the WebUI started with.**
+  Neo's restart writes `tmp/restart` and exits (`modules/restart.py`), and
+  `webui.bat` launches again from its own `:launch`, in the same window:
+  `webui-user.bat` is not read again. In #348, 7880's start arguments lost
+  their three shared folders, and after a Restart the new process still
+  listed `--vae-dirs`, `--text-encoder-dirs` and `--esrgan-models-path` in
+  `path_roots`. A change to the arguments needs a real stop and start, and
+  `path_roots` read after it.
+
+**env.8**
+
+- **`git stash push -- <paths>` records the whole index, not only those
+  paths.** After a commit of the files that were staged, `stash pop` replayed
+  their staged state over the commit and wrote conflict markers into 3 files
+  (#408, commit 3). Set files aside with `cp` into `tests/work/`, as "only for
+  me" changes are.
+
+**env.12**
+
+- **A start file's `COMMANDLINE_ARGS` is split as a shell splits it**
+  (`shlex.split`, Neo's `modules/paths_internal.py`), so a backslash escapes
+  the next character: `--lora-dirs X:\` at the end of the line died at launch
+  with "ValueError: No escaped character", and a detached start showed
+  nothing - twice, for #389's live check, until the owner ran it in a
+  console. Double every backslash, as `webui-user.bat` does (`X:\\`).
+
+**env.13**
+
+- **A WebUI that dies without a traceback: read Windows' event log.** One Neo
+  died in `c10.dll` (0xc0000005) five seconds after System's
+  Resource-Exhaustion-Detector (id 2004) named it at 55.1 GB of commit,
+  against a 110 GB limit, while another program held 61 GB. Application's id
+  1000 has the crash; neither reaches the console.
+
+**env.14**
+
+- **A script named after a standard module shadows it** for every script in
+  its folder: `tests/work/r313/inspect.py` broke another script there, whose
+  imports reached Python's `inspect`. Name a probe after what it does.
+
+**env.15**
+
+- **OpenCV cannot open a non-ASCII path on Windows.** The original Forge's
+  ControlNet reads Batch Upload pictures with `cv2.imread`, which returned
+  nothing for `café.png` (its warning names it `caf├⌐.png`) in every run: #396's
+  first repro lost its second picture so, in tasks 2 to 4. A live check
+  through ControlNet uses ASCII file names.
+
+## Branches
+
+**branch.3**
+
+- **`rc`** is for trying a release before it goes out; it is pushed first.
+  GitHub acts on "Fixes #N" only on `main`, so a push to `rc` labels each
+  open issue a commit there fixes `fixed-in-rc`, with a comment naming the
+  commit (`.github/workflows/fixed-in-rc.yml`): an open issue with the label
+  is done and waiting for a release, and closes when it reaches `main`.
+  "Refs #N" names an issue without either, and each issue needs its own
+  word - `Fixes #84, fixes #85`: four refactor issues said "Refs", and an
+  empty commit (1c22c0b) had to name them for `main` to close them. A fix
+  for two issues names both: #129, fixed by 1ccc8e3 under "Fixes #11", needed
+  an empty commit too (217e29d).
+
+**branch.4**
+
+- **Whenever `main` is updated, `dev` is updated at the same time, to the
+  same commit** - one push, never one without the other, and every tag with
+  it: `git push origin dev dev:main --tags`. A release on `main` alone leaves
+  every `dev` install behind and told of nothing; on `dev` alone, new installs
+  miss it and its issues stay open.
+
+**branch.5**
+
+- **"Push to dev/main" means everything: both branches and every tag.** The
+  tags are lightweight, so `--follow-tags` leaves them behind. Pushes of the
+  branches alone left 52 tags local (v0.44.0-v0.48.6), pushed apart later.
+
+**branch.6**
+
+- **The history was rewritten on 2026-10-08**, without its attribution lines,
+  and every hash changed. Hashes from before - the `fixed-in-rc` comments,
+  older notes - name the old history, kept in the private
+  `sd-webui-forge-model-manager-old`. Forge installs followed unaided: an
+  update runs `fetch --all`, then `reset --hard origin/<branch>` - tested on
+  scratch clones, and seen on 7880.
+
+## Testing
+
+**test.1**
+
+- **`python` below is the WebUI's venv Python** - Neo's
+  `venv\Scripts\python.exe` - never WSL's `python3`, which has no FastAPI.
+  Under it a docs change's `--changed` passed its 7 static checks, and
+  `--all` failed `api_common_test` ("No module named 'fastapi'") and
+  `architecture_test`, and was stopped at its 60 s limit with 12 suites
+  run (#373's round). From WSL here, a bare `python` is pyenv-win's shim,
+  which does not start. `tests/AGENTS.md`, "The environment", says why.
+
+**test.6**
+
+**A test run takes a minute at most; one that needs longer is asked for
+first.** That is the owner's rule. Start every run under a time limit
+(`timeout 60`), and if it would need more, ask before running it. After a run
+that was stopped, look for what it left running and stop only that. A break
+runner counts as a run: #232's ran 6 breaks against 2 suites, 12 runs under a
+590 s limit, unasked (2026-11-19).
