@@ -20,7 +20,12 @@ naming the line, on:
      rule that way, or naming one it does not hold. A path is the file's
      from the repository's root; "the root AGENTS.md" is the top one;
   4. a reference to a rule of WORKFLOW.md - `WORKFLOW.md`, 5.4 - that the
-     file does not hold as a numbered rule line, or WORKFLOW.md not there.
+     file does not hold as a numbered rule line, or WORKFLOW.md not there;
+  5. BACKGROUND.md, at the root when there is one, holding an entry whose
+     label - **live.3** on a line of its own - names no numbered rule line of
+     the root AGENTS.md (- **live.3** ...), or a number labelled twice, or a
+     number that is a rule line twice. It holds the root's rules' background,
+     is read as an AGENTS.md is, and nothing imports it (1).
 
 It reads names, not meaning: a right name on a wrong rule passes.
 """
@@ -38,11 +43,16 @@ THIS = os.path.abspath(__file__)
 REFERENCE = re.compile(r'`?((?:[\w.-]+/)*)AGENTS\.md`?,\s*(?:(?:#+|//+|\*)\s*)?"([^"]{1,240})"')
 WRAP = re.compile(r'\s*\n\s*(?:#+|//+|\*)?\s*')
 WORKFLOW = os.path.join(ROOT, 'WORKFLOW.md')
+BACKGROUND = os.path.join(ROOT, 'BACKGROUND.md')
 # `WORKFLOW.md`, 5.4 - a step's rule by its number, A.2 for the agents' part -
 # wrapped across lines, comment markers and all, as a REFERENCE may be.
 STEP = re.compile(r'`?WORKFLOW\.md`?,\s*(?:(?:#+|//+|\*)\s*)?((?:[1-9]\d*|A)\.\d+)\b')
 # A numbered rule line of WORKFLOW.md: - **5.4** ...
 RULE_LINE = re.compile(r'^- \*\*([1-9A]\.\d+)\*\*', re.M)
+# A numbered rule line of the root AGENTS.md, - **live.3** ..., and an entry's
+# label in BACKGROUND.md, **live.3** on a line of its own.
+AGENTS_RULE = re.compile(r'^- \*\*([a-z]+\.\d+)\*\*', re.M)
+ENTRY = re.compile(r'^\*\*([a-z]+\.\d+)\*\*$', re.M)
 
 failures = []
 
@@ -77,6 +87,8 @@ def anchors(path, cache={}):
                 found.append(clean(heading.group(1)))
                 continue
             block = re.sub(r'^(?:- |\d+\. |\|\s*)', '', block)
+            # A numbered rule line is named by the words after its number.
+            block = re.sub(r'^\*\*[a-z]+\.\d+\*\*\s*', '', block)
             lead = re.match(r'\*\*(.+?)\*\*', block, re.S)
             if lead:
                 found.append(clean(lead.group(1)))
@@ -123,7 +135,8 @@ for path in claudes:
 
 # 2. A reference between the AGENTS.md files, and from WORKFLOW.md, names a
 # rule its file holds.
-for path in agents + ([WORKFLOW] if os.path.isfile(WORKFLOW) else []):
+read_as_agents = [p for p in (WORKFLOW, BACKGROUND) if os.path.isfile(p)]
+for path in agents + read_as_agents:
     text = open(path, encoding='utf-8').read()
     for match in REFERENCE.finditer(text):
         resolve(path, text, match)
@@ -131,7 +144,7 @@ for path in agents + ([WORKFLOW] if os.path.isfile(WORKFLOW) else []):
 # 3. Anything else that cites AGENTS.md names the file and the rule.
 for path in walk():
     if (os.path.basename(path) in ('AGENTS.md', 'CLAUDE.md') or os.path.abspath(path) == THIS
-            or os.path.abspath(path) == os.path.abspath(WORKFLOW)):
+            or os.path.abspath(path) in (os.path.abspath(WORKFLOW), os.path.abspath(BACKGROUND))):
         continue
     if not path.endswith(TEXT):
         continue
@@ -163,6 +176,25 @@ for path in walk():
             fail(path, line, 'names WORKFLOW.md, which is not there')
         elif match.group(1) not in held:
             fail(path, line, 'WORKFLOW.md holds no rule %s' % match.group(1))
+
+# 5. Each entry of BACKGROUND.md backs a numbered rule line of the root AGENTS.md.
+if os.path.isfile(BACKGROUND):
+    root_agents = os.path.join(ROOT, 'AGENTS.md')
+    rule_text = open(root_agents, encoding='utf-8').read() if os.path.isfile(root_agents) else ''
+    rules = AGENTS_RULE.findall(rule_text)
+    for number in sorted(set(n for n in rules if rules.count(n) > 1)):
+        match = re.search(r'^- \*\*%s\*\*' % re.escape(number), rule_text, re.M)
+        fail(root_agents, rule_text.count('\n', 0, match.start()) + 1, 'rule %s is numbered twice' % number)
+    text = open(BACKGROUND, encoding='utf-8').read()
+    seen = set()
+    for match in ENTRY.finditer(text):
+        line = text.count('\n', 0, match.start()) + 1
+        number = match.group(1)
+        if number in seen:
+            fail(BACKGROUND, line, 'a second entry for %s' % number)
+        seen.add(number)
+        if number not in rules:
+            fail(BACKGROUND, line, 'an entry for %s, which is no rule line of the root AGENTS.md' % number)
 
 print('\n'.join('FAIL ' + f for f in failures) or
       '%d AGENTS.md, each with its CLAUDE.md; every rule named is where it is said to be.' % len(agents))

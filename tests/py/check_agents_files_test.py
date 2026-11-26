@@ -8,6 +8,11 @@ name, a comma, 5.4 - has to be one of its numbered rule lines. Before this,
 the checker failed every mention in it, the way it fails a README's, and let
 a rule number that does not exist pass.
 
+BACKGROUND.md, beside them, holds the root's rules' background: each entry
+is labelled with the number of a rule line of the root's agents file, and the
+file is read as an agents file too. A numbered rule line is still named by
+its words, after the number.
+
 Each tree gets a copy of the checker, which finds its root from where it
 sits, so the same situations run unchanged on an older checker.
 """
@@ -25,6 +30,7 @@ CHECKER = os.path.join(TESTS, 'tools', 'check_agents_files.py')
 # not take the made-up trees' names for references of its own.
 A = 'AGENTS' + '.md'
 W = 'WORKFLOW' + '.md'
+B = 'BACKGROUND' + '.md'
 
 fails = []
 def check(label, got, want=True):
@@ -118,6 +124,32 @@ check('a folder\'s CLAUDE.md still holds its own import alone',
 check('the root CLAUDE.md importing a loop file that is not there fails',
       run('import-missing', **{'CLAUDE.md': '@' + W + '\n@' + A + '\n'}),
       (['CLAUDE.md:1: imports a WORKFLOW.md that is not there'], 1))
+
+NUMBERED = BASE[A] + '\n## Live\n\n- **live.1** **Leave nothing running.** Kill what you start.\n- **live.2** Read it by key.\n'
+BACK = ('# Background\n\nEach entry is a bullet of the root ' + A + ', word for word.\n\n'
+        '**live.1**\n\n- **Leave nothing running.** Two servers ran for a day.\n')
+
+check('an entry labelled with a rule line\'s number passes, its bare mention of the agents files too',
+      run('background', **{A: NUMBERED, B: BACK}), ([], 0))
+
+check('an entry for a number that is no rule line of the root fails, naming the line',
+      run('background-none', **{A: NUMBERED, B: BACK + '\n**live.9**\n\n- A case.\n'}),
+      ([B + ':%d: an entry for live.9, which is no rule line of the root ' % (BACK.count('\n') + 2) + A], 1))
+
+check('a second entry for one number fails',
+      run('background-twice', **{A: NUMBERED, B: BACK + '\n**live.1**\n\n- Another case.\n'}),
+      ([B + ':%d: a second entry for live.1' % (BACK.count('\n') + 2)], 1))
+
+check('a rule numbered twice in the root fails',
+      run('rule-twice', **{A: NUMBERED + '- **live.2** Again.\n', B: BACK}),
+      ([A + ':%d: rule live.2 is numbered twice' % (NUMBERED.count('\n'))], 1))
+
+check('a numbered rule line is named by its words after the number',
+      run('numbered-name', **{A: NUMBERED, B: BACK,
+                              'README.md': 'See the root `' + A + '`, "Leave nothing running".\n'}), ([], 0))
+
+check('the root CLAUDE.md importing the background file fails',
+      run('background-import', **{A: NUMBERED, B: BACK, 'CLAUDE.md': '@' + B + '\n@' + A + '\n'})[1], 1)
 
 shutil.rmtree(WORK, ignore_errors=True)
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')

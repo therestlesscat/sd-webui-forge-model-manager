@@ -4,6 +4,11 @@
 It holds the steps from taking an issue to committing, each with its rules and
 where they come from.
 
+**Each numbered rule's background - the case it came from, its numbers, the
+owner's words - is in `BACKGROUND.md`, under the same number.** Nothing
+loads that file: read it when a rule's edge is unclear, and before changing
+the rule.
+
 A model manager for SD WebUI Forge: it lists what is on disk, enriches it with
 Civitai metadata, and lets you browse and download more.
 
@@ -35,144 +40,81 @@ the code (2026-10-16).
 
 ### Asking, and changing
 
-- Understand the question before answering it. If the ask is ambiguous, say
+- **ask.1** Understand the question before answering it. If the ask is ambiguous, say
   which reading you took.
-- **Public text - an issue, a comment, a commit message, a changelog line,
+- **ask.2** **Public text - an issue, a comment, a commit message, a changelog line,
   test data - holds nothing of the owner's library**: `WORKFLOW.md`, 5.4.
-- **User data is deleted only where the user decides.** A fix of rows an
-  earlier version wrote wrong never runs as a migration or a startup tidy:
-  #241's plan removed 13 early copies (104 image rows) in a migration to
-  v47, and the owner: "deleting rows as migration without user intervention
-  is never a good idea even if it is the most optimal path. user data
-  deletion must be done through an interface which user gets to decide what
-  to do with data." It became a review window the user opens, removing only
-  what is ticked. A guard against bad rows marks, never deletes: "generation
-  is not just set of images, its set of metadata" (#366, 2026-10-29).
-- Honour the existing structure rather than reorganising in passing.
-- Keep everything generic. No module exists to serve one workflow.
-- **Stop guessing after the second try.** Ask for a screenshot, a console
-  line, a number. Every long detour in this repository ended with one
-  observation that reasoning had not produced.
-- When showing an edit, name the enclosing method or class so it can be found.
-- **"mm" means the Model Manager tab**, not the `model_manager/` package.
-- **"dev" on its own is GitHub's `dev`.** Asked for a copy of it, `main` was
-  made from the local `dev`, which held commits not yet pushed, and had to be
-  put back.
+- **ask.3** **User data is deleted only where the user decides.** A fix of
+  rows an earlier version wrote wrong never runs as a migration or a startup
+  tidy: it is a window the user opens, removing only what they tick. A guard
+  against bad rows marks them, never deletes.
+- **ask.4** Honour the existing structure rather than reorganising in passing.
+- **ask.5** Keep everything generic. No module exists to serve one workflow.
+- **ask.6** **Stop guessing after the second try.** Ask for a screenshot, a
+  console line, a number.
+- **ask.7** When showing an edit, name the enclosing method or class so it can be found.
+- **ask.8** **"mm" means the Model Manager tab**, not the `model_manager/` package.
+- **ask.9** **"dev" on its own is GitHub's `dev`**, not the local branch,
+  which may hold commits not yet pushed.
 
 ### Getting it right
 
-- **A log line is not a version.** "4534 of 4496" was read as 7870 still
-  running the code before a fix; the new code printed it too - a second
-  bug - and the owner had restarted (#229). Before saying what code a WebUI
-  runs, check that the new code cannot print what it shows. Nor is memory a
-  version: the rc test plan said 7870's Python was last restarted at 0.76.4,
-  and its listening process had started at 12:06:58, after 0.76.14 - no
-  restart needed. Read it: PowerShell's `Get-NetTCPConnection -LocalPort
-  <port> -State Listen` and that process's `StartTime`, against the commits'
-  times.
-- **Never guess at an import or a function name.** Read the module. A name
-  that looks obvious is how `get_max_nsfw_level` returned `UNKNOWN` without
-  importing it. The console's trace helper was first named `failed` - the
-  name `api/common.py` already exports, 41 uses - and inside `common.py` its
-  own call recursed; it is `say_failure` (#143). Nor in an issue's text:
-  #274 first named `scope.timeout` for the scope's timer, which does not
-  exist; it is `scope.later`. Nor "decided" for "built": #302 says the 3%
-  size rule "is built here", meaning in #302; the 2026-10-19 plan read it as
-  in Send and planned a proving check on it, and 5 images came out with the
-  data's size. Nor a CSS class: #217's Search modifier was
-  first `filter-group-half`, already the Tag group's (`max-width: 50%`), and
-  Search stopped at half the row until a headless probe measured it. Grep
-  `style.css` and the markup for a new class first. Nor what a column
-  means, from its name: #262's plan read `files.civitai_lookup_failed_at` on
-  a linked file as "its model is deleted". It is set on any failed lookup by
-  hash, and before 0.48.3 Scan Disk linked files from their sidecars alone:
-  3 of the 13 models linked to such files exist on Civitai. Read every
-  writer and its history (`git log -S`) first, and grep the AGENTS.md files
-  for the pattern: #434 said the level's `INDEXED BY` had "no reason written
-  beside it", read from `git log -S`; the reason was
-  `model_manager/db/AGENTS.md`'s covering-index bullet (#231), followed
-  where it did not apply.
-- **Verify before asserting, especially about your own effects.** "I only work
-  on copies" was said in this repository while a test was overwriting 747 real
-  sidecars and applying migrations to the live database. If you have not
-  checked, say you have not checked. Proving a change has lessons of its own
-  ("Proving a change"). So is what a turn's own calls did: in the #41 round,
-  12 replies said a step was still to come that a call earlier in the same
-  turn had done - the test browser closed, a memory note written, the change
-  staged, the issue opened. Write what a turn did from its results, read
-  before the summary. So is code a plan leans on for a case it never ran:
-  #34 chose keeping the press's inputs because Load to UI "already" set
-  canvases back, never tried for img2img; a side agent flagged it, and a
-  check on 7880 saw it work - and found Load to UI showing img2img's plain
-  mode while the mode Forge reads said Inpaint. So is what a route takes,
-  against what reaches the outside: #341's survey said the Civitai Browser
-  could already search several types, read from its route's comma split; the
-  client joined them with commas, which Civitai refuses (a `ZodError`), and
-  answers two base models with no model at all. A request to Civitai settled
-  it. So is what a reporter wrote: #364 said opening "that screen triggers a
-  count of all images and that takes 15 minutes or more" and "I haven't
-  tried syncing images". It was relayed as their Sync images being unusable
-  and kept closed, until the owner asked "where does user said they had to
-  wait 15mins?" (2026-10-29). Quote it. So is what a plan says another
-  system does: #428's plan said removing the lock file left two WebUIs on
-  Linux unaffected, read from the docs, never run. A build reviewer ran it
-  under WSL's Python (3.12.3, SQLite 3.45.1): Linux removes a file another
-  process holds open, the waiting WebUI's lock then answered `disk I/O
-  error`, and it stopped, 3 runs of 3. WSL's Python stands in for Linux; a
-  probe there costs a minute.
-- **A number a reporter is asked to compare is checked against the page's
-  own.** #340's reply set the grid's total, every filter cleared, beside a
-  query of the Lora folder's cards. The grid counts every type (1,703
-  against 991 on one library), so a shortfall could never show. A side agent
-  caught it after posting. With Type set to the six LoRA kinds, the grid and
-  a query by each file's own type agree (986 against 986), and a follow-up
-  corrected it (2026-11-02).
+- **right.1** **A log line is not a version, and nor is memory.** Before
+  saying what code a WebUI runs, check that the new code cannot print what it
+  shows, and read when its listening process started (PowerShell's
+  `Get-NetTCPConnection -LocalPort <port> -State Listen` and that process's
+  `StartTime`) against the commits' times.
+- **right.2** **Never guess at an import or a function name.** Read the
+  module. Nor a name in an issue's text, "decided" for "built", a CSS class -
+  grep `style.css` and the markup for a new class first - or what a column
+  means, from its name: read every writer and its history (`git log -S`), and
+  grep the AGENTS.md files for the pattern.
+- **right.3** **Verify before asserting, especially about your own effects.**
+  If you have not checked, say you have not checked. So for what a turn's own
+  calls did - written from their results, read before the summary; code a plan
+  leans on for a case it never ran; what a route takes, against what reaches
+  the outside; what a reporter wrote - quote it; and what a plan says another
+  system does - WSL's Python stands in for Linux, and a probe there costs a
+  minute.
+- **right.4** **A number a reporter is asked to compare is checked against the
+  page's own**: the same filters, counted the way the page counts.
 
 ### The live data, and the WebUI running
 
-- **The live database is read in place, read-only** (`sqlite3` with
+- **live.1** **The live database is read in place, read-only** (`sqlite3` with
   `mode=ro`), never opened through `ModelsDatabase` - its migrations and
   writes would run - and never copied to a file. An in-memory copy of the
   columns a measurement needs is fine when agreed.
-- **`mode=ro` writes beside the file.** On a database in WAL mode it makes
-  `-shm` and an empty `-wal` beside it where they are missing: reading the
-  test WebUI's backups so for #391 touched six `-shm` files and made three
-  `-wal`, deleted after. A file that must stay as it is - a backup, a closed
-  copy - is read with `immutable=1` (journal mode read as delete, nothing
-  written), or copied first. The live database, which the WebUI holds open
-  with its own `-wal`, is still read with `mode=ro`: `immutable=1` would skip
-  what the WAL holds.
-- **`config.json` holds the Civitai API key.** Read it by key, never its
-  first lines: a `head` of it printed the key into a session (#441).
-- **The owner restarts the WebUI on the working tree, mid-task.** Neo loads
-  this folder, and the database is the live one, shared: a migration not yet
-  committed runs on it at the next restart (v32 did, three times, in #133).
-  Say so before a schema change; once it has run, a further change to that
-  migration reaches the live database only from its backup - delete the
-  `-wal` and `-shm` beside it first, or the old log is replayed into the
-  restored file. Before saying a restore is needed, read the live schema
-  (`mode=ro`): one was asked for after the owner had already done it.
-- **Explicit words are masked** in anything shown in the conversation - word
+- **live.2** **`mode=ro` writes beside the file.** On a database in WAL mode
+  it makes `-shm` and an empty `-wal` beside it where they are missing. A file
+  that must stay as it is - a backup, a closed copy - is read with
+  `immutable=1`, or copied first; the live database, which the WebUI holds
+  open with its own `-wal`, is still read with `mode=ro`: `immutable=1` would
+  skip what the WAL holds.
+- **live.3** **`config.json` holds the Civitai API key.** Read it by key,
+  never its first lines.
+- **live.4** **The owner restarts the WebUI on the working tree, mid-task.**
+  Neo loads this folder and the live database, so a migration not yet
+  committed runs on it at the next restart: say so before a schema change.
+  Once it has run, a further change to that migration reaches the live
+  database only from its backup - delete the `-wal` and `-shm` beside it
+  first, or the old log is replayed into the restored file. Before saying a
+  restore is needed, read the live schema (`mode=ro`).
+- **live.5** **Explicit words are masked** in anything shown in the conversation - word
   lists, prompts, sample data. Put the raw data in a git-ignored file under
   `tests/work/` for the person to open.
-- **This library is one of many.** The repository is public and has users.
-  A count from the live database says how this library is, not how much a
-  bug matters: #131 was ranked down for touching 0 of 1,196 sidecars here,
-  and is a bug in every library where another tool wrote stubs. Weigh a bug
-  by what it does where the case exists, and fix what it has already written
-  into those databases, not only what it would write next - a user does not
-  read the issue, or know to Force sync. So is this machine one of many: on
-  its NVMe and 32 cores 8 hash threads ran 3.58 GB/s against 2.02 at 4, but a
-  hard disk or a network drive gets slower with more, and the default stayed
-  4. A fallback this library never needs is reordered, not removed: BLAKE3
-  and CRC32 lookups stayed, last.
-- **Leave nothing running.** Kill any server, watcher or background job you
-  start, in the turn you use it. Two test servers were once left running for
-  twenty-three hours.
-- **Ask before every Playwright test.** No exceptions - a read-only one,
-  and the side-by-side checks under "Proving a change", included - unless
+- **live.6** **This library is one of many, and this machine too.** A count
+  from the live database says how this library is, not how much a bug matters:
+  weigh a bug by what it does where the case exists, and fix what it has
+  already written into those databases, not only what it would write next. A
+  default is chosen for a hard disk or a network drive as well as this
+  machine; a fallback this library never needs is reordered, not removed.
+- **live.7** **Leave nothing running.** Kill any server, watcher or background
+  job you start, in the turn you use it.
+- **live.8** **Ask before every Playwright test.** No exceptions - a read-only
+  one, and the side-by-side checks under "Proving a change", included - unless
   the owner asked for that test first, and a yes covers only the test it
-  answered. 0.55.2's live check ran on 7870 unasked (2026-10-09).
+  answered.
 
 ## Layout
 
