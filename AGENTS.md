@@ -461,108 +461,64 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
 
 ### Proving a change
 
-- **Measure at the sizes the page asks.** #229's issue costed a page of 100
-  cards; a page holds 5 to 50. "this seems to be the worst case scenario",
-  the owner said - measured again, 20 cards took 0.3 to 0.4 s and 0.3 to 1 MB.
-- **"No case is slower" is measured on a small library too.** #434's plan
-  said four words a scan beat the old search in every case, from one library
-  of 406,763 texts averaging 627 characters. A fresh reviewer's made-up
-  libraries were slower for a search of eight words whose first is found
-  nowhere: 60,000 texts of 100 characters, 39 ms to 62, and of 627
-  characters, 114 to 155 (2026-11-24).
-- **Drive the page's own control, not its endpoint.** A download started by
-  a POST to `/model-manager/civitai/download` was never followed by the
-  page: its poll starts from the page's own Download. So Forge's lists were
-  not refreshed, and the first live check of #193 tested nothing. Nor the
-  page's own function: #404's plan sent from the Resources dialog's All
-  tab, and the first live run called `sendInfotext` and `sendGalleryImage`
-  with the pick, as the dialog's Send does; a side agent flagged it after
-  the report. Pressed through the dialog, the run also showed what the call
-  had skipped - the All tab listing the unrecorded file ("Not read by a sync
-  yet") and the pick reaching Send (2026-11-15).
-- **A live check uses a case only the new code handles.** #179's first
-  LoRA check sent an image whose `<lora:>` tag named the gallery's own
-  LoRA: its chip merged into the gallery's, which the old code drew too, so
-  the check showed nothing new - "what was purpose of your last tests for
-  lora?", the owner asked. Pick the image, the file, the setting the old
-  code gets wrong, as a suite's check has to fail on the old code. And a
-  live check that does not reproduce the failure shows the change runs, not
-  that it fixes: #213's uncapped run loaded 763 images of 763. Say so in
-  the commit, and ask for the observation that would settle it.
-- **A live check reads that what it tests ran, and ends with the query that
-  found the bug.** #241's first "ADetailer on" press on 7880 had ADetailer
-  ticked with its detector at "None", which runs nothing: its infotext had no
-  ADetailer lines, and it was a control by accident. After the fix only the
-  new rows were read, until the owner asked "did you verify that bug not
-  happens in 7880"; the whole library's count of files held twice (0) came
-  then. A fix of a race says in the console when it acted, and a run counts
-  only with that line: #441's first live-check plan would have passed on the
-  old code whenever the checkpoint came first, and set the preset's saved
-  checkpoint "empty", where an empty name does not fail and null does. The
-  plan's reviewer found both (2026-11-25).
-- **A fault behind another is seen with the first one fixed alone.** #396's
-  renamed copies could reach a queued run's prompt only once the run stopped
-  failing on `.name`: Generate's prompt set beside the copy's name showed the
-  inputs, not the fault. A scratch `values.py` holding part 1 alone, put on
-  7880 and never committed, showed it - prompts `my_photo_1` and `caf`
-  against Generate's `my photo 1` and `café` - and the full fix then matched
-  Generate. The owner asked for that run: "do we want to run repro after
-  this fix?" (2026-11-18).
-- **An extension's error does not stop a run.** Forge's script runner
-  catches it (`*** Error running process`, `modules/scripts.py`) and goes on
-  without the extension: #396's queued ControlNet tasks 2 to 4 on 7860 each
-  ended Completed with one image while ControlNet had failed in every one.
-  The infotext still carried its ControlNet line, written from the unit's
-  settings, and the images' colours told nothing. Only the console showed
-  it, and 7860's console is the owner's window: ask for it.
-- **A file Civitai should not know has a byte changed inside AutoV1's
-  window.** AutoV1 hashes the 64 KB at 1 MB (`hashing.py`), and Civitai is
-  asked with it when the SHA-256 misses. #350's live check appended a byte
-  to a copy of a LoRA, and the sync still found the original "via AUTOV1";
-  a byte flipped at `0x100010`, in a file over 1.1 MB, made the copy
-  unknown.
-- **Reproduce the slow case.** Fast's break of the 64-at-once cap did not
-  show while Civitai had its copies ready: 3 in flight at most. Each Civitai
-  answer held 2 s in the test browser (`page.route`) showed 214. A check of a
-  load limit holds the answers. Runs that scroll the same images get copies
-  the run before had made: a fixed hold outweighs that, and the count in
-  flight is weighed before the times.
-- **An empty grid: read what it asked the server.** The Model Manager's
-  grid draws nothing until Load Models, and its filters are kept in the
-  browser. On 7880 a LoRA was missing because Type was saved as
-  Checkpoint; it was blamed on the NSFW maximum "Unknown", which hides
-  nothing - the server answered 391 models with it.
-- **Measure; do not estimate.** A restamp guessed at 10-20 s took 3-6. The grid
-  was 1.3 s because one step ranked 100,651 images to pick 20 previews - found
-  by timing each part of the query, not by reading it. And check what a timed
-  call returned, not only how long it took.
-- **A disk cost is measured cold.** Warm, Windows holds the folder listings:
-  Sync images' count over 78,611 images took 1.3 s warm and 346.6 s cold, the
-  same walk (#365). Sysinternals RAMMap empties the cache without a restart,
+- **prove.1** **Measure at the sizes the page asks**: a page holds 5 to 50
+  cards, not 100.
+- **prove.2** **"No case is slower" is measured on a small library too** -
+  short texts, a search whose first word is found nowhere - not only on the
+  live one.
+- **prove.3** **Drive the page's own control, not its endpoint, nor the page's
+  own function**: a POST to a route, or a call of the function a button calls,
+  skips what the page does around it - a download's poll, Forge's lists
+  refreshed, what a dialog lists and hands on.
+- **prove.4** **A live check uses a case only the new code handles**: the
+  image, the file, the setting the old code gets wrong, as a suite's check has
+  to fail on the old code. A live check that does not reproduce the failure
+  shows the change runs, not that it fixes: say so in the commit, and ask for
+  the observation that would settle it.
+- **prove.5** **A live check reads that what it tests ran, and ends with the
+  query that found the bug**, over the whole library, not only the new rows. A
+  fix of a race says in the console when it acted, and a run counts only with
+  that line.
+- **prove.6** **A fault behind another is seen with the first one fixed
+  alone**: a scratch build holding only the first fix, put on the test WebUI
+  and never committed, shows what the first fault hid.
+- **prove.7** **An extension's error does not stop a run.** Forge's script
+  runner catches it (`*** Error running process`, `modules/scripts.py`) and
+  goes on without the extension: the run ends Completed, and the infotext
+  still carries the extension's line. Only the console shows it, and 7860's
+  console is the owner's window: ask for it.
+- **prove.8** **A file Civitai should not know has a byte changed inside
+  AutoV1's window.** AutoV1 hashes the 64 KB at 1 MB (`hashing.py`), and
+  Civitai is asked with it when the SHA-256 misses, so a byte appended is
+  still found: flip one at `0x100010`, in a file over 1.1 MB.
+- **prove.9** **Reproduce the slow case.** A check of a load limit holds the
+  answers - each Civitai answer held 2 s in the test browser (`page.route`) -
+  as a run with copies ready shows no load; the count in flight is weighed
+  before the times.
+- **prove.10** **An empty grid: read what it asked the server.** The Model
+  Manager's grid draws nothing until Load Models, and its filters are kept in
+  the browser.
+- **prove.11** **Measure; do not estimate.** Time each part of a query rather
+  than reading it, and check what a timed call returned, not only how long it
+  took.
+- **prove.12** **A disk cost is measured cold.** Warm, Windows holds the
+  folder listings. Sysinternals RAMMap empties the cache without a restart,
   from an admin prompt: `-Ew`, `-Es`, `-Et`. A second run straight after shows
   whether the first was cold.
-- **A prototype times the whole answer.** #231's prototype timed the query
-  that picks a part, 7 to 82 ms - the plan said the tiles came on top. They
-  were most of it: a group's tile reads every image of the group for its
-  previews, its shared checkpoint and its LoRAs, and the real requests took
-  0.4 to 2.8 s at 76,000 images. `tools/measure_generations.py` found it
-  before the commit.
-- **Synthetic data takes the real data's shape: read it first, read-only.**
-  #231's made-up library had one distinct prompt per 13 images, the live one
-  one per 3; with the real mix, search went from 43 ms to 164.
-- **A refactor is checked on real data, before and after.** Run every real
-  sidecar (about 1,160 here) through the old code and the new, read-only, and
-  compare every field: R13 found the enum it removed had been wrong for 25 of
-  25 models; R18 found nothing changed. Then make one deliberate change and
-  see the comparison catch it (a rating rounded differently: 395 differ) - a
-  comparison that cannot fail proves nothing. A schema change the same way:
-  HEAD's package beside the tree's, on an in-memory copy of the live tables,
-  the migration's backup pointed at memory (a script kept locally, under the
-  git-ignored `tests/work/r133/`). It found what every suite passed (see
-  `model_manager/db/AGENTS.md`, "Saying nothing is not a value").
-- **A visual claim is measured, not eyeballed** - the owner's screenshot, pixel
-  by pixel. "Cancel looks taller" measured 36 px against 36 px: the disabled
-  Sync beside it, at opacity 0.6, read as the smaller.
+- **prove.13** **A prototype times the whole answer**, not the query that
+  picks a part: what is built on top of it can be most of the time.
+  `tools/measure_generations.py` times the Generations tab's requests at
+  scale.
+- **prove.14** **Synthetic data takes the real data's shape: read it first,
+  read-only** - how often a value repeats, as the live data has it.
+- **prove.15** **A refactor is checked on real data, before and after.** Run
+  every real sidecar through the old code and the new, read-only, and compare
+  every field; then make one deliberate change and see the comparison catch it
+  - a comparison that cannot fail proves nothing. A schema change the same
+  way: HEAD's package beside the tree's, on an in-memory copy of the live
+  tables, the migration's backup pointed at memory.
+- **prove.16** **A visual claim is measured, not eyeballed** - the owner's
+  screenshot, pixel by pixel.
 - **Old code and new, side by side on the live page, with nothing written.**
   Playwright's `page.route` serves a file of our own to the test browser
   alone - HEAD's from `git archive HEAD javascript`, or the working tree's
