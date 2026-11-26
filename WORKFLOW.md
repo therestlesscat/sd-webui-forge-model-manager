@@ -94,12 +94,12 @@ memory (9.4).
 - **2.2** No change without an approved plan. "Start on #N" asks for a plan, not code; an issue's own "What" is not one.
 - **2.3** A plan says where each thing lives and how it is stored; what each change does, function by function, before and after; the alternatives, pros and cons side by side; what is old and what this work makes new; what it costs (a migration, the other WebUI, the live database); how it is tested, each check failing on the old code first; the commits in build order; the version of each.
 - **2.4** A plan that adds a setting says what changing it does to work under way: running, paused, queued.
-- **2.5** A plan is a doc the owner can comment on - a Claude Doc when the work is in Claude Code, a ChatGPT Page when it is in Codex - and the doc is the plan.
-- **2.6** What before where: a part's job in plain words, its code name after or in a closing "Code:" line. A words table when more than a few codebase terms; actions named as the page shows them; a mechanism told as a short story; tests as situations, each new or a guard; each part opens with an italic "In short:" line or two, the part in plain words, written in the same write as the part and left out of the Final tab; file:line only where it helps look something up.
+- **2.5** A plan is a doc the owner can comment on - a Claude Doc when the work is in Claude Code, a ChatGPT Page when it is in Codex - and the doc is the plan. Chat gets a short line and the link; a comment is answered in its own thread.
+- **2.6** What before where: a part's job in plain words, its code name after or in a closing "Code:" line. A words table when more than a few codebase terms; actions named as the page shows them; a mechanism told as a short story; tests as situations - today, after, new or a guard - with "fails first" and "guard" said once; each part opens with an italic "In short:" line or two, the part in plain words, written in the same write as the part and left out of the Final tab; file:line only where it helps look something up.
 - **2.7** The usual headings - Words this plan uses, What and why, the change, what it costs, tests, version and not in this issue, Questions - each kept short. Cut repetition, never data.
 - **2.8** A change to how something decides (a flow, a branch, a fallback, a race) gets a diagram of the old logic and the new, drawn in the first draft, never asked about. The Final tab carries it as mermaid.
 - **2.9** A plan that adds a window says what it shows, what each row holds, what each control does, and what it shows while it works and after; with a mock-up. Any mock-up of a page change is one the owner can press - the control working, a switch for each open choice - on the stylesheets the WebUI loads.
-- **2.10** Every suggestion - an option recommended, an idea for scope, a question's recommendation - gets a for and against table of its own, and how complex the change is, lines of code one measure, not the measure: files and shared modules touched, new state or storage, new moving parts, what else runs through the code, the tests, both WebUIs.
+- **2.10** Every suggestion - an option recommended, an idea for scope, a question's recommendation - gets a for and against table of its own, and how complex the change is, lines of code one measure, not the measure: files and shared modules touched, new state or storage, new moving parts, what else runs through the code, the tests, both WebUIs. A proposal names what a new thing contains and why it exists, before its costs.
 - **2.11** Questions are design decisions, numbered, each with a recommendation, each standing on its own. What only presents the plan - a diagram, a table, a mock-up - and costs minutes is put in the draft, not asked, and the round's line says so.
 - **2.12** Dropping something the owner asked for is asked as a removal: named, said to be the owner's ask, keep or drop. Size is shown as cost, never as the reason. A yes to the larger choice is not that answer.
 - **2.13** Scope is the owner's: asked about a shared part, show the code shape before changing anything. A behaviour change found inside a refactor becomes its own issue unless the owner folds it in.
@@ -300,11 +300,15 @@ memory (9.4).
 
 *From the agent's notes, brought here on 2026-11-26:*
 
+- **2.5 Chat gets the link; the doc gets the comments.** Every plan goes into the doc, opened for the owner, and the owner's comments are taken there, each answered in its own thread; chat gets a short line and the link. The #195 plan, written in chat, "felt like information was missing in between"; plans have gone into a doc since (2026-10-08).
+
 - **2.7 Plans short, in the usual headings.** #311's plan had nine sections, a long words table and many tables of tables. Starting #326's plan, the owner: "please keep it short. your plans becoming exceedingly long. dont loose data, but stay in point." (2026-10-20). Of the stress test 2 doc, written as four short sections: "i didnt like the format of last doc, i like the format of ones we used before, just try to compress content under each heading." (2026-10-21); it was rewritten in the 2026-10-19 doc's headings. Each section leads with the change, one table per point where possible, a words table only for terms the reader would not know, questions last with a compact for and against each. Every number and case still goes in: repetition and restating are cut, not data.
 
 - **2.8 A change to how something decides is drawn, old and new.** On #323 (2026-10-27), after reading the plan's before and after tables, the owner asked "can you add a digram for old and new way of logic?" The drawing goes in the doc at the top of "What changes", checked with a screenshot. GitHub cannot show it, so the Final tab carries the same as two mermaid flowcharts (labels in double quotes, `<br/>` for line breaks, single quotes inside). On #425 (2026-11-14) "should I draw a timeline?" went in as a plan question; the owner did not understand it (2.11). A race or a timing change counts too: #425's drew refreshes as bars and asks as dots, old against new.
 
 - **2.9 A mock-up the owner can press.** #443's first mock-up was a headless Edge picture of four variants; the owner: "cant you creating interactable artifact?" They then picked from the artifact's switches, and asked for the next choice there too. Its stylesheets are the ones a running WebUI serves (7870's) - its `assets/index-*.css` from the page's links, `/theme.css`, the WebUI's and every extension's `style.css`, fetched with Windows' `curl.exe` - beside the working tree's `style.css`, published with the page. The kit is `tests/work/i443/build_artifact.py`. Links in the viewer are plain `<a target=_blank>`: `window.open` is blocked there, and the viewer resizes its frame, so a menu that closes on resize is kept open in the mock.
+
+- **2.10 A proposal says what a new thing is, before its costs.** On #231 (2026-10-11) the owner had to ask "temp table of what?" of a proposed per-request table, and of the group ids in a plan, "what does this mean? i need context on group id and what it does for this issue". The for-and-against tables themselves came from #214 (2026-10-10, the bullet above), after "how complex is this implementation?".
 
 - **2.11 Questions are design decisions.** On #425 (2026-11-14) question 4 asked "A drawn timeline of the race, old against new, at the top of What and why?", recommending no. The owner: "i dont understand this", then "are you talking about adding picture to the document/issue?", and then: "this section of the document meant to answer design decisions, i am not saying questions like this shouldnt be asked, but i wonder if you could have just added the image less amount of time than i trying to figure out what it was about." Drawing it took a few calls. Before a question goes into a plan, ask whether it changes what is built or how; if not, and it costs minutes, it is done in the draft and the round's line says so. A question that stays stands on its own: what is asked about, and where it would go.
 
@@ -451,6 +455,7 @@ memory (9.4).
 - **5.14** A live check the plan names runs before the localpr review; Playwright is asked each time (`AGENTS.md`).
 - **5.15** Each case a live check's report lists as not covered is run, said why it cannot be, or asked about, in the same report. A planned live check runs before the last commit is asked for.
 - **5.16** Public comments stay factual - what was done, where it is - with no thanks and no pleasantries.
+- **5.17** Steps for the owner's own check are numbered: the setup as commands to paste, or named as the agent's where it runs them, one action a step with what it shows, the models and files by name, then the teardown. A step that needs a workaround says why, and whether the owner chose it; the steps say when the state the check needs is gone.
 
 ### Where these come from
 
@@ -553,6 +558,8 @@ memory (9.4).
 - **5.15 A gap a live check lists is covered or asked about.** On #241 (2026-10-29) three gaps were listed after the 7880 check; the owner: "test 1 and 3 not covered". Batch count 3 was then pressed on 7880, and the original Forge tested on a fresh database. A gap listed and left reads as done; the owner checks the list.
 
 - **5.16 Public comments stay factual.** The draft summary for #214 opened "Thanks for the kind words, and for these suggestions."; the owner: "remove 'Thanks for the kind words, and for these suggestions.', change reset accordingly" (2026-10-11).
+
+- **5.17 Test steps the owner can run.** On #418 (2026-11-12), asked "what should i check in 7880", the agent described its own procedure and setup in prose; the owner opened the model with the drive already put back, saw no line ("what line"), then: "what are you saying?? give me clear instructions to test it, and what lora??". The numbered steps with commands that followed were what they could use. On #232 (2026-11-19) a step that said "tick Show unusable prompts" gave no reason, and the dropped Fill notice surfaced only through the owner's question.
 
 ## 6. Prepare the commit
 
@@ -666,7 +673,7 @@ memory (9.4).
 
 *From the owner, on this file's plan, 2026-11-26:*
 
-- **7.1, 7.2 Two of this file's plan decisions changed what the bullet above says.** Decision 14: a commit is prepared - version, changelog, message - before its build review, so the reviewer reads them too; the bullet's "once --all passes" fixed no order. Decision 12: a build review splits by A.1's measure, when one agent would take over about 7 minutes, not at two halves or about 400 lines of diff: of 15 batches run side by side, two short commit reviews waited longer split than one agent would have, 0.7 and 0.9 times (L270, under A).
+- **7.1, 7.2 Two of this file's plan decisions changed what the bullet above says.** Decision 14: a commit is prepared - version, changelog, message - before its build review, so the reviewer reads them too; the bullet's "once --all passes" fixed no order. Decision 12: a build review splits by A.1's measure, when one agent would take over about 7 minutes, not at two halves or about 400 lines of diff: of 15 batches run side by side, two short commit reviews waited longer split than one agent would have, 0.7 and 0.9 times (the first bullet under A).
 
 *From agent-review.nvim's AGENTS.md, and the owner, 2026-11-26:*
 
@@ -702,7 +709,7 @@ memory (9.4).
 
 ## 9. After the last commit
 
-- **9.1** Pushed only when asked. "Push to dev/main" means both branches and every tag (Branches stays in `AGENTS.md`).
+- **9.1** Pushed only when asked. "Push to dev/main" means both branches and every tag (Branches stays in `AGENTS.md`). A push is never inferred from "commit", and never forced; before one, `git log origin/dev..dev` is listed with author and committer, naming commits from earlier sessions.
 - **9.2** The release to dev and main is the owner's, after their own time in the WebUI; it is not proposed as the next step.
 - **9.3** Before `/clear`, the session's learnings are proposed, and nothing is written until the owner's yes: gather what went wrong, the owner's words, facts written nowhere and their numbers from the source; check what the AGENTS.md files, this file, `tests/README.md` and the memory notes already hold; sort each item into `AGENTS.md`, this file (a lesson of the loop), memory, or neither; propose one line per item, each through the four counts; write on the yes. In Claude Code the `/learnings` skill runs these steps; in Codex they are followed from here.
 - **9.4** A change to the loop - a new rule, a correction, a lesson - goes into this file, never into memory: memory is one machine's and one agent's, and Codex and other sessions never see it.
@@ -717,6 +724,8 @@ memory (9.4).
   "Push to dev/main" means both branches and every tag ("Branches").
 
 *From the agent's notes, brought here on 2026-11-26:*
+
+- **9.1 A push is asked for in so many words.** On 2026-09-24 a push followed a plain "lets commit"; the owner: "btw never push unless i ask". The repository is public, so a push publishes.
 
 - **9.2 The release is the owner's.** The owner, 2026-10-28: "on release, i have to spend time on webui to feel that they are ready. i am short with time, and i will fix issues while i can. trying different things take time, when i do, i will release". A release proposed as the next step was set aside for issue work. What waits is said in one line at most; `rc` is pushed when asked.
 
