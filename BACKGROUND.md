@@ -627,3 +627,244 @@ the owner's screenshot found it. A Range over the text
 - **A visual claim is measured, not eyeballed** - the owner's screenshot, pixel
   by pixel. "Cancel looks taller" measured 36 px against 36 px: the disabled
   Sync beside it, at opacity 0.6, read as the smaller.
+
+**prove.17**
+
+- **Old code and new, side by side on the live page, with nothing written.**
+  Playwright's `page.route` serves a file of our own to the test browser
+  alone - HEAD's from `git archive HEAD javascript`, or the working tree's
+  past a stale copy - while the WebUI, its database and the owner's browser
+  stay as they are; no Reload UI. With `page.addInitScript`, a probe runs
+  before the page's scripts and watches what they cannot: #128's click
+  reaching the document from a detached button, its markup drawn after
+  `init()`. Run each side several times: a race shows in some loads only.
+  A fresh test browser already gets the working tree's scripts: Gradio's
+  file route reads the disk, and `asset-version` is their newest mtime. A
+  route is needed for HEAD's files, and for what the server's Python - the
+  old code until a restart - answers: 0.55.2's live check added its new
+  setting to ui-options in the test browser alone. Near a destructive
+  button, route its endpoint to abort as a net: each delete question was
+  opened and cancelled, 100 tiles before and after. A glob nets more than
+  the button: `**/model-manager/civitai/download**` also aborted the
+  downloads panel's poll (`download/progress`), and each #217 live check
+  logged two console errors, "Download poll error". Route the POST alone.
+
+**prove.18**
+
+- **Two pages side by side share one Forge and one browser.** In #302's
+  paired checks the page left in the background took 3.2 s a Send against
+  the other's 0.7: Chromium slows a background tab's timers. The page that
+  sent first paid for the checkpoint and preset change, and the other found
+  it done; it also fetched a Civitai original the other then found in the
+  shared cache, and one start frame was read before it came. So each page is
+  brought to the front before it sends, the first page alternates, times are
+  compared only between sends in the same place, and a picture is waited for
+  until it changes. Where the old code's clock stopped early - a replay that
+  ran outside `sendSettled` - its times are not compared.
+
+**prove.19**
+
+- **A paired check sends from every place the code is reached from.**
+  0.67.0's check 2 sent its 52 images from the Civitai Images tab alone,
+  whose Send adds nothing of a gallery's own - an upscaler, a video's
+  frames, img2img for an image-to-video model, a LoRA renamed; a side agent
+  caught it after the commit, and check 1b over each extra and 45 sends from
+  the Model Manager's galleries followed. Targets are picked as the tab shows
+  them: 17 of check 2's first 80 were rated above PG, which the tabs hide by
+  default, and a batch has no ⋯ menu.
+
+**prove.20**
+
+- **A live check runs in the WebUI the bug was seen in.** #404 was seen in
+  the original Forge; its plan, its suites and both live runs used Neo's
+  7880, so the header read it adds had never run under Python 3.10 or the
+  original Forge's detector. A side agent noted it after the commit. A
+  compile and a run of `picked_model` under that Python, then one dialog
+  Send on 7860, showed it fixed there (2026-11-15).
+
+**prove.21**
+
+- **Scripted edits anchor on whole top-level lines.** A substring match put an
+  import inside a function, twice (the match was an indented copy); a "cut
+  to the next method" took a module's tail with the last method, and a cut
+  from one `def` to the next takes the next one's decorator: restoring three
+  methods from HEAD dropped `@contextmanager` from `scope_level`, 7 suites
+  failed, and a comparison of method bodies by AST had passed - the decorator
+  lies outside the body's lines (#259). After any
+  scripted edit, parse every changed file and compare its function count.
+  A rename by regex: grep for the old name afterwards, in every quoting - one
+  that kept off a JSON key of the same name skipped `_upsert("civitai_versions")`,
+  and 45 suites failed. A template's end is not its first backtick: a nested
+  `${`...`}` ends there. #292's script, turning three windows' outer `<div>`
+  into `<dialog>`, took the first backtick for the end and changed an inner
+  `</div>` in 2 of 3; Resources drew only its header, until the suites caught it.
+  A hand-formatted JSON file is edited as text, never loaded and dumped:
+  adding two notes to `release_notes.json` through `json.dump` changed 199
+  lines for 39. A substitution over a whole file changes every copy of its
+  line: a `sed -i` meant for one new rule's fallback colour changed four
+  other rules' too (#400, 6a), and only the commit's review saw it. Count a
+  pattern's matches before replacing it, as the edit scripts here assert one.
+
+**prove.22**
+
+- **Compare a round of changes as a whole, after it.** Every refactor of the
+  0.44 round passed its suites. Comparing the code before the round (57ae3c0)
+  with after it (b529f30), with seven reviewers in parallel, found nine
+  regressions none had caught - a ControlNet filed as a checkpoint, a
+  resource's Download refused as "already downloading", a reloaded page
+  running two copies of its shared modules (#118-#126).
+
+**prove.23**
+
+- **A finding is a claim until it is surveyed.** Of those nine, six were
+  fixed; three were closed once read against the code and the library: a
+  re-download that could not happen (#124), a click that now closes a dropdown
+  as every other click did (#123), and a level that concerned no file of 1,196
+  sidecars and was not hidden by the default filter (#125). Survey each - the
+  code, a count from the real data - and put it to the owner with a
+  recommendation. #128's cause, read from Gradio's Tabs bundle (the clicked
+  button replaced before the click reaches the document), was set aside when
+  a click on the tab ran the saved search (2026-10-04) - and was right: a
+  probe on the live page saw the click reach the document from a detached
+  button, 3 loads of 3 (2026-10-06). One success does not clear a race;
+  measure it over several loads. #144 said five links dressed as buttons
+  looked wrong; measured on 7870, two did - the ones inside Gradio's
+  container. And measure again after the change: the owner asks for it, and
+  the second run is what confirmed all five. A difference against data is
+  checked against what this machine has: 21 of 25 "VAE not selected" named
+  files this WebUI lacks, and a side agent caught it before the issue was
+  filed. A copy of the code's rule, run over the library to count, is first
+  checked against what the page showed: Send's sampler matching, copied to
+  count 104,204 images, agreed on 276 of 279 Sends - the 3 it missed were
+  Neo's own `Undefined` fix.
+
+**prove.24**
+
+- **A stress test compares the page with the source data, never with the
+  code's own plan.** The Send test of 2026-10-18 checked Forge against
+  Send's plan: 488 Sends passed, #303's Flux VAE on three Illustrious images
+  among them, found only by reading the log. The test of 2026-10-19 read 14
+  fields against the image's stored data, with Forge's own paste of the
+  file's infotext as a second witness (156 of 200 originals carry one): 406
+  tries, eight kinds of difference, #306-#313. A difference the code makes on
+  purpose is listed too, to be judged - as an outcome of its own, "on
+  purpose", counted toward the stop rule and never marked "same": marked
+  "same", eight such kinds dropped out of the 2026-10-21 run's new-kind count
+  until a side agent caught it. A check after the Resources dialog reads the
+  file the dialog offered, not any checkpoint. And such a test cannot see data that
+  contradicts itself: #303's images name both the Illustrious checkpoint and
+  the Flux VAE.
+
+**prove.25**
+
+- **A sample drawn through a lookup cannot measure what the lookup
+  misses.** #262's 100 random models entered only if a batch returned them,
+  so a model every batch leaves out could never enter, and 99 of 100
+  overstated it. A side agent caught it. Nor a sample picked by a failure:
+  #205's "10 of 10" deleted versions whose files Civitai's lookup by hash
+  never answers were the 10 files picked because that lookup had already
+  failed, so it could not have come out otherwise. It reached the plan, an
+  issue draft and an answer of the owner's before a side agent caught it.
+  Looked for fairly, one library had no case: 0 of 1,517 linked files and 0
+  of 400 cached hash answers named a deleted version.
+
+**prove.26**
+
+- **A live check says what it did not press.** #263's clicked the tab's
+  button, not Send, which writes; the owner then hit a Send crash and asked
+  "did you test this". It was old (#266), but the report had not said Send
+  went untested.
+  And a check of a refusal needs something refused: #407's on 7870
+  ticked 366 checkpoints, none of which the press refuses, and compared
+  settings and marks alone; a side agent caught it after the report. 7880
+  lacks one checkpoint's files: the refusal showed there, and went away with
+  that checkpoint ticked first. A refusal is tried in each order.
+
+**prove.27**
+
+- **Opening a model's gallery can write to the database.** Its page is
+  fetched from Civitai and stored first when fewer than a page of images are
+  stored and Civitai has more (`gallery_page`, `api/images.py`). A read-only
+  live check opens a version with a page stored: #363's opened one with 784
+  at a page of 100, and pressed no Load More.
+
+**prove.28**
+
+- **So can opening a Resources dialog.** Its hash lookups ask Civitai
+  through `/model-manager/resolve-hashes`, which keeps each answer in
+  `resource_hashes`: #377's live run on 7870 opened six dialogs and wrote 4
+  rows. A live check that must write nothing opens dialogs whose hashes are
+  already answered, or says it wrote them.
+
+**prove.29**
+
+- **A generation recorded with its press is replayed, not pasted.** #328's
+  plan sent, in the original Forge, a generation its Neo check had made, to
+  see the paste read Neo's names; the generation had kept its press, so Send
+  replayed it - ADetailer's tabs left as on screen (#297) - and the paste
+  never ran. A live check of what Send pastes uses a Civitai image, or a
+  generation Sync images added.
+
+**prove.30**
+
+- **A slowdown in a long session: the same action in a fresh tab first.**
+  In 2026-10-18's Send test, sends that kept the preset went from 520 ms to
+  about 880 ms over some 460 sends in one page. A freshly loaded tab took
+  about 800 ms too, with the machine at 36% CPU from another VM, and later
+  rounds came back to about 610 ms: the load, not the page.
+
+**prove.32**
+
+- **A live Send changes Forge's saved state:** the checkpoint, the UI preset,
+  and the VAE / Text Encoder selection (`forge_additional_modules` and its
+  per-preset copy), in `config.json`. #303's old-code run left the Flux VAE
+  selected for SDXL; the reloaded page showed none while Forge held it, and
+  only #3's notice said so. Read `config.json` before a live check, and put
+  back what it leaves through Forge's own control, pressed as Send presses it.
+  So does loading a fresh page (#322): Forge's saved preset went from `xl` to
+  `krea`, the one the process started with, after 3 of the 5 runs that loaded
+  fresh pages on 2026-10-20, and the page showed `krea`. Read `config.json`
+  after a check that loads pages, too. And a fresh page opens on the preset
+  the WebUI started with, the one Forge had saved at its start. An image of
+  another preset makes Send switch first, and the switch draws that preset's
+  saved list, so the fresh-page case is never met: #3's 0.84.6 check on
+  7870, restarted on `flux`, met it 0 of 4 times with SDXL images. The test
+  browser alone gets the page opening on the image's preset by routing the
+  page's HTML (`page.route` on `/`, the UI Preset's `"value"` replaced): 3
+  of 3 met. Every page of the run is routed: a second page, unrouted, moved
+  Forge's preset back to `flux` as it loaded (2026-11-25). And the checkpoint each UI preset last
+  loaded (`forge_checkpoint_sd`, `forge_checkpoint_xl`): #377's live run left
+  `forge_checkpoint_sd` on another file, found only by comparing
+  `config.json` key by key with a copy taken before. Putting it back by Send
+  means sending an image of that checkpoint: wait for the search's own
+  answer, and check the tile is that image, before pressing - two sends after
+  a fixed 2.5 s wait sent the image the grid still showed. And a second Send
+  to the same preset in one check finds the modules the first left there,
+  kept by Forge per preset, and logs "already as needed": #404's second
+  Civitai press on 7880 proved nothing until the flux preset's list was
+  cleared with Forge's own remove buttons (2026-11-15). And a fresh page
+  draws Forge's controls as the UI was built, not as Forge holds them: on
+  7870 its Checkpoint box showed an SDXL file and its preset `xl` while
+  Forge held `sd` and an SD 1.5 file, and a VAE picked there was saved as
+  `forge_additional_modules_xl` (#430's set-up). Read
+  `/model-manager/forge-modules/current` and `config.json`, not the page,
+  before setting anything by hand.
+
+**prove.33**
+
+- **A whole-tab fingerprint is not stable across a restart.** ADetailer's
+  checkpoint box on each tab takes a value per process, and ForgeCanvas names
+  its elements with a uuid per process. #307's old-against-new run differed
+  in 4 of 722 controls; a second process of the same code, in the same 4.
+  Compare control by control, against a second process of the same code.
+
+### The code
+
+**code.1**
+
+- **Search the page too before saying the extension does not do something.**
+  "Nothing refreshes Forge's checkpoint list after a download" was said from
+  a search of the Python alone; `downloads.mjs` presses Forge's own refresh
+  once a batch of downloads lands - since #193 its extra networks' hidden one
+  too, and after a delete or a sync that changed files
+  (`refreshWebUiModelLists`).
