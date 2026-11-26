@@ -30,11 +30,18 @@ Verified: its facts and numbers read from the source - the diff, a
 read-only query, a run - not remembered. Required: an agent working here
 would get something wrong without it. Adding value: the code, its comments
 and git history do not already say it. Not a duplicate: searched for in
-every AGENTS.md, `WORKFLOW.md` and `tests/README.md`; an entry that covers it
-is updated instead. A proposed item says how it passed each. Of the #287
+every AGENTS.md, `WORKFLOW.md`, `BACKGROUND.md` and `tests/README.md`; an
+entry that covers it is updated instead. A proposed item says how it passed
+each. Of the #287
 round's six proposed lessons, three failed when the owner asked: one was in
 `tests/README.md` already, one in the suite's own comment, one readable from
 the code (2026-10-16).
+
+**In the root AGENTS.md an item is a numbered rule line**: the instruction,
+its edge and the facts needed to act on it, under its section's next number
+(`live.9` after `live.8`). What it was learned from - the case, the numbers,
+the owner's words, the date - goes into `BACKGROUND.md` under the same
+number; a rule that is only a rule needs no entry.
 
 ## How to work here
 
@@ -169,6 +176,7 @@ stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
 | `javascript/AGENTS.md` | How the WebUI loads the page's scripts, and what the tabs' scripts assume | The page; The WebUI's rules, which are not obvious; Proving a change |
 | `javascript/shared/AGENTS.md` | What the tabs share: each module, and the page parts they draw | Layout: `javascript/shared/`; The page; Two WebUIs: everything has to work in both |
 | `tests/AGENTS.md` | How a check is written so that it proves something | Proving a change; The code; The environment; Testing |
+| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from: each one's bullet as it stood, word for word, under its number. Not a folder's file, and nothing loads it | Every section's background |
 
 ## The WebUI's rules, which are not obvious
 
