@@ -114,8 +114,9 @@ because that would mean the assumption no longer holds.
 - **Whether the lookup by hash answers a deleted version's file is not
   known.** #205 needed it to tie an image's `<lora:>` tag to a version
   Civitai deleted; one library had no fair case (root `AGENTS.md`, "A sample
-  drawn through a lookup"). The 2 deleted files that were Civitai's own
-  bytes - their record beside them lists their SHA-256 - belong to models
+  drawn through a lookup", its counts in `BACKGROUND.md`, prove.25). The 2
+  deleted files that were Civitai's own bytes - their record beside them
+  lists their SHA-256 - belong to models
   deleted whole, and their hash lookups answered 404 (2026-10-31).
 - **A version can list the same bytes twice, under two names.** Of 1,467
   LoRA versions in three searches, 59 list two or more files with a

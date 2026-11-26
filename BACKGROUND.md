@@ -1,10 +1,11 @@
 # Where the root AGENTS.md's rules come from
 
-Each entry below is a bullet of the root `AGENTS.md` as it stood until
-2026-11-26, word for word, under the number of the rule line it backs
-there. "This file" in one is that file, and a section named in quotes
-with no file is one of its sections. Nothing loads this file: a rule's
-number leads here.
+Each entry is under the number of the rule line it backs in the root
+`AGENTS.md`. Entries made by 2026-11-26 are that file's bullets as they
+stood, word for word but for a reference renamed since; later ones are the
+case a new rule line was learned from. "This file" in one of the first is
+that file, and a section named in quotes with no file is one of its
+sections. Nothing loads this file: a rule's number leads here.
 
 ## How to work here
 
@@ -251,6 +252,9 @@ the bordered box, the control box — at the same specificity as the shared
 rules and later in the file, so every one of them won. Fixing the shared rule
 changed nothing in that tab, twice in a row, and the cause was invisible from
 the rule being edited.
+
+- **A component is defined once.** If both tabs draw it, one rule names both
+  classes: `.mm-btn, .cb-btn { ... }`. Do not scope a copy to a tab.
 
 **css.4**
 

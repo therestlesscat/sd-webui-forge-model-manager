@@ -4,10 +4,10 @@
 It holds the steps from taking an issue to committing, each with its rules and
 where they come from.
 
-**Each numbered rule's background - the case it came from, its numbers, the
-owner's words - is in `BACKGROUND.md`, under the same number.** Nothing
-loads that file: read it when a rule's edge is unclear, and before changing
-the rule.
+**A numbered rule's background, where it has one - the case it came from,
+its numbers, the owner's words - is in `BACKGROUND.md`, under the same
+number.** Nothing loads that file: read it when a rule's edge is unclear,
+and before changing the rule.
 
 A model manager for SD WebUI Forge: it lists what is on disk, enriches it with
 Civitai metadata, and lets you browse and download more.
@@ -72,10 +72,11 @@ number; a rule that is only a rule needs no entry.
   `Get-NetTCPConnection -LocalPort <port> -State Listen` and that process's
   `StartTime`) against the commits' times.
 - **right.2** **Never guess at an import or a function name.** Read the
-  module. Nor a name in an issue's text, "decided" for "built", a CSS class -
-  grep `style.css` and the markup for a new class first - or what a column
-  means, from its name: read every writer and its history (`git log -S`), and
-  grep the AGENTS.md files for the pattern.
+  module. Nor a name in an issue's text, nor where it says something is built
+  - "is built here" can mean in that issue's own change, not in the code it
+  names - nor a CSS class - grep `style.css` and the markup for a new class
+  first - or what a column means, from its name: read every writer and its
+  history (`git log -S`), and grep the AGENTS.md files for the pattern.
 - **right.3** **Verify before asserting, especially about your own effects.**
   If you have not checked, say you have not checked. So for what a turn's own
   calls did - written from their results, read before the summary; code a plan
@@ -95,9 +96,10 @@ number; a rule that is only a rule needs no entry.
 - **live.2** **`mode=ro` writes beside the file.** On a database in WAL mode
   it makes `-shm` and an empty `-wal` beside it where they are missing. A file
   that must stay as it is - a backup, a closed copy - is read with
-  `immutable=1`, or copied first; the live database, which the WebUI holds
-  open with its own `-wal`, is still read with `mode=ro`: `immutable=1` would
-  skip what the WAL holds.
+  `immutable=1`, or copied first, and what `mode=ro` made beside a file is
+  deleted after; the live database, which the WebUI holds open with its own
+  `-wal`, is still read with `mode=ro`: `immutable=1` would skip what the WAL
+  holds.
 - **live.3** **`config.json` holds the Civitai API key.** Read it by key,
   never its first lines.
 - **live.4** **The owner restarts the WebUI on the working tree, mid-task.**
@@ -113,11 +115,12 @@ number; a rule that is only a rule needs no entry.
 - **live.6** **This library is one of many, and this machine too.** A count
   from the live database says how this library is, not how much a bug matters:
   weigh a bug by what it does where the case exists, and fix what it has
-  already written into those databases, not only what it would write next. A
-  default is chosen for a hard disk or a network drive as well as this
-  machine: the hash threads stay at 4, though 8 ran faster on its NVMe. A
-  fallback this library never needs is reordered, not removed: the BLAKE3 and
-  CRC32 lookups stay, last.
+  already written into those databases, not only what it would write next: a
+  user does not read the issue, or know to Force sync. A default is chosen for
+  a hard disk or a network drive as well as this machine: the hash threads
+  stay at 4, though 8 ran faster on its NVMe - a hard disk or a network drive
+  gets slower with more. A fallback this library never needs is reordered, not
+  removed: the BLAKE3 and CRC32 lookups stay, last.
 - **live.7** **Leave nothing running.** Kill any server, watcher or background
   job you start, in the turn you use it.
 - **live.8** **Ask before every Playwright test.** No exceptions - a read-only
@@ -176,7 +179,7 @@ stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
 | `javascript/AGENTS.md` | How the WebUI loads the page's scripts, and what the tabs' scripts assume | The page; The WebUI's rules, which are not obvious; Proving a change |
 | `javascript/shared/AGENTS.md` | What the tabs share: each module, and the page parts they draw | Layout: `javascript/shared/`; The page; Two WebUIs: everything has to work in both |
 | `tests/AGENTS.md` | How a check is written so that it proves something | Proving a change; The code; The environment; Testing |
-| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from: each one's bullet as it stood, word for word, under its number. Not a folder's file, and nothing loads it | Every section's background |
+| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from, under each rule's number: the bullets as they stood until 2026-11-26, word for word, and later the case each new rule line was learned from. Not a folder's file, and nothing loads it | Every section's background |
 
 ## The WebUI's rules, which are not obvious
 
@@ -234,13 +237,14 @@ Where they differ, and what the extension does about it - on the server in
   `tobytes()`: `image_sync_test`'s JPEG fixture comes out with no text there
   (#370). Forge's own `piexif` way reads back under both.
 - **two.4** **Python's limit on long integers.** Neo's 3.13 refuses to turn
-  more than 4,300 digits into an int; the original Forge's 3.10.6 has no
-  limit, so one file can read two ways. Text from a file is parsed with
-  `parse_int` left unconverted where the number is not wanted.
+  more than 4,300 digits into an int (`ValueError`); the original Forge's
+  3.10.6 has no limit, so one file can read two ways. Text from a file is
+  parsed with `parse_int` left unconverted where the number is not wanted.
 - **two.5** **Python's limit on nesting.** JSON nested 1,000 deep raises
-  `RecursionError` in the original Forge's 3.10.6 and loads in Neo's 3.13: a
-  record Neo stored that deep fails its reader there. #232's Fill passes such
-  a record over (`fill_stored`); the restamp's `json.loads` does not.
+  `RecursionError` in the original Forge's 3.10.6 and loads in Neo's 3.13 -
+  1,500 too; 3,000 fails in both: a record Neo stored that deep fails its
+  reader there. #232's Fill passes such a record over (`fill_stored`); the
+  restamp's `json.loads` does not.
 - **two.6** The other differences sit beside their code: `model_manager/AGENTS.md`, "Two
   WebUIs: everything has to work in both" - no `blake3`, the detector's helpers
   moved, the other WebUI's files; and `javascript/shared/AGENTS.md`, "Two
@@ -250,12 +254,13 @@ Where they differ, and what the extension does about it - on the server in
 - **two.7** **They can share one database** (Settings -> Model Manager ->
   database path), and do here: Neo's setting points at the file in the
   original Forge's copy of the extension. The two copies must then be at the
-  same version: update both before starting either. From v32 a copy refuses a
-  database newer than it knows (`_init_db`), and v33 is a fence for a copy
-  that still has Scan Disk. Since 0.82.3 the first to migrate holds
-  `models.db.migrating` beside the database for the whole migration; the other
-  waits on it, up to an hour, then reads the version again and runs only what
-  is left (#428).
+  same version - an older copy does not migrate a newer database, but runs its
+  old queries and writes against the newer schema: update both before starting
+  either. From v32 a copy refuses a database newer than it knows (`_init_db`),
+  and v33 is a fence for a copy that still has Scan Disk. Since 0.82.3 the
+  first to migrate holds `models.db.migrating` beside the database for the
+  whole migration; the other waits on it, up to an hour, then reads the
+  version again and runs only what is left (#428).
 
 - **two.8** **To see the original Forge's behaviour without starting it**, run
   the code under its Python with its packages on `sys.path` (`webui`,
@@ -273,8 +278,11 @@ had two definitions.
 
 So:
 
-- **css.1** **A component is defined once.** If both tabs draw it, one rule names both
-  classes: `.mm-btn, .cb-btn { ... }`. Do not scope a copy to a tab.
+- **css.1** **A component is defined once.** If both tabs draw it, one rule
+  names both classes: `.mm-btn, .cb-btn { ... }`. Do not scope a copy to a
+  tab: a copy at the same weight, later in the file, overrides the shared rule
+  unseen - when a fix to the shared rule changes nothing in one tab, look for
+  one.
 - **css.2** **A `cb-`, `mm-` or `gen-` class is for something only that tab has** — the
   manager's sync dialog and its log. Not for a variation on
   something shared, nor for a state both have: a disabled filter is
@@ -378,7 +386,9 @@ does not yet look at `gen-` rules.
 - **conv.4** **The prompt is the user's.** The extension changes it only where
   the person pressed for that; any other change sits behind a switch, named
   for what it does to the prompt. **A substitute is shown, and named, before
-  the press.**
+  the press**: a version or file used in place of the one named - the newest
+  version for a deleted one - is shown and named before the press, never only
+  reported after it.
 - **conv.5** **A window opening reads no disk and scans nothing whole** - nor
   a scan of the whole database in its place. A figure that only previews a job
   is dropped, and the job says it as it finds it.
@@ -505,7 +515,7 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   before the times.
 - **prove.10** **An empty grid: read what it asked the server.** The Model
   Manager's grid draws nothing until Load Models, and its filters are kept in
-  the browser.
+  the browser; the NSFW maximum "Unknown" hides nothing.
 - **prove.11** **Measure; do not estimate.** Time each part of a query rather
   than reading it, and check what a timed call returned, not only how long it
   took.
@@ -524,19 +534,22 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   every field; then make one deliberate change and see the comparison catch it
   - a comparison that cannot fail proves nothing. A schema change the same
   way: HEAD's package beside the tree's, on an in-memory copy of the live
-  tables, the migration's backup pointed at memory.
+  tables, the migration's backup pointed at memory (a local script, under the
+  git-ignored `tests/work/r133/`; what it once found:
+  `model_manager/db/AGENTS.md`, "Saying nothing is not a value").
 - **prove.16** **A visual claim is measured, not eyeballed** - the owner's
   screenshot, pixel by pixel.
 - **prove.17** **Old code and new, side by side on the live page, with nothing
   written.** Playwright's `page.route` serves a file of our own to the test
-  browser alone - HEAD's from `git archive HEAD javascript` - while the WebUI,
-  its database and the owner's browser stay as they are; no Reload UI. With
-  `page.addInitScript`, a probe runs before the page's scripts. Run each side
-  several times: a race shows in some loads only. A fresh test browser already
-  gets the working tree's scripts; a route is needed for HEAD's files, and for
-  what the server's Python - the old code until a restart - answers. Near a
-  destructive button, route its endpoint to abort as a net, the POST alone: a
-  glob nets more than the button.
+  browser alone - HEAD's from `git archive HEAD javascript`, or the working
+  tree's past a stale copy - while the WebUI, its database and the owner's
+  browser stay as they are; no Reload UI. With `page.addInitScript`, a probe
+  runs before the page's scripts. Run each side several times: a race shows in
+  some loads only. A fresh test browser already gets the working tree's
+  scripts; a route is needed for HEAD's files, and for what the server's
+  Python - the old code until a restart - answers. Near a destructive button,
+  route its endpoint to abort as a net, the POST alone: a glob nets more than
+  the button.
 - **prove.18** **Two pages side by side share one Forge and one browser.**
   Each page is brought to the front before it sends - Chromium slows a
   background tab's timers - the first page alternates, times are compared only
@@ -548,8 +561,8 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   frames, img2img for an image-to-video model, a LoRA renamed) - and picks its
   targets as the tab shows them: the tabs hide what is rated above PG by
   default, and a batch has no ⋯ menu.
-- **prove.20** **A live check runs in the WebUI the bug was seen in**: the
-  original Forge's Python 3.10 and detector, not only Neo's 7880.
+- **prove.20** **A live check runs in the WebUI the bug was seen in**: for the
+  original Forge, its Python 3.10 and detector on 7860, not only Neo's 7880.
 - **prove.21** **Scripted edits anchor on whole top-level lines.** A substring
   match can land in an indented copy, and a cut from one `def` to the next
   takes the next one's decorator: after any scripted edit, parse every changed
@@ -606,9 +619,12 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   for the search's own answer, and the tile is checked first. A fresh page
   opens on the preset the WebUI started with, and draws Forge's controls as
   the UI was built, not as Forge holds them: read
-  `/model-manager/forge-modules/current` and `config.json`, not the page. To
-  meet the fresh-page case, route every page's HTML in the test browser
-  (`page.route` on `/`, the UI Preset's `"value"` replaced). A second Send to
+  `/model-manager/forge-modules/current` and `config.json`, not the page. A
+  Send of an image of another preset switches preset first and draws that
+  preset's saved list, so a Send landing on a freshly opened page of its own
+  preset is never met by itself: to meet it, route every page of the run in
+  the test browser (`page.route` on `/`, the UI Preset's `"value"` replaced) -
+  a page left unrouted moves Forge's preset back as it loads. A second Send to
   the same preset finds the modules the first left there ("already as
   needed"): clear them with Forge's own remove buttons first.
 - **prove.33** **A whole-tab fingerprint is not stable across a restart**:
@@ -653,19 +669,22 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   error, not a word: quote it (`--include='*.md'`). A word of the form
   `${h:+-H "$h"}` is one argument: pass a flag and its value as two words. A
   function named as an alias is a parse error: a runner goes in a file, run
-  with `bash`.
+  with `bash`. (`tests/AGENTS.md`, "Make sure the old code is what ran".)
 - **env.6** **7880's copy of the extension is its own**: a git clone with
   files copied over it, not a link to this working tree. A change reaches it
   by copying the changed files there, then a restart (`POST
   /model-manager/restart`); when its port does not listen, a live check waits
   for the owner to start it. After a restart, wait for the port's PID to
-  change, then for `/model-manager/asset-version` to answer. An extension that
-  fails to load cannot restart itself; Forge's Extensions -> Apply and restart
-  UI can. Debug code goes in from a file, parsed before the restart. Started
-  from its `webui-user.bat`, it shares the original Forge's model folders:
-  before a live check's sync, ui-options' `path_roots` must list only 7880's
-  own folder, or the sync identifies the other WebUI's files and writes
-  `.civitai.info` beside them.
+  change, then for `/model-manager/asset-version` to answer - a 404 until the
+  extension's routes are added. An extension that fails to load cannot restart
+  itself; Forge's Extensions -> Apply and restart UI can. Debug code goes in
+  from a file, parsed before the restart. Started from its `webui-user.bat`,
+  it shares the original Forge's model folders: before a live check's sync,
+  ui-options' `path_roots` must list only 7880's own folder: a sync from the
+  dialog walks every folder it was given and identifies any file never asked
+  about, whatever its scope (`sync_metadata`), writing `.civitai.info` beside
+  the other WebUI's files. No route counts what a sync will read: its log says
+  it as it starts.
 - **env.7** **The extension's Restart keeps the arguments the WebUI started
   with**: Neo's restart writes `tmp/restart` and exits (`modules/restart.py`),
   and `webui.bat` launches again from its own `:launch`, without reading
@@ -714,10 +733,10 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
 - **branch.3** **`rc`** is for trying a release before it goes out; it is
   pushed first. GitHub acts on "Fixes #N" only on `main`, so a push to `rc`
   labels each open issue a commit there fixes `fixed-in-rc`, with a comment
-  naming the commit (`.github/workflows/fixed-in-rc.yml`); the issue closes
-  when it reaches `main`. "Refs #N" names an issue without either. Each issue
-  needs its own word - `Fixes #84, fixes #85` - and a fix for two issues names
-  both.
+  naming the commit (`.github/workflows/fixed-in-rc.yml`): an open issue with
+  the label is done and waiting for a release, and closes when it reaches
+  `main`. "Refs #N" names an issue without either. Each issue needs its own
+  word - `Fixes #84, fixes #85` - and a fix for two issues names both.
 - **branch.4** **Whenever `main` is updated, `dev` is updated at the same
   time, to the same commit** - one push, never one without the other, and
   every tag with it: `git push origin dev dev:main --tags`.
@@ -734,7 +753,8 @@ Test what a change needs, not everything.
 
 - **test.1** **`python` below is the WebUI's venv Python** - Neo's
   `venv\Scripts\python.exe` - never WSL's `python3`, which has no FastAPI;
-  from WSL here, a bare `python` is pyenv-win's shim, which does not start.
+  under it `--all` fails `api_common_test` ("No module named 'fastapi'"). From
+  WSL here, a bare `python` is pyenv-win's shim, which does not start.
   `tests/AGENTS.md`, "The environment", says why.
 - **test.2** **While working:** `python tests/run.py --changed` runs only the suites the
   uncommitted changes need, chosen from a record of which files each suite

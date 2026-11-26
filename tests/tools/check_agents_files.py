@@ -25,7 +25,10 @@ naming the line, on:
      label - **live.3** on a line of its own - names no numbered rule line of
      the root AGENTS.md (- **live.3** ...), or a number labelled twice, or a
      number that is a rule line twice. It holds the root's rules' background,
-     is read as an AGENTS.md is, and nothing imports it (1).
+     is read as an AGENTS.md is, and nothing imports it (1);
+  6. a line of an AGENTS.md, WORKFLOW.md or BACKGROUND.md that starts with
+     `@`: Claude Code follows an import inside an imported file, so it would
+     load that file into every session that loads this one.
 
 It reads names, not meaning: a right name on a wrong rule passes.
 """
@@ -195,6 +198,13 @@ if os.path.isfile(BACKGROUND):
         seen.add(number)
         if number not in rules:
             fail(BACKGROUND, line, 'an entry for %s, which is no rule line of the root AGENTS.md' % number)
+
+# 6. No agents file imports another: an @ line would load it into every
+# session that loads this one.
+for path in agents + read_as_agents:
+    for number, line in enumerate(open(path, encoding='utf-8').read().split('\n'), 1):
+        if re.match(r'@\S', line):
+            fail(path, number, 'an @ line imports %s into every session that loads this file' % line[1:])
 
 print('\n'.join('FAIL ' + f for f in failures) or
       '%d AGENTS.md, each with its CLAUDE.md; every rule named is where it is said to be.' % len(agents))

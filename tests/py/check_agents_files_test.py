@@ -148,8 +148,16 @@ check('a numbered rule line is named by its words after the number',
       run('numbered-name', **{A: NUMBERED, B: BACK,
                               'README.md': 'See the root `' + A + '`, "Leave nothing running".\n'}), ([], 0))
 
-check('the root CLAUDE.md importing the background file fails',
+check('the root CLAUDE.md importing the background file fails (a guard: it held before)',
       run('background-import', **{A: NUMBERED, B: BACK, 'CLAUDE.md': '@' + B + '\n@' + A + '\n'})[1], 1)
+
+check('a reference in the background file is checked as an agents file\'s is',
+      run('background-reference', **{A: NUMBERED, B: BACK + '\nSee `sub/' + A + '`, "No such rule".\n'}),
+      ([B + ':%d: sub/' % (BACK.count('\n') + 2) + A + ' holds no "No such rule"'], 1))
+
+check('an agents file that imports another fails, naming the line',
+      run('agents-import', **{A: NUMBERED + '\n@' + B + '\n', B: BACK}),
+      ([A + ':%d: an @ line imports ' % (NUMBERED.count('\n') + 2) + B + ' into every session that loads this file'], 1))
 
 shutil.rmtree(WORK, ignore_errors=True)
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')

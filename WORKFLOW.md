@@ -471,7 +471,7 @@ memory (9.4).
 - **5.15** Each case a live check's report lists as not covered is run, said why it cannot be, or asked about, in the same report. A planned live check runs before the last commit is asked for.
 - **5.16** Public comments stay factual - what was done, where it is - with no thanks and no pleasantries.
 - **5.17** Steps for the owner's own check are numbered: the setup as commands to paste, or named as the agent's where it runs them, one action a step with what it shows, the models and files by name, then the teardown. A step that needs a workaround says why, and whether the owner chose it; the steps say when the state the check needs is gone.
-- **5.18** A plan posted on its issue says its checks as planned, never as done.
+- **5.18** A plan posted on its issue says its checks as planned, never as done; a second comment reports a check once it has run.
 
 ### Where these come from
 
@@ -581,7 +581,7 @@ memory (9.4).
 
 - **6.1** `--all` passed, in its own call, its last line read before the commit, never chained to it.
 - **6.2** The version bumped where a user can see the change or a bug is fixed.
-- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff. It and the changelog line state only what was seen, and a count of what a review found is its reports' count.
+- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff. It and the changelog line state only what was seen happen, not what was read in the code, and a count of what a review found is its reports' count.
 - **6.4** The size read from `git diff --cached --shortstat` at the ask; over about 600 lines, the ask says so and why.
 - **6.5** A move or rename that changes nothing is a commit of its own.
 - **6.6** Staged by naming its paths, never `git add -A`; `git status -s` read before the ask.
@@ -670,7 +670,7 @@ memory (9.4).
 
 *From agent-review.nvim's AGENTS.md, and the owner, 2026-11-26:*
 
-- **6.13 From agent-review.nvim.** There, one `git stash`, run to drop a test file, held the whole staged group, which came back identical only by luck. Here, `git stash push -- <paths>` once wrote conflict markers into 3 files (`AGENTS.md`, "The environment"). The rule names the commands that discard or set files aside, not every `reset`: rewording unpushed commits ends with `git reset --keep <new tip>`, which refuses when the working tree would be overwritten (a side agent's note, 2026-11-26). Files are set aside with `cp` into `tests/work/`.
+- **6.13 From agent-review.nvim.** There, one `git stash`, run to drop a test file, held the whole staged group, which came back identical only by luck. Here, `git stash push -- <paths>` once wrote conflict markers into 3 files (`BACKGROUND.md`, env.8). The rule names the commands that discard or set files aside, not every `reset`: rewording unpushed commits ends with `git reset --keep <new tip>`, which refuses when the working tree would be overwritten (a side agent's note, 2026-11-26). Files are set aside with `cp` into `tests/work/`.
 
 ## 7. Build review
 
@@ -755,7 +755,7 @@ memory (9.4).
 
 - **9.1** Pushed only when asked. "Push to dev/main" means both branches and every tag (Branches stays in `AGENTS.md`). A push is never inferred from "commit", and never forced; before one, `git log origin/dev..dev` is listed with author and committer, naming commits from earlier sessions.
 - **9.2** The release to dev and main is the owner's, after their own time in the WebUI; it is not proposed as the next step.
-- **9.3** Before `/clear`, the session's learnings are proposed, and nothing is written until the owner's yes: gather what went wrong, the owner's words, facts written nowhere and their numbers from the source; check what the AGENTS.md files, `BACKGROUND.md`, this file, `tests/README.md` and the memory notes already hold; sort each item into `AGENTS.md` - in the root's, a numbered rule line, its case in `BACKGROUND.md` under the same number - this file (a lesson of the loop), memory, or neither; propose one line per item, each through the four counts; write on the yes. In Claude Code the `/learnings` skill runs these steps; in Codex they are followed from here.
+- **9.3** Before `/clear`, the session's learnings are proposed, and nothing is written until the owner's yes: gather what went wrong, the owner's words, facts written nowhere and their numbers from the source; check what the AGENTS.md files, `BACKGROUND.md`, this file, `tests/README.md` and the memory notes already hold; sort each item into `AGENTS.md` - in the root's, a numbered rule line, and its case, where it has one, in `BACKGROUND.md` under the same number - this file (a lesson of the loop), memory, or neither; propose one line per item, each through the four counts; write on the yes. In Claude Code the `/learnings` skill runs these steps; in Codex they are followed from here.
 - **9.4** A change to the loop - a new rule, a correction, a lesson - goes into this file, never into memory: memory is one machine's and one agent's, and Codex and other sessions never see it.
 
 ### Where these come from
