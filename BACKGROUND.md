@@ -169,3 +169,95 @@ number leads here.
   and the side-by-side checks under "Proving a change", included - unless
   the owner asked for that test first, and a yes covers only the test it
   answered. 0.55.2's live check ran on 7870 unasked (2026-10-09).
+
+## The WebUI's rules, which are not obvious
+
+**webui.3**
+
+- **Settings -> Reload UI runs the scripts again in the same process**, with
+  the extension already imported, after clearing every callback; Extensions
+  -> Apply and restart UI is a new process. So every callback is registered
+  by the script (`scripts/model_manager_ui.py` registers the API's
+  `app_started` itself), never at import - and nothing deletes the extension's
+  modules to "reload" them: that once left two copies running, the recording
+  script and the settings on one, the API on the other. Edited Python needs a
+  real restart; the scripts and the stylesheet, a Reload UI. A Reload UI
+  keeps the package imported, so a script that imports a name added since the
+  start fails: 0.50.8 added `queue_enabled` to `scheduler/__init__.py` at
+  15:42, and 7870, started at 15:23 and reloaded, failed with an ImportError
+  in `model_manager_ui.py`. A real restart cleared it. Its button interrupts
+  a running generation first: `request_restart` calls
+  `shared.state.interrupt()` (Neo's `modules/shared_state.py`).
+
+## Two WebUIs: everything has to work in both
+
+**two.1**
+
+- **Python 3.10 in the original Forge.** Nothing newer than 3.10 syntax or
+  library. Check with that install's `system\python\python.exe`, compiling
+  every file - each file's source with `compile(open(p).read(), p, 'exec')`:
+  `py_compile` with `cfile='NUL'` raised on all 16 files of #34, the fault
+  the command's, not the code's.
+
+**two.4**
+
+- **Python's limit on long integers.** Neo's 3.13 refuses to turn more than
+  4,300 digits into an int; the original Forge's 3.10.6 predates the limit.
+  A JSON number of 5,001 digits raised `ValueError` in Neo and parsed in the
+  original Forge, so one file read two ways (#408). Text from a file is
+  parsed with `parse_int` left unconverted where the number is not wanted.
+
+**two.5**
+
+- **Python's limit on nesting.** JSON nested 1,000 deep raises
+  `RecursionError` in the original Forge's 3.10.6 and loads in Neo's
+  3.13.15 (1,500 too; 3,000 fails in both, measured 2026-11-19): a record
+  Neo stored that deep fails its reader there. #232's Fill passes such a
+  record over (`fill_stored`); the restamp's `json.loads` does not.
+
+**two.7**
+
+**They can share one database** (Settings -> Model Manager -> database
+path), and do here: Neo's setting points at the file in the original Forge's
+copy of the extension. The two copies of the extension must then be at the
+same version. An older copy does not migrate a newer database - it ran its
+old queries and writes against the newer schema, without the fixes since. From
+v32 a copy refuses a database newer than it knows (`_init_db`), and v32
+dropped `model_versions` and renamed `civitai_models` to `models`, so a copy
+from before it fails rather than writes the old shape. v33 is a fence too: a
+copy that still has Scan Disk refuses the database. Update both before
+starting either. Since 0.82.3 the first to migrate holds
+`models.db.migrating` beside the database for the whole migration; the
+other waits on it, up to an hour, then reads the version again and runs
+only what is left (#428).
+
+**two.8**
+
+To see the original Forge's behaviour without starting it, run the code under
+its Python with its packages on `sys.path` (`webui`,
+`webui\repositories\huggingface_guess`, `webui\packages_3rdparty`): that is
+how the detector break was reproduced, and the fix shown to work on real SDXL,
+Flux and SD 1.5 files. Import nothing that reaches its `modules`:
+`forge_host.available()`, with its `webui` on `sys.path`, imports its
+`modules.shared`, CUDA and all. Check which files exist instead.
+
+## One stylesheet, one definition
+
+**css.1**
+
+They drifted, and the drift was expensive. The Civitai Browser carried a
+parallel filter bar scoped to `.cb-filters` — the row, the group, the label,
+the bordered box, the control box — at the same specificity as the shared
+rules and later in the file, so every one of them won. Fixing the shared rule
+changed nothing in that tab, twice in a row, and the cause was invisible from
+the rule being edited.
+
+**css.4**
+
+- **State what decides a box; never let it be derived.** A `<select>`, an
+  `<input>` and a `<div>` compute three different heights from the same
+  padding, and Gradio's preflight resets `margin`, `background` and `padding`
+  on every button inside a `gr.HTML` block, and its font, at a specificity
+  one class cannot beat: one class's `padding: 0 12px 0 10px` computed 0 px a
+  side, and its 13 px at 600 came out 14 px at 400 (#443's probe). Each
+  needs `!important`.

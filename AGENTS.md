@@ -108,7 +108,9 @@ the code (2026-10-16).
   weigh a bug by what it does where the case exists, and fix what it has
   already written into those databases, not only what it would write next. A
   default is chosen for a hard disk or a network drive as well as this
-  machine; a fallback this library never needs is reordered, not removed.
+  machine: the hash threads stay at 4, though 8 ran faster on its NVMe. A
+  fallback this library never needs is reordered, not removed: the BLAKE3 and
+  CRC32 lookups stay, last.
 - **live.7** **Leave nothing running.** Kill any server, watcher or background
   job you start, in the turn you use it.
 - **live.8** **Ask before every Playwright test.** No exceptions - a read-only
@@ -170,28 +172,24 @@ stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
 
 ## The WebUI's rules, which are not obvious
 
-- `style.css` is found by name, and linked after the WebUI's own, one
+- **webui.1** `style.css` is found by name, and linked after the WebUI's own, one
   `<link>` per extension.
-- Both are stamped with the file's mtime **each time the UI is built** - at
+- **webui.2** Both are stamped with the file's mtime **each time the UI is built** - at
   startup, and at Settings -> Reload UI - so a change needs a Reload UI to
   reach the browser, not just a page reload. `javascript/shared/` and
   `javascript/tabs/` need only a page reload (`javascript/AGENTS.md`,
   "Nothing in the WebUI versions").
-- **Settings -> Reload UI runs the scripts again in the same process**, with
-  the extension already imported, after clearing every callback; Extensions
-  -> Apply and restart UI is a new process. So every callback is registered
-  by the script (`scripts/model_manager_ui.py` registers the API's
-  `app_started` itself), never at import - and nothing deletes the extension's
-  modules to "reload" them: that once left two copies running, the recording
-  script and the settings on one, the API on the other. Edited Python needs a
-  real restart; the scripts and the stylesheet, a Reload UI. A Reload UI
-  keeps the package imported, so a script that imports a name added since the
-  start fails: 0.50.8 added `queue_enabled` to `scheduler/__init__.py` at
-  15:42, and 7870, started at 15:23 and reloaded, failed with an ImportError
-  in `model_manager_ui.py`. A real restart cleared it. Its button interrupts
-  a running generation first: `request_restart` calls
+- **webui.3** **Settings -> Reload UI runs the scripts again in the same
+  process**, with the extension already imported, after clearing every
+  callback; Extensions -> Apply and restart UI is a new process. So every
+  callback is registered by the script (`scripts/model_manager_ui.py`
+  registers the API's `app_started` itself), never at import, and nothing
+  deletes the extension's modules to "reload" them. Edited Python needs a real
+  restart; the scripts and the stylesheet, a Reload UI - and a script that
+  imports a name added since the start fails until a real restart. Its button
+  interrupts a running generation first: `request_restart` calls
   `shared.state.interrupt()` (Neo's `modules/shared_state.py`).
-- The rest are the page's: `javascript/AGENTS.md`, "The WebUI's rules, which
+- **webui.4** The rest are the page's: `javascript/AGENTS.md`, "The WebUI's rules, which
   are not obvious" - how the WebUI loads the page's scripts, and what Gradio
   does to them.
 
@@ -207,12 +205,11 @@ Where they differ, and what the extension does about it - on the server in
 `forge_host.py`, the one module that asks Forge anything; in the page in
 `send.mjs`:
 
-- **Python 3.10 in the original Forge.** Nothing newer than 3.10 syntax or
-  library. Check with that install's `system\python\python.exe`, compiling
-  every file - each file's source with `compile(open(p).read(), p, 'exec')`:
-  `py_compile` with `cfile='NUL'` raised on all 16 files of #34, the fault
-  the command's, not the code's.
-- **SQLite 3.37.2 in the original Forge**, 3.50.4 in Neo's venv. An SQL
+- **two.1** **Python 3.10 in the original Forge.** Nothing newer than 3.10
+  syntax or library. Check with that install's `system\python\python.exe`,
+  compiling each file's source with `compile(open(p).read(), p, 'exec')`, not
+  `py_compile`.
+- **two.2** **SQLite 3.37.2 in the original Forge**, 3.50.4 in Neo's venv. An SQL
   feature is checked against the older: `WITH ... AS MATERIALIZED` needs 3.35,
   and 3.37.2 ignores the hint on a CTE it can flatten
   (`model_manager/db/AGENTS.md`);
@@ -224,47 +221,40 @@ Where they differ, and what the extension does about it - on the server in
   An error in a release note's condition empties the tab's whole notes
   answer, so #232's condition matches the stored text with `instr`
   (2026-11-19).
-- **PIL 9.5.0 in the original Forge**, 12.3.0 in Neo's venv. Under 9.5, a
+- **two.3** **PIL 9.5.0 in the original Forge**, 12.3.0 in Neo's venv. Under 9.5, a
   value set in `Image.Exif().get_ifd(0x8769)` is not written out by
   `tobytes()`: `image_sync_test`'s JPEG fixture comes out with no text there
   (#370). Forge's own `piexif` way reads back under both.
-- **Python's limit on long integers.** Neo's 3.13 refuses to turn more than
-  4,300 digits into an int; the original Forge's 3.10.6 predates the limit.
-  A JSON number of 5,001 digits raised `ValueError` in Neo and parsed in the
-  original Forge, so one file read two ways (#408). Text from a file is
-  parsed with `parse_int` left unconverted where the number is not wanted.
-- **Python's limit on nesting.** JSON nested 1,000 deep raises
-  `RecursionError` in the original Forge's 3.10.6 and loads in Neo's
-  3.13.15 (1,500 too; 3,000 fails in both, measured 2026-11-19): a record
-  Neo stored that deep fails its reader there. #232's Fill passes such a
-  record over (`fill_stored`); the restamp's `json.loads` does not.
-- The other differences sit beside their code: `model_manager/AGENTS.md`, "Two
+- **two.4** **Python's limit on long integers.** Neo's 3.13 refuses to turn
+  more than 4,300 digits into an int; the original Forge's 3.10.6 has no
+  limit, so one file can read two ways. Text from a file is parsed with
+  `parse_int` left unconverted where the number is not wanted.
+- **two.5** **Python's limit on nesting.** JSON nested 1,000 deep raises
+  `RecursionError` in the original Forge's 3.10.6 and loads in Neo's 3.13: a
+  record Neo stored that deep fails its reader there. #232's Fill passes such
+  a record over (`fill_stored`); the restamp's `json.loads` does not.
+- **two.6** The other differences sit beside their code: `model_manager/AGENTS.md`, "Two
   WebUIs: everything has to work in both" - no `blake3`, the detector's helpers
   moved, the other WebUI's files; and `javascript/shared/AGENTS.md`, "Two
   WebUIs: everything has to work in both" - the UI preset and the VAE / Text
   Encoder controls.
 
-**They can share one database** (Settings -> Model Manager -> database
-path), and do here: Neo's setting points at the file in the original Forge's
-copy of the extension. The two copies of the extension must then be at the
-same version. An older copy does not migrate a newer database - it ran its
-old queries and writes against the newer schema, without the fixes since. From
-v32 a copy refuses a database newer than it knows (`_init_db`), and v32
-dropped `model_versions` and renamed `civitai_models` to `models`, so a copy
-from before it fails rather than writes the old shape. v33 is a fence too: a
-copy that still has Scan Disk refuses the database. Update both before
-starting either. Since 0.82.3 the first to migrate holds
-`models.db.migrating` beside the database for the whole migration; the
-other waits on it, up to an hour, then reads the version again and runs
-only what is left (#428).
+- **two.7** **They can share one database** (Settings -> Model Manager ->
+  database path), and do here: Neo's setting points at the file in the
+  original Forge's copy of the extension. The two copies must then be at the
+  same version: update both before starting either. From v32 a copy refuses a
+  database newer than it knows (`_init_db`), and v33 is a fence for a copy
+  that still has Scan Disk. Since 0.82.3 the first to migrate holds
+  `models.db.migrating` beside the database for the whole migration; the other
+  waits on it, up to an hour, then reads the version again and runs only what
+  is left (#428).
 
-To see the original Forge's behaviour without starting it, run the code under
-its Python with its packages on `sys.path` (`webui`,
-`webui\repositories\huggingface_guess`, `webui\packages_3rdparty`): that is
-how the detector break was reproduced, and the fix shown to work on real SDXL,
-Flux and SD 1.5 files. Import nothing that reaches its `modules`:
-`forge_host.available()`, with its `webui` on `sys.path`, imports its
-`modules.shared`, CUDA and all. Check which files exist instead.
+- **two.8** **To see the original Forge's behaviour without starting it**, run
+  the code under its Python with its packages on `sys.path` (`webui`,
+  `webui\repositories\huggingface_guess`, `webui\packages_3rdparty`). Import
+  nothing that reaches its `modules` - `forge_host.available()`, with its
+  `webui` on `sys.path`, imports its `modules.shared`, CUDA and all: check
+  which files exist instead.
 
 ## One stylesheet, one definition
 
@@ -273,31 +263,22 @@ grid of cards, a details panel, a pagination strip, buttons. They were built
 separately, each with its own class prefix, so for a long time each of those
 had two definitions.
 
-They drifted, and the drift was expensive. The Civitai Browser carried a
-parallel filter bar scoped to `.cb-filters` — the row, the group, the label,
-the bordered box, the control box — at the same specificity as the shared
-rules and later in the file, so every one of them won. Fixing the shared rule
-changed nothing in that tab, twice in a row, and the cause was invisible from
-the rule being edited.
-
 So:
 
-- **A component is defined once.** If both tabs draw it, one rule names both
+- **css.1** **A component is defined once.** If both tabs draw it, one rule names both
   classes: `.mm-btn, .cb-btn { ... }`. Do not scope a copy to a tab.
-- **A `cb-`, `mm-` or `gen-` class is for something only that tab has** — the
+- **css.2** **A `cb-`, `mm-` or `gen-` class is for something only that tab has** — the
   manager's sync dialog and its log. Not for a variation on
   something shared, nor for a state both have: a disabled filter is
   `.filter-disabled` in either (#84).
-- **A tab that needs a variation extends the shared rule**, with a modifier
+- **css.3** **A tab that needs a variation extends the shared rule**, with a modifier
   class and a variable where there is one (`--mm-btn-height`, `--mm-btn-bg`),
   rather than restating the box.
-- **State what decides a box; never let it be derived.** A `<select>`, an
-  `<input>` and a `<div>` compute three different heights from the same
-  padding, and Gradio's preflight resets `margin`, `background` and `padding`
-  on every button inside a `gr.HTML` block, and its font, at a specificity
-  one class cannot beat: one class's `padding: 0 12px 0 10px` computed 0 px a
-  side, and its 13 px at 600 came out 14 px at 400 (#443's probe). Each
-  needs `!important`.
+- **css.4** **State what decides a box; never let it be derived.** A
+  `<select>`, an `<input>` and a `<div>` compute three different heights from
+  the same padding, and Gradio's preflight resets `margin`, `background` and
+  `padding` on every button inside a `gr.HTML` block, and its font, at a
+  specificity one class cannot beat: each needs `!important`.
 
 `tests/py/css_test.py` fails when a `cb-` rule and an `mm-` rule say the same
 thing, so the next component that would have been copied has to be shared. It
