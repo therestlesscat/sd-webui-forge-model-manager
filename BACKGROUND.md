@@ -862,6 +862,28 @@ the owner's screenshot found it. A Range over the text
   in 4 of 722 controls; a second process of the same code, in the same 4.
   Compare control by control, against a second process of the same code.
 
+**prove.34**
+
+- The AGENTS.md split's script proved, every round, that each old bullet of
+  the root AGENTS.md was in BACKGROUND.md byte for byte, or kept as its own
+  numbered rule line: 127 rule lines. Agents load only the rule lines. A side
+  agent noted that the proof could not tell whether a short rule line kept
+  what an agent needs; one fresh review of the split's nine commits then found
+  19 rule lines that had dropped something - prove.32 never said what "the
+  fresh-page case" was, env.6 lost "whatever its scope" - fixed in the next
+  commit (2026-11-26).
+
+**prove.35**
+
+- The AGENTS.md split's `tests/work/agents-split/build_split.py` rebuilt
+  AGENTS.md and BACKGROUND.md from aae4211 every round. A side agent noted
+  that an edit made meanwhile - another session's, a `/learnings` entry -
+  would vanish with no error, and the proof would still pass, as it checks
+  against aae4211. A stamp of what it last wrote was added: with a stray line
+  added to AGENTS.md it refused, exit 1. `tests/work/workflow-split/gen.py`
+  rebuilds WORKFLOW.md from 6476250 the same way and has no guard. Both are
+  retired; WORKFLOW.md and AGENTS.md are edited directly (2026-11-26).
+
 ### The code
 
 **code.1**

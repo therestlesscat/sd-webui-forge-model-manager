@@ -581,7 +581,7 @@ memory (9.4).
 
 - **6.1** `--all` passed, in its own call, its last line read before the commit, never chained to it.
 - **6.2** The version bumped where a user can see the change or a bug is fixed.
-- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff. It and the changelog line state only what was seen happen, not what was read in the code, and a count of what a review found is its reports' count.
+- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff: every number in it - a size, a count of what changed - is printed by a command in the same turn, before it is written. It and the changelog line state only what was seen happen, not what was read in the code, and a count of what a review found is its reports' count.
 - **6.4** The size read from `git diff --cached --shortstat` at the ask; over about 600 lines, the ask says so and why.
 - **6.5** A move or rename that changes nothing is a commit of its own.
 - **6.6** Staged by naming its paths, never `git add -A`; `git status -s` read before the ask.
@@ -672,6 +672,10 @@ memory (9.4).
 
 - **6.13 From agent-review.nvim.** There, one `git stash`, run to drop a test file, held the whole staged group, which came back identical only by luck. Here, `git stash push -- <paths>` once wrote conflict markers into 3 files (`BACKGROUND.md`, env.8). The rule names the commands that discard or set files aside, not every `reset`: rewording unpushed commits ends with `git reset --keep <new tip>`, which refuses when the working tree would be overwritten (a side agent's note, 2026-11-26). Files are set aside with `cp` into `tests/work/`.
 
+*Learned on the AGENTS.md split, 2026-11-26:*
+
+- **6.3 Every number printed first.** The split's last message gave "46,983" for AGENTS.md's size, never read; it was caught before the commit, and HEAD's was 47,186. The same message, committed as fec868b, said "twenty" rule lines and "fourteen smaller facts" got back what they had dropped; counted after, they were 19 and 13, and the message was reworded before any push.
+
 ## 7. Build review
 
 - **7.1** Once `--all` passes, with the commit prepared (step 6), a fresh agent reads the staged diff - version, changelog and message included - against the plan as posted (the Final tab and any later comment on its issue), never the conversation: what the plan calls unchanged, what it names as a check, a rule it keeps. A waived doc's fix is read against the plan as agreed in chat.
@@ -680,6 +684,7 @@ memory (9.4).
 - **7.4** The reviewer runs breaks in a scratch copy as well as reading.
 - **7.5** What it finds is surveyed and fixed in the same commit; the commit is asked for with what it found and what it cost.
 - **7.6** One review round - its one or several agents (7.2) - per plan round and per commit. Its fixes are not sent back to a reviewer: what changed after the review, which no agent has read, is named in the ask, and the owner reads it there or in localpr.
+- **7.7** The owner may waive the build review of each commit for one fresh review of all of them at the end, which reads each commit against what it changed; its fixes are one more commit, reviewed in localpr like the rest.
 
 ### Where these come from
 
@@ -722,6 +727,10 @@ memory (9.4).
 *From agent-review.nvim's AGENTS.md, and the owner, 2026-11-26:*
 
 - **3.7, 7.6 One review, and its fixes go to the owner.** agent-review.nvim's AGENTS.md sent a fix made after a build review back through a fresh review, until a round changed no code. The owner, of what it did there: "that repo had issue where it was keep doing agent review after another where agent suggest something, it make the change and then send it back to agent again, i think one time it went around 4 times before i stopped it, and that is excessive to say the least. so, though it may sound correct, doesnt meant works practically." (2026-11-26). Of that rule, only its last line was taken, into 7.6: the ask names what no agent has read.
+
+*Learned on the AGENTS.md split, 2026-11-26:*
+
+- **7.7 One review at the end, by the owner's waiver.** For the split of the root AGENTS.md the owner: "we wont do agent review for each commit, when all done, we will review all commits with a agent". Nine commits each went through the owner's localpr review with no comments; the end review - one agent, 191,797 tokens, 7 min 5 s - found 19 rule lines to fix and two gaps in the checker, all fixed in one more commit.
 
 ## 8. The owner's review in localpr
 

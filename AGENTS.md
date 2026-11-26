@@ -632,6 +632,16 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   its elements with a uuid per process. Compare control by control, against a
   second process of the same code.
 
+- **prove.34** **A shortened text is read against its source for meaning, not
+  only for survival.** A proof that every word of the source is still
+  somewhere shows nothing was lost from the files, not that the short version
+  kept what a reader acts on: each short line is read against its source for a
+  dropped instruction, edge or fact.
+- **prove.35** **A script that rewrites a whole file from an older copy undoes
+  every edit made since.** It records a checksum of what it last wrote,
+  refuses to write when the file differs, and the outside edit is folded in
+  first.
+
 ### The code
 
 - **code.1** **Search the page too before saying the extension does not do
