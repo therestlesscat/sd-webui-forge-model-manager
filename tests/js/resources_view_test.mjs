@@ -55,6 +55,9 @@ const ANSWERS = {
 const HASHES = { abcdef1234: { version_id: 7201, model_id: 720, name: 'Found by hash', version_name: 'v1',
                                model_type: 'Checkpoint' },
                  ffff000001: { version_id: null } };
+// The versions the library holds (image-resources).
+const heldVersions = { 6004: { version_id: 6004 }, 7102: { version_id: 7102 } };
+const awayVersions = {};          // in the library, its file away (#418)
 const asked = [];                          // each missing-resources request's versions
 let hold = null;                           // a promise the answer waits on: a slow Civitai
 const opened = [];                         // what window.open was asked to open
@@ -77,9 +80,9 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
         return reply({ success: true, versions: answered, hashes: {} });
     }
     if (href.includes('/model-manager/image-resources')) {
-        const held = { 6004: { version_id: 6004 }, 7102: { version_id: 7102 } };
         const ids = (new URL(href, 'http://webui').searchParams.get('version_ids') || '').split(',');
-        return reply({ success: true, versions: Object.fromEntries(ids.filter(id => held[id]).map(id => [id, held[id]])) });
+        return reply({ success: true, versions: Object.fromEntries(ids.filter(id => heldVersions[id]).map(id => [id, heldVersions[id]])),
+                       away: Object.fromEntries(ids.filter(id => awayVersions[id]).map(id => [id, awayVersions[id]])) });
     }
     if (href.includes('/model-manager/resolve-hashes')) {
         const hashes = (new URLSearchParams(String(init.body || '')).get('hashes') || '').split(',');
@@ -120,6 +123,9 @@ const view = (versionId) => row(versionId)?.querySelector('[data-action="resourc
 // View's own button, in the cell after the Download cell (#377, R4); the name above does the same.
 const viewButton = (versionId) => row(versionId)?.querySelector('.mm-res-open [data-action="resources.view"]') || null;
 const actions = (versionId) => row(versionId)?.querySelector('.mm-res-actions')?.textContent.replace(/\s+/g, ' ').trim();
+// A row's status line, fact by fact (#451): its kind, and its words without the mark.
+const facts = (versionId) => Array.from(row(versionId)?.querySelectorAll('.mm-res-status .mm-res-fact') || [])
+    .map((f) => [f.className.replace(/.*mm-res-fact-/, ''), f.textContent.replace(f.querySelector('.mm-res-mark')?.textContent || '', '').trim()]);
 // No button, no press: a check fails rather than the suite.
 const pressView = (versionId) => (view(versionId) ? press(view(versionId)) : null);
 const restoreShowing = (id) => {
@@ -174,12 +180,12 @@ await waitFor('the dialog again', () => view(6001));
 await waitFor('the held version', () => actions(6004)?.includes('Installed'));
 check('answers are kept: opened again, only the one Civitai could not answer is asked again',
       asked.slice(1), [[{ version_id: 6006, model_id: null }]]);
-check('a model Civitai deleted: its name opens nothing, no Download - the red message under the name (#377, R4)',
+check('a model Civitai deleted: its name opens nothing, no Download - the red message on its status line (#377, R4; #451)',
       [view(6003), row(6003)?.querySelector('[data-action="resources.download"]') ?? null,
-       actions(6003), row(6003)?.querySelector('.mm-res-sub .mm-res-state.error')?.textContent],
-      [null, null, '', 'Model deleted from Civitai']);
-check('one the library holds keeps "Installed", the message under its name',
-      [view(6004), actions(6004), !!row(6004)?.querySelector('.mm-res-sub .mm-res-state.error')], [null, 'Installed', true]);
+       actions(6003), facts(6003)],
+      [null, null, '', [['err', 'Model deleted from Civitai']]]);
+check('one the library holds keeps "Installed", the message on its status line',
+      [view(6004), actions(6004), facts(6004)], [null, 'Installed', [['err', 'Model deleted from Civitai']]]);
 check('a model whose version alone is gone keeps its View', !!view(6005), true);
 check('    View\'s button too; a model Civitai deleted has an empty cell where it would be',
       [!!viewButton(6005), viewButton(6003), row(6003)?.querySelector('.mm-res-open')?.innerHTML.trim()], [true, null, '']);
@@ -253,16 +259,17 @@ check('before the version lookup answers, both checkpoints show their kind',
       [notes(7101), notes(7102)], ['Checkpoint', 'Checkpoint']);
 release();
 hold = null;
-await waitFor('the version lookup to redraw the open rows', () => row(7121)?.querySelector('.mm-res-state.error'));
+await waitFor('the version lookup to redraw the open rows', () => row(7121)?.querySelector('.mm-res-fact-err'));
 check('each checkpoint shows its family and its own base model, the installed one in its own gallery too',
       [notes(7101), notes(7102), actions(7101), actions(7102)], [...labels, 'Download', 'Installed']);
 check('markup in the base model appears as literal text',
       [notes(7102), !!row(7102)?.querySelector('.mm-res-sub i')], [labels[1], false]);
 check('a deleted version keeps its explanation beside a replacement row with its own base model',
-      [notes(7103), actions(7103), notes(7101)],
-      ['Checkpoint · this version is deleted from Civitai', 'Download v3, the newest', labels[0]]);
+      [notes(7103), facts(7103), actions(7103), notes(7101)],
+      ['Checkpoint', [['info', 'deleted from Civitai · the newest is v3']], 'Download newest', labels[0]]);
 check('a LoRA, a deleted model and an unanswered checkpoint keep their notes without an extra separator',
-      [notes(7111), notes(7121), notes(7131)], ['LoRA', 'Checkpoint · Model deleted from Civitai', 'Checkpoint']);
+      [notes(7111), notes(7121), facts(7121), notes(7131)],
+      ['LoRA', 'Checkpoint', [['err', 'Model deleted from Civitai']], 'Checkpoint']);
 
 document.querySelector('#mm_meta_modal').close();
 const reopened = showImageResources(checkpoints, 7102);
@@ -298,12 +305,49 @@ const others = { meta: { civitaiResources: [7301, 7302, 7303, 7304, 7305, 7306].
     { type: 'Checkpoint', name: 'Example', modelId: 730, modelVersionId: id })) } };
 document.querySelector('#mm_meta_modal').close();
 await showImageResources(others, null);
-await waitFor('the lookup of the others', () => row(7302)?.querySelector('.mm-res-state.error'));
-check('a deleted version and a deleted model: the family before their note', [notes(7301), notes(7302)],
-      ['Checkpoint · SDXL · this version is deleted from Civitai', 'Checkpoint · SD 1.x · Model deleted from Civitai']);
+await waitFor('the lookup of the others', () => row(7302)?.querySelector('.mm-res-fact-err'));
+check('a deleted version and a deleted model: the family on the second line, their note on the status line',
+      [notes(7301), facts(7301), notes(7302), facts(7302)],
+      ['Checkpoint · SDXL', [['err', 'this version is deleted from Civitai']], 'Checkpoint · SD 1.x', [['err', 'Model deleted from Civitai']]]);
 check('a family named as the base model is said once; no family, the base model alone; no base model, the family',
       [notes(7303), notes(7304), notes(7306)], ['Checkpoint · Anima', 'Checkpoint · HiDream', 'Checkpoint · SDXL']);
 check('a family with no name shows its preset\'s, as its tab does', notes(7305), 'Checkpoint · new · Something New');
+
+// The newest a deleted version names, on the row's second line, in every state of the row (#451):
+// the library holding the deleted version itself, Civitai naming no newest, a name holding markup.
+Object.assign(ANSWERS, {
+    7314: { model_id: 731, version_gone: true, newest: { version_id: 7319, version_name: 'v4', file_stem: 'example' } },
+    7311: { model_id: 731, version_gone: true, newest: { version_id: 7319, version_name: 'v4', file_stem: 'example' } },
+    7312: { model_id: 731, version_gone: true, newest: { version_id: 7319, version_name: '', file_stem: 'example' } },
+    7313: { model_id: 731, version_gone: true, newest: { version_id: 7319, version_name: '<i>v5</i> "beta"', file_stem: 'example' } },
+});
+heldVersions[7311] = { version_id: 7311 };
+awayVersions[7314] = 'gone';
+const newestCases = { meta: { civitaiResources: [7311, 7312, 7313, 7314].map(id => (
+    { type: 'Checkpoint', name: 'Example', modelId: 731, modelVersionId: id })) } };
+const tooltip = id => row(id)?.querySelector('.mm-res-actions button')?.title;
+document.querySelector('#mm_meta_modal').close();
+// Civitai's answer held until the library's has drawn Installed: the note is drawn with Civitai's
+// answer, so a row already Installed then is the case a note kept from held rows would miss.
+hold = new Promise(resolve => { release = resolve; });
+await showImageResources(newestCases, null);
+await waitFor('the library\'s answer first', () => actions(7311) === 'Installed');
+release();
+hold = null;
+await waitFor('the lookup of the newest cases', () => row(7312)?.querySelector('.mm-res-actions button')
+                                                     && facts(7311).length);
+check('the library holding the deleted version itself: Installed, and the newest still named under it',
+      [notes(7311), facts(7311), actions(7311)], ['Checkpoint', [['info', 'deleted from Civitai · the newest is v4']], 'Installed']);
+check('Civitai naming no newest: the deletion alone said, Download newest, a tooltip with no name',
+      [notes(7312), facts(7312), actions(7312), tooltip(7312)],
+      ['Checkpoint', [['info', 'this version is deleted from Civitai']], 'Download newest',
+       "Civitai deleted the image's version: this downloads the model's newest"]);
+check('a row away whose version Civitai deleted: the newest still named on its status line',
+      facts(7314), [['info', 'deleted from Civitai · the newest is v4']]);
+check('a newest\'s name holding markup: shown as text in the note and in the tooltip, no element made',
+      [facts(7313), !!row(7313)?.querySelector('.mm-res-status i'), tooltip(7313)],
+      [[['info', 'deleted from Civitai · the newest is <i>v5</i> "beta"']], false,
+       "Civitai deleted the image's version: this downloads <i>v5</i> \"beta\", the model's newest"]);
 
 // Another dialog opened while an answer is out: the late answer draws the rows showing, as they are there.
 ANSWERS[7401] = { model_id: 740, base_model: 'Pony', family: 'xl' };

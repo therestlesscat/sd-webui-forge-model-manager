@@ -356,24 +356,72 @@ await waitFor('the finish', () => cell(6001)?.textContent.includes('Downloaded')
 check('in the library, it says Downloaded, as a Download button does', cell(6001).textContent.trim(), 'Downloaded');
 
 // A version Civitai deleted, its model there (#372): drawn apart, and the
-// newest offered by name, before the press, from its own button.
-await waitFor('the deleted version said', () => cell(7001)?.textContent.includes('the newest'));
-check('a version Civitai deleted says so under its name, and its button names the newest',
-      [panel().querySelector('[data-res-name="7001"] .mm-res-gone')?.textContent,
-       cell(7001).textContent.replace(/\s+/g, ' ').trim()],
-      ['this version is deleted from Civitai', 'Download v3, the newest']);
-check('a version Civitai still lists says nothing of the kind',
-      [!!panel().querySelector('[data-res-name="6001"] .mm-res-gone'), !!panel().querySelector('[data-res-name="6002"] .mm-res-gone')],
-      [false, false]);
-server.download[7001] = { success: true, version_id: 7009, version_name: 'v3', substituted: true, file_id: 70091,
-                          progress: { version_id: 7009, file_id: 70091, percent: 0, status: 'pending' } };
-server.progress[70091] = { version_id: 7009, file_id: 70091, percent: 100, status: 'complete', synced: true };
+// newest offered, named before the press. Its name is on the row's status
+// line, not on the button: in the 9em cell a name wrapped the label out of
+// the button's one-line box, and the cell keeps one-line states (#451).
+const subLine = (id) => panel()?.querySelector(`[data-res-name="${id}"] .mm-res-sub`)?.textContent.replace(/\s+/g, ' ').trim();
+// A row's status line, fact by fact: its kind, and its words without the mark.
+const facts = (id) => Array.from(panel()?.querySelectorAll(`[data-res-status="${id}"] .mm-res-fact`) || [])
+    .map((f) => [f.className.replace(/.*mm-res-fact-/, ''), f.textContent.replace(f.querySelector('.mm-res-mark')?.textContent || '', '').trim()]);
+const topLine = () => panel()?.querySelector('[data-res-downloads-off]')?.textContent.trim() ?? null;
+const newestOffered = [["info", "deleted from Civitai · the newest is v3"]];
+await waitFor('the deleted version said', () => facts(7001).length);
+check('a version Civitai deleted says so on its status line, naming the newest; its button says Download newest',
+      [subLine(7001), facts(7001), cell(7001).textContent.replace(/\s+/g, ' ').trim()], ['VAE', newestOffered, 'Download newest']);
+check('    and its tooltip names the newest too',
+      cell(7001).querySelector('button')?.title, "Civitai deleted the image's version: this downloads v3, the model's newest");
+check('a version Civitai still lists has no status line', [facts(6001), facts(6002)], [[], []]);
+check('with downloads running, no line at the top', !topLine(), true);
+check('    the marks are not read aloud: the words say it', panel()?.querySelector('[data-res-status="7001"] .mm-res-mark')?.getAttribute('aria-hidden'), 'true');
+// The newest's download failing: the row still names it, and trying again asks for the newest,
+// as its own button did - the image's version is gone (#451).
+server.download[7001] = { success: false, error: 'Early access: needs an API key' };
 download(7001);
+await waitFor('the failure', () => cell(7001)?.textContent.includes('Failed'));
+check('the newest failing: Failed and Download, the status line still naming the newest',
+      [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)], ['Failed Download', newestOffered]);
+// The server's name for what it downloaded wins over Civitai's earlier answer: v3.1 here.
+server.download[7001] = { success: true, version_id: 7009, version_name: 'v3.1', substituted: true, file_id: 70091,
+                          progress: { version_id: 7009, file_id: 70091, percent: 0, status: 'pending' } };
+server.progress[70091] = { version_id: 7009, file_id: 70091, percent: 30, status: 'downloading', synced: false };
+download(7001);
+await waitFor('the newest on its way', () => cell(7001)?.textContent.includes('30%'), 200);
+check('    and the press after it asks for the newest again', [downloadsAsked.at(-1).version_id, downloadsAsked.at(-1).newer_if_gone],
+      ['7001', 'true']);
+check('while the newest downloads, the row still names it', [cell(7001).textContent.trim(), facts(7001)], ['30%', newestOffered]);
+// Only the Download cell follows a download's progress, so the status line is read again from a
+// dialog drawn afresh in each state too: a fact that hung on the row's state would show there.
+const reopened = async (what, ready) => {
+    document.querySelector('#mm_meta_modal')?.close();
+    await act('modelManager.showResources', { index: 0 });
+    await waitFor(what, () => ready() && facts(7001).length, 200);
+};
+await reopened('the dialog again, the newest on its way', () => cell(7001)?.textContent.includes('30%'));
+check('    and so it does in a dialog drawn afresh', [cell(7001).textContent.trim(), facts(7001)], ['30%', newestOffered]);
+const landed = [['ok', 'deleted from Civitai · the newest, v3.1, downloaded in its place']];
+server.progress[70091] = { version_id: 7009, file_id: 70091, percent: 100, status: 'complete', synced: true };
 await waitFor('the newer version', () => cell(7001)?.textContent.includes('Downloaded'), 200);
 check('that button asks for the newest, the version being gone',
       [downloadsAsked.at(-1).version_id, downloadsAsked.at(-1).newer_if_gone], ['7001', 'true']);
-check('and the row says which it got, and why',
-      cell(7001).textContent.replace(/\s+/g, ' ').trim(), "Downloaded v3 (the image's is gone)");
+check('landed: the cell says Downloaded, the status line what came in its place - without reopening',
+      [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)], ['Downloaded', landed]);
+await reopened('the dialog again, the newest downloaded', () => cell(7001)?.textContent.includes('Downloaded'));
+check('    and in a dialog drawn afresh', [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)], ['Downloaded', landed]);
+// A newest no one named: the fact says what came, without a name.
+IMAGE.meta.resources.push({ type: 'lora', name: 'nameless_style', hash: 'eeeeeeeeee' });
+RESOLVED.eeeeeeeeee = { version_id: 7002, name: 'Nameless Style', version_name: 'v1', model_type: 'LORA' };
+server.missing[7002] = { version_gone: true, model_id: 4702, name: 'Nameless Style', file_type: 'LORA',
+                         newest: { version_id: 7019, version_name: '', file_stem: 'nameless_style' } };
+server.download[7002] = { success: true, version_id: 7019, version_name: '', substituted: true, file_id: 70191,
+                          progress: { version_id: 7019, file_id: 70191, percent: 0, status: 'pending' } };
+server.progress[70191] = { version_id: 7019, file_id: 70191, percent: 100, status: 'complete', synced: true };
+document.querySelector('#mm_meta_modal')?.close();
+await act('modelManager.showResources', { index: 0 });
+await waitFor('the nameless newest offered', () => facts(7002).length && cell(7002)?.textContent.includes('Download newest'));
+check('a newest Civitai names no name: the deletion alone said', facts(7002), [['info', 'this version is deleted from Civitai']]);
+download(7002);
+await waitFor('the nameless newest downloaded', () => cell(7002)?.textContent.includes('Downloaded'), 200);
+check('    and once it lands, what came, unnamed', facts(7002), [['ok', 'deleted from Civitai · its newest downloaded in its place']]);
 
 // One poller: the dialog follows its downloads in the downloads list, which
 // asks after every download at once. It used to ask after each of its own

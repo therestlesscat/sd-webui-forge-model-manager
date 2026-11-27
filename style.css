@@ -2524,7 +2524,7 @@ body.mm-modal-open {
 /* The file of the version the library holds, where the image used another (#233);
    and a version Civitai deleted, its model still there (#372): notes on the
    row's second line, as quiet as it. */
-.mm-res-held, .mm-res-gone {
+.mm-res-held {
     color: inherit;
 }
 
@@ -3463,13 +3463,64 @@ body.mm-modal-open {
 }
 
 .mm-res-state.error {
-    color: #dc2626;
     cursor: help;
 }
 
+/* A failure or a deletion, in the cell and on a row's status line alike (#451): #b91c1c is
+   5.93:1 on a hovered row (#f5f5f5), where #dc2626 was 4.43. */
+.mm-res-state.error,
+.mm-res-fact-err {
+    color: #b91c1c;
+}
+
 /* On the dark dialog the light red read at 3.97:1; this one at about 7 (#260). */
-.dark .mm-res-state.error {
+.dark .mm-res-state.error,
+.dark .mm-res-fact-err {
     color: #f87171;
+}
+
+/* A Resources row's status line (#451): under its second line, what the row is doing and what
+   Civitai says of it, each fact marked and coloured by its kind, so the Download cell keeps its
+   one-line states. Each colour is 4.5:1 or more on a hovered row, light and dark. */
+.mm-res-status {
+    font-size: 0.8em;
+    overflow-wrap: anywhere;
+}
+
+.mm-res-status:empty {
+    display: none;
+}
+
+/* Its own line height: the check and cross marks come from a fallback font, and at the line's
+   they made it 17 px where the others are 15. */
+.mm-res-mark {
+    display: inline-block;
+    width: 1.1em;
+    margin-right: 2px;
+    line-height: 1;
+    text-align: center;
+    font-style: normal;
+}
+
+.mm-res-fact-info { color: #1d4ed8; }
+.mm-res-fact-ok { color: #15803d; }
+.mm-res-fact-warn { color: #b45309; }
+
+.mm-res-fact-muted {
+    color: #4b5563;
+    font-style: italic;
+}
+
+.dark .mm-res-fact-info { color: #93c5fd; }
+.dark .mm-res-fact-ok { color: #4ade80; }
+.dark .mm-res-fact-warn { color: #fbbf24; }
+.dark .mm-res-fact-muted { color: #9ca3af; }
+
+/* The Resources dialog's line at the top when downloads cannot run (#451): its banner, quiet -
+   a fact about the dialog, not a warning. The mark, #1f2937 on this grey, is 5.78:1. */
+.mm-banner-quiet {
+    --mm-banner-accent: #9ca3af;
+    --mm-banner-tint: rgba(156, 163, 175, 0.10);
 }
 
 .cb-tag-dropdown {

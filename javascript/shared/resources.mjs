@@ -393,6 +393,9 @@ let drawnSendBar = '';
 // Whether the library has said which of this dialog's resources it holds:
 // the Resources button's box waits on it (startBox).
 let installedAsked = false;
+// The versions the library has answered for in this dialog: the line at the top waits for every
+// row's, as rows a hash round adds are drawn before they are asked about (#451).
+const answeredVersions = new Set();
 
 /**
  * The Resources dialog for an image - a Civitai image, or one of your own.
@@ -416,6 +419,7 @@ export async function showImageResources(img, exclude, { note = '', send = null,
 
     resourcesNote = note;
     installedAsked = false;
+    answeredVersions.clear();
     resourcesSend = send ? startSendLine(send) : null;
     resourcesLeaving = leaving;
     const request = ++resourcesRequest;
@@ -640,6 +644,7 @@ function renderResourcesModal(resources, pending = 0) {
                 <div class="mm-modal-body">
                     ${resourcesNote ? `<div class="mm-banner"><span class="mm-banner-icon">!</span>`
                         + `<span data-res-note>${escapeHtml(resourcesNote)}</span></div>` : ''}
+                    <div data-res-downloads-off>${downloadsOffHtml()}</div>
                     <div class="mm-resources-list">${rows}${stillLooking}${nothingKnown}</div>
                 </div>
                 ${drawnSendBar ? `<div class="mm-modal-footer mm-resources-foot">${drawnSendBar}</div>` : ''}
@@ -1601,6 +1606,8 @@ function askCivitaiModels(resources) {
                 redrawResourceDownload(id, resource);
             }
         }
+        // The line at the top waits for every row's answer (#451).
+        redrawDownloadsOff();
     })();
     modelsAsked = Promise.all([modelsAsked, asking]);
     return modelsAsked;
@@ -1723,14 +1730,13 @@ function resourceNameHtml(resource) {
                    ...kind.map((name) => escapeHtml(name)),
                    ...(resource.tag ? [`<code class="mm-res-tag">${escapeHtml(resource.tag)}</code>`] : []),
                    ...(viewing === resource.versionId ? ['<span class="mm-res-looking">Looking up...</span>'] : []),
-                   ...(held ? [`<span class="mm-res-held">you have its ${escapeHtml(fileLabel(held, held.file_size) || held.name)} file</span>`] : []),
-                   ...(civitaiModels.get(resource.versionId)?.versionGone
-                       ? ['<span class="mm-res-gone">this version is deleted from Civitai</span>'] : []),
-                   ...(civitaiModels.get(resource.versionId)?.gone
-                       ? ['<span class="mm-res-state error" title="Civitai no longer has this model">Model deleted from Civitai</span>'] : [])];
+                   ...(held ? [`<span class="mm-res-held">you have its ${escapeHtml(fileLabel(held, held.file_size) || held.name)} file</span>`] : [])];
+    // What the row is doing and what Civitai says of it, on a line of their own: in the 9em
+    // Download cell long words wrapped out of a one-line button (#451).
     return `<div class="mm-res-line">${nameButton(resource)}${
         version ? ` <span class="mm-res-version">${escapeHtml(version)}</span>` : ''}</div>`
-        + `<div class="mm-res-sub">${notes.join(' · ')}</div>`;
+        + `<div class="mm-res-sub">${notes.join(' · ')}</div>`
+        + `<div class="mm-res-status" data-res-status="${safeId(resource.versionId)}">${resourceStatusHtml(resourceRowState(resource))}</div>`;
 }
 
 // What a row says while its download is on its way: the words a Download
@@ -1749,10 +1755,43 @@ function rowAway(resource) {
     return (hash && awayResourceHashes.get(hash)) || awayResourceVersions.get(resource.versionId);
 }
 
-function resourceDownloadCell(resource) {
+// The line at the top of the dialog when no tab runs downloads and a row would offer one (#451):
+// said once there, not in every row's cell.
+const DOWNLOADS_OFF = 'Downloads run while the Model Manager or the Civitai Browser is on: '
+    + 'turn one on to download what is not in your library.';
+
+// Each kind of fact on a row's status line, and the mark before its words (#451).
+const FACT_MARKS = { info: '↑', ok: '✓', warn: '!', err: '✕', muted: '?' };
+
+/**
+ * What Civitai says of a row's version or model, whatever its cell says (#451, Plan 1's decision
+ * 3): a deleted version names the newest that stands in - offered, downloading, or downloaded in
+ * its place - and a deleted model is said on a row the library holds too.
+ */
+function civitaiFact(civitai, job) {
+    if (civitai?.gone) return { kind: 'err', text: 'Model deleted from Civitai' };
+    if (!civitai?.versionGone) return null;
+    if (!civitai.newest) return { kind: 'err', text: 'this version is deleted from Civitai' };
+    if (job?.status === 'complete' && job.substituted) {
+        const name = job.versionName || civitai.newest.version_name || '';
+        return { kind: 'ok', text: name ? `deleted from Civitai · the newest, ${name}, downloaded in its place`
+                                        : 'deleted from Civitai · its newest downloaded in its place' };
+    }
+    const name = civitai.newest.version_name || '';
+    return { kind: 'info', text: name ? `deleted from Civitai · the newest is ${name}` : 'this version is deleted from Civitai' };
+}
+
+/**
+ * A row of the dialog, decided once (#451): its Download cell - short states and buttons - the
+ * facts of its status line, and whether it would offer a download were downloads running, which
+ * the line at the top asks of every row. One tree, so the cell and the status line never disagree.
+ */
+function resourceRowState(resource) {
     const id = resource.versionId;
     const job = resourceDownload(id);
     const hash = resource.hash || resourceDownloads[id]?.hash || '';
+    const civitai = civitaiModels.get(id);
+    const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false };
     // Named by a hash, it is not installed while the library provably holds
     // another file of its version - fp16 for the image's fp32 - which would
     // not make the image again. Where that cannot be told, the version is.
@@ -1760,55 +1799,105 @@ function resourceDownloadCell(resource) {
     // Its Download is the image's own file (downloadResource), the row's name says which.
     const held = !other && ((hash && installedResourceHashes.has(hash)) || installedResourceVersions.has(id));
     if (!job && held) {
-        return '<span class="mm-res-state installed">Installed</span>';
+        state.cell = '<span class="mm-res-state installed">Installed</span>';
+        return state;
     }
     // In the library, its file not there: nothing to download - it is
     // there again once its drive is (#418).
     const away = !job && !other && rowAway(resource);
     if (away) {
-        return `<span class="mm-res-state">${away === 'unseen' ? 'In your library - its drive or folder is not there now'
-                                                               : 'In your library - no longer on disk'}</span>`;
+        state.cell = `<span class="mm-res-state">${away === 'unseen' ? 'In your library - its drive or folder is not there now'
+                                                                     : 'In your library - no longer on disk'}</span>`;
+        return state;
     }
-    // Deleted from Civitai: nothing to download, and the row says so (#260).
-    if (!job && civitaiModels.get(id)?.gone) return '';
+    // Deleted from Civitai: nothing to download, and the status line says so (#260).
+    if (!job && civitai?.gone) return state;
     // The version deleted, its model there: the newest instead, named before
-    // the press, and only from its own button (#372). A model with no
-    // version left has nothing to offer.
-    const civitai = civitaiModels.get(id);
+    // the press - on the status line and in the tooltip - and only from its
+    // own button (#372, #451). A model with no version left has nothing to offer.
     if (civitai?.versionGone && (!job || job.status === 'unavailable')) {
-        if (!civitai.newest) return '';
+        if (!civitai.newest) return state;
+        state.offers = true;
+        if (!downloads()) return state;
         const modelId = resource.modelId || civitai.modelId;
-        return `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
+        const named = civitai.newest.version_name ? `${escapeHtml(civitai.newest.version_name)}, ` : '';
+        state.cell = `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
             + `${dataAttributes({ versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, newest: 1 })}`
-            + ` title="Civitai deleted the image's version: this downloads the model's newest">`
-            + `Download ${escapeHtml(civitai.newest.version_name || 'the newest')}, the newest</button>`;
+            + ` title="Civitai deleted the image's version: this downloads ${named}the model's newest">`
+            + 'Download newest</button>';
+        return state;
     }
     if (job && job.status === 'complete') {
-        const which = job.substituted ? ` ${escapeHtml(job.versionName || '')} (the image's is gone)` : '';
-        return `<span class="mm-res-state installed">Downloaded${which}</span>`;
+        state.cell = '<span class="mm-res-state installed">Downloaded</span>';
+        return state;
     }
     if (job && job.status === 'unavailable') {
-        return `<span class="mm-res-state error" title="${escapeHtml(job.error || '')}">Not on Civitai</span>`;
+        state.cell = `<span class="mm-res-state error" title="${escapeHtml(job.error || '')}">Not on Civitai</span>`;
+        return state;
     }
     const failed = job && (job.status === 'error' || job.status === 'cancelled');
-    if (job && !failed) return `<span class="mm-res-state">${onItsWayText(job)}</span>`;
-    // Downloads run with the Model Manager or the Civitai Browser (#182).
-    if (!downloads()) {
-        return '<span class="mm-res-state">Not in the library - downloads run while the Model Manager or the '
-            + 'Civitai Browser is on</span>';
+    if (job && !failed) {
+        state.cell = `<span class="mm-res-state">${onItsWayText(job)}</span>`;
+        return state;
     }
+    // Downloads run with the Model Manager or the Civitai Browser (#182); with
+    // neither on, the line at the top says so, once.
+    state.offers = true;
+    if (!downloads()) return state;
     const retry = failed
         ? `<span class="mm-res-state error" title="${escapeHtml(job.error || job.status)}">Failed</span> ` : '';
+    // The newest's download failed: trying again asks for the newest, as its
+    // own button did - the image's version is gone (#451).
+    const newest = Boolean(failed && civitai?.versionGone && civitai.newest);
     const modelId = resource.modelId || resourceDownloads[id]?.modelId;
-    return `${retry}<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
-        + `${dataAttributes({ versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, hash: hash || null })}`
+    state.cell = `${retry}<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
+        + `${dataAttributes(newest ? { versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, newest: 1 }
+                                   : { versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, hash: hash || null })}`
         + `${other ? ' title="Download the file this image was made with"' : ''}>Download</button>`;
+    return state;
+}
+
+function resourceDownloadCell(resource) {
+    return resourceRowState(resource).cell;
+}
+
+/** A row's status line: its facts, each marked and coloured by its kind; empty when there are none. */
+function resourceStatusHtml(state) {
+    return [state.rowFact, state.civitaiFact].filter(Boolean)
+        .map(({ kind, text }) => `<span class="mm-res-fact mm-res-fact-${kind}"><span class="mm-res-mark" aria-hidden="true">`
+                                 + `${FACT_MARKS[kind]}</span>${escapeHtml(text)}</span>`).join(' · ');
+}
+
+/**
+ * The line at the top: drawn when no tab runs downloads and a row would offer one - and only once
+ * the library has answered for every row shown and Civitai has answered, so
+ * it does not appear and then go as rows turn out Installed or gone (#451).
+ */
+function downloadsOffHtml() {
+    if (downloads() || !installedAsked || askingVersions.size) return '';
+    if (!resourcesRows.every((row) => answeredVersions.has(Number(row.versionId)))) return '';
+    if (!resourcesRows.some((row) => resourceRowState(row).offers)) return '';
+    return `<div class="mm-banner mm-banner-quiet"><span class="mm-banner-icon" aria-hidden="true">↓</span>`
+        + `<span>${escapeHtml(DOWNLOADS_OFF)}</span></div>`;
+}
+
+/** Draw the line at the top again, where the dialog shows it - written only when it differs. */
+function redrawDownloadsOff() {
+    const top = document.querySelector('.mm-resources-modal [data-res-downloads-off]');
+    const html = top ? downloadsOffHtml() : '';
+    if (top && top.innerHTML !== html) top.innerHTML = html;
 }
 
 /** Redraw one row's download cell, if the dialog is showing it - and Send's line, which says what the checkpoint's row does. */
 function redrawResourceDownload(versionId, resource) {
     const cell = document.querySelector(`.mm-resources-modal [data-res-download="${versionId}"]`);
     if (cell) cell.innerHTML = resourceDownloadCell(resource || { versionId, modelId: null });
+    // The status line from the row as the dialog holds it: a download's progress hands over the
+    // version alone, which would draw a row with no name (#451).
+    const status = document.querySelector(`.mm-resources-modal [data-res-status="${versionId}"]`);
+    const row = resourcesRows.find((r) => String(r.versionId) === String(versionId)) || resource;
+    if (status && row) status.innerHTML = resourceStatusHtml(resourceRowState(row));
+    redrawDownloadsOff();
     redrawSendBar();
 }
 
@@ -1844,7 +1933,10 @@ async function checkInstalledResources(resources, unresolved = []) {
         }
     }
     // The Resources button's box starts from the checkpoint's row (#377).
-    if (line === resourcesSend) installedAsked = true;
+    if (line === resourcesSend) {
+        installedAsked = true;
+        ids.forEach((id) => answeredVersions.add(Number(id)));
+    }
     for (const resource of resources) redrawResourceDownload(resource.versionId, resource);
     startBox();
     await labelImageFiles(resources);

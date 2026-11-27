@@ -27,9 +27,12 @@ const cell = () => document.querySelector('.mm-resources-modal [data-res-downloa
 const chip = () => document.querySelector('#mm_resource_chips_txt2img [data-chip="0"]');
 
 await resources.showImageResources(IMAGE, null);
-await waitFor('the Resources dialog', () => cell());
-check('downloads off: the dialog says it is not in the library, and offers no Download',
-      [cell().includes('Not in the library'), cell().includes('resources.download')], [true, false]);
+const topLine = () => document.querySelector('.mm-resources-modal [data-res-downloads-off] .mm-banner > span:last-child')?.textContent.trim() || '';
+await waitFor('the Resources dialog', () => document.querySelector('.mm-resources-modal [data-res-download="6001"]'));
+await waitFor('the line at the top', () => topLine());
+check('downloads off: the dialog says once, at its top, that downloads run with those tabs, and offers no Download (#451)',
+      [topLine().startsWith('Downloads run while the Model Manager or the Civitai Browser is on'), cell().includes('resources.download')],
+      [true, false]);
 chips.showResourceChips('txt2img', [{ ...CHIP }]);
 check('nor does its chip: it cannot be pressed, and says it is not available',
       [chip()?.disabled, chip()?.dataset.state], [true, 'unavailable']);
@@ -39,11 +42,49 @@ globalThis.fetch = (url) => { if (String(url).includes('/civitai/download')) ask
 await resources.downloadResource(6001, 4001);
 check('and a download asked for all the same asks for nothing', asked, 0);
 
+// A row found by its hash, the library holding it, downloads off: the line at the top never shows.
+// The row is drawn before the library is asked about it, so a line drawn then would go again (#451).
+{
+    const fetchBefore = globalThis.fetch;
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+    globalThis.fetch = async (url) => {
+        const href = String(url);
+        if (href.includes('/resolve-hashes')) {
+            await sleep(80);
+            return reply({ success: true, deferred: [], resolved: { abc1234567: { version_id: 9001, model_id: 900, name: 'Hashed',
+                                                                                 version_name: 'v1', model_type: 'LORA' } } });
+        }
+        if (href.includes('/image-resources')) {
+            await sleep(60);
+            const ids = (new URL(href, 'http://x').searchParams.get('version_ids') || '').split(',').filter(Boolean);
+            return reply({ success: true, versions: Object.fromEntries(ids.map((id) => [id, { version_id: Number(id) }])), hashes: {} });
+        }
+        if (href.includes('/missing-resources')) return reply({ success: true, versions: { 9001: { model_id: 900 } } });
+        return reply({ success: true, versions: {}, hashes: {}, downloads: [], resources: {} });
+    };
+    document.querySelector('#mm_meta_modal')?.close();
+    let lineSeen = false;
+    const watch = new window.MutationObserver(() => {
+        if (document.querySelector('.mm-resources-modal [data-res-downloads-off]')?.textContent.trim()) lineSeen = true;
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await resources.showImageResources({ id: 2, meta: { prompt: 'p', resources: [{ type: 'lora', name: 'Hashed', hash: 'abc1234567' }] } }, null);
+    await waitFor('the hashed row Installed',
+                  () => document.querySelector('.mm-resources-modal [data-res-download="9001"]')?.textContent.includes('Installed'), 200);
+    await sleep(200);
+    watch.disconnect();
+    check('a row found by its hash and Installed, downloads off: the line at the top never shown', lineSeen, false);
+    document.querySelector('#mm_meta_modal')?.close();
+    globalThis.fetch = fetchBefore;
+}
+
 await startServices('downloads.mjs');   // as the Model Manager or the Civitai Browser starts it
 await resources.showImageResources(IMAGE, null);
 await waitFor('the dialog again', () => cell().includes('resources.download'));
 check('downloads on: the dialog offers Download', cell().includes('data-action="resources.download"'), true);
 chips.showResourceChips('txt2img', [{ ...CHIP }]);
 check('and so does the chip', [chip()?.disabled, chip()?.dataset.state], [false, 'download']);
+
 
 done();

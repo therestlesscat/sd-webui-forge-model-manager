@@ -42,6 +42,8 @@ const installed = new Set([8001]);
 const heldHashes = new Set();
 let settingOn = false;
 let listHeld = null;
+let installedHeld = null;            // the library's answer, held (#451)
+let civitaiHeld = null;              // Civitai's, held
 const asked = [];
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
@@ -53,6 +55,7 @@ globalThis.fetch = async (url, init = {}) => {
     }
     if (href.includes('/model-manager/send/plan')) return reply({ success: false });
     if (href.includes('/image-resources')) {
+        await installedHeld;
         const params = new URL(href, 'http://x').searchParams;
         const ids = (params.get('version_ids') || '').split(',').filter(Boolean).map(Number);
         const hashes = (params.get('hashes') || '').split(',').filter((h) => heldHashes.has(h));
@@ -66,8 +69,14 @@ globalThis.fetch = async (url, init = {}) => {
         return reply({ success: true, deferred: [], resolved: Object.fromEntries(hashes.map((h) => [h, { version_id: null }])) });
     }
     if (href.includes('/missing-resources')) {
+        await civitaiHeld;
         const wanted = JSON.parse(new URLSearchParams(String(init.body)).get('versions'));
-        return reply({ success: true, versions: Object.fromEntries(wanted.map(({ version_id: id }) => [id, { model_id: 81 }])) });
+        // 8005: a version Civitai deleted, its model's newest v3; 8006: deleted, no version left.
+        const answer = (id) => (id === 8005 ? { model_id: 81, version_gone: true,
+                                                newest: { version_id: 8009, version_name: 'v3', file_stem: 'a_checkpoint_v3' } }
+                                : id === 8006 ? { model_id: 81, version_gone: true, newest: null }
+                                : { model_id: 81 });
+        return reply({ success: true, versions: Object.fromEntries(wanted.map(({ version_id: id }) => [id, answer(id)])) });
     }
     if (href.includes('/ui-options')) {
         return reply({ success: true, samplers: [], schedulers: [], has_api_key: true, choose_checkpoint: settingOn,
@@ -94,6 +103,12 @@ const rows = () => [...(modal()?.querySelectorAll('.mm-pick-row') || [])];
 const rowOf = (name) => rows().find((r) => r.querySelector('input')?.value === name);
 const shownNames = () => rows().map((r) => r.querySelector('input')?.value);
 const close = () => document.querySelectorAll('#mm_meta_modal').forEach((n) => n.close());
+// The line at the top, said once when downloads cannot run and a row would offer one (#451).
+const topLine = () => modal()?.querySelector('[data-res-downloads-off] .mm-banner > span:last-child')?.textContent.trim() || '';
+const OFF_LINE = 'Downloads run while the Model Manager or the Civitai Browser is on: turn one on to download what is not in your library.';
+const facts = (id) => Array.from(modal()?.querySelectorAll(`[data-res-status="${id}"] .mm-res-fact`) || [])
+    .map((f) => [f.className.replace(/.*mm-res-fact-/, ''), f.textContent.replace(f.querySelector('.mm-res-mark')?.textContent || '', '').trim()]);
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 const search = (text) => {
     const input = modal()?.querySelector('.mm-pick-search');
     input.value = text;
@@ -208,20 +223,64 @@ check('    pressed: sent as the tab\'s Send sends, with the image\'s own', sentW
 document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
 close();
 
+// The line at the top waits for the library's answer: drawn before it, it would go again as
+// soon as the row turned out Installed (#451).
+let letInstalledGo;
+installedHeld = new Promise((resolve) => { letInstalledGo = resolve; });
+await showImageResources(image(8002), null, { send: gallerySendLine({ img: image(8002), model: gallery, version: shown }) });
+await settle();
+const beforeAnswer = topLine();
+letInstalledGo();
+installedHeld = null;
+await waitFor('the line at the top', () => topLine());
+check('    downloads off: no line while the library has not answered, then the line', [beforeAnswer, topLine()], ['', OFF_LINE]);
+close();
+// And Civitai's answer last, for a version not asked about before (answers are kept): the
+// library has answered, the row's lookup is still out.
+let letCivitaiGo;
+civitaiHeld = new Promise((resolve) => { letCivitaiGo = resolve; });
+await showImageResources(image(8007), null, { send: gallerySendLine({ img: image(8007), model: gallery, version: shown }) });
+await settle();
+const beforeCivitai = topLine();
+letCivitaiGo();
+civitaiHeld = null;
+await waitFor('the line at the top', () => topLine());
+check('    and no line while Civitai has not answered, then the line', [beforeCivitai, topLine()], ['', OFF_LINE]);
+close();
 await showImageResources(image(8002), null, { send: gallerySendLine({ img: image(8002), model: gallery, version: shown }) });
 await waitFor('the list', () => rows().length);
 check('    the row not Installed: the box ticked, the list shown', [box()?.checked, rows().length > 0], [true, true]);
 // Case 6: the downloads list runs with the Model Manager or the Civitai
-// Browser alone, and neither runs here.
-check('23. its row, downloads off: says which tabs they run with',
-      modal()?.querySelector('[data-res-download="8002"]')?.textContent.trim(),
-      'Not in the library - downloads run while the Model Manager or the Civitai Browser is on');
+// Browser alone, and neither runs here: the line at the top says which, once (#451).
+await waitFor('the line at the top', () => topLine());
+check('23. its row, downloads off: its cell empty, the line at the top says which tabs they run with',
+      [modal()?.querySelector('[data-res-download="8002"]')?.textContent.trim(), topLine()], ['', OFF_LINE]);
+close();
+// A version Civitai deleted, downloads off: its newest's button pressed did nothing; the row says
+// why, as the others do, and still names the newest (#451).
+await showImageResources(image(8005), null, { send: gallerySendLine({ img: image(8005), model: gallery, version: shown }) });
+await waitFor('the deleted version said', () => facts(8005).length && topLine());
+check('    a deleted version, downloads off: no Download, the line at the top, the newest named on its status line',
+      [modal()?.querySelector('[data-res-download="8005"]')?.textContent.trim(),
+       !!modal()?.querySelector('[data-res-download="8005"] button'), topLine(),
+       modal()?.querySelector('[data-res-name="8005"] .mm-res-sub')?.textContent.trim(), facts(8005)],
+      ['', false, OFF_LINE, 'Checkpoint', [['info', 'deleted from Civitai · the newest is v3']]]);
+close();
+// One with no version left has nothing to download whatever runs: its cell stays empty, not "downloads run while".
+await showImageResources(image(8006), null, { send: gallerySendLine({ img: image(8006), model: gallery, version: shown }) });
+await waitFor('the deleted version said', () => facts(8006).length);
+await settle();
+check('    a deleted version with no newest, downloads off: nothing offered, no line at the top',
+      [modal()?.querySelector('[data-res-download="8006"]')?.textContent.trim(), topLine(),
+       modal()?.querySelector('[data-res-name="8006"] .mm-res-sub')?.textContent.trim(), facts(8006)],
+      ['', '', 'Checkpoint', [['err', 'this version is deleted from Civitai']]]);
 close();
 
 settingOn = true;
 await showImageResources(image(8001), null, { send: gallerySendLine({ img: image(8001), model: gallery, version: shown }) });
 await waitFor('the list', () => rows().length);
 check('    Installed, with the setting on: ticked', box()?.checked, true);
+check('    and, the image\'s own row Installed, no line at the top', topLine(), '');
 close();
 settingOn = false;
 
