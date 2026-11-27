@@ -377,6 +377,13 @@ in a column a longer value had widened, ended at the row's edge by its box
 the owner's screenshot found it. A Range over the text
 (`document.createRange().selectNodeContents(el)`) measures what is seen.
 
+On #451 (2026-11-26) the first probe drew in a font the WebUI does not use;
+the live check then read "Arial, Helvetica, sans-serif" at 13.6 px. A probe
+whose body was set to 13.6 px made the 9em cell 122 px, not 144. Counted
+over the whole cell, "Failed" with its Download button gave 3 lines and
+"Retry" 2; per element, each was 1, and a changelog draft was nearly
+written from the 3.
+
 ## Conventions
 
 **conv.2**
@@ -853,6 +860,12 @@ the owner's screenshot found it. A Range over the text
   `forge_additional_modules_xl` (#430's set-up). Read
   `/model-manager/forge-modules/current` and `config.json`, not the page,
   before setting anything by hand.
+
+#451's live check on 7870 (2026-11-26) loaded two fresh pages, unrouted,
+and pressed nothing: `forge_preset` moved to `flux`, the preset the WebUI
+started with, and `sd_checkpoint_hash` with it. The command that compared
+the copy also deleted it, so the old value could not be read back; the
+owner chose to leave the preset as it was.
 
 **prove.33**
 

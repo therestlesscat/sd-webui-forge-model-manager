@@ -373,7 +373,11 @@ does not yet look at `gen-` rules.
   control that switches a layout while open, switching, both ways; a list's
   room with more rows than the room holds; and alignment where the text ends,
   with a Range over the text
-  (`document.createRange().selectNodeContents(el)`).
+  (`document.createRange().selectNodeContents(el)`). The probe sets the
+  page's font as the page computes it: the dialog's controls compute Arial at
+  13.6 px, inside a 16 px dialog, where a 9em cell is 144 px. A line count
+  from a Range's rects is taken per element: over a cell holding a button,
+  the button's box and its text give two tops.
 
 ## Conventions
 
@@ -626,7 +630,10 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   the test browser (`page.route` on `/`, the UI Preset's `"value"` replaced) -
   a page left unrouted moves Forge's preset back as it loads. A second Send to
   the same preset finds the modules the first left there ("already as
-  needed"): clear them with Forge's own remove buttons first.
+  needed"): clear them with Forge's own remove buttons first. A check that
+  only reads, on fresh pages, routes them the same way, to the preset
+  `config.json` holds; and the copy is kept until each key that changed is
+  read from it and put back.
 - **prove.33** **A whole-tab fingerprint is not stable across a restart**:
   ADetailer's checkpoint box takes a value per process, and ForgeCanvas names
   its elements with a uuid per process. Compare control by control, against a
