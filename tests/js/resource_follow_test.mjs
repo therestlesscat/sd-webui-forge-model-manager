@@ -45,12 +45,17 @@ globalThis.fetch = async (url, init = {}) => {
                                    file_name: 'x.safetensors' } });
     }
     if (href.includes('/ui-options')) return reply({ success: true, samplers: [], schedulers: [], has_api_key: true });
+    // 6005's version deleted, its newest v9 not held when the dialog asked.
+    if (href.includes('/missing-resources')) {
+        return reply({ success: true, versions: { 6005: { model_id: 4005, version_gone: true,
+                                                          newest: { version_id: 6009, version_name: 'v9', file_stem: 'nine' } } } });
+    }
     return reply({ success: true });
 };
 
 // Started as the Model Manager or the Civitai Browser starts them (#182).
 const { downloads } = await sharedModule('downloads.mjs');
-const { downloadResource, resourceDownload } = await sharedModule('resources.mjs');
+const { downloadResource, resourceDownload, showImageResources } = await sharedModule('resources.mjs');
 await startServices('downloads.mjs', 'resources.mjs');
 const job = (id) => {
     const j = resourceDownload(id) || {};
@@ -99,5 +104,12 @@ const held = resourceDownload(6005) || {};
 check('a substitute held here is complete at once, and the library is asked',
       [held.status, held.target, held.versionName, held.substituted, told.includes(true)],
       ['complete', 6009, 'v9', true, true]);
+// Its row says the newest is in the library in its place: nothing was downloaded (#402).
+await showImageResources({ meta: { civitaiResources: [{ type: 'LORA', name: 'Gone', modelId: 4005, modelVersionId: 6005 }] } }, null);
+const status = () => document.querySelector('.mm-resources-modal [data-res-status="6005"]')?.textContent.replace(/[✓↑]/g, '').trim();
+for (let i = 0; i < 50 && !status()?.includes('deleted'); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+check('402. its row: Downloaded, the newest said to be in the library in its place, not downloaded',
+      [document.querySelector('.mm-resources-modal [data-res-download="6005"]')?.textContent.trim(), status()],
+      ['Downloaded', 'deleted from Civitai · the newest, v9, is in your library in its place']);
 
 done();

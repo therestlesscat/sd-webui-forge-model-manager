@@ -72,6 +72,7 @@ const heldVersions = { 6004: { version_id: 6004 }, 7102: { version_id: 7102 } };
 const awayVersions = {};          // in the library, its file away (#418)
 const asked = [];                          // each missing-resources request's versions
 let hold = null;                           // a promise the answer waits on: a slow Civitai
+let holdHashes = null;                     // a promise the hash lookup waits on
 const opened = [];                         // what window.open was asked to open
 window.open = (...args) => { opened.push(args[0]); return null; };
 
@@ -97,6 +98,7 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
                        away: Object.fromEntries(ids.filter(id => awayVersions[id]).map(id => [id, awayVersions[id]])) });
     }
     if (href.includes('/model-manager/resolve-hashes')) {
+        if (holdHashes) await holdHashes;
         const hashes = (new URLSearchParams(String(init.body || '')).get('hashes') || '').split(',');
         return reply({ success: true, resolved: Object.fromEntries(hashes.filter(h => HASHES[h]).map(h => [h, HASHES[h]])), deferred: [] });
     }
@@ -287,9 +289,10 @@ document.querySelector('#mm_meta_modal').close();
 const reopened = showImageResources(checkpoints, 7102);
 check('the first draw on reopening shows both cached labels', [notes(7101), notes(7102)], labels);
 await reopened;
-check('one batch when opened, then only the unanswered version when reopened',
+// A deleted version with a newest is asked again: whether the newest is held is read at each answer (#402).
+check('one batch when opened, then only the unanswered version and the deleted one with a newest when reopened',
       asked.slice(requestsBefore).map(batch => batch.map(item => item.version_id)),
-      [[7101, 7102, 7103, 7111, 7121, 7131], [7131]]);
+      [[7101, 7102, 7103, 7111, 7121, 7131], [7103, 7131]]);
 document.querySelector('#mm_meta_modal').close();
 await showImageResources({ meta: { civitaiResources: [
     { type: 'Checkpoint', name: 'Example', modelId: 710, modelVersionId: '7101' },
@@ -399,6 +402,92 @@ for (const [resource, reason] of [[{ type: 'lora', name: 'Style' }, 'Named only 
            unresolved?.querySelector('.mm-res-actions')?.textContent.trim()],
           ['Checkpoint', [['muted', reason]], '']);
 }
+
+// A deleted version whose newest the library holds here (#402): the server's answer names the newest's
+// file (newest.file), by the press's own rule - in_prompt, the chips' rule, is not the dialog's.
+const heldNewest = (versionId, stem, inPrompt = true) => ({ version_id: versionId, version_name: 'v2', file_stem: stem,
+    file: { version_id: versionId, file_stem: stem, file_type: 'LORA', architecture: 'xl', in_prompt: inPrompt } });
+Object.assign(ANSWERS, {
+    7501: { model_id: 750, version_gone: true, newest: heldNewest(7509, 'style_v2') },
+    7502: { model_id: 751, version_gone: true, newest: heldNewest(7519, 'loose_v2', false) },
+    7503: { model_id: 752, version_gone: true, newest: { ...heldNewest(7529, 'vae_v2'), file: { ...heldNewest(7529, 'vae_v2').file, file_type: 'VAE' } } },
+    7504: { model_id: 753, version_gone: true, newest: heldNewest(7539, 'both_v2') },
+    7505: { model_id: 754, version_gone: true, newest: { version_id: 7549, version_name: 'v2', file_stem: 'later_v2' } },
+});
+heldVersions[7504] = { version_id: 7504 };
+const STAND_IN = [['ok', 'deleted from Civitai · the newest, v2, is in your library in its place']];
+const standIns = { meta: { civitaiResources: [
+    { type: 'LORA', name: 'Style', modelId: 750, modelVersionId: 7501 },
+    { type: 'LORA', name: 'Loose', modelId: 751, modelVersionId: 7502 },
+    { type: 'VAE', name: 'A VAE', modelId: 752, modelVersionId: 7503 },
+    { type: 'LORA', name: 'Both held', modelId: 753, modelVersionId: 7504 },
+    { type: 'LORA', name: 'Held later', modelId: 754, modelVersionId: 7505 },
+] } };
+document.querySelector('#mm_meta_modal').close();
+await showImageResources(standIns, null);
+await waitFor('the stand-in rows', () => facts(7501).length && facts(7505).length);
+const button = (id) => row(id)?.querySelector('[data-action="resources.download"]') ?? null;
+check('402. a LoRA\'s version deleted, its newest held here: Installed, the newest said to stand in, no button',
+      [actions(7501), facts(7501), button(7501)], ['Installed', STAND_IN, null]);
+check('    held where no <lora:> loads it: Installed all the same, by the press\'s rule',
+      [actions(7502), facts(7502)], ['Installed', STAND_IN]);
+check('    a VAE, the same case: Installed, the newest standing in', [actions(7503), facts(7503)], ['Installed', STAND_IN]);
+check('    the image\'s own version held too: Installed as itself, the newest only named',
+      [actions(7504), facts(7504)], ['Installed', [['info', 'deleted from Civitai · the newest is v2']]]);
+check('    the newest not held: Download newest, as before', [actions(7505), facts(7505)],
+      ['Download newest', [['info', 'deleted from Civitai · the newest is v2']]]);
+// The newest downloaded elsewhere in the page, the dialog opened again: asked again, and Installed.
+ANSWERS[7505] = { ...ANSWERS[7505], newest: heldNewest(7549, 'later_v2') };
+document.querySelector('#mm_meta_modal').close();
+await showImageResources(standIns, null);
+await waitFor('the newest held now', () => actions(7505) === 'Installed');
+check('    the newest held since, the dialog opened again: Installed, the newest standing in',
+      [actions(7505), facts(7505), asked.at(-1).map((v) => v.version_id)],
+      ['Installed', STAND_IN, [7501, 7502, 7503, 7504, 7505]]);
+// The newest removed since: while the answer is out the row waits - its cell empty, Civitai's kept part
+// said - then offers Download newest. The first draw said Installed from the kept answer.
+ANSWERS[7502] = { ...ANSWERS[7502], newest: { version_id: 7519, version_name: 'v2', file_stem: 'loose_v2' } };
+document.querySelector('#mm_meta_modal').close();
+hold = new Promise((resolve) => { release = resolve; });
+await showImageResources(standIns, null);
+check('    reopened, the answer out: the rows asked again wait, saying only what Civitai said',
+      [actions(7502), facts(7502), actions(7505), actions(7504)],
+      ['', [['info', 'deleted from Civitai · the newest is v2']], '', 'Installed']);
+release();
+hold = null;
+await waitFor('the newest removed', () => actions(7502) === 'Download newest');
+check('    the newest removed since: Download newest, the newest only named',
+      [actions(7502), facts(7502)], ['Download newest', [['info', 'deleted from Civitai · the newest is v2']]]);
+// An image with a hash asks twice (before and after the hash lookup): a deleted version is asked again once.
+HASHES.abcdef9999 = { version_id: 7601, model_id: 760, name: 'Hashed', version_name: 'v1', model_type: 'LORA' };
+ANSWERS[7601] = { model_id: 760 };
+const withHash = { meta: { civitaiResources: [{ type: 'LORA', name: 'Style', modelId: 750, modelVersionId: 7501 }],
+                           resources: [{ type: 'lora', name: 'Hashed', hash: 'abcdef9999' }] } };
+const batchesBefore = asked.length;
+let releaseHashes;
+holdHashes = new Promise((resolve) => { releaseHashes = resolve; });
+document.querySelector('#mm_meta_modal').close();
+const hashedOpening = showImageResources(withHash, null);
+await waitFor('the deleted version answered', () => asked.length > batchesBefore && actions(7501) === 'Installed');
+releaseHashes();
+holdHashes = null;
+await hashedOpening;
+await waitFor('the hashed row', () => row(7601));
+await new Promise((resolve) => setTimeout(resolve, 30));
+check('    an image with a hash: the deleted version asked again once, the hashed one once',
+      asked.slice(batchesBefore).map((batch) => batch.map((v) => v.version_id)), [[7501], [7601]]);
+
+// A press refused on a stand-in row's version: the row as before - its failure and Retry.
+const { downloadResource } = await sharedModule('resources.mjs');
+const fetchBefore = globalThis.fetch;
+globalThis.fetch = async (url, init) => (String(url).includes('/civitai/download') && !String(url).includes('progress')
+    ? { ok: true, status: 200, json: async () => ({ success: false, error: 'Civitai said no' }) }
+    : fetchBefore(url, init));
+await downloadResource(7501, 750, '', { newest: true });
+globalThis.fetch = fetchBefore;
+check('    a press refused on it: the failure and Retry, as before, the newest only named',
+      [actions(7501), facts(7501)],
+      ['Retry', [['err', 'Download failed: Civitai said no'], ['info', 'deleted from Civitai · the newest is v2']]]);
 
 check('every Download cell the dialogs drew held a short state, a button or nothing (#451)', [...longCells], []);
 done();

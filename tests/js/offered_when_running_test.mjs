@@ -42,6 +42,31 @@ globalThis.fetch = (url) => { if (String(url).includes('/civitai/download')) ask
 await resources.downloadResource(6001, 4001);
 check('and a download asked for all the same asks for nothing', asked, 0);
 
+// A deleted version's newest held here (#402): the row offers nothing, so the line at the top is not drawn.
+{
+    const fetchBefore = globalThis.fetch;
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+    globalThis.fetch = async (url) => {
+        const href = String(url);
+        if (href.includes('/missing-resources')) {
+            return reply({ success: true, versions: { 6101: { model_id: 4101, version_gone: true, newest: {
+                version_id: 6109, version_name: 'v2', file_stem: 'held_v2',
+                file: { version_id: 6109, file_stem: 'held_v2', file_type: 'LORA', architecture: 'xl', in_prompt: true } } } } });
+        }
+        return fetchBefore(url);
+    };
+    document.querySelector('#mm_meta_modal')?.close();
+    await resources.showImageResources({ id: 3, meta: { prompt: 'p', civitaiResources: [
+        { type: 'LORA', name: 'Held newest', modelVersionId: 6101, modelId: 4101 }] } }, null);
+    const heldCell = () => document.querySelector('.mm-resources-modal [data-res-download="6101"]')?.textContent.trim();
+    await waitFor('the stand-in row', () => heldCell() === 'Installed');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    check('402. a deleted version\'s newest held here, downloads off: Installed, and no line at the top',
+          [heldCell(), topLine()], ['Installed', '']);
+    document.querySelector('#mm_meta_modal')?.close();
+    globalThis.fetch = fetchBefore;
+}
+
 // A row found by its hash, the library holding it, downloads off: the line at the top never shows.
 // The row is drawn before the library is asked about it, so a line drawn then would go again (#451).
 {

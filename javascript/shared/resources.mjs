@@ -396,6 +396,9 @@ let installedAsked = false;
 // The versions the library has answered for in this dialog: the line at the top waits for every
 // row's, as rows a hash round adds are drawn before they are asked about (#451).
 const answeredVersions = new Set();
+// The deleted versions asked about again in the dialog showing (#402): once a dialog, though it asks
+// twice for an image with hashes.
+const reaskedVersions = new Set();
 
 /**
  * The Resources dialog for an image - a Civitai image, or one of your own.
@@ -420,6 +423,7 @@ export async function showImageResources(img, exclude, { note = '', send = null,
     resourcesNote = note;
     installedAsked = false;
     answeredVersions.clear();
+    reaskedVersions.clear();
     resourcesSend = send ? startSendLine(send) : null;
     resourcesLeaving = leaving;
     const request = ++resourcesRequest;
@@ -572,7 +576,11 @@ function startBox(line = resourcesSend) {
     redrawSendBar();
 }
 
-/** Whether the image's checkpoint row reads Installed; null before the library has answered. */
+/**
+ * Whether the library holds the image's own checkpoint; null before the library has answered. A
+ * stand-in - the newest of a deleted version, held or downloaded in its place - is not it (#402):
+ * its row reads Installed or Downloaded, and Send "as made" would name the deleted version again.
+ */
 function checkpointInstalled() {
     // A checkpoint's gallery sends its own file.
     if (resourcesSend?.galleryOwn) return true;
@@ -585,7 +593,7 @@ function checkpointInstalled() {
         return Boolean(unknown && installedResourceHashes.has(unknown.hash));
     }
     if (!installedAsked) return null;
-    return resourceDownloadCell(row).includes('mm-res-state installed');
+    return heldAsItself(row);
 }
 
 /**
@@ -725,6 +733,9 @@ function sendLineStatus() {
             return { text: away === 'unseen' ? 'The checkpoint\'s drive or folder is not there now: pick one of yours.'
                                              : 'The checkpoint is no longer on disk: pick one of yours.' };
         }
+        // Deleted from Civitai, its newest in the library in its place (#402): said of the newest.
+        const stand = resourcesRows.filter((r) => isCheckpoint(r.type)).map(standIn).find(Boolean);
+        if (stand) return { text: standInSendText(stand) };
         // "Download it above" only where a Download is drawn: a checkpoint Civitai does not know has none.
         const offered = resourcesRows.some((r) => isCheckpoint(r.type)
                                                 && resourceDownloadCell(r).includes('data-action="resources.download"'));
@@ -757,6 +768,8 @@ function sendStatus() {
     // only while its own press asks.
     if (isAway(reason)) return { text: why, again: !resourcesSend.checking };
     if (reason === 'missing') {
+        const stand = checkpoint && standIn(checkpoint);
+        if (stand) return { text: standInSendText(stand) };
         const offered = checkpoint && resourceDownloadCell(checkpoint).includes('data-action="resources.download"');
         if (offered) return { text: `${why.replace(/\.$/, '')}: download it above.` };
         return { text: why, again: gaveUp };
@@ -1569,14 +1582,23 @@ let viewing = null;
  * Ask the server what Civitai says of these rows' models - the route the
  * chips ask (resources.missing_files): each version's model id, base model
  * and family, or gone, only on a 404 for the model alone. One request a
- * dialog; answers kept.
+ * dialog; answers kept - but a deleted version's with a newest, asked again
+ * at each opening: whether the library holds the newest here is read at each
+ * answer (#402), and it may have been downloaded or removed since. The
+ * server keeps Civitai's part: Civitai is not asked again.
  */
 function askCivitaiModels(resources) {
-    const versions = resources.filter((r) => r.versionId && !civitaiModels.has(r.versionId)
+    const again = (id) => !reaskedVersions.has(id) && Boolean(civitaiModels.get(id)?.versionGone && civitaiModels.get(id).newest);
+    const versions = resources.filter((r) => r.versionId && (!civitaiModels.has(r.versionId) || again(r.versionId))
                                              && !askingVersions.has(r.versionId))
         .map((r) => ({ version_id: r.versionId, model_id: r.modelId || null }));
+    for (const { version_id: id } of versions) reaskedVersions.add(id);
     if (!versions.length) return modelsAsked;
     for (const { version_id: id } of versions) askingVersions.add(id);
+    // A row drawn from its kept answer, asked again: drawn waiting for the answer (resourceRowState).
+    for (const { version_id: id } of versions) {
+        if (civitaiModels.has(id)) redrawResourceDownload(id, resources.find((r) => r.versionId === id));
+    }
     const asking = (async () => {
         try {
             const response = await fetch('/model-manager/missing-resources', {
@@ -1775,11 +1797,71 @@ function civitaiFact(civitai, job) {
     if (!civitai.newest) return { kind: 'err', text: 'this version is deleted from Civitai' };
     if (job?.status === 'complete' && job.substituted) {
         const name = job.versionName || civitai.newest.version_name || '';
+        // Answered "already installed" (job.held): nothing was downloaded (#402).
+        if (job.held) return standInFact({ name });
         return { kind: 'ok', text: name ? `deleted from Civitai · the newest, ${name}, downloaded in its place`
                                         : 'deleted from Civitai · its newest downloaded in its place' };
     }
     const name = civitai.newest.version_name || '';
     return { kind: 'info', text: name ? `deleted from Civitai · the newest is ${name}` : 'this version is deleted from Civitai' };
+}
+
+/**
+ * Whether the library holds the row's own version: its file by its hash, or its version - not where
+ * it provably holds another file of the version, fp16 for the image's fp32, which would not make the
+ * image again; where that cannot be told, the version is. Its Download is the image's own file
+ * (downloadResource), the row's name says which.
+ */
+function ownHeld(resource) {
+    const hash = resource.hash || resourceDownloads[resource.versionId]?.hash || '';
+    const other = Boolean(hash) && otherFileHashes.has(hash) && !installedResourceHashes.has(hash);
+    return !other && ((hash && installedResourceHashes.has(hash)) || installedResourceVersions.has(resource.versionId));
+}
+
+/** The row's own version in the library: held with no press, or a press that brought that version itself. */
+function heldAsItself(resource) {
+    const job = resourceDownload(resource.versionId);
+    if (job) return job.status === 'complete' && !job.substituted;
+    return ownHeld(resource);
+}
+
+/**
+ * The newest standing in for a deleted version (#402): { name, away } where the library holds a
+ * file of it here - by the press's rule, the server's newest.file - or a press found it held or
+ * downloaded it in its place; `away`, "unseen" or "gone", for a checkpoint's newest whose file is
+ * in this WebUI's folders and not there now. Null where the row's own version is held or away.
+ */
+function standIn(resource) {
+    const civitai = civitaiModels.get(resource.versionId);
+    if (!civitai?.versionGone || !civitai.newest) return null;
+    const job = resourceDownload(resource.versionId);
+    if (job) {
+        return job.status === 'complete' && job.substituted
+            ? { name: job.versionName || civitai.newest.version_name || '' } : null;
+    }
+    // Asked again at this opening: the kept answer may say otherwise than the library does now.
+    if (askingVersions.has(resource.versionId)) return null;
+    if (ownHeld(resource) || rowAway(resource)) return null;
+    const name = civitai.newest.version_name || '';
+    if (civitai.newest.file) return { name };
+    if (civitai.newest.away) return { name, away: civitai.newest.away };
+    return null;
+}
+
+/** A stand-in's words on its row's status line. */
+function standInFact({ name, away }) {
+    const newest = name ? `the newest, ${name}, is in your library` : 'its newest is in your library';
+    if (!away) return { kind: 'ok', text: `deleted from Civitai · ${newest} in its place` };
+    return { kind: 'warn', text: `deleted from Civitai · ${newest}, but ${away === 'unseen'
+        ? 'its drive or folder is not there now' : 'it is no longer on disk'}` };
+}
+
+/** A stand-in's words on the Send line, the box unticked: of the newest, which the library holds. */
+function standInSendText({ name, away }) {
+    const newest = `The image's version is deleted from Civitai. ${name ? `Its newest, ${name},` : 'Its newest'} is in your library`;
+    if (!away) return `${newest}: tick the box to pick it.`;
+    return `${newest}, but ${away === 'unseen' ? 'its drive or folder is not there now' : 'it is no longer on disk'}: `
+        + 'pick one of yours.';
 }
 
 /**
@@ -1794,11 +1876,9 @@ function resourceRowState(resource) {
     const civitai = civitaiModels.get(id);
     const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false };
     // Named by a hash, it is not installed while the library provably holds
-    // another file of its version - fp16 for the image's fp32 - which would
-    // not make the image again. Where that cannot be told, the version is.
+    // another file of its version (ownHeld).
     const other = Boolean(hash) && otherFileHashes.has(hash) && !installedResourceHashes.has(hash);
-    // Its Download is the image's own file (downloadResource), the row's name says which.
-    const held = !other && ((hash && installedResourceHashes.has(hash)) || installedResourceVersions.has(id));
+    const held = ownHeld(resource);
     if (!job && held) {
         state.cell = '<span class="mm-res-state installed">Installed</span>';
         return state;
@@ -1813,6 +1893,18 @@ function resourceRowState(resource) {
     }
     // Deleted from Civitai: nothing to download, and the status line says so (#260).
     if (!job && civitai?.gone) return state;
+    // The version deleted, its newest in the library here (#402): Installed, the newest named as
+    // standing in - nothing to download, as a press would answer "already installed". Its newest's
+    // file away: said so, nothing offered. Only with no press: a press's answer says it then.
+    // Asked again at this opening (askCivitaiModels): its cell waits for the answer, as nothing is
+    // drawn of the newest before the library is known - Civitai's part, kept, is said meanwhile.
+    if (!job && civitai?.versionGone && civitai.newest && askingVersions.has(id)) return state;
+    const stand = !job && standIn(resource);
+    if (stand) {
+        state.civitaiFact = standInFact(stand);
+        if (!stand.away) state.cell = '<span class="mm-res-state installed">Installed</span>';
+        return state;
+    }
     // The version deleted, its model there: the newest instead, named before
     // the press - on the status line and in the tooltip - and only from its
     // own button (#372, #451). A model with no version left has nothing to offer.
@@ -2053,7 +2145,9 @@ export async function downloadResource(versionId, modelId, hash = '', { chip = f
 function finishResourceDownload(versionId) {
     const job = resourceDownloads[versionId];
     job.announced = true;
-    installedResourceVersions.add(versionId);
+    // A substitute is the newest, not the image's version: held as it, the row would read Installed
+    // as the image's own once the downloads list forgets the download (#402).
+    if (!job.substituted) installedResourceVersions.add(versionId);
     if (job.hash) installedResourceHashes.add(job.hash);
     // Which resource landed, whether a chip asked for it, and whether it is
     // the newest in its place: the chips rename by it (#205).

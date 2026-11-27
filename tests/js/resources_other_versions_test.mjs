@@ -28,6 +28,7 @@ let progress = [];             // what the downloads list answers
 let listAfter = null;          // what /send/checkpoints answers once Forge's list is refreshed
 let refreshes = [];            // Forge's refreshes pressed, from the stand-in buttons below
 let forgeAnswered = false;     // whether Forge has answered its checkpoint refresh
+const goneAnswers = {};        // version id -> /missing-resources' answer for a deleted version (#402)
 const asked = [];
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
@@ -53,7 +54,7 @@ globalThis.fetch = async (url, init = {}) => {
     }
     if (href.includes('/missing-resources')) {
         const wanted = JSON.parse(new URLSearchParams(String(init.body)).get('versions'));
-        return reply({ success: true, versions: Object.fromEntries(wanted.map(({ version_id: id }) => [id, {
+        return reply({ success: true, versions: Object.fromEntries(wanted.map(({ version_id: id }) => [id, goneAnswers[id] || {
             model_id: MODEL, base_model: 'SD 1.5', ...(sameFile ? { same_file: sameFile } : {}) }])) });
     }
     if (href.includes('/ui-options')) {
@@ -342,6 +343,89 @@ check('4. untouched, once the image\'s own lands: the list\'s answer picks it, S
       [true, false, 'Sends with A Checkpoint v9. The image comes out as made.']);
 progress = [];
 close();
+
+// ------------- a deleted version's newest in the library: a stand-in, not the image's own (#402)
+// Opened with the Resources button, its box untouched, the setting off: the box is ticked while the
+// image's own checkpoint is not held. The newest standing in is offered in the list, not picked.
+{
+    const { resourceDownload } = await sharedModule('resources.mjs');
+    const SIX = { name: 'a_v6.safetensors [6666]', file: 'a_v6.safetensors', family: 'sd', read: true, supported: true,
+                  model: 'A Checkpoint', version: 'v6', base_model: 'SD 1.5' };
+    const newest = (held) => ({ version_id: 118, version_name: 'v6', file_stem: 'a_v6',
+        ...(held ? { file: { version_id: 118, file_stem: 'a_v6', file_type: 'Checkpoint', architecture: 'sd', in_prompt: true } } : {}) });
+    const gone = (held) => ({ model_id: MODEL, base_model: 'SD 1.5', version_gone: true, newest: newest(held) });
+    const imageOf = (id) => ({ id: 7000 + id, meta: { prompt: 'a lighthouse', civitaiResources: [
+        { type: 'checkpoint', modelVersionId: id, modelId: MODEL, name: 'A Checkpoint', modelVersionName: 'v5' }] } });
+    const openByButton = (img) => showImageResources(img, null, { send: gallerySendLine({ img,
+        model: { id: 4001, base_model: 'SD 1.5' }, version: { id: 5001, file_path: 'C:/models/Lora/a.safetensors' } }) });
+    const cellOf = (id) => modal()?.querySelector(`[data-res-download="${id}"]`)?.textContent.trim();
+    const STAND_IN_LINE = 'The image\'s version is deleted from Civitai. Its newest, v6, is in your library: tick the box to pick it.';
+    list = answer([OTHER, SIX], [{ name: SIX.name, why: ['same model'] }]);
+
+    // Before any press, the newest held.
+    goneAnswers[117] = gone(true);
+    await openByButton(imageOf(117));
+    await waitFor('the stand-in row and the list', () => cellOf(117) === 'Installed' && rows().length);
+    check('402. a stand-in before any press: its row Installed, the box ticked, Send waits for a pick',
+          [cellOf(117), box()?.checked, sendButton()?.disabled, status()],
+          ['Installed', true, true, 'Pick a checkpoint to send with.']);
+    check('    the newest in the list as another version of the model, not picked',
+          [whys(rowOf(SIX.name))[0], rowOf(SIX.name)?.querySelector('input')?.checked], ['Same model, other version', false]);
+    await tick('resources.chooseTick', false);
+    check('    unticked by hand: the line says the newest is there to pick, Send still waits',
+          [status(), sendButton()?.disabled], [STAND_IN_LINE, true]);
+    close();
+
+    // A press that finds the newest held: the server downloads nothing.
+    goneAnswers[119] = gone(false);
+    const plainFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init = {}) => (String(url).includes('/civitai/download') && !String(url).includes('progress')
+        ? { ok: true, status: 200, json: async () => ({ success: true, already_installed: true, version_id: 118,
+                                                        version_name: 'v6', substituted: true }) }
+        : plainFetch(url, init));
+    await openByButton(imageOf(119));
+    await waitFor('Download newest', () => cellOf(119) === 'Download newest' && rows().length);
+    const newestPress = modal()?.querySelector('[data-action="resources.download"][data-version-id="119"]');
+    if (newestPress) press(newestPress);
+    await waitFor('Downloaded', () => cellOf(119) === 'Downloaded');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    check('402. a press that found the newest held: Downloaded, and the box stays ticked, Send waiting for a pick',
+          [cellOf(119), box()?.checked, sendButton()?.disabled, status()],
+          ['Downloaded', true, true, 'Pick a checkpoint to send with.']);
+    await tick('resources.chooseTick', false);
+    check('    unticked by hand: the stand-in\'s line, not the image\'s own', [status(), sendButton()?.disabled],
+          [STAND_IN_LINE, true]);
+    globalThis.fetch = plainFetch;
+    close();
+
+    // Downloaded in its place, then forgotten by the downloads list: opened again, still not the image's own.
+    goneAnswers[120] = gone(false);
+    globalThis.fetch = async (url, init = {}) => (String(url).includes('/civitai/download') && !String(url).includes('progress')
+        ? { ok: true, status: 200, json: async () => ({ success: true, version_id: 118, version_name: 'v6', substituted: true,
+                                                        file_id: 1180, progress: { version_id: 118, file_id: 1180,
+                                                                                   status: 'pending', percent: 0 } }) }
+        : plainFetch(url, init));
+    await openByButton(imageOf(120));
+    await waitFor('Download newest', () => cellOf(120) === 'Download newest');
+    const landPress = modal()?.querySelector('[data-action="resources.download"][data-version-id="120"]');
+    if (landPress) press(landPress);
+    progress = [{ version_id: 118, file_id: 1180, status: 'complete', percent: 100, synced: true }];
+    await waitFor('landed', () => cellOf(120) === 'Downloaded', 100);
+    globalThis.fetch = plainFetch;
+    progress = [];
+    // Dismissed from the downloads list (its x, or Clear finished): the record no longer says Downloaded.
+    (await sharedModule('downloads.mjs')).downloads().dismiss(1180);
+    await waitFor('the downloads list forgets it', () => !resourceDownload(120), 100);
+    close();
+    goneAnswers[120] = gone(true);
+    await openByButton(imageOf(120));
+    await waitFor('the row again', () => cellOf(120) === 'Installed' && rows().length, 100);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    check('402. a substitute downloaded, the downloads list forgetting it, opened again: a stand-in, the box ticked',
+          [cellOf(120), box()?.checked, sendButton()?.disabled], ['Installed', true, true]);
+    close();
+    list = answer([V16, OTHER], [{ name: V16.name, why: ['same model'] }]);
+}
 
 // ---------------------------------------------- a Civitai image's Send
 // It stops for the checkpoint; a pick goes to the server as use_checkpoint,

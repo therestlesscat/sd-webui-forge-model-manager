@@ -23,6 +23,7 @@ const GONE = 333;
 const installed = new Set([222]);
 let listed = [];                          // the downloads list, as the server keeps it
 let away = {};                            // version id -> why its file is not there (#418)
+const goneAnswers = {};                   // version id -> /missing-resources' answer for a deleted version (#402)
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -42,7 +43,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/missing-resources')) {
         const asked = JSON.parse(new URLSearchParams(String(init.body)).get('versions'));
         return reply({ success: true, versions: Object.fromEntries(asked.map(({ version_id: id, model_id: model }) =>
-            [id, id === GONE ? { gone: true } : { model_id: model }])) });
+            [id, goneAnswers[id] || (id === GONE ? { gone: true } : { model_id: model })])) });
     }
     if (href.includes('/ui-options')) return reply({ success: true, samplers: [], schedulers: [], has_api_key: true });
     return reply({ success: true });
@@ -228,6 +229,56 @@ check('a row whose file is no longer on disk: it says so on its status line, its
       [said(222), lora()], [[['warn', 'In your library - no longer on disk']], '']);
 close();
 away = {};
+
+// A deleted version's newest, a checkpoint in the library, its file not there (#402): the row says so of the
+// newest, offering nothing; the line says it of the newest, not of the image's checkpoint.
+const NEWEST_AWAY = 555;
+const awayNewest = (why) => ({ model_id: 11, version_gone: true, newest: { version_id: 556, version_name: 'v2', file_stem: 'a_v2', away: why } });
+goneAnswers[NEWEST_AWAY] = awayNewest('unseen');
+await showImageResources(image(NEWEST_AWAY), null, { send: { opened: 'resources', waits: WAITS, run: () => sent.push('box') } });
+await tick('resources.chooseTick', false);
+await waitFor('the row', () => said(NEWEST_AWAY).length);
+await waitFor('the line', () => line());
+const awayCell = () => (modal()?.querySelector(`[data-res-download="${NEWEST_AWAY}"]`)?.textContent || '').trim();
+check('402. the newest away: its row says so, its cell empty, no Download',
+      [awayCell(), said(NEWEST_AWAY), Boolean(modal()?.querySelector(`[data-action="resources.download"][data-version-id="${NEWEST_AWAY}"]`))],
+      ['', [['warn', 'deleted from Civitai · the newest, v2, is in your library, but its drive or folder is not there now']], false]);
+check('    the Resources button\'s line says it of the newest',
+      [line(), sendButton()?.disabled],
+      ['The image\'s version is deleted from Civitai. Its newest, v2, is in your library, but its drive or folder is not there now: pick one of yours.', true]);
+close();
+// A stopped Send, the newest's file deleted: the same, of the newest, in the stopped Send's line.
+goneAnswers[NEWEST_AWAY] = awayNewest('gone');
+answer = 'missing';
+await showImageResources(image(NEWEST_AWAY), null, { note: 'Not in your library.', send: stoppedSend('missing') });
+await tick('resources.chooseTick', false);
+await waitFor('the row', () => said(NEWEST_AWAY).length);
+await waitFor('the line', () => line().includes('no longer on disk'), 100);
+check('    a stopped Send, the newest no longer on disk: the row and the line say it of the newest',
+      [said(NEWEST_AWAY), line()],
+      [[['warn', 'deleted from Civitai · the newest, v2, is in your library, but it is no longer on disk']],
+       'The image\'s version is deleted from Civitai. Its newest, v2, is in your library, but it is no longer on disk: pick one of yours.']);
+close();
+// A stopped Send, the newest held: the line points at the box.
+goneAnswers[NEWEST_AWAY] = { model_id: 11, version_gone: true, newest: { version_id: 556, version_name: 'v2', file_stem: 'a_v2',
+    file: { version_id: 556, file_stem: 'a_v2', file_type: 'Checkpoint', architecture: 'sd', in_prompt: true } } };
+await showImageResources(image(NEWEST_AWAY), null, { note: 'Not in your library.', send: stoppedSend('missing') });
+await tick('resources.chooseTick', false);
+await waitFor('the line', () => line().includes('tick the box'), 100);
+check('402. a stopped Send, the newest held: its row Installed, the line naming the newest to pick',
+      [awayCell(), line(), sendButton()?.disabled],
+      ['Installed', 'The image\'s version is deleted from Civitai. Its newest, v2, is in your library: tick the box to pick it.', true]);
+close();
+// The image's own deleted version held too: no stand-in - the stopped Send's own words, as before.
+installed.add(NEWEST_AWAY);
+await showImageResources(image(NEWEST_AWAY), null, { note: 'Not in your library.', send: stoppedSend('missing') });
+await tick('resources.chooseTick', false);
+await waitFor('the row', () => awayCell() === 'Installed');
+await new Promise((resolve) => setTimeout(resolve, 30));
+check('    the image\'s own version held as well: the stopped Send\'s words, not the stand-in\'s',
+      [said(NEWEST_AWAY), line()], [[['info', 'deleted from Civitai · the newest is v2']], WAITS.missing]);
+installed.delete(NEWEST_AWAY);
+close();
 
 check('nothing was sent', sent, []);
 done();
