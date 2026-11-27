@@ -159,6 +159,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   passed it, until it was put first. A check that something is not copied
   names what is copied: "nothing copied holds the prompt" passed a build that
   kept the whole cost, and passes on an empty record.
+  And a choice the code never makes for a file that is not there hides a
+  break: #453's "not picked to begin with" passed a build that picked the
+  file first, as its example files were not on disk and the list never
+  picks one that is not there (#418). Made on disk, it failed (2026-11-27).
 - **A failure report the console cannot print hides the failure.** A check
   expecting the settings' ⚙ failed on HEAD, and printing it crashed the
   suite on Windows' console (cp1252) before any FAIL line; `download_test`

@@ -701,7 +701,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   dialog walks every folder it was given and identifies any file never asked
   about, whatever its scope (`sync_metadata`), writing `.civitai.info` beside
   the other WebUI's files. No route counts what a sync will read: its log says
-  it as it starts.
+  it as it starts. A sync there also forgets every library row whose file is
+  gone, and stores the identified files' galleries: a live check's ask
+  names both writes.
 - **env.7** **The extension's Restart keeps the arguments the WebUI started
   with**: Neo's restart writes `tmp/restart` and exits (`modules/restart.py`),
   and `webui.bat` launches again from its own `:launch`, without reading

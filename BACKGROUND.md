@@ -966,6 +966,12 @@ owner chose to leave the preset as it was.
   started it again without them. `paths` is gone since 0.69.2 (#355), and
   the count of what a sync will read, `/model-manager/sync/new-files`,
   since 0.70.7 (#369): the sync's log says it as it starts reading them.
+- **A sync there forgets the rows of files gone.** #402's live check
+  (2026-11-27) hard-linked a checkpoint and a LoRA into 7880's empty
+  folders and synced: it added the 2, removed 84 rows of checkpoints and
+  LoRAs no longer on disk, and stored 100 Civitai images for the
+  checkpoint. The ask had said the sync "writes only 7880's own
+  database", true but not what it wrote; the report said it after.
 
 **env.7**
 

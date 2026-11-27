@@ -118,7 +118,11 @@ file its turn has not named - is a key too: `downloadKey` reads one, never
 cancels every download. It asks for the list
 when the page loads, and draws it again once Gradio has drawn the panel: a
 paused download polls nothing, and the panel used to stay hidden after a
-restart.
+restart. Its poll stops once nothing runs, so a finished download stays in the
+list until it is dismissed (`dismiss`, Clear finished): a suite that
+empties its stand-in's progress answer never makes the list forget one -
+#402's check waited for that in vain, and `downloads().dismiss(fileId)`
+did it.
 
 **A gallery's Send sets up its own model first** (#134). The gallery's file
 is the primary: a checkpoint is loaded, a VAE or text encoder takes its kind's
