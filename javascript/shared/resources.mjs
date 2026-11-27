@@ -610,8 +610,9 @@ function renderResourcesModal(resources, pending = 0) {
             <div class="mm-res-row mm-res-unresolved">
                 <div class="mm-res-name"><div class="mm-res-line"><span class="mm-res-title">${escapeHtml(resource.name)}</span></div>
                     <div class="mm-res-sub"><span class="mm-res-type">${escapeHtml(rowKindName(resource.type))}</span>${
-                        resource.tag ? ` · <code class="mm-res-tag">${escapeHtml(resource.tag)}</code>` : ''}</div></div>
-                <div class="mm-res-actions"><span class="mm-res-no-hash">${escapeHtml(resource.reason)}</span></div>
+                        resource.tag ? ` · <code class="mm-res-tag">${escapeHtml(resource.tag)}</code>` : ''}</div>
+                    <div class="mm-res-status">${resourceStatusHtml({ rowFact: { kind: 'muted', text: resource.reason } })}</div></div>
+                <div class="mm-res-actions"></div>
                 <div class="mm-res-open"></div>
             </div>`;
     const checkpoints = [...resources.known.filter((r) => isCheckpoint(r.type)).map(knownRow),
@@ -1806,8 +1807,8 @@ function resourceRowState(resource) {
     // there again once its drive is (#418).
     const away = !job && !other && rowAway(resource);
     if (away) {
-        state.cell = `<span class="mm-res-state">${away === 'unseen' ? 'In your library - its drive or folder is not there now'
-                                                                     : 'In your library - no longer on disk'}</span>`;
+        state.rowFact = { kind: 'warn', text: away === 'unseen' ? 'In your library - its drive or folder is not there now'
+                                                                : 'In your library - no longer on disk' };
         return state;
     }
     // Deleted from Civitai: nothing to download, and the status line says so (#260).
@@ -1819,12 +1820,7 @@ function resourceRowState(resource) {
         if (!civitai.newest) return state;
         state.offers = true;
         if (!downloads()) return state;
-        const modelId = resource.modelId || civitai.modelId;
-        const named = civitai.newest.version_name ? `${escapeHtml(civitai.newest.version_name)}, ` : '';
-        state.cell = `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
-            + `${dataAttributes({ versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, newest: 1 })}`
-            + ` title="Civitai deleted the image's version: this downloads ${named}the model's newest">`
-            + 'Download newest</button>';
+        state.cell = newestButton(id, resource.modelId || civitai.modelId, civitai, 'Download newest');
         return state;
     }
     if (job && job.status === 'complete') {
@@ -1844,17 +1840,33 @@ function resourceRowState(resource) {
     // neither on, the line at the top says so, once.
     state.offers = true;
     if (!downloads()) return state;
-    const retry = failed
-        ? `<span class="mm-res-state error" title="${escapeHtml(job.error || job.status)}">Failed</span> ` : '';
-    // The newest's download failed: trying again asks for the newest, as its
-    // own button did - the image's version is gone (#451).
-    const newest = Boolean(failed && civitai?.versionGone && civitai.newest);
+    // A failed download says why on the status line, its button Retry; a cancelled one, done on
+    // purpose, says so quietly and offers Download again (#451).
+    const retry = failed && job.status === 'error';
+    if (failed) {
+        // A refusal with no reason of its own already says "Download failed" (downloadResource).
+        const why = job.error && job.error !== 'Download failed' ? `: ${job.error}` : '';
+        state.rowFact = retry ? { kind: 'err', text: `Download failed${why}` } : { kind: 'muted', text: 'Download cancelled' };
+    }
     const modelId = resource.modelId || resourceDownloads[id]?.modelId;
-    state.cell = `${retry}<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
-        + `${dataAttributes(newest ? { versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, newest: 1 }
-                                   : { versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, hash: hash || null })}`
-        + `${other ? ' title="Download the file this image was made with"' : ''}>Download</button>`;
+    // The newest's download failed or was cancelled: trying again asks for the newest, named as
+    // its own button named it - the image's version is gone (#451).
+    if (failed && civitai?.versionGone && civitai.newest) {
+        state.cell = newestButton(id, modelId, civitai, retry ? 'Retry' : 'Download newest');
+        return state;
+    }
+    state.cell = `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
+        + `${dataAttributes({ versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, hash: hash || null })}`
+        + `${other ? ' title="Download the file this image was made with"' : ''}>${retry ? 'Retry' : 'Download'}</button>`;
     return state;
+}
+
+/** The button that downloads a deleted version's newest, the newest named in its tooltip (#372, #451). */
+function newestButton(id, modelId, civitai, label) {
+    const named = civitai.newest.version_name ? `${escapeHtml(civitai.newest.version_name)}, ` : '';
+    return `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
+        + `${dataAttributes({ versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, newest: 1 })}`
+        + ` title="Civitai deleted the image's version: this downloads ${named}the model's newest">${label}</button>`;
 }
 
 function resourceDownloadCell(resource) {
@@ -1893,7 +1905,7 @@ function redrawResourceDownload(versionId, resource) {
     const cell = document.querySelector(`.mm-resources-modal [data-res-download="${versionId}"]`);
     if (cell) cell.innerHTML = resourceDownloadCell(resource || { versionId, modelId: null });
     // The status line from the row as the dialog holds it: a download's progress hands over the
-    // version alone, which would draw a row with no name (#451).
+    // version alone, and a row away is found by its hash (#451).
     const status = document.querySelector(`.mm-resources-modal [data-res-status="${versionId}"]`);
     const row = resourcesRows.find((r) => String(r.versionId) === String(versionId)) || resource;
     if (status && row) status.innerHTML = resourceStatusHtml(resourceRowState(row));

@@ -15,6 +15,18 @@ import { act, checker, mountTab, press, sharedModule, startTab, tabEntries, tabM
     from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
+// Every Download cell a dialog draws holds a short state, a button or nothing (#451): any other
+// words a cell takes, at any moment, are kept here, and checked at the end (shortCells).
+function shortCells() {
+    const SHORT = /^(|Installed|Downloaded|Queued|Starting\.\.\.|Downloading\.\.\.|\d+%|Paused, \d+%|Adding to library\.\.\.|Not on Civitai|Download|Download newest|Retry)$/;
+    const long = new Set();
+    new window.MutationObserver(() => document.querySelectorAll('.mm-resources-modal .mm-res-actions').forEach((c) => {
+        const words = c.textContent.replace(/\s+/g, ' ').trim();
+        if (!SHORT.test(words)) long.add(words);
+    })).observe(document.body, { childList: true, subtree: true, characterData: true });
+    return long;
+}
+const longCells = shortCells();
 const { check, waitFor, done } = checker();
 document.body.insertAdjacentHTML('beforeend', tabMarkup('model_manager/ui/tab_civitai_browser.py'));
 document.body.insertAdjacentHTML('beforeend', tabMarkup('model_manager/ui/tab_gallery.py'));
@@ -342,8 +354,9 @@ check('Civitai naming no newest: the deletion alone said, Download newest, a too
       [notes(7312), facts(7312), actions(7312), tooltip(7312)],
       ['Checkpoint', [['info', 'this version is deleted from Civitai']], 'Download newest',
        "Civitai deleted the image's version: this downloads the model's newest"]);
-check('a row away whose version Civitai deleted: the newest still named on its status line',
-      facts(7314), [['info', 'deleted from Civitai · the newest is v4']]);
+check('a row away whose version Civitai deleted: why it is away, then the newest, on one status line, its cell empty',
+      [facts(7314), actions(7314)],
+      [[['warn', 'In your library - no longer on disk'], ['info', 'deleted from Civitai · the newest is v4']], '']);
 check('a newest\'s name holding markup: shown as text in the note and in the tooltip, no element made',
       [facts(7313), !!row(7313)?.querySelector('.mm-res-status i'), tooltip(7313)],
       [[['info', 'deleted from Civitai · the newest is <i>v5</i> "beta"']], false,
@@ -380,8 +393,12 @@ for (const [resource, reason] of [[{ type: 'lora', name: 'Style' }, 'Named only 
     await showImageResources({ meta: { Model: 'Example', resources: [resource] } }, null);
     const unresolved = panel()?.querySelector('.mm-res-unresolved');
     check('an unresolved checkpoint keeps its explanation: ' + reason,
-          [unresolved?.querySelector('.mm-res-sub')?.textContent.trim(), unresolved?.querySelector('.mm-res-no-hash')?.textContent],
-          ['Checkpoint', reason]);
+          [unresolved?.querySelector('.mm-res-sub')?.textContent.trim(),
+           Array.from(unresolved?.querySelectorAll('.mm-res-status .mm-res-fact') || [])
+               .map((f) => [f.className.replace(/.*mm-res-fact-/, ''), f.textContent.replace(f.querySelector('.mm-res-mark')?.textContent || '', '').trim()]),
+           unresolved?.querySelector('.mm-res-actions')?.textContent.trim()],
+          ['Checkpoint', [['muted', reason]], '']);
 }
 
+check('every Download cell the dialogs drew held a short state, a button or nothing (#451)', [...longCells], []);
 done();

@@ -173,10 +173,13 @@ away = { [AWAY_ID]: 'unseen' };
 await showImageResources(image(AWAY_ID), null, { note: 'Its drive is not there.', send: stoppedSend('unseen') });
 await tick('resources.chooseTick', false);
 const cell = () => (modal()?.querySelector(`[data-res-download="${AWAY_ID}"]`)?.textContent || '').trim();
-await waitFor('the row', () => cell().startsWith('In your library'));
-check('its row: in the library, its drive or folder not there, no Download',
-      [cell(), Boolean(modal()?.querySelector(`[data-action="resources.download"][data-version-id="${AWAY_ID}"]`))],
-      ['In your library - its drive or folder is not there now', false]);
+// A row's status line, fact by fact: its kind, and its words without the mark (#451).
+const said = (id) => Array.from(modal()?.querySelectorAll(`[data-res-status="${id}"] .mm-res-fact`) || [])
+    .map((f) => [f.className.replace(/.*mm-res-fact-/, ''), f.textContent.replace(f.querySelector('.mm-res-mark')?.textContent || '', '').trim()]);
+await waitFor('the row', () => said(AWAY_ID).length);
+check('its row: in the library, its drive or folder not there - said on its status line, its cell empty, no Download',
+      [cell(), said(AWAY_ID), Boolean(modal()?.querySelector(`[data-action="resources.download"][data-version-id="${AWAY_ID}"]`))],
+      ['', [['warn', 'In your library - its drive or folder is not there now']], false]);
 await waitFor('the line', () => line());
 check('the line says why, with Check again at once', [line(), Boolean(checkAgain())], [WAITS.unseen, true]);
 // The drive back: Check again finds it ready, and the row is asked again -
@@ -188,8 +191,8 @@ answer = '';
 if (checkAgain()) press(checkAgain());
 await waitFor('Send', () => sendButton() && !sendButton().disabled);
 await waitFor('the row asked again', () => cell() === 'Installed');
-check('ready once the drive is back, and the row says Installed again',
-      [sendButton()?.disabled, cell()], [false, 'Installed']);
+check('ready once the drive is back, and the row says Installed again, its status line empty',
+      [sendButton()?.disabled, cell(), said(AWAY_ID)], [false, 'Installed', []]);
 installed.delete(AWAY_ID);
 close();
 
@@ -197,7 +200,7 @@ close();
 away = { [AWAY_ID]: 'unseen' };
 await showImageResources(image(AWAY_ID), null, { send: { opened: 'resources', waits: WAITS, run: () => sent.push('box') } });
 await tick('resources.chooseTick', false);
-await waitFor('the row', () => cell().startsWith('In your library'));
+await waitFor('the row', () => said(AWAY_ID).length);
 await waitFor('the line', () => line());
 check('the Resources button\'s line, its checkpoint away: not "not in your library"',
       line(), 'The checkpoint\'s drive or folder is not there now: pick one of yours.');
@@ -207,14 +210,24 @@ close();
 away = { 222: 'unseen' };
 await showImageResources(image(AWAY_ID), null, { note: 'x', send: stoppedSend('unseen') });
 const lora = () => (modal()?.querySelector('[data-res-download="222"]')?.textContent || '').trim();
-await waitFor('the LoRA\'s row', () => lora() && lora() !== 'Installed');
-check('a row Installed earlier, named away now: it says so', lora(), 'In your library - its drive or folder is not there now');
+await waitFor('the LoRA\'s row', () => said(222).length);
+check('a row Installed earlier, named away now: it says so, and its cell no longer says Installed',
+      [said(222), lora()], [[['warn', 'In your library - its drive or folder is not there now']], '']);
 close();
 away = {};
 await showImageResources(image(AWAY_ID), null, { note: 'x', send: stoppedSend('unseen') });
 await waitFor('the LoRA\'s row again', () => lora() === 'Installed');
 check('and back: Installed again', lora(), 'Installed');
 close();
+
+// No longer on disk: said so on its status line, its cell empty (#418, #451).
+away = { 222: 'gone' };
+await showImageResources(image(AWAY_ID), null, { note: 'x', send: stoppedSend('unseen') });
+await waitFor('the LoRA\'s row, its file gone', () => said(222).length);
+check('a row whose file is no longer on disk: it says so on its status line, its cell empty',
+      [said(222), lora()], [[['warn', 'In your library - no longer on disk']], '']);
+close();
+away = {};
 
 check('nothing was sent', sent, []);
 done();

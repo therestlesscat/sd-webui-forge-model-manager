@@ -2363,18 +2363,13 @@ body.mm-modal-open {
 }
 
 /* The Download cell and View, each a column of fixed width, so nothing moves
-   while the dialog fills or a download runs (#377, R4): 9em holds every
-   everyday state - the widest, "Named only by its name", 131 px against 144
-   in headless Edge - and the rare long ones wrap inside it. */
+   while the dialog fills or a download runs (#377, R4). The cell holds one-line
+   states and buttons only - "Download newest" is 127 px against its 144
+   in headless Edge; what takes a sentence goes on the row's status line (#451). */
 .mm-res-actions {
     flex: none;
     width: 9em;
     text-align: right;
-}
-
-.mm-res-actions .mm-res-state,
-.mm-res-actions .mm-btn {
-    white-space: normal;
 }
 
 .mm-res-open {
@@ -2507,12 +2502,6 @@ body.mm-modal-open {
 .mm-res-error {
     color: #f87171 !important;
     font-style: italic;
-}
-
-.mm-res-no-hash {
-    color: #6b7280 !important;
-    font-style: italic;
-    font-size: 0.85em;
 }
 
 /* The version, beside the model's name. */
@@ -3450,8 +3439,8 @@ body.mm-modal-open {
 .mm-resource-chip-status[data-state="download"] { color: var(--mm-chip-download); }
 .mm-resource-chip-status[data-state="unavailable"] { color: var(--mm-chip-unavailable); }
 
-/* A Resources row's download, once asked for: its progress, then Installed,
-   or Failed with the reason on hover beside a Download to try again. */
+/* A Resources row's state in its Download cell: Installed, a download's progress,
+   Downloaded, or Not on Civitai with the reason on hover. */
 .mm-res-state {
     font-size: 0.85em;
     white-space: nowrap;

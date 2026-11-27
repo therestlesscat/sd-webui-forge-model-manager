@@ -140,6 +140,21 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
 
 // --- run --------------------------------------------------------------------
 const panel = () => document.querySelector('.mm-resources-modal');
+// A row's status line, fact by fact (#451): its kind, and its words without the mark.
+const rowFacts = (row) => Array.from(row?.querySelectorAll('.mm-res-status .mm-res-fact') || [])
+    .map((f) => [f.className.replace(/.*mm-res-fact-/, ''), f.textContent.replace(f.querySelector('.mm-res-mark')?.textContent || '', '').trim()]);
+// Every Download cell a dialog draws holds a short state, a button or nothing (#451): any other
+// words a cell takes, at any moment, are kept here, and checked at the end (shortCells).
+function shortCells() {
+    const SHORT = /^(|Installed|Downloaded|Queued|Starting\.\.\.|Downloading\.\.\.|\d+%|Paused, \d+%|Adding to library\.\.\.|Not on Civitai|Download|Download newest|Retry)$/;
+    const long = new Set();
+    new window.MutationObserver(() => document.querySelectorAll('.mm-resources-modal .mm-res-actions').forEach((c) => {
+        const words = c.textContent.replace(/\s+/g, ' ').trim();
+        if (!SHORT.test(words)) long.add(words);
+    })).observe(document.body, { childList: true, subtree: true, characterData: true });
+    return long;
+}
+const longCells = shortCells();
 // A row's name: its first line's button, or its words where it has none (#377, R4).
 const names = (selector) => Array.from(panel().querySelectorAll(selector))
     .map((row) => row.querySelector('.mm-res-view, .mm-res-title'))
@@ -219,9 +234,10 @@ check('with nothing to click',
 check('their View cell empty, so the columns stay in line with the rows above (#377, R4)',
       Array.from(panel().querySelectorAll('.mm-res-unresolved')).map((r) => [r.children.length, r.querySelector('.mm-res-open')?.innerHTML.trim()]),
       [[3, ''], [3, '']]);
-check('each greyed in the same list, saying why at its right (#377, R4)',
-      Array.from(panel().querySelectorAll('.mm-res-unresolved .mm-res-actions')).map((c) => c.textContent.trim()).sort(),
-      ['No hash recorded', 'Not on Civitai']);
+check('each greyed in the same list, saying why on its status line, its cell empty (#377, R4; #451)',
+      Array.from(panel().querySelectorAll('.mm-res-unresolved'))
+          .map((r) => [r.querySelector('.mm-res-actions').textContent.trim(), rowFacts(r)]).sort((a, b) => (a[1][0]?.[1] < b[1][0]?.[1] ? -1 : 1)),
+      [['', [['muted', 'No hash recorded']]], ['', [['muted', 'Not on Civitai']]]]);
 
 check('nothing offers a lookup any more, it has already happened',
       panel().textContent.includes('Lookup'), false);
@@ -255,7 +271,7 @@ delete resolver.answers.dddddddddd;
 await act('modelManager.showResources', { index: 0 });
 await waitFor('the panel', () => !!panel() && !panel().textContent.includes('Looking up'));
 const reasons = Array.from(panel().querySelectorAll('.mm-res-unresolved'))
-    .map((row) => row.querySelector('.mm-res-actions').textContent.trim());
+    .map((row) => rowFacts(row).map((f) => f[1]).join());
 check('a lookup that got no answer says it could not be checked',
       reasons.includes('Could not be checked'), true);
 check('rather than claiming Civitai does not have it',
@@ -340,6 +356,16 @@ check('a version the library has says so, and offers no download',
       [cell(6002).textContent.trim(), !!cell(6002).querySelector('button')], ['Installed', false]);
 check('one it does not have offers Download', cell(6001).textContent.trim(), 'Download');
 
+const facts = (id) => Array.from(panel()?.querySelectorAll(`[data-res-status="${id}"] .mm-res-fact`) || [])
+    .map((f) => [f.className.replace(/.*mm-res-fact-/, ''), f.textContent.replace(f.querySelector('.mm-res-mark')?.textContent || '', '').trim()]);
+// A refusal first, with no reason of its own: "Download failed" alone, then Retry (#451).
+server.download[6001] = { success: false };
+download(6001);
+await waitFor('the refusal', () => cell(6001)?.textContent.includes('Retry'));
+check('a refusal with no reason of its own says "Download failed" alone, and offers Retry',
+      [facts(6001), cell(6001).textContent.trim()], [[['err', 'Download failed']], 'Retry']);
+downloadsAsked.length = 0;
+
 // Found by its file (#374): the server names it, 60011 of version 6001.
 server.download[6001] = { success: true, version_id: 6001, version_name: 'v1', substituted: false, file_id: 60011,
                           progress: { version_id: 6001, file_id: 60011, percent: 0, status: 'pending' } };
@@ -361,8 +387,6 @@ check('in the library, it says Downloaded, as a Download button does', cell(6001
 // the button's one-line box, and the cell keeps one-line states (#451).
 const subLine = (id) => panel()?.querySelector(`[data-res-name="${id}"] .mm-res-sub`)?.textContent.replace(/\s+/g, ' ').trim();
 // A row's status line, fact by fact: its kind, and its words without the mark.
-const facts = (id) => Array.from(panel()?.querySelectorAll(`[data-res-status="${id}"] .mm-res-fact`) || [])
-    .map((f) => [f.className.replace(/.*mm-res-fact-/, ''), f.textContent.replace(f.querySelector('.mm-res-mark')?.textContent || '', '').trim()]);
 const topLine = () => panel()?.querySelector('[data-res-downloads-off]')?.textContent.trim() ?? null;
 const newestOffered = [["info", "deleted from Civitai · the newest is v3"]];
 await waitFor('the deleted version said', () => facts(7001).length);
@@ -372,14 +396,26 @@ check('    and its tooltip names the newest too',
       cell(7001).querySelector('button')?.title, "Civitai deleted the image's version: this downloads v3, the model's newest");
 check('a version Civitai still lists has no status line', [facts(6001), facts(6002)], [[], []]);
 check('with downloads running, no line at the top', !topLine(), true);
+// Cancelled: Download newest again, named in its tooltip, and the press asks for the newest.
+server.download[7001] = { success: true, version_id: 7009, version_name: 'v3', substituted: true, file_id: 70092,
+                          progress: { version_id: 7009, file_id: 70092, percent: 0, status: 'pending' } };
+server.progress[70092] = { version_id: 7009, file_id: 70092, percent: 5, status: 'cancelled', synced: false };
+download(7001);
+await waitFor('the newest cancelled', () => facts(7001).some((f) => f[0] === 'muted'), 200);
+check('the newest cancelled: Download newest again, the newest named in its tooltip and on the status line',
+      [cell(7001).textContent.trim(), cell(7001).querySelector('button')?.title, facts(7001)],
+      ['Download newest', "Civitai deleted the image's version: this downloads v3, the model's newest",
+       [['muted', 'Download cancelled'], ...newestOffered]]);
+check('    and its press asks for the newest', [downloadsAsked.at(-1).version_id, downloadsAsked.at(-1).newer_if_gone], ['7001', 'true']);
 check('    the marks are not read aloud: the words say it', panel()?.querySelector('[data-res-status="7001"] .mm-res-mark')?.getAttribute('aria-hidden'), 'true');
 // The newest's download failing: the row still names it, and trying again asks for the newest,
 // as its own button did - the image's version is gone (#451).
 server.download[7001] = { success: false, error: 'Early access: needs an API key' };
 download(7001);
-await waitFor('the failure', () => cell(7001)?.textContent.includes('Failed'));
-check('the newest failing: Failed and Download, the status line still naming the newest',
-      [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)], ['Failed Download', newestOffered]);
+await waitFor('the failure', () => facts(7001).some((f) => f[0] === 'err'));
+check('the newest failing: Retry, the status line saying why and still naming the newest',
+      [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)],
+      ['Retry', [['err', 'Download failed: Early access: needs an API key'], ...newestOffered]]);
 // The server's name for what it downloaded wins over Civitai's earlier answer: v3.1 here.
 server.download[7001] = { success: true, version_id: 7009, version_name: 'v3.1', substituted: true, file_id: 70091,
                           progress: { version_id: 7009, file_id: 70091, percent: 0, status: 'pending' } };
@@ -440,11 +476,18 @@ await act('modelManager.showResources', { index: 0 });
 await waitFor('the panel again', () => !!cell(6003)?.querySelector('button'));
 server.download[6003] = { success: false, error: 'Early access: needs an API key' };
 download(6003);
-await waitFor('the failure', () => cell(6003)?.textContent.includes('Failed'));
+await waitFor('the failure', () => cell(6003)?.textContent.includes('Retry'));
 check('a model id the image carries is sent along', downloadsAsked.at(-1).model_id, '4103');
-check('a failed download says so, with the reason on hover, and can be tried again',
-      [cell(6003).querySelector('.error')?.title, !!cell(6003).querySelector('button')],
-      ['Early access: needs an API key', true]);
+check('a failed download says why on its status line, and its button is Retry (#451)',
+      [facts(6003), cell(6003).textContent.trim()], [[['err', 'Download failed: Early access: needs an API key']], 'Retry']);
+// Cancelled is done on purpose: said quietly, and Download offered again.
+server.download[6003] = { success: true, version_id: 6003, version_name: 'v1', substituted: false, file_id: 60031,
+                          progress: { version_id: 6003, file_id: 60031, percent: 0, status: 'pending' } };
+server.progress[60031] = { version_id: 6003, file_id: 60031, percent: 10, status: 'cancelled', synced: false };
+download(6003);
+await waitFor('the cancel', () => facts(6003).some((f) => f[0] === 'muted'), 200);
+check('a cancelled download says so quietly, and offers Download again',
+      [facts(6003), cell(6003).textContent.trim()], [[['muted', 'Download cancelled']], 'Download']);
 
 // Not found is for good: the version and its whole model are gone.
 IMAGE.meta.civitaiResources.push({ type: 'LORA', name: 'Gone', modelVersionId: 6004, modelId: 4104 });
@@ -468,7 +511,7 @@ const textOnly = { meta: { prompt: 'a lighthouse', Model: 'workflows/my_merge_v3
                            resources: [{ type: 'lora', name: 'eulaHard' }] } };
 await showImageResources(textOnly, null);
 const unfound = () => Array.from(panel()?.querySelectorAll('.mm-res-unresolved') || [])
-    .map((row) => ['.mm-res-type', '.mm-res-title', '.mm-res-no-hash'].map((c) => row.querySelector(c)?.textContent.trim()));
+    .map((row) => [...['.mm-res-type', '.mm-res-title'].map((c) => row.querySelector(c)?.textContent.trim()), rowFacts(row)[0]?.[1]]);
 check('14. a checkpoint named only as text: a row of its own, first, among what was not found',
       unfound(), [['Checkpoint', 'workflows/my_merge_v3', 'Named only by its name'], ['LoRA', 'eulaHard', 'No hash recorded']]);
 document.querySelector('#mm_meta_modal')?.close();
@@ -559,4 +602,19 @@ check('    a stop for one opens the dialog all the same, with its note and Send 
       [true, 'Not in your library.', true]);
 document.querySelector('#mm_meta_modal')?.close();
 
+// A row named by its hash alone, its download failed: Retry asks for the image's own file again,
+// by that hash, as its Download did (#451).
+IMAGE.meta.resources.push({ type: 'lora', name: 'hash_only_style', hash: 'ffff000099' });
+resolver.answers = { ...resolver.answers, ffff000099: { version_id: 6005, name: 'Hash Only', version_name: 'v1', model_type: 'LORA' } };
+await act('modelManager.showResources', { index: 0 });
+await waitFor('the hash-named row', () => !!cell(6005)?.querySelector('button'));
+const firstHash = cell(6005).querySelector('button').dataset.hash;
+server.download[6005] = { success: false, error: 'Server busy' };
+download(6005);
+await waitFor('its failure', () => cell(6005)?.textContent.includes('Retry'));
+check('a row named by its hash: Download and then Retry both carry that hash',
+      [firstHash, cell(6005).querySelector('button')?.dataset.hash], ['ffff000099', 'ffff000099']);
+document.querySelector('#mm_meta_modal')?.close();
+
+check('every Download cell the dialogs drew held a short state, a button or nothing (#451)', [...longCells], []);
 done();
