@@ -14,6 +14,11 @@ https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
 ## What's new
 
+**0.86 - The checkpoint an image names, by its file's name.** An image can name its checkpoint only by a
+name and a hash Civitai does not know. Where your library holds a file of exactly that name, the Resources
+dialog's list of your checkpoints suggests it, marked **Same file name**, and leaves the pick to you: nothing
+shows it to be the image's own file, so the image may not come out exactly as made.
+
 **0.85 - Feedback.** A Feedback button sits beside the version in every tab's header. It opens
 a menu of two: create a GitHub issue, in public and with a GitHub account, or send anonymous
 feedback through a short form that needs no account. Each opens in a new browser tab.

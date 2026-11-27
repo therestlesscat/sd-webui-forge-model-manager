@@ -135,7 +135,7 @@ def register(app: FastAPI):
     @gate("send")
     def send_checkpoints(version_ids: str = "", hashes: str = "", model_id: int = 0, base_model: str = "",
                          same_file: int = 0, gallery_file: str = "", gallery_base_model: str = "",
-                         generation: int = 0):
+                         generation: int = 0, model_name: str = ""):
         """
         The Resources dialog's list of your checkpoints (#377): every one
         Forge lists, and which suit the image - send.your_checkpoints(). Asked
@@ -148,7 +148,7 @@ def register(app: FastAPI):
         try:
             return JSONResponse({"success": True, **your_checkpoints(
                 get_models_db(), version_ids, hashes, model_id, base_model, same_file, gallery_file,
-                gallery_base_model, generation)})
+                gallery_base_model, generation, model_name=model_name)})
         except Exception as e:
             say_failure(f"Send checkpoints error: {e}")
             return JSONResponse({"success": False, "error": str(e)}, status_code=500)

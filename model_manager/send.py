@@ -403,7 +403,8 @@ def civitai_plan(db, file_path: str = "", base_model: str = "", version_ids: str
             (pick_kind); `other_model` is true for another model's, which
             takes none of the image's VAE and text encoders - its family's
             instead - and leaves out a VAE's or text encoder's gallery file
-            its family does not take. A name Forge does not list (any more)
+            its family does not take; `same_name`, for another model's whose
+            file is of `model_name`, the image's model not known (#453). A name Forge does not list (any more)
             is the stop, `missing`.
         image_model: The Civitai model the page learnt the image's
             checkpoint is of (pick_kind).
@@ -493,6 +494,9 @@ def civitai_plan(db, file_path: str = "", base_model: str = "", version_ids: str
         answer["checkpoint"] = use_checkpoint
         if kind != "own":
             answer.update({"instead": os.path.basename(picked), "pick": kind})
+        # Of the name the image gives its checkpoint, its model not known (#453): the notice says so.
+        if kind == "model" and not image_model and _named_file(picked, model_name):
+            answer["same_name"] = True
     elif gallery_type == "Checkpoint":
         answer.update(_gallery_checkpoint(file_path))
     else:
@@ -1743,7 +1747,8 @@ def generation_plan(db, generation_id: int, use_checkpoint: Optional[str] = None
     `use_checkpoint`: a checkpoint picked in the Resources dialog Send opened
     (#377), by the name Forge lists it under, in place of the one the
     generation was made with; `image_model` and the answer's `pick`,
-    `instead` and `other_model` as civitai_plan()'s. A pick of another model
+    `instead`, `other_model` and `same_name` (of the name its sync kept) as
+    civitai_plan()'s. A pick of another model
     loads its family's modules, not the recorded ones (family_plan), and
     hands the page what the family lacks or brings itself (#411).
 
@@ -1778,6 +1783,10 @@ def generation_plan(db, generation_id: int, use_checkpoint: Optional[str] = None
             plan["modules_missing"] = []
         if kind != "own":
             plan.update({"instead": os.path.basename(picked), "pick": kind})
+        # Of the name its sync kept for a checkpoint the library lacked, its model not known (#453).
+        if kind == "model" and not image_model and not path \
+                and _named_file(picked, db.unheld_checkpoint(generation_id)):
+            plan["same_name"] = True
         plan["other_model"] = kind == "model"
         plan["inputs"] = bool(generation.get("inputs"))
         return plan
@@ -1917,6 +1926,15 @@ def workflow_checkpoint(db, generation: Dict[str, Any]) -> Optional[str]:
     return db.unheld_checkpoint(generation["id"])
 
 
+def _named_file(path: Optional[str], name: Optional[str]) -> bool:
+    """Whether a checkpoint's file is of the name an image gives its
+    checkpoint (#453): its stem or its whole file name, ignoring case and
+    outer spaces, the name's folders dropped (`SDXL\\example`)."""
+    name = re.split(r"[\\/]", str(name or "").strip())[-1].strip().lower()
+    base = os.path.basename(path or "").strip().lower()
+    return bool(name and base) and name in (base, os.path.splitext(base)[0])
+
+
 def _same_stem(path: Optional[str], name: Optional[str]) -> bool:
     """Whether a file is the one a workflow names: the name is kept as the
     reader's stem (comfy_graph.stem), its extension dropped already - a
@@ -2018,14 +2036,14 @@ def task_plan(db, task_id: int) -> Optional[Dict[str, Any]]:
 # Why a checkpoint is suggested for an image, closest first (#377): the order
 # the suggestions come in. Within one, by Forge's name.
 SUGGESTED_ORDER = ("this gallery's", "the image's own", "same file", "same version, other file",
-                   "same model", "loaded now")
+                   "same name", "same model", "loaded now")
 # Suggested and picked before anything is touched: the image comes out as made.
 PICKED_FIRST = ("this gallery's", "the image's own", "same file")
 
 
 def your_checkpoints(db, version_ids: str = "", hashes: str = "", model_id: int = 0, base_model: str = "",
                      same_file: int = 0, gallery_file: str = "", gallery_base_model: str = "",
-                     generation: int = 0) -> Dict[str, Any]:
+                     generation: int = 0, model_name: str = "") -> Dict[str, Any]:
     """
     Every checkpoint Forge lists, for the Resources dialog's list (#377), and
     which of them suit the image - from the library's rows and what the page
@@ -2043,6 +2061,11 @@ def your_checkpoints(db, version_ids: str = "", hashes: str = "", model_id: int 
             under, as that lookup answered (#304).
         gallery_file, gallery_base_model: the gallery's file and its model's
             base model, in a model's gallery.
+        model_name: the name a Civitai image gives its checkpoint - its
+            infotext's `Model` - whose file is suggested by it (#453). For a
+            generation it is not taken from the caller: the name its sync
+            kept where the library lacked the file, none for a workflow's or
+            one with a checkpoint path.
 
     Returns:
         checkpoints: [{name: Forge's, file, family, read, supported, model,
@@ -2088,6 +2111,10 @@ def your_checkpoints(db, version_ids: str = "", hashes: str = "", model_id: int 
             # either as the image's own.
             own_path = min((path for _, path in listed_checkpoints() if _same_stem(path, named)),
                            key=lambda path: (os.path.basename(path).lower(), path.lower()), default="")
+        # A checkpoint the sync kept by name alone, the library lacking its
+        # file then (#453): suggested by that name. Not a workflow's, whose
+        # every file of the name is the image's own (generation_pick_kind).
+        model_name = "" if named or record.get("checkpoint_path") else (db.unheld_checkpoint(int(generation)) or "")
     if not versions and hash_list:
         # Named by a hash alone - A1111's Model hash, a generation kept by
         # name: its version and model as Civitai answered for the hash.
@@ -2142,6 +2169,13 @@ def your_checkpoints(db, version_ids: str = "", hashes: str = "", model_id: int 
     if versions:
         suggest([r["file_path"] for r in db.library_files(version_ids=versions)
                  if not _same_path(r["file_path"], own_path)], "same version, other file")
+    if model_name:
+        # The file of the name the image gives its checkpoint (#453): a hash
+        # Civitai does not know names no version to suggest by. Not on a file
+        # suggested above, nor picked: nothing shows it to be the image's file.
+        taken = set(reasons)
+        suggest([path for _, path in listed if _named_file(path, model_name) and by_path.get(key(path)) not in taken],
+                "same name")
     model = int(model_id or 0) or (own or {}).get("model_id") or next(
         (r.get("model_id") for r in (db.library_files(version_ids=versions) if versions else []) if r.get("model_id")),
         None)

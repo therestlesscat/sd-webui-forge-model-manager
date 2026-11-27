@@ -256,6 +256,64 @@ check('Your generations off: the answer says so, and no row counts your images',
       [body.get('generations'), sorted({str(c.get('generated')) for c in body['checkpoints']})], [False, ['None']])
 opts.model_manager_record_generations = True
 
+# ------------------------------- the file of the name the image gives (#453)
+# An image naming its checkpoint by a name and a hash Civitai does not know:
+# no version to suggest by, and the library holds a file of that very name,
+# another build. Suggested by its name, never picked to begin with.
+EX = os.path.join(facts['models_dir'], 'Stable-diffusion', 'exampleMix_v5.safetensors')
+EX2 = os.path.join(facts['models_dir'], 'Stable-diffusion', 'Other', 'exampleMix_v5.safetensors')
+EX_INPAINT = os.path.join(facts['models_dir'], 'Stable-diffusion', 'exampleMix_v5_inpaint.safetensors')
+# A name with a dot of its own: its stem is not cut a second time.
+DOTTED = os.path.join(facts['models_dir'], 'Stable-diffusion', 'SDXL', 'example_base_1.0.safetensors')
+# On disk: a file not there is never picked (#418), which would hide a pick of it.
+for path in (EX, EX2, EX_INPAINT, DOTTED):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'wb').close()
+TITLES.update({EX: 'exampleMix_v5.safetensors [7777]', EX2: 'Other\\exampleMix_v5.safetensors [8888]',
+               EX_INPAINT: 'exampleMix_v5_inpaint.safetensors [9999]', DOTTED: 'SDXL\\example_base_1.0.safetensors [1010]'})
+named = lambda name, **more: answer(hashes='0123456789', model_name=name, **more)
+body = named('exampleMix_v5')
+check('453. a name and a hash Civitai does not know: each file of that name suggested as "same name", '
+      'not one whose name only holds it',
+      [s for s in suggested(body) if 'same name' in s[1]],
+      [(TITLES[EX], ['same name']), (TITLES[EX2], ['same name'])])
+check('    and not picked to begin with', body.get('picked'), None)
+check('    the name in another case, as a whole file name, with a folder: the same',
+      [[s[0] for s in suggested(named(name)) if 'same name' in s[1]]
+       for name in ('EXAMPLEMIX_V5', ' exampleMix_v5.safetensors ', 'SDXL\\exampleMix_v5', 'SDXL/exampleMix_v5')],
+      [[TITLES[EX], TITLES[EX2]]] * 4)
+check('    a name with a dot of its own: matched whole, not cut to the part before it',
+      [[s[0] for s in suggested(named(name)) if 'same name' in s[1]] for name in ('example_base_1.0', 'example_base_1')],
+      [[TITLES[DOTTED]], []])
+check('    a file no sync has read: matched by its name too',
+      [s for s in suggested(named('merged_by_hand')) if 'same name' in s[1]], [(TITLES[UNREAD], ['same name'])])
+loaded_before = dict(loaded)
+loaded['checkpoint'] = TITLES[OTHER]
+check('    after "same version, other file", before "same model", beside "loaded now" on a file that is both',
+      suggested(answer(version_ids=str(V1), model_id=MODEL, model_name=os.path.splitext(os.path.basename(OTHER))[0])),
+      [(TITLES[P1], ["the image's own"]), (TITLES[P1_FP16], ['same version, other file']),
+       (TITLES[OTHER], ['same name', 'loaded now']), (TITLES[P2], ['same model'])])
+check('    beside "same model" too, on a file that is both',
+      [s for s in suggested(answer(version_ids=str(V1), model_id=MODEL, model_name=os.path.splitext(os.path.basename(P2))[0]))
+       if s[0] == TITLES[P2]],
+      [(TITLES[P2], ['same name', 'same model'])])
+check('    this gallery\'s file, of that name: that reason alone',
+      [s for s in suggested(answer(hashes='0123456789', gallery_file=OTHER,
+                                   model_name=os.path.splitext(os.path.basename(OTHER))[0])) if s[0] == TITLES[OTHER]],
+      [(TITLES[OTHER], ["this gallery's", 'loaded now'])])
+loaded.clear()
+loaded.update(loaded_before)
+check('    the image\'s own file, of that name: "the image\'s own" alone, and picked as before',
+      [(suggested(b)[0], b.get('picked')) for b in [answer(version_ids=str(V1), model_id=MODEL,
+                                                           model_name=os.path.splitext(os.path.basename(P1))[0])]],
+      [((TITLES[P1], ["the image's own"]), TITLES[P1])])
+check('    another file of the image\'s version, of that name: that reason alone',
+      [s for s in suggested(answer(version_ids=str(V1), model_id=MODEL, model_name='v1_fp16')) if s[0] == TITLES[P1_FP16]],
+      [(TITLES[P1_FP16], ['same version, other file'])])
+check('    no name: no "same name"', [s for s in suggested(answer(hashes='0123456789')) if 'same name' in s[1]], [])
+for path in (EX, EX2, EX_INPAINT, DOTTED):
+    del TITLES[path]
+
 check('no file opened, by any of it', opened, [])
 
 # ---------------------------------------------------------- with Send off

@@ -521,4 +521,45 @@ check('    some of them: the files selected, named',
       + 'Of its family\'s VAE and text encoders, clip_l.safetensors and ae.safetensors are selected. Hires fix uses '
       + 'the same checkpoint and modules, and the refiner is off.');
 
+// ------------- the file of the name the image gives its checkpoint (#453)
+// An image naming its checkpoint by a name and a hash Civitai does not know: the
+// list is asked with the name, and the file of that name shows why it is suggested.
+{
+    const EXAMPLE = { name: 'exampleMix_v5.safetensors [7777]', file: 'exampleMix_v5.safetensors', family: 'sd', read: true,
+                      supported: true, model: null, version: null, base_model: null };
+    const namedImage = { id: 7453, meta: { prompt: 'a lighthouse', Model: 'exampleMix_v5', 'Model hash': '0123456789',
+                                           resources: [{ type: 'model', name: 'exampleMix_v5', hash: '0123456789' }] } };
+    list = answer([OTHER, EXAMPLE], [{ name: EXAMPLE.name, why: ['same name'] }]);
+    asked.length = 0;
+    await showImageResources(namedImage, null, { send: gallerySendLine({ img: namedImage, model: { id: 4001, base_model: 'SD 1.5' },
+                                                                         version: { id: 5001, file_path: 'C:/models/Lora/a.safetensors' } }) });
+    await waitFor('the list', () => rows().length, 100);
+    const namedUrl = new URL(listAsked().at(-1) || 'http://x/', 'http://x');
+    check('453. the list is asked with the name the image gives its checkpoint', namedUrl.searchParams.get('model_name'),
+          'exampleMix_v5');
+    check('    the file of that name says why it is suggested, and is not picked',
+          [whys(rowOf(EXAMPLE.name))[0], rowOf(EXAMPLE.name)?.querySelector('input')?.checked], ['Same file name', false]);
+    close();
+}
+// Sent with it, the image's model not known: the notice's first sentence says it is of the
+// image's name, its second what was selected, in each of its cases (#404).
+const NAMED = 'Sent with a_v16.safetensors, a checkpoint of the name this image gives its own, though not its file: '
+              + 'it may not come out the same. ';
+check('453. a pick of the file of the image\'s name: said of the name, its family\'s modules as before',
+      await otherModelNotice('flux', { same_name: true }),
+      NAMED + 'The VAE and text encoders are its own family\'s, Hires fix uses the same checkpoint and modules, and the '
+      + 'refiner is off.');
+check('    its family not read from the file: said so',
+      await otherModelNotice(null, { same_name: true }),
+      NAMED + 'Its family could not be read from the file, so the UI preset is left as it was and none of its family\'s '
+      + 'VAE or text encoders are selected. Hires fix uses the same checkpoint and modules, and the refiner is off.');
+check('    none of its family\'s modules listed: said so',
+      await otherModelNotice('flux', { same_name: true, target: [], missing: ['clip_l', 't5xxl', 'vae_ae'] }),
+      NAMED + 'None of its family\'s VAE or text encoders are selected: Forge lists none of them. Hires fix uses the same '
+      + 'checkpoint, and the refiner is off.');
+check('    some of them: the files selected, named',
+      await otherModelNotice('flux', { same_name: true, target: ['clip_l.safetensors', 'ae.safetensors'], missing: ['t5xxl'] }),
+      NAMED + 'Of its family\'s VAE and text encoders, clip_l.safetensors and ae.safetensors are selected. Hires fix uses '
+      + 'the same checkpoint and modules, and the refiner is off.');
+
 done();

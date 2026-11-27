@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.86 - The checkpoint an image names, by its file's name
+
+*27 November 2026*
+
+An image can name its checkpoint only by a name and a hash Civitai does not know, while your library holds a file of exactly that name, another build of it (#453). The Resources dialog's list of your checkpoints now suggests that file under Suggested, marked "Same file name", and leaves the pick to you; a Send with it says the checkpoint is of the name the image gives, though not its file.
+
+- **0.86.0** (build 814) - Resources: the file whose name is the one an image gives its checkpoint - its infotext's `Model`, or the name Sync images kept for one of your generations whose checkpoint the library lacked - is suggested in the list of your checkpoints as "Same file name", after the image's own file and its version's other files, and is not picked to begin with (#453). It was listed only in its family's tab and under All, with nothing marking it. Sent with it where the image's model is not known, the notice says it is a checkpoint of the name the image gives its own, though not its file, where it said a checkpoint of another model than the image's; what it selects is as before.
+
 ## 0.85 - Feedback
 
 *25 November 2026*

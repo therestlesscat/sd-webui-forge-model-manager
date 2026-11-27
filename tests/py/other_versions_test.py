@@ -143,6 +143,23 @@ check('use_checkpoint: the checkpoint is the very file picked; the answer names 
 body = plan(use_checkpoint='model_v0.safetensors [1111]')
 check('the image\'s model not known to the page: the pick counts as another model\'s',
       (body.get('pick'), body.get('other_model')), ('model', True))
+check('    and its file of another name than the image gives: nothing said of a name', body.get('same_name'), None)
+# The file of the name the image gives its checkpoint, Civitai knowing neither
+# its version nor its hash (#453): still another model's, as nothing proves it the
+# image's, but said to be of the image's name.
+P1_NAME = os.path.splitext(os.path.basename(P1))[0]
+body = plan(use_checkpoint='model_v0.safetensors [1111]', version_ids='', hashes='0123456789', model_name=P1_NAME)
+check('453. a pick of the file of the image\'s name, its model not known: another model\'s, said of the name',
+      (body.get('pick'), body.get('other_model'), body.get('same_name')), ('model', True, True))
+check('    the name with its folder and in another case: the same',
+      plan(use_checkpoint='model_v0.safetensors [1111]', version_ids='', hashes='0123456789',
+           model_name='SDXL\\' + P1_NAME.upper()).get('same_name'), True)
+check('    the image\'s model known, another model\'s file of that name: another model\'s, nothing said of a name',
+      [plan(use_checkpoint='model_v0.safetensors [1111]', version_ids='', hashes='0123456789', model_name=P1_NAME,
+            image_model=999999).get(k) for k in ('pick', 'same_name')], ['model', None])
+check('    another version of the image\'s model, of that name: that, nothing said of a name',
+      [plan(use_checkpoint='model_v0.safetensors [1111]', image_model=MODEL, model_name=P1_NAME).get(k)
+       for k in ('pick', 'same_name')], ['version', None])
 # What the loader is told of the same picks (#377: Hires fix's checkpoint and
 # the refiner left out for another model's), read from what the page sends
 # with the source rather than from the plan's answer.

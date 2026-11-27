@@ -785,7 +785,8 @@ export function pickRowName(row) {
 // Why a row is suggested, as its second line says it (send.py's SUGGESTED_ORDER).
 const WHY_TEXT = {
     'this gallery\'s': 'This gallery\'s', 'the image\'s own': 'The image\'s own', 'same file': 'Same file',
-    'same version, other file': 'Same version, other file', 'same model': 'Same model, other version',
+    'same version, other file': 'Same version, other file', 'same name': 'Same file name',
+    'same model': 'Same model, other version',
 };
 
 // ------------------------------------------- the list, wherever it is drawn

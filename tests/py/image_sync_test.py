@@ -1524,6 +1524,29 @@ try:
           send_plan(db, gen[po_unknown], use_checkpoint='nomodel_here.safetensors [ef04]').get('pick'), 'model')
     check('232. and a file of another name picked: another model\'s',
           send_plan(db, sent_gen['lacked'], use_checkpoint='another_ck.safetensors [ef02]').get('pick'), 'model')
+    # The file of the name a sync kept for a checkpoint the library lacked (#453): suggested by
+    # that name, not picked, and its pick said to be of the name - still another model's, as the
+    # workflow's rule above is its own. A workflow's second file of its name is not "same name".
+    forge_host.selected_models = lambda: {}
+    try:
+        kept = send_module.your_checkpoints(db, generation=gen[po_unknown])
+        workflow = send_module.your_checkpoints(db, generation=sent_gen['lacked_plain'])
+    finally:
+        forge_host.selected_models = listed_was
+    check('453. a generation kept by a checkpoint name the library lacked: the file of that name suggested by it, '
+          'not picked',
+          ([s_['why'] for s_ in kept['suggested'] if s_['name'] == 'nomodel_here.safetensors [ef04]'], kept['picked']),
+          ([['same name']], None))
+    got = send_plan(db, gen[po_unknown], use_checkpoint='nomodel_here.safetensors [ef04]')
+    check('    its pick: another model\'s, said to be of the image\'s name', (got.get('pick'), got.get('same_name')),
+          ('model', True))
+    check('    the image\'s model known to the page: another model\'s, nothing said of a name',
+          send_plan(db, gen[po_unknown], use_checkpoint='nomodel_here.safetensors [ef04]', image_model=999999).get('same_name'),
+          None)
+    check('    a file of another name picked: nothing said of a name',
+          send_plan(db, gen[po_unknown], use_checkpoint='another_ck.safetensors [ef02]').get('same_name'), None)
+    check('    a workflow\'s checkpoint: no file of its name suggested as "same name", its second file included',
+          [s_ for s_ in workflow['suggested'] if 'same name' in s_['why']], [])
     # A Forge generation's text names its modules too (`Module N`): planned
     # from what it recorded, as made, not as a workflow's names are. Its
     # data made to name another file than its record, so the two differ.

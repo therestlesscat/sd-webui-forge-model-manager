@@ -1351,7 +1351,7 @@ export function usualNotice(usual, applied) {
  * files selected, and `missing`, the kinds Forge lists none of: with one
  * missing, the files selected are named, or none.
  */
-function insteadNotice(file, kind, { preset, target = [], missing = [] } = {}) {
+function insteadNotice(file, kind, { preset, target = [], missing = [], same_name: sameName = false } = {}) {
     // The image's own file, held under another Civitai model (#304): the same bytes.
     if (kind === 'same') return `Sent with ${file}: the checkpoint this image was made with, held in your library under another Civitai model.`;
     if (kind === 'model') {
@@ -1369,8 +1369,11 @@ function insteadNotice(file, kind, { preset, target = [], missing = [] } = {}) {
             modules = `Of its family's VAE and text encoders, ${listNames(selected)} ${selected.length > 1 ? 'are' : 'is'} `
                       + 'selected. Hires fix uses the same checkpoint and modules';
         }
-        return `Sent with ${file}, a checkpoint of another model than this image's: it will not come out the same. `
-               + `${modules}, and the refiner is off.`;
+        // Of the name the image gives its checkpoint, its model not known (#453): not said to be another's.
+        const what = sameName ? 'a checkpoint of the name this image gives its own, though not its file: it may not '
+                                + 'come out the same'
+                              : 'a checkpoint of another model than this image\'s: it will not come out the same';
+        return `Sent with ${file}, ${what}. ${modules}, and the refiner is off.`;
     }
     const what = kind === 'version' ? 'another version of the model' : 'another file of the version';
     return `Sent with ${file}, ${what} this image was made with: it may not come out exactly the same.`;
@@ -1501,7 +1504,7 @@ function civitaiSendLine({ img, model, version, into = null }, { opened, problem
         button: sendButtonLabel(into),
         // Where it goes: several checkpoints are ticked only for txt2img (#400).
         tab: into ? 'img2img' : 'txt2img',
-        list: { version_ids: named.versionIds.join(','), hashes: named.hashes.join(','),
+        list: { version_ids: named.versionIds.join(','), hashes: named.hashes.join(','), model_name: named.name,
                 gallery_file: version?.file_path || '', gallery_base_model: version?.base_model || model?.base_model || '' },
     };
 }
