@@ -1041,6 +1041,70 @@ try:
     check('asked again, answered from what was learned: the hash remembered, the name kept',
           (_Missing.asked, body.get('versions', {}).get('7001', {}).get('file_stem'), body.get('hashes')),
           ([], 'sharp_eyes', {'abcdef0123': 7001}))
+    # The newest held here stands in before any press (#402): by the press's
+    # own rule - a library file of it on disk, in a folder this WebUI loads -
+    # looked up at each answer, never kept with Civitai's.
+    def newest_of(version_id=7011, model_id=701):
+        code, body = post('/model-manager/missing-resources',
+                          versions=json.dumps([{'version_id': version_id, 'model_id': model_id}]))
+        return (body.get('versions', {}).get(str(version_id)) or {}).get('newest') or {}
+
+    stand_in_before = getattr(forge_paths, 'models_path', None)
+    forge_paths.models_path = facts['models_dir']
+    # The folder <lora:> loads from, as Forge is given it: the chips' rule reads it.
+    forge.cmd_opts.lora_dir = os.path.join(facts['models_dir'], 'Lora')
+    elsewhere = os.path.join(WORK, 'other_webui', 'models', 'Stable-diffusion', 'moved_on_v2.safetensors')
+    here_path = os.path.join(facts['models_dir'], 'Stable-diffusion', 'moved_on_v2.safetensors')
+    os.makedirs(os.path.dirname(elsewhere), exist_ok=True)
+    with open(elsewhere, 'wb') as f:
+        f.write(b'x' * 64)
+    db.upsert_version({'id': 7012, 'model_id': 701, 'version_name': 'v2', 'base_model': 'SDXL 1.0',
+                       'file_path': elsewhere, 'file_name': 'moved_on_v2.safetensors', 'file_size': 64,
+                       'file_extension': '.safetensors', 'has_civitai_data': True})
+    try:
+        check('the newest held only in the other WebUI\'s folders: no file - it is not held here',
+              sorted(newest_of()), ['file_stem', 'version_id', 'version_name'])
+        os.replace(elsewhere, here_path)
+        db.move_version(elsewhere, here_path)
+        db.set_architecture(here_path, 'xl', None, False, False, '1', file_type='Checkpoint')
+        check('the newest held here, added after a first answer: the second names its file, from its row',
+              newest_of().get('file'), {'version_id': 7012, 'file_stem': 'moved_on_v2', 'file_type': 'Checkpoint',
+                                        'architecture': 'xl', 'in_prompt': True})
+        db.set_architecture(here_path, 'xl', None, False, False, '1', file_type='LORA')
+        check('a LoRA held in the checkpoints\' folder: held, as a press finds it, but no <lora:> names it here',
+              {k: newest_of().get('file', {}).get(k) for k in ('file_type', 'in_prompt')},
+              {'file_type': 'LORA', 'in_prompt': False})
+        check('the kept answer never holds it', sorted(resources._MISSING_FILES.get(7011)['newest']),
+              ['file_stem', 'version_id', 'version_name'])
+        db.set_architecture(here_path, 'xl', None, False, False, '1', file_type='Checkpoint')
+        # Files of it not there, one recorded before the held one and one after: whichever the library reads first.
+        not_there = [os.path.join(facts['models_dir'], 'Stable-diffusion', name + '.safetensors')
+                     for name in ('a_moved_on_fp32', 'z_moved_on_fp32')]
+        for path in (not_there[0], here_path, not_there[1]):
+            db.delete_version(path)
+            db.upsert_version({'id': 7012, 'model_id': 701, 'version_name': 'v2', 'base_model': 'SDXL 1.0',
+                               'file_path': path, 'file_name': os.path.basename(path), 'file_size': 64,
+                               'file_extension': '.safetensors', 'has_civitai_data': True})
+            db.set_architecture(path, 'xl', None, False, False, '1', file_type='Checkpoint')
+        check('one file of the newest held, others not there: the held one, and not away',
+              ((newest_of().get('file') or {}).get('file_stem'), 'away' in newest_of()), ('moved_on_v2', False))
+        for path in not_there:
+            db.delete_version(path)
+        os.remove(here_path)
+        check('a checkpoint newest in this WebUI\'s folders, its file not there: away, and no file (#418)',
+              (newest_of().get('away'), 'file' in newest_of()), ('gone', False))
+        db.move_version(here_path, elsewhere)            # its row in the other WebUI's folders, no file on disk
+        check('one not there in the other WebUI\'s folders: not away - nothing of this WebUI\'s',
+              sorted(newest_of()), ['file_stem', 'version_id', 'version_name'])
+        db.move_version(elsewhere, here_path)
+        db.set_architecture(here_path, 'xl', None, False, False, '1', file_type='LORA')
+        check('another kind not there: neither - its row as before', sorted(newest_of()),
+              ['file_stem', 'version_id', 'version_name'])
+    finally:
+        db.delete_version(here_path)
+        db.delete_version(elsewhere)
+        forge_paths.models_path = stand_in_before
+        forge.cmd_opts.lora_dir = None
     # Civitai is asked about the same number of hashes per request as
     # /resolve-hashes asks (#109); the rest are left out, for the page to ask
     # about through it.

@@ -125,6 +125,8 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
         let notOnCivitai = false;
         let future = null;
         let newest = null;
+        // Civitai's list names its version; the infotext's hash is resolved below.
+        const listed = Boolean(versionId);
         if (!file && missing) {
             const byHashAnswer = missing.hashes || {};
             if (!versionId && hash && Object.prototype.hasOwnProperty.call(byHashAnswer, hash)) {
@@ -139,6 +141,15 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
             newest = future && future.version_gone ? future.newest || null : null;
             if (future && future.version_gone && !newest) notOnCivitai = true;
             modelId = modelId || (future && future.model_id) || null;
+            // The newest held here already stands in before any press (#402): the
+            // chip a press makes, as fetchImageFiles builds it after one - so only
+            // where a prompt can name it here (in_prompt, the library lookup's
+            // rule). Not for the infotext's hash, which a press never gives a
+            // stand-in: its name would become a LoRA rename.
+            if (listed && newest && newest.file && newest.file.in_prompt) {
+                file = { ...newest.file, substitute: newest.version_name || '' };
+                newest = null;
+            }
         }
         const kind = resourceKind((file && file.file_type) || type || (future && future.file_type));
         if (!kind) return;

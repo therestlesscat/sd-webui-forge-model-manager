@@ -2461,6 +2461,55 @@ check('the newest held already: green and taking a click, with nothing downloade
 delete library.versions[83];
 delete library.versions[93];
 delete chipProgress[83];
+// The newest held here already, before any press (#402): the missing answer
+// names its file, and the chip is the one a press makes - green, named as the
+// file, the newest standing in - with no download asked. The gallery's own
+// file as the newest of another deleted version is that file's one chip.
+click(row().querySelector('[data-chips-clear]'));
+const heldNewest = (versionId, stem, inPrompt = true) => ({ version_id: versionId, version_name: 'v3', file_stem: stem,
+    file: { version_id: versionId, file_stem: stem, file_type: 'LORA', architecture: null, in_prompt: inPrompt } });
+missingAnswer.versions[101] = { version_gone: true, model_id: 100, name: 'Standing', file_type: 'LORA',
+                                newest: heldNewest(103, 'standing_v3') };
+missingAnswer.versions[111] = { version_gone: true, model_id: 4001, name: 'A Model', file_type: 'LORA',
+                                newest: { ...heldNewest(5001, 'flux'), version_name: 'v1' } };
+// Held where no <lora:> loads it - the checkpoints' folder: no stand-in, as after a press.
+missingAnswer.versions[131] = { version_gone: true, model_id: 130, name: 'Elsewhere', file_type: 'LORA',
+                                newest: heldNewest(133, 'elsewhere_v3', false) };
+// Known by the infotext's hash alone: never a stand-in, and its name is no rename.
+missingAnswer.versions[121] = { version_gone: true, model_id: 120, name: 'Hash Only', file_type: 'LORA',
+                                newest: heldNewest(123, 'hash_only_v3') };
+Object.assign(missingAnswer.hashes, { gggg: 101, hhhh: 121 });
+IMAGE.meta = {
+    prompt: 'a dog, <lora:HashOnly:0.6>', steps: 20, Model: 'a_checkpoint',
+    civitaiResources: [{ type: 'lora', modelVersionId: 101, modelId: 100, name: 'Standing', modelVersionName: 'v1', weight: 0.5 },
+                       { type: 'lora', modelVersionId: 111, modelId: 4001, name: 'A Model', modelVersionName: 'v0', weight: 0.4 },
+                       { type: 'lora', modelVersionId: 131, modelId: 130, name: 'Elsewhere', modelVersionName: 'v1' }],
+    // The usual Civitai image names its LoRA in both lists: the infotext by the deleted file's hash.
+    resources: [{ type: 'lora', name: 'Standing', hash: 'gggg', weight: 0.5 },
+                { type: 'lora', name: 'HashOnly', hash: 'hhhh', weight: 0.6 }],
+};
+const standingDownloads = chipDownloads.length;
+await send();
+await waitFor('the stand-in chip', () => !loading() && !!chip('standing_v3') && !!chip('hash_only_v3'), 200);
+check('the newest held already, before any press: a green chip under its file, taking a click, no line under it',
+      [look('standing_v3').slice(0, 2), chip('standing_v3')?.disabled, note('standing_v3')], [['have', '✓'], false, null]);
+check('    its tooltip says it stands in for the image\'s deleted version',
+      /v3, the newest, as the image's version is deleted from Civitai/.test(chip('standing_v3')?.title || ''), true);
+check('    one chip, though both lists name the deleted version: Civitai\'s by id, the infotext\'s by hash',
+      names().filter((name) => name === 'standing_v3' || name === 'Standing').length, 1);
+check('the gallery\'s own file, the newest of the image\'s deleted version: one chip, not two',
+      names().filter((name) => name === 'flux').length, 1);
+check('a newest held where no <lora:> loads it: no stand-in - a press downloads, as before',
+      [look('elsewhere_v3').slice(0, 2), note('elsewhere_v3')],
+      [['download', '↓'], 'v1 is deleted from Civitai; a press downloads v3, the newest']);
+check('one known by the infotext\'s hash alone: no stand-in, and the prompt\'s tag is not renamed to it',
+      [look('hash_only_v3').slice(0, 2), promptLine()], [['download', '↓'], 'a dog, <lora:HashOnly:0.6>']);
+click(chip('standing_v3'));
+check('a click puts the newest\'s tag in at the image\'s weight, and asks no download',
+      [promptLine(), chipDownloads.length - standingDownloads], ['a dog, <lora:HashOnly:0.6>, <lora:standing_v3:0.5>', 0]);
+for (const id of [101, 111, 121, 131]) delete missingAnswer.versions[id];
+delete missingAnswer.hashes.gggg;
+delete missingAnswer.hashes.hhhh;
 click(row().querySelector('[data-chips-clear]'));
 globalThis.fetch = fetchChips;
 

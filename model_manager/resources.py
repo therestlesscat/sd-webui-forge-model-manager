@@ -388,6 +388,42 @@ def same_file(db, file_hash: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def held_newest(db, version_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    """
+    Of these versions - the newest of models whose image's version Civitai
+    deleted - which the library holds here, as a press on Download newest
+    would find it (#402): a library file of the version that held_here takes,
+    on disk in a folder this WebUI loads, whatever its kind - the route's own
+    "already installed" (api/civitai.py, newer_if_gone). {version id: {file}}
+    with the file as a chip knows one, and `in_prompt`: whether a prompt can
+    name it here by the chips' own rule (_loadable_here) - a LoRA in the
+    checkpoints' folder is held, and no <lora:> loads it; or, for a checkpoint
+    whose file is in this WebUI's folders and not there now, {version id:
+    {away: "unseen" | "gone"}} (#418) - a press would download it back there.
+    """
+    from .model_dirs import absences, held_here, loads_here
+    found: Dict[int, Dict[str, Any]] = {}
+    missing: Dict[int, str] = {}
+    loadable = None
+    for row in db.library_files(version_ids=[v for v in version_ids if v and v < 2 ** 63]):
+        version_id, path = row.get("version_id"), row.get("file_path")
+        if not version_id or not path or "file" in found.get(version_id, {}):
+            continue
+        if held_here(path):
+            held = db.get_version(path) or {"id": version_id, "file_path": path}
+            loadable = loadable or _loadable_here(lora_folders(), embedding_folders())
+            found[version_id] = {"file": {**_as_file(held),
+                                          "in_prompt": loadable(path, held.get("file_type"))}}
+        elif version_id not in missing and loads_here(path) and not os.path.exists(path) \
+                and (db.get_version(path) or {}).get("file_type") == "Checkpoint":
+            missing[version_id] = path
+    why = absences(list(missing.values())) if missing else {}
+    for version_id, path in missing.items():
+        if version_id not in found and path in why:
+            found[version_id] = {"away": why[path]}
+    return found
+
+
 def version_file_hashes(version_ids) -> List[str]:
     """
     The hash Civitai gave for each version's file, as the Resources dialog's
@@ -408,7 +444,8 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
     What the resources an image names, and the library lacks, will be called
     once downloaded: {versions: version id -> {file_stem, file_type, model_id,
     name, version_name, base_model}, or {gone: true}, or {version_gone: true, ..., newest:
-    {version_id, version_name, file_stem} or null};
+    {version_id, version_name, file_stem, and `file` or `away` where the library holds
+    it here (held_newest)} or null};
     hashes: hash -> version id, or None when Civitai does not know it}.
 
     A version's name is its file's, as a download names it: the file
@@ -514,6 +551,17 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
 
     # Read once each: another request may drop one between asking and reading.
     answers = {str(v): _MISSING_FILES.get(v) for v in model_of}
+    # A deleted version's newest the library holds here stands in before any
+    # press (#402): looked up at each answer, as a file comes and goes after
+    # Civitai's, and added to a copy - the kept answer never holds it.
+    newest_ids = {int(a["newest"]["version_id"]) for a in answers.values()
+                  if a and a.get("version_gone") and (a.get("newest") or {}).get("version_id")}
+    held = held_newest(db, sorted(newest_ids)) if newest_ids else {}
+    for key, answer in answers.items():
+        if answer and answer.get("version_gone") and (answer.get("newest") or {}).get("version_id"):
+            here = held.get(int(answer["newest"]["version_id"]))
+            if here:
+                answers[key] = {**answer, "newest": {**answer["newest"], **here}}
     for key, answer in answers.items():
         if not answer:
             continue
