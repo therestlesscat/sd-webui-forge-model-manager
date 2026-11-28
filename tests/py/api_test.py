@@ -717,6 +717,32 @@ check('each kind\'s number the same in every mode',
       {mode: (page(1, nsfw_images=mode)['images_state']['safe_count'],
               page(1, nsfw_images=mode)['images_state']['nsfw_count']) for mode in ('safe', 'all', 'nsfw')},
       {mode: (200, 50) for mode in ('safe', 'all', 'nsfw')})
+# Your rating (#361), through the Civitai Images tab's route: an X image
+# rated PG shows under Safe, a PG one rated X does not, each with your level.
+gallery_tab_before = getattr(sys.modules['modules.shared'].opts, 'model_manager_gallery_tab', None)
+sys.modules['modules.shared'].opts.model_manager_gallery_tab = True   # the route is the tab's
+rated_x = post('/model-manager/gallery/rate', image=91001, level='8')
+rated_pg = post('/model-manager/gallery/rate', image=91000, level='1')
+check('361. the route rates an image: the level its gallery rows now hold', (rated_x, rated_pg),
+      ((200, {'success': True, 'level': 8}), (200, {'success': True, 'level': 1})))
+body = page(1, hide_promptless_images='false')
+shown = {i['id']: i for i in body['images']}
+check('361. a model\'s gallery page under Safe: the X image rated PG shown, the PG one rated X not',
+      (91000 in shown, 91001 in shown), (True, False))
+check('361. shown with your level, said to be yours', {k: shown.get(91000, {}).get(k) for k in
+                                                       ('mm_level', 'user_level', 'mm_level_from_prompt')},
+      {'mm_level': 1, 'user_level': 1, 'mm_level_from_prompt': False})
+check('361. the banner and the page\'s note count by your ratings',
+      ({k: body['images_state'][k] for k in ('filtered_count', 'nsfw_count', 'safe_count')},
+       {k: body['page'][k] for k in ('shown', 'hidden_nsfw')}),
+      ({'filtered_count': 200, 'nsfw_count': 50, 'safe_count': 200}, {'shown': 80, 'hidden_nsfw': 20}))
+check('361. a level nobody can rate is refused, the image left as it was',
+      (post('/model-manager/gallery/rate', image=91002, level='64')[0], db.image_ratings([91002])), (400, {}))
+check('361. clearing: back to the judged levels',
+      (post('/model-manager/gallery/rate', image=91000, level=''), post('/model-manager/gallery/rate',
+                                                                       image=91001, level='')),
+      ((200, {'success': True, 'level': 8}), (200, {'success': True, 'level': 1})))
+sys.modules['modules.shared'].opts.model_manager_gallery_tab = gallery_tab_before
 shared_opts = sys.modules['modules.shared'].opts
 shared_opts.model_manager_mm_images_per_page = 30
 check('the page size is a setting: page 2 at 30 is the 31st to the 60th',
@@ -801,6 +827,7 @@ db.store_images(SYNCED, page=1, images=[
     {'id': i, 'url': 'f%d' % i, 'browsingLevel': 1, 'meta': {'prompt': 'stored', 'steps': 20}}
     for i in FIRST])
 db.update_version_images_state(SYNCED, None)
+db.rate_image(93101, 8)        # rated before Load more brings it (#361)
 civitai_pages = Pages({None: (FIRST, 'c1'), 'c1': ([93100, 93101, 93102], 'c2')})
 try:
     images_api.CivitaiClient = type('Stub', (), {'from_settings': staticmethod(
@@ -811,6 +838,8 @@ try:
     check('and brings the new ones', body['downloaded_count'], 3)
     check('each judged and read for its card, as a page\'s are (#302)',
           bool(body['images']) and all('mm_level' in i and 'mm_sampler' in i and 'mm_scheduler' in i for i in body['images']), True)
+    check('361. an image you rated, brought by Load more: shown with your level, said to be yours',
+          [(i.get('mm_level'), i.get('user_level')) for i in body['images'] if i['id'] == 93101], [(8, 8)])
     check('leaving the stored images on their page',
           [i['id'] for i in db.get_images(SYNCED, page=1)], FIRST)
     check('and filing only the new ones on the next',

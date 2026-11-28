@@ -117,6 +117,62 @@ db.clear_version_images(first)
 check('   a forgotten image takes its row', (settings(9102), db._get_connection().execute(
     "SELECT COUNT(*) FROM image_params WHERE image_id NOT IN (SELECT id FROM images)").fetchone()[0]), (None, 0))
 
+# ------------------------------------------------------------ your rating (#361)
+def stamped(image_id):
+    return sorted({r[0] for r in db._get_connection().execute(
+        "SELECT effective_nsfw_level FROM image_galleries WHERE image_id = ?", (image_id,))})
+
+
+def rating_row(image_id):
+    row = db._get_connection().execute("SELECT user_nsfw_level, hidden FROM image_ratings WHERE image_id = ?",
+                                       (image_id,)).fetchone()
+    return tuple(row) if row else None
+
+
+def rated(image_id, level, prompt=PROMPT):
+    return {'id': image_id, 'url': 'https://example.invalid/%d.jpeg' % image_id, 'nsfwLevel': level,
+            'modelVersionIds': [first, second], 'meta': {'prompt': prompt}}
+
+
+db.store_images(first, page=3, images=[rated(9401, 4), rated(9402, 1, 'a nude figure on a long enough prompt'),
+                                       rated(9403, 1)])
+db.store_images(second, page=3, images=[rated(9401, 4)])
+db.restamp_image_levels()
+check('361. stored: an R image R in both its galleries, a PG one with an explicit prompt X',
+      (stamped(9401), stamped(9402)), ([4], [8]))
+check('361. rating an image stamps your rating on each of its gallery rows, and keeps it by its id',
+      (db.rate_image(9401, 1), stamped(9401), rating_row(9401)), (1, [1], (1, 0)))
+db.store_images(first, page=3, images=[rated(9401, 4)])
+record = json.loads(db._get_connection().execute("SELECT data FROM image_records WHERE image_id = 9401")
+                    .fetchone()[0])
+check('361. stored again with your rating on hand: stamped with your rating, the record Civitai\'s alone',
+      (stamped(9401), sorted(k for k in record if k.startswith('mm_') or k == 'user_level')), ([1], []))
+check('361. clearing it gives back the level judged from the record, and its row goes',
+      (db.rate_image(9401, None), stamped(9401), rating_row(9401)), (4, [4], None))
+db.rate_image(9402, 1)
+check('361. a PG image with an explicit prompt rated PG is PG', stamped(9402), [1])
+changed = db.restamp_image_levels()
+check('361. the restamp passes over a rated image: not counted as changed, your rating kept',
+      (changed[0], stamped(9402)), (0, [1]))
+check('361. clearing it gives back the judged level, the prompt rule included',
+      (db.rate_image(9402, None), stamped(9402)), (8, [8]))
+
+# A rating made while the restamp judges, equal to the level it read: the
+# restamp's write finds the level it read, and must still leave the image.
+db._get_connection().execute("UPDATE image_galleries SET effective_nsfw_level = 8 WHERE image_id = 9403")
+db._get_connection().commit()
+
+
+def rate_meanwhile(judged, total):
+    if total and judged == total and rating_row(9403) is None:
+        db.rate_image(9403, 8)
+
+
+db.restamp_image_levels(rate_meanwhile)
+check('361. a rating made between the restamp\'s read and its write, equal to the level read, is kept',
+      (rating_row(9403), stamped(9403)), ((8, 0), [8]))
+db.rate_image(9403, None)
+
 # ------------------------------------------------------------ the migration
 # A database from before: images keyed on id alone, at schema v24.
 OLD = os.path.join(WORK, 'old.db')

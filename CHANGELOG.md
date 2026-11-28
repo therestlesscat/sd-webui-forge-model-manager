@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.87 - Your rating of a Civitai image
+
+*27 November 2026*
+
+A level you give one of Civitai's images is kept by the image's id and becomes its level wherever the image shows, until you clear it (#361): a sync, a refresh of its gallery and the ComfyUI Fill keep it, and a sync no longer picks an image you rated above PG-13 as a version's safe cover.
+
+- **0.87.0** (build 816) - Civitai's images can be rated, by `POST /model-manager/gallery/rate` (#361); the Civitai Images tab's Rate row that sends it comes with 0.87.1. A rating is kept in a new table, `image_ratings` (schema v50: both WebUIs' copies are updated before either starts), and stamped on each of the image's gallery rows, where every filter by level reads: a model's gallery, its banner's counts, the Civitai Images tab, a card's highest image level and its preview follow it. Storing the image again, a refresh of its gallery, the restamp after the prompt words change and the ComfyUI Fill each keep it; the restamp passes over a rated image, which it no longer counts among those read. Rated above PG-13, an image stops being its version's safe cover, and a sync chooses the safe cover by your ratings. Cleared, the image takes the level its record gives it again.
+
 ## 0.86 - The checkpoint an image names, by its file's name
 
 *27 November 2026*

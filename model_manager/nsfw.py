@@ -42,7 +42,7 @@ import os
 import re
 import threading
 import zlib
-from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
 from .forge_host import DEFAULTS, setting
 from .console import say
@@ -391,21 +391,31 @@ def prompt_is_explicit(image: Dict[str, Any]) -> bool:
     return threshold is not None and prompt_score(meta) > threshold
 
 
-def image_level(image: Dict[str, Any], filled: Optional[bool] = None) -> int:
+def image_level(image: Dict[str, Any], filled: Optional[bool] = None,
+                rating: Optional[int] = None) -> int:
     """
-    How explicit one image is: Civitai's rating, raised to X when an image
-    rated PG or PG-13 has an explicit prompt. Every view judges by this.
-    The prompt is read from the image's data as judged (comfy_graph.judged):
-    filled from its ComfyUI graph while the switch is on, or as `filled`
-    says. Your own generations are judged by generated_level, never so.
+    How explicit one image is: your rating of it, where you gave one (#361);
+    else Civitai's rating, raised to X when an image rated PG or PG-13 has an
+    explicit prompt. Every view judges by this. The prompt is read from the
+    image's data as judged (comfy_graph.judged): filled from its ComfyUI
+    graph while the switch is on, or as `filled` says. Your own generations
+    are judged by generated_level, never so.
+
+    The rating is handed in, never read off the image: a key a read put on
+    an image would be stored with it into Civitai's record, which
+    insert_images writes whole, and clearing the rating could not take it
+    out of there.
 
     Args:
         image: An image payload from Civitai.
         filled: None to follow the switch; True or False to decide.
+        rating: Your rating of it, one of USER_LEVELS, or None for none.
 
     Returns:
         A level from the scale above.
     """
+    if rating is not None:
+        return rating
     image = judged_image(image, filled)
     level = rated_level(image)
     if level <= SFW_MAX and prompt_is_explicit(image):
@@ -428,8 +438,18 @@ def generated_level(meta: Optional[Dict[str, Any]]) -> int:
     return PROMPT_LEVEL if prompt_is_explicit({"meta": meta or {}}) else PG
 
 
-def stamp_levels(images: Optional[List[Dict[str, Any]]],
-                 filled: Optional[bool] = None) -> Optional[List[Dict[str, Any]]]:
+def rating_of(ratings: Optional[Mapping[int, Tuple[Optional[int], bool]]], image: Any) -> Optional[int]:
+    """Your rating of an image, from what ImagesOps.ratings() answered for its
+    page - (rating, hidden) by image id - or None."""
+    if not ratings or not isinstance(image, dict):
+        return None
+    mark = ratings.get(image.get("id"))
+    return mark[0] if mark else None
+
+
+def stamp_levels(images: Optional[List[Dict[str, Any]]], filled: Optional[bool] = None,
+                 ratings: Optional[Mapping[int, Tuple[Optional[int], bool]]] = None
+                 ) -> Optional[List[Dict[str, Any]]]:
     """
     Write each image's level on it, for the browser, in place.
 
@@ -439,12 +459,19 @@ def stamp_levels(images: Optional[List[Dict[str, Any]]],
     words fetched to feed it - two implementations that had to agree. Every
     image it shows passes through this server, so it is judged here, once,
     and the browser reads the answer. `filled` as image_level's.
+
+    `ratings` is ImagesOps.ratings() for these images: a rated image's level
+    is your rating, its user_level says so - the name the Generations tab's
+    rate row reads - and no prompt rule set it.
     """
     for image in images or []:
         if isinstance(image, dict):
-            level = image_level(image, filled)
+            rating = rating_of(ratings, image)
+            level = image_level(image, filled, rating)
             image["mm_level"] = level
-            image["mm_level_from_prompt"] = level != rated_level(image)
+            image["mm_level_from_prompt"] = rating is None and level != rated_level(image)
+            if rating is not None:
+                image["user_level"] = rating
     return images
 
 
@@ -482,8 +509,9 @@ def rated_level(image: Dict[str, Any]) -> int:
     return UNKNOWN
 
 
-def version_covers(images: Optional[List[Dict[str, Any]]],
-                   complete: bool) -> Tuple[Optional[str], Optional[str]]:
+def version_covers(images: Optional[List[Dict[str, Any]]], complete: bool,
+                   ratings: Optional[Mapping[int, Tuple[Optional[int], bool]]] = None
+                   ) -> Tuple[Optional[str], Optional[str]]:
     """
     A version's two cover images: one for NSFW allowed, one for NSFW hidden.
 
@@ -503,9 +531,14 @@ def version_covers(images: Optional[List[Dict[str, Any]]],
     safe cover until a complete one replaces it; it cannot stand in for the
     cover.
 
+    An image you rated is judged by your rating, by `ratings` -
+    ImagesOps.ratings() for the showcase (#361): a sync would otherwise pick
+    an image you rated R as the safe cover again.
+
     Args:
         images: The version's showcase, or None if the payload had none.
         complete: Whether it is known to be unstripped.
+        ratings: (rating, hidden) by image id, for the showcase's images.
 
     Returns:
         (cover, safe cover). None means unknown - keep what is stored - and
@@ -514,7 +547,7 @@ def version_covers(images: Optional[List[Dict[str, Any]]],
     if images is None:
         return None, None
     urls = [img for img in images if img.get("url")]
-    safe = next((img["url"] for img in urls if image_level(img) <= SFW_MAX), "")
+    safe = next((img["url"] for img in urls if image_level(img, rating=rating_of(ratings, img)) <= SFW_MAX), "")
     cover = (urls[0]["url"] if urls else "") if complete else None
     if not complete and not safe:
         # A stripped showcase with nothing left says nothing either way.

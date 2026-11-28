@@ -151,6 +151,26 @@ for mode, hide_promptless in itertools.product(NSFW_MODES, (False, True)):
           kept, [v for v in verdicts if mode == 'all' or bool(v[0]) == (mode == 'safe')])
 memory.close()
 
+# Your ratings (#361): images rated across the safe line, both ways. The page
+# judges each by your rating, handed with the page; the banner reads it
+# stamped on the gallery rows. They count alike in every mode.
+for image_id, level in ((1, 8), (8, 4), (14, 1), (27, 2)):     # a PG, PG-13, R and XXX image rated otherwise
+    db.rate_image(image_id, level)
+ratings = db.image_ratings([img['id'] for img in IMAGES])
+check('361. the ratings are read back by image id', sorted(ratings.items()),
+      [(1, (8, False)), (8, (4, False)), (14, (1, False)), (27, (2, False))])
+for mode in NSFW_MODES:
+    for hide_promptless in (False, True):
+        shown, py = filter_images(IMAGES, mode, hide_promptless, ratings=ratings)
+        sql = db.get_image_counts(VERSION, max_nsfw_level=SFW_MAX if mode == 'safe' else None,
+                                  require_prompt=hide_promptless,
+                                  min_nsfw_level=SFW_MAX if mode == 'nsfw' else None)
+        check(f'361. rated images, {mode}, hide unusable prompts {hide_promptless}: the page counts as the banner',
+              {k: py.get(k) for k in MODE_KEYS}, {k: sql.get(k) for k in MODE_KEYS})
+check('361. NSFW only shows the images your ratings make explicit, and not those they make safe',
+      [img['id'] for img in filter_images(IMAGES, 'nsfw', False, ratings=ratings)[0] if img['id'] in (1, 8, 14, 27)],
+      [1, 8])
+
 db.close()
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

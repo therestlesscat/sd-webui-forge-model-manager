@@ -40,6 +40,14 @@ from .console import said, say, say_failure
 OTHER_RECORDS_SINCE = "2026-10-25"
 
 
+def _covers(images: Optional[List[Dict[str, Any]]], complete: bool) -> Tuple[Optional[str], Optional[str]]:
+    """A version's covers from its showcase (nsfw.version_covers), your
+    ratings of its images first (#361): a sync would otherwise pick an image
+    you rated above PG-13 as the safe cover again."""
+    ids = [image.get("id") for image in images or [] if isinstance(image, dict)]
+    return version_covers(images, complete, get_models_db().image_ratings(ids) if ids else None)
+
+
 @dataclass
 class SyncResult:
     """Result of syncing a single model."""
@@ -704,7 +712,7 @@ class SyncService:
         stored = self._hashes_to_dict(hashes)
         stat = os.stat(model_path)
         showcase = version.get("images")
-        cover_url, safe_cover_url = version_covers(
+        cover_url, safe_cover_url = _covers(
             showcase, complete=bool(showcase) and showcase_is_complete(showcase))
         db = get_models_db()
         db.upsert_identified(model_row(payload), {
@@ -1008,7 +1016,7 @@ class SyncService:
                     # A full model payload (/models/{id}, or /models?ids= with
                     # nsfw=true) carries the whole showcase.
                     version_data["cover_url"], version_data["safe_cover_url"] = \
-                        version_covers(matched_version.get("images"), complete=True)
+                        _covers(matched_version.get("images"), complete=True)
 
                     # As one: a cleanup between the two took the new model (#200).
                     db.upsert_identified(civitai_model, version_data, from_civitai=True)
@@ -1034,7 +1042,7 @@ class SyncService:
                 # asked: its first image is safe, but it cannot say which is
                 # the cover.
                 version_data["cover_url"], version_data["safe_cover_url"] = \
-                    version_covers(civitai_data.get("images"), complete=False)
+                    _covers(civitai_data.get("images"), complete=False)
 
                 db.upsert_version(version_data)
 

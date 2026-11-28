@@ -8,6 +8,7 @@ galleries show it, where, and how explicit it is.
 Used by ModelsDatabase facade - do not import directly.
 """
 import json
+from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from ..comfy_graph import FILLED_KEY, JUDGED_KEY, has_graph, judged_image, judging_filled, switch_from
@@ -50,6 +51,19 @@ _PARAMS_FILL = (f"INSERT INTO image_params (image_id, {', '.join(IMAGE_COLUMNS)}
 _CLEAR_UNSAFE_COVERS = ("UPDATE versions SET safe_cover_url = '' WHERE safe_cover_url IN"
                         " (SELECT r.url FROM image_records r WHERE EXISTS (SELECT 1 FROM image_galleries g"
                         " WHERE g.image_id = r.image_id AND g.effective_nsfw_level > ?))")
+
+
+# The level a writer stamps on an image's gallery rows (#361): your rating
+# where you gave one, else the level judged from its record - the second value.
+_STAMPED = "SELECT COALESCE((SELECT user_nsfw_level FROM image_ratings WHERE image_id = ?), ?)"
+# The safe cover a version has in this image, gone once its level is above
+# PG-13: _CLEAR_UNSAFE_COVERS's rule for one image, which a rating changes.
+_CLEAR_COVER_OF = ("UPDATE versions SET safe_cover_url = '' WHERE safe_cover_url != '' AND safe_cover_url ="
+                   " (SELECT url FROM image_records WHERE image_id = ?)")
+
+
+class UnreadableRecord(ValueError):
+    """A stored image's record that cannot be read, where it must be."""
 
 
 def resource_rows(record: Any) -> List[tuple]:
@@ -176,6 +190,7 @@ class ImagesOps:
         transaction's own cursor, once it holds the write lock: nothing can
         turn the switch between this read and the rows' write, as it could
         while a store read first waited for the lock and Fill passed it by.
+        The level stamped is your rating where you gave one (#361).
         """
         if not cursor.connection.in_transaction:
             cursor.execute("BEGIN IMMEDIATE")
@@ -194,7 +209,11 @@ class ImagesOps:
                 stored = None
             record = carry_generation_data(fresh, stored)
             rows = derived_rows(record, filled)
-            level = rows["level"]
+            # Your rating where there is one (#361), read on this
+            # transaction's cursor: the route writes a rating holding the
+            # same lock, so none is lost between this read and the write.
+            cursor.execute(_STAMPED, (image_id, rows["level"]))
+            level = cursor.fetchone()[0]
             cursor.execute("SELECT prompt_id, negative_id FROM images WHERE id = ?", (image_id,))
             touched.update(cursor.fetchone() or ())
             cursor.execute(
@@ -231,7 +250,8 @@ class ImagesOps:
 
     def restamp_levels(self, progress=None) -> Tuple[int, int, int]:
         """
-        Judge every stored image again, as image_level() now would.
+        Judge every stored image again, as image_level() now would. An image
+        you rated is not judged: its level is your rating (#361).
 
         A level is stamped when an image is stored, so a change to how images
         are judged - the prompt words, above all - leaves the rows on the old
@@ -250,8 +270,12 @@ class ImagesOps:
             (images changed, images read, safe covers cleared)
         """
         with self._cursor() as cursor:
+            # A rated image is passed over (#361): its level is your rating,
+            # stamped by the route; judged again, it would be counted as
+            # changed and written its judged level.
             cursor.execute("SELECT r.image_id, r.data, (SELECT MAX(g.effective_nsfw_level) FROM image_galleries g "
-                           "WHERE g.image_id = r.image_id) FROM image_records r")
+                           "WHERE g.image_id = r.image_id) FROM image_records r WHERE NOT EXISTS (SELECT 1 FROM "
+                           "image_ratings m WHERE m.image_id = r.image_id AND m.user_nsfw_level IS NOT NULL)")
             rows = cursor.fetchall()
         report = progress or (lambda judged, total: None)
         report(0, len(rows))
@@ -269,16 +293,19 @@ class ImagesOps:
             except (ValueError, TypeError):
                 continue
             if level != stored:
-                changed.append((level, image_id, image_id, stored))
+                changed.append((level, image_id, image_id, stored, image_id))
         report(len(rows), len(rows))
         with self._cursor() as cursor:
             # Only where the image still holds the level read above: another
             # writer judged it since - the Fill notice's job in the other WebUI
             # sharing the database (#232), a gallery stored again - and its
-            # level is the newer judgement.
+            # level is the newer judgement. Nor where you rated it since the
+            # read (#361): a rating equal to the level read leaves the level
+            # as it was, and the check above alone would let it be overwritten.
             cursor.executemany("UPDATE image_galleries SET effective_nsfw_level = ? WHERE image_id = ? AND"
                                " (SELECT MAX(g.effective_nsfw_level) FROM image_galleries g WHERE g.image_id = ?)"
-                               " IS ?", changed)
+                               " IS ? AND NOT EXISTS (SELECT 1 FROM image_ratings m WHERE m.image_id = ?"
+                               " AND m.user_nsfw_level IS NOT NULL)", changed)
             cursor.execute(
                 "UPDATE versions SET safe_cover_url = '' WHERE safe_cover_url IN"
                 " (SELECT r.url FROM image_records r WHERE EXISTS (SELECT 1 FROM image_galleries g"
@@ -361,8 +388,11 @@ class ImagesOps:
                     if held is None or tuple(held) != wanted:
                         cursor.execute(_PARAMS_FILL, (image_id, *wanted))
                         wrote = True
+                # Your rating where you gave one (#361), as storing stamps it.
+                cursor.execute(_STAMPED, (image_id, made["level"]))
+                level = cursor.fetchone()[0]
                 cursor.execute("UPDATE image_galleries SET effective_nsfw_level = ? WHERE image_id = ?"
-                               " AND effective_nsfw_level IS NOT ?", (made["level"], image_id, made["level"]))
+                               " AND effective_nsfw_level IS NOT ?", (level, image_id, level))
                 if cursor.rowcount:
                     counts["levels"] += 1
                     wrote = True
@@ -389,6 +419,86 @@ class ImagesOps:
         held = [row[0] for row in cursor.fetchall()]
         cursor.execute("DELETE FROM image_galleries WHERE version_id = ?", (version_id,))
         return held
+
+    # ---------------- your ratings (#361)
+
+    def rate(self, image_id: int, level: Optional[int]) -> Optional[int]:
+        """
+        Your rating of one Civitai image, kept in image_ratings by its id, and
+        stamped on its gallery rows - where every filter reads a level - in
+        one transaction holding the write lock. `level` is one of USER_LEVELS,
+        checked by the caller, or None to clear it: the rows then take the
+        level judged from the image's record, its ComfyUI switch read on this
+        transaction's cursor as insert_images reads it. An image above PG-13
+        stops being any version's safe cover.
+
+        Returns:
+            The level its gallery rows now hold, or None where nothing of it
+            is stored (the rating is kept all the same).
+
+        Raises:
+            UnreadableRecord: clearing the rating of a stored image whose
+                record cannot be read - nested too deep for the original
+                Forge's Python (two.5): nothing is changed.
+        """
+        with self._cursor() as cursor:
+            if not cursor.connection.in_transaction:
+                cursor.execute("BEGIN IMMEDIATE")
+            now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+            cursor.execute("SELECT 1 FROM image_galleries WHERE image_id = ? LIMIT 1", (image_id,))
+            shown = cursor.fetchone() is not None
+            if level is None:
+                stamped = self._judged_in(cursor, image_id)
+                if shown and stamped is None:
+                    # Its rows would keep the rating's level, with nothing
+                    # left to say it is yours: the rating stays.
+                    raise UnreadableRecord(f"Image {image_id}'s stored record cannot be read: its rating is kept")
+                cursor.execute("UPDATE image_ratings SET user_nsfw_level = NULL, updated_at = ? WHERE image_id = ?",
+                               (now, image_id))
+                # A row holds a rating or Hidden, or is not there.
+                cursor.execute("DELETE FROM image_ratings WHERE image_id = ? AND user_nsfw_level IS NULL"
+                               " AND hidden = 0", (image_id,))
+            else:
+                cursor.execute("INSERT INTO image_ratings (image_id, user_nsfw_level, hidden, updated_at)"
+                               " VALUES (?, ?, 0, ?) ON CONFLICT(image_id) DO UPDATE SET"
+                               " user_nsfw_level = excluded.user_nsfw_level, updated_at = excluded.updated_at",
+                               (image_id, level, now))
+                stamped = level
+            if stamped is None or not shown:
+                return None
+            cursor.execute("UPDATE image_galleries SET effective_nsfw_level = ? WHERE image_id = ?"
+                           " AND effective_nsfw_level IS NOT ?", (stamped, image_id, stamped))
+            if stamped > SFW_MAX:
+                cursor.execute(_CLEAR_COVER_OF, (image_id,))
+            return stamped
+
+    @staticmethod
+    def _judged_in(cursor, image_id: int) -> Optional[int]:
+        """The level an image's record gives it, as storing would stamp it now
+        with no rating - or None where no record is stored, or it cannot be
+        read."""
+        cursor.execute("SELECT data FROM image_records WHERE image_id = ?", (image_id,))
+        row = cursor.fetchone()
+        try:
+            record = json.loads(row[0]) if row and row[0] else None
+        except (TypeError, ValueError, RecursionError):
+            record = None
+        if not isinstance(record, dict):
+            return None
+        cursor.execute("SELECT key, value FROM schema_info WHERE key IN (?, ?)", (JUDGED_KEY, FILLED_KEY))
+        filled, _ = switch_from(dict(cursor.fetchall()))
+        return derived_rows(record, filled)["level"]
+
+    def ratings(self, image_ids: Iterable[int]) -> Dict[int, Tuple[Optional[int], bool]]:
+        """What you said of these images (#361): (your rating or None, hidden),
+        by image id, for those you rated or hid - one query a few hundred."""
+        found: Dict[int, Tuple[Optional[int], bool]] = {}
+        with self._cursor() as cursor:
+            for part in _chunks(image_ids):
+                cursor.execute("SELECT image_id, user_nsfw_level, hidden FROM image_ratings WHERE image_id IN"
+                               f" ({', '.join('?' * len(part))})", part)
+                found.update((row[0], (row[1], bool(row[2]))) for row in cursor.fetchall())
+        return found
 
     # ==================== Reading ====================
 

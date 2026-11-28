@@ -103,6 +103,20 @@ Civitai.answer = {'images': [{'id': 10, 'url': 'new10', 'browsingLevel': 1},
 check('one that works replaces it', (sync(), stored()), (True, [10, 11]))
 check('and records where Civitai\'s next page starts', cursor(), 'new-cursor')
 
+# Your rating (#361) is kept by the image's id: a refresh replaces the
+# gallery's rows, and the rating is stamped on them again - and on an image
+# the gallery dropped and a later refresh brings back.
+level = lambda i: [r[0] for r in db._get_connection().execute(
+    "SELECT effective_nsfw_level FROM image_galleries WHERE image_id = ?", (i,))]
+db.rate_image(11, 8)
+db.rate_image(10, 4)
+check('361. a refresh of the gallery keeps your rating on its rows', (sync(), level(11), level(10)), (True, [8], [4]))
+Civitai.answer = {'images': [{'id': 11, 'url': 'new11', 'browsingLevel': 1}], 'next_cursor': None}
+check('361. an image the refresh drops is forgotten', (sync(), level(10)), (True, []))
+Civitai.answer = {'images': [{'id': 10, 'url': 'new10', 'browsingLevel': 1},
+                             {'id': 11, 'url': 'new11', 'browsingLevel': 1}], 'next_cursor': 'new-cursor'}
+check('361. stored again by a later refresh, it has your rating again', (sync(), level(10)), (True, [4]))
+
 # Two files of one version landing at once (#374): each download's sync
 # replaces the version's gallery, both at the same moment here - held until
 # both have asked Civitai for it. Each replace is one transaction, so the

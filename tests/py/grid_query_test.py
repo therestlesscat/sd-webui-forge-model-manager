@@ -82,6 +82,23 @@ check('NSFW allowed, the preview is the first image in gallery order, whatever i
       {r['id']: r['preview_url'] for r in nsfw_rows if r['id'] in versions},
       {v: f'https://e.invalid/{n}-first.jpeg' for n, v in enumerate(versions) if v in shown})
 
+# Your rating (#361): the version's XXX image rated PG-13 brings its highest
+# image level down to the next, its PG-13 one rated R; and with NSFW hidden,
+# the card's preview passes over the image you rated R.
+rated_version = next((v for v in versions if v in shown), versions[0])
+check('361. a version shown as a card, to rate', rated_version in shown)
+n = versions.index(rated_version)
+db.rate_image(1000 * n + 9, 2)
+db.rate_image(1000 * n + 5, 4)
+row = {r['id']: r for r in query()[0]}.get(rated_version, {})
+check('361. a card\'s highest image level and safe preview follow your ratings',
+      (row.get('max_image_nsfw'), row.get('preview_url')), (4, f'https://e.invalid/{n}-first.jpeg'))
+db.rate_image(1000 * n + 9, None)
+db.rate_image(1000 * n + 5, None)
+row = {r['id']: r for r in query()[0]}.get(rated_version, {})
+check('361. cleared: as before', (row.get('max_image_nsfw'), row.get('preview_url')),
+      (16, f'https://e.invalid/{n}-safe.jpeg'))
+
 # -------------------------------------------------------------- image count
 # How many images the card's version has stored: the three above, and more
 # for one of them.

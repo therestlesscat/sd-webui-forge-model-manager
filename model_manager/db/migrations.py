@@ -2994,6 +2994,30 @@ def _migrate_to_v49(cursor, db_path: str):
     print(f"[ModelManager] Migration to v49 complete: the checkpoints of {len(old)} task(s) moved")
 
 
+def _migrate_to_v50(cursor):
+    """
+    What you said of a Civitai image (#361, #440): `image_ratings`, a row per
+    image you rated or hid, by its id. No sync, refresh, restamp or Fill
+    writes it, and nothing deletes it with its image: an image a gallery
+    stops showing keeps its row, and has it again when a later sync stores
+    it. The rating is also stamped on the image's gallery rows, where every
+    filter reads a level; Hidden is read from here, the hidden rows through a
+    partial index of their own. A new table, empty: nothing else is read or
+    changed.
+    """
+    print("[ModelManager] Migrating to v50: a table for the ratings you give Civitai's images...")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS image_ratings (
+            image_id INTEGER PRIMARY KEY,
+            user_nsfw_level INTEGER,
+            hidden INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_image_ratings_hidden ON image_ratings(image_id) WHERE hidden = 1")
+    print("[ModelManager] Migration to v50 complete")
+
+
 def run_migrations(cursor, from_version: int, to_version: int,
                    db_path: str, db_dir: str, progress=None):
     """
@@ -3025,6 +3049,7 @@ def run_migrations(cursor, from_version: int, to_version: int,
         47: _migrate_to_v47,
         48: lambda c: _migrate_to_v48(c, progress),
         49: lambda c: _migrate_to_v49(c, db_path),
+        50: _migrate_to_v50,
     }
     # Each step is committed with its version (#391): a run that fails keeps
     # every step before the one that failed, and the next start goes on from

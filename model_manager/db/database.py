@@ -41,7 +41,7 @@ from ..console import say
 
 
 # The schema this code expects. Bumping it means adding a migration.
-SCHEMA_VERSION = 49
+SCHEMA_VERSION = 50
 
 # How long a call waits for another's write before "database is locked".
 BUSY_SECONDS = 30.0
@@ -542,6 +542,14 @@ class ModelsDatabase:
     def restamp_image_levels(self, progress=None) -> Tuple[int, int, int]:
         """Judge every stored image again. See ImagesOps.restamp_levels()."""
         return self._images.restamp_levels(progress)
+
+    def rate_image(self, image_id: int, level: Optional[int]) -> Optional[int]:
+        """Rate a Civitai image, or clear your rating. See ImagesOps.rate()."""
+        return self._images.rate(image_id, level)
+
+    def image_ratings(self, image_ids) -> Dict[int, Tuple[Optional[int], bool]]:
+        """What you said of these Civitai images. See ImagesOps.ratings()."""
+        return self._images.ratings(image_ids)
 
     # ==================== Your generations (delegated) ====================
 

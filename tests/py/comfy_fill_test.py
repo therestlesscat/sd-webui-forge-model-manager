@@ -442,6 +442,30 @@ imported = subprocess.run(
     capture_output=True, text=True, timeout=60)
 check('232. the level and prompt rules import nothing of the database', imported.stdout.strip(), 'False')
 
+# ------------------------------------------- your rating, and Fill (#361)
+# A library from before: an image whose explicit prompt is only in its graph
+# is stored PG. Rated R, Fill keeps your rating where it would have written X;
+# cleared with the switch on, it takes the level judged filled.
+def level_of(image_id):
+    with db._cursor() as cursor:
+        cursor.execute('SELECT effective_nsfw_level FROM image_galleries WHERE image_id = ?', (image_id,))
+        return [row[0] for row in cursor.fetchall()]
+
+
+turn(False)
+db.store_images(V, page=11, images=[image(9601, {'comfy': graph('a %s figure' % EXPLICIT)})])
+db.rate_image(9601, 4)
+turn(True, comfy_graph.READER)
+db.fill_stored([9601])
+check('361. Fill keeps your rating on an image whose graph it fills', level_of(9601), [4])
+check('361. cleared on a library from before with the switch on: the level judged filled',
+      (db.rate_image(9601, None), level_of(9601)), (8, [8]))
+turn(False)
+db.rate_image(9601, 4)
+check('361. cleared with the switch off: the level Civitai\'s data gives', (db.rate_image(9601, None),
+                                                                          level_of(9601)), (1, [1]))
+turn(True, comfy_graph.READER)
+
 # ------------------------------------------------------- where it is sent
 SAMPLERS, SCHEDULERS = ['Euler', 'DPM++ 2M'], ['Automatic', 'Karras', 'Normal']
 lists_before = send.forge_lists

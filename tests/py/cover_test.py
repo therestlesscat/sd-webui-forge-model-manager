@@ -166,6 +166,23 @@ sync._update_database(path, by_hash, HashResult.from_stored({}))
 check('a by-hash answer updates the safe cover but leaves the real one alone',
       covers_of(path), (U % 'r-cover', U % 'pg-new'))
 
+# Your rating (#361): the showcase's PG-13 image, stored in the gallery and
+# rated R, stops being the safe cover, and a sync does not pick it again.
+WITH_IDS = [dict(shot(name, level), id=700 + n)
+            for n, (name, level) in enumerate((('r-cover', 4), ('pg13', 2), ('pg-first', 1)))]
+full_model['modelVersions'][0]['images'] = WITH_IDS
+sync._update_database(path, full_model, HashResult.from_stored({}))
+db.store_images(row['id'], page=1, images=[dict(image) for image in WITH_IDS])
+check('361. the stored showcase\'s covers', covers_of(path), (U % 'r-cover', U % 'pg13'))
+db.rate_image(701, 4)
+check('361. its safe cover rated R is no longer the safe cover', covers_of(path), (U % 'r-cover', ''))
+sync._update_database(path, full_model, HashResult.from_stored({}))
+check('361. a sync judges the showcase by your ratings: the next safe image', covers_of(path),
+      (U % 'r-cover', U % 'pg-first'))
+check('361. the rule alone, given the ratings', version_covers(WITH_IDS, True, {701: (4, False)}),
+      (U % 'r-cover', U % 'pg-first'))
+db.rate_image(701, None)
+
 # ------------------------------------------- a sidecar, for a model Civitai lacks
 class NoModel:
     """Civitai, with no model by the sidecar's id."""

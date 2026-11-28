@@ -169,6 +169,26 @@ check('the safe images it hides counted as safe, apart from the NSFW filter\'s',
        'nsfw_count': len(explicit), 'safe_count': len(library) - len(explicit)})
 check('the level\'s header counts what it shows', data.get('scope', {}).get('count'), len(explicit))
 
+# ------------------------------------------------------------ your rating (#361)
+# An explicit image rated PG and a safe one rated X: each mode follows your
+# rating, and the tile carries it.
+to_safe, to_x = explicit[0], next(i for i in library if i not in explicit and i != SHARED)
+client.post('/model-manager/gallery/rate', data={'image': str(to_safe), 'level': '1'})
+client.post('/model-manager/gallery/rate', data={'image': str(to_x), 'level': '8'})
+hidden, data = every_page(nsfw_images='safe')
+only, _ = every_page(nsfw_images='nsfw')
+check('361. NSFW hidden shows the explicit image you rated PG, not the safe one you rated X',
+      (to_safe in ids_of(hidden), to_x in ids_of(hidden)), (True, False))
+check('361. NSFW only the other way round', (to_safe in ids_of(only), to_x in ids_of(only)), (False, True))
+check('361. the counts by your ratings', {k: data.get('state', {}).get(k) for k in ('filtered', 'nsfw_count')},
+      {'filtered': len(library) - len(explicit), 'nsfw_count': len(explicit)})
+tile = next(t['image'] for t in hidden if t.get('kind') == 'image' and t['image']['id'] == to_safe)
+check('361. its tile says your level', (tile.get('mm_level'), tile.get('user_level')), (1, 1))
+client.post('/model-manager/gallery/rate', data={'image': str(to_safe), 'level': ''})
+client.post('/model-manager/gallery/rate', data={'image': str(to_x), 'level': ''})
+check('361. cleared: NSFW hidden as before', sorted(ids_of(every_page(nsfw_images='safe')[0])),
+      sorted(set(library) - set(explicit)))
+
 # ------------------------------------------------------------ grouped
 model_images = {}
 for version, model in model_of.items():

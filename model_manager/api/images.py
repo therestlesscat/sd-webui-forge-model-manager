@@ -100,10 +100,12 @@ def gallery_page(db, version_id: int, page: int, nsfw: Any, hide_promptless: boo
             break
 
     rows = db.get_image_page(version_id, (page - 1) * size, size)
-    shown, counts = filter_images(rows, nsfw, hide_promptless)
+    # Your ratings first (#361): what the switches let through, and the level shown.
+    ratings = db.image_ratings([row.get("id") for row in rows])
+    shown, counts = filter_images(rows, nsfw, hide_promptless, ratings=ratings)
     return {
         # Judged by Civitai's data, then filled from its graph to show (#232).
-        "images": stamp_readings(fill_images(stamp_levels(shown))),
+        "images": stamp_readings(fill_images(stamp_levels(shown, ratings=ratings))),
         "page": {
             "number": page,
             "size": size,
@@ -245,7 +247,8 @@ def download_more(db, version: Dict[str, Any]) -> Dict[str, Any]:
           f"(page {page_number}, has_more: {next_cursor is not None})")
 
     return {
-        "images": stamp_readings(stamp_levels(new_images)),
+        "images": stamp_readings(stamp_levels(
+            new_images, ratings=db.image_ratings([image.get("id") for image in new_images]))),
         "next_cursor": next_cursor,
         "downloaded_count": len(new_images),
     }

@@ -20,10 +20,10 @@ from fastapi.responses import JSONResponse
 
 from ..db import get_models_db
 from ..db.gallery_ops import GROUPINGS, NUMBER_KEYS, Scope
-from ..db.images_ops import resource_rows
+from ..db.images_ops import UnreadableRecord, resource_rows
 from ..gallery import NSFW, SAFE, gallery_page_size, nsfw_mode, nsfw_shown
 from ..model_dirs import held_here
-from ..nsfw import stamp_levels
+from ..nsfw import stamp_levels, user_level
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
 from . import levels
@@ -164,8 +164,11 @@ def image_tiles(db, keys) -> List[Dict[str, Any]]:
     """
     found = db.gallery_images(keys)
     files = _library_entries(db, {entry["version_id"] for entry in found})
-    # Judged by Civitai's data, then filled from its graph to show (#232).
-    stamp_readings(fill_images(stamp_levels([entry["image"] for entry in found])))
+    # Judged by Civitai's data, your rating first (#361), then filled from
+    # its graph to show (#232).
+    images = [entry["image"] for entry in found]
+    ratings = db.image_ratings([image.get("id") for image in images])
+    stamp_readings(fill_images(stamp_levels(images, ratings=ratings)))
     tiles = []
     for entry in found:
         file = files.get(entry["version_id"]) or {}
@@ -331,6 +334,36 @@ def register(app: FastAPI) -> None:
             return JSONResponse({"success": True, "items": items})
         except Exception as e:
             return failed(e, "Gallery menu error")
+
+    @app.post("/model-manager/gallery/rate")
+    @gate("gallery")
+    def post_gallery_rate(image: Optional[int] = Form(default=None), level: str = Form(default="")):
+        """
+        Rate one Civitai image (#361): `level` one of nsfw.USER_LEVELS, or
+        empty to clear your rating, back to the level judged from its record.
+        Kept by the image's id, whatever galleries show it, and stamped on
+        each of its gallery rows (ImagesOps.rate). Form fields, as
+        generations/rate's: a JSON body is parsed before the gate.
+
+        Returns:
+            level: the level its gallery rows now hold, or None where nothing
+            of it is stored.
+        """
+        try:
+            # Every field has a default: a missing one would be answered 422
+            # by FastAPI, before the gate could say the tab is off.
+            if image is None:
+                return JSONResponse({"success": False, "error": "No image to rate"}, status_code=400)
+            try:
+                chosen = user_level(level)
+            except ValueError as e:
+                return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+            try:
+                return JSONResponse({"success": True, "level": get_models_db().rate_image(image, chosen)})
+            except UnreadableRecord as e:
+                return JSONResponse({"success": False, "error": str(e)}, status_code=409)
+        except Exception as e:
+            return failed(e, "Gallery rate error")
 
     @app.post("/model-manager/gallery/seed")
     @gate("gallery")

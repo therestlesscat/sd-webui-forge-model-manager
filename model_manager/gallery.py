@@ -16,10 +16,10 @@ Where a gallery's images come from is its own business, not this module's.
 Kept apart from api/ and ui/, which both read it, so neither imports the other.
 """
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .forge_host import DEFAULTS, setting
-from .nsfw import SFW_MAX, image_level
+from .nsfw import SFW_MAX, image_level, rating_of
 from .prompt_rules import image_readable
 
 # What each gallery with pages pages by, and how many images a sync keeps
@@ -220,12 +220,15 @@ def switch_counts_sql(nsfw: Any, hide_promptless: bool,
 
 
 def filter_images(images: List[Dict[str, Any]], nsfw: Any, hide_promptless: bool,
-                  filled: Optional[bool] = None) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    """Civitai images through the switches: judged by nsfw.py, read by
-    prompt_rules - filled from their ComfyUI graphs as the switch, or
-    `filled`, says (comfy_graph.judged)."""
+                  filled: Optional[bool] = None,
+                  ratings: Optional[Mapping[int, Tuple[Optional[int], bool]]] = None
+                  ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """Civitai images through the switches: judged by nsfw.py, your rating
+    first (`ratings`, ImagesOps.ratings() for them), read by prompt_rules -
+    filled from their ComfyUI graphs as the switch, or `filled`, says
+    (comfy_graph.judged)."""
     return switch_counts(
         images,
-        [image_level(img, filled) <= SFW_MAX for img in images],
+        [image_level(img, filled, rating_of(ratings, img)) <= SFW_MAX for img in images],
         [image_readable(img, filled) for img in images],
         nsfw, hide_promptless)
