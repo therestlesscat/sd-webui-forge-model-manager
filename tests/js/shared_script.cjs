@@ -9,13 +9,15 @@ const fs = require('fs');
 const path = require('path');
 
 const SHARED = path.resolve(__dirname, '..', '..', 'javascript', 'shared');
-const ORDER = ['core', 'calls', 'tabs', 'ui_options', 'nsfw', 'media', 'grid', 'gallery', 'filters', 'generations',
+const ORDER = ['core', 'calls', 'tabs', 'ui_options', 'nsfw', 'media', 'grid', 'gallery', 'filters', 'rating', 'generations',
                'update_notice', 'notes', 'chips', 'wan', 'downloads', 'resources'];
 
 module.exports = function sharedScript() {
     return ORDER.map((name) => fs.readFileSync(path.join(SHARED, `${name}.mjs`), 'utf8')
         .replace(/^const shared = .*\n/m, '')
         .replace(/^const \{[^}]*\} = await shared\('[^']+'\);\n/gm, '')
+        // A name re-exported (generations' ratingRowHtml, from rating) is declared already.
+        .replace(/^export \{[^}]*\};\n/gm, '')
         .replace(/^export /gm, '')
         // Each module's start() (#182), named for it: in one script they would clash.
         .replace(/^(const|function) start\b/m, `$1 start_${name}`)).join('\n');
