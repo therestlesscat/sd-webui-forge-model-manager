@@ -177,6 +177,12 @@ let state = null;        // the totals, for the banner
 let scope = null;        // what the level is, for its header
 let part = 0;            // the last part loaded
 let more = true;
+// Tiles taken off since the level's first part - rated where the NSFW switch
+// hides them, or deleted: the server starts each later part as many places
+// earlier (#361).
+let removed = 0;
+// Ratings and Deletes asked and not yet answered: no part is asked meanwhile (changing).
+let changesOut = 0;
 let at = {};             // what the level is inside: {in_group, in_subgroup, generation}
 let title = '';          // what the path calls it
 const levels = [];       // the levels above, each as it was left
@@ -219,6 +225,7 @@ async function reload({ keepPlace = false } = {}) {
     tiles = [];
     part = 0;
     more = true;
+    removed = 0;
     loading = false;
     request += 1;
     const grid = byId('gen_grid');
@@ -231,7 +238,7 @@ async function reload({ keepPlace = false } = {}) {
 
 /** The next part, added to the end of the grid. */
 async function loadNext() {
-    if (loading || !more) return;
+    if (loading || !more || changesOut) return;
     loading = true;
     const asked = ++request;
     try {
@@ -240,7 +247,7 @@ async function loadNext() {
         const data = await apiCall({ endpoint: '/model-manager/generations/browse', params: {
             page: part + 1, nsfw_images: nsfwMode, group: groupBy,
             in_group: at.in_group, in_subgroup: at.in_subgroup, generation: at.generation, task: at.task,
-            search, expand, tasks: 1,
+            search, expand, tasks: 1, removed,
         } });
         if (asked !== request) return;
         if (!data.success) {
@@ -306,7 +313,8 @@ async function openTile(index) {
     // A task opened is named by the task alone: its runs' ids would make a
     // place noted inside it match the first of its runs, not the one left.
     const opened = tile.kind === 'task' ? [`task:${tile.task.id}`] : tileIds(tile);
-    levels.push({ tiles, state, scope, part, more, at, title, scrollY: currentScroll(), dirty: false,
+    // Left while a rating or a Delete made here is out, it may change: asked again on Back.
+    levels.push({ tiles, state, scope, part, more, removed, at, title, scrollY: currentScroll(), dirty: changesOut > 0,
                   opened: [...opened, sectionId(tile)].filter(Boolean) });
     if (tile.kind === 'group') {
         // Grouped twice, a group of the first grouping opens onto groups of
@@ -347,7 +355,7 @@ async function goBack() {
     request += 1;
     loading = false;
     const above = levels.pop();
-    ({ tiles, state, scope, part, more, at, title } = above);
+    ({ tiles, state, scope, part, more, removed, at, title } = above);
     if (above.dirty) {
         await reloadKeepingPlace();
     } else {
@@ -672,9 +680,28 @@ function renderBanner() {
 }
 
 // ------------------------------------------------------------- the tiles' actions
+/**
+ * A request that may take tiles off - a rating, a Delete (#361). A part
+ * asked meanwhile would be cut from an order the request may already have
+ * moved, its count short: the request waits for a part on its way, and no
+ * part is asked until it is answered and its tiles are taken off - its
+ * caller does that as soon as the answer comes, before anything else runs -
+ * then the next, if the end is near.
+ */
+async function changing(asked) {
+    changesOut += 1;
+    try {
+        while (loading) await tabScope.sleep(50);
+        return await asked();
+    } finally {
+        changesOut -= 1;
+        tabScope.sleep(0).then(() => { if (!changesOut) loadIfNearEnd(); });
+    }
+}
+
 /** Ask the server to rate: the switch this tab counts under goes with it (shared/generations.mjs). */
 function postRating(fields) {
-    return requestRating({ nsfw_images: nsfwMode, ...fields }, setStatus);
+    return changing(() => requestRating({ nsfw_images: nsfwMode, ...fields }, setStatus));
 }
 
 // An image with nothing to send has its button disabled, saying why: the
@@ -741,9 +768,11 @@ async function rateTile(index, value) {
     // Inside a task (#401), its level: the header's totals are the task's.
     const batch = { group: groupBy, in_group: at.in_group, in_subgroup: at.in_subgroup, task: at.task,
                     generation: tile.generation.id, search };
-    const answer = await postRating({ ...batch, level });
-    if (!answer) return;
     markAboveChanged();
+    const answer = await postRating({ ...batch, level });
+    // Another level shown since - a tile opened, Back, a reload - is empty until this is answered: its tile is
+    // not found there, and the part asked next brings that level's counts.
+    if (!answer) return;
     // The answer carries the batch's tile as its level now draws it, and the
     // level's totals (#239): that tile alone changes, where every part loaded
     // was asked for again. A server not yet restarted sends no tile.
@@ -751,11 +780,12 @@ async function rateTile(index, value) {
         await reloadKeepingPlace();
         return;
     }
-    if (answer.tile) {
-        tiles[index] = answer.tile;
-        redrawTile(index);
-    } else {
-        removeTile(index);
+    const now = indexOfTile(tile);
+    if (now >= 0 && answer.tile) {
+        tiles[now] = answer.tile;
+        redrawTile(now);
+    } else if (now >= 0) {
+        removeTile(now);
     }
     state = answer.state;
     scope = answer.scope;
@@ -773,16 +803,19 @@ async function rateTile(index, value) {
  */
 async function rateTask(index, tile, value) {
     const level = tile.user_level === value ? '' : value;
+    markAboveChanged();
     const answer = await postRating({ group: groupBy, in_group: at.in_group, in_subgroup: at.in_subgroup, search,
                                       generations: tile.task.generations.join(','), level });
     if (!answer) return;
-    markAboveChanged();
     const drawn = answer.tiles || [];
-    if (drawn.length === 1 && drawn[0].kind === 'task' && drawn[0].task.id === tile.task.id) {
-        tiles[index] = drawn[0];
-        redrawTile(index);
+    const now = indexOfTile(tile);
+    if (now < 0) {
+        // Gone meanwhile - another answer, a reload: nothing of it to draw.
+    } else if (drawn.length === 1 && drawn[0].kind === 'task' && drawn[0].task.id === tile.task.id) {
+        tiles[now] = drawn[0];
+        redrawTile(now);
     } else if (!drawn.length) {
-        removeTile(index);
+        removeTile(now);
     } else {
         await reloadKeepingPlace();
         return;
@@ -798,26 +831,42 @@ async function rateTask(index, tile, value) {
  * switch now hides it. True if it is still shown.
  */
 async function rateImage(index, image, value) {
+    const pressed = tiles[index];
     const level = image.user_level === value ? '' : value;
+    markAboveChanged();
     const answer = await postRating({ image_id: image.id, level });
     if (!answer?.image) return true;
     Object.assign(image, answer.image);
-    markAboveChanged();
+    const now = indexOfTile(pressed);
     if (!answer.visible) {
         // A task's tile is asked again whole (#401), its totals with it: the
         // viewer shows the image now in its place as soon as it has come.
-        const reloading = hideImage(index, image.id);
+        const reloading = hideImage(now, image.id);
         if (reloading) await reloading;
         else await refreshTotals();
         return false;
     }
-    const tile = tiles[index];
+    const tile = tiles[now];
     if (tile && tile.matching_count <= 1) {
         tile.level = image.mm_level;
         tile.user_level = image.user_level;
     }
-    redrawTile(index);
+    if (now >= 0) redrawTile(now);
     return true;
+}
+
+/**
+ * Where a tile is now, found by what it is - its batch, its task, its image -
+ * or -1: an answer before this one may have taken a tile off, and every
+ * later one moved down a place, so the place a press was made at no longer
+ * names it.
+ */
+function indexOfTile(tile) {
+    if (!tile) return -1;
+    return tiles.findIndex((other) => other.kind === tile.kind && (
+        tile.kind === 'task' ? other.task?.id === tile.task?.id
+            : tile.kind === 'image' ? other.images?.[0]?.id === tile.images?.[0]?.id
+                : tile.kind === 'generation' && other.generation?.id === tile.generation?.id));
 }
 
 /**
@@ -839,7 +888,11 @@ function hideImage(index, imageId) {
     tile.images = tile.images.filter((img) => img.id !== imageId);
     tile.matching_count = Math.max(0, (tile.matching_count || 1) - 1);
     if (tile.matching_count > 0 && tile.images.length) redrawTile(index);
+    // Its previews gone, images of it still shown: the level is asked again -
+    // taken off, the batch would be counted, and the next part start early.
+    else if (tile.matching_count > 0) return reloadKeepingPlace();
     else removeTile(index);
+    return undefined;
 }
 
 /**
@@ -851,17 +904,28 @@ async function reloadKeepingPlace() {
     const parts = part;
     closeMenu();
     request += 1;
+    // A newer level - a reload, Back, a tile opened - is told by `views`: a
+    // part loaded meanwhile moves `request` too.
+    const view = ++views;
     loading = false;
     tiles = [];
     part = 0;
     more = true;
+    removed = 0;
     const grid = byId('gen_grid');
     if (grid) grid.innerHTML = '';
     placed?.reset();
+    // No part is asked while a rating or a Delete is out (changing): wait for
+    // it, or the level would stay empty and come back from its top. Its
+    // answer may ask the next part itself: that one is waited for, not
+    // asked twice.
+    setStatus('Loading...');
     while (part < parts && more) {
+        while ((changesOut || loading) && view === views) await tabScope.sleep(50);
+        if (view !== views) return;
         const before = part;
         await loadNext();
-        if (part === before) break;
+        if (part === before && !loading) break;
     }
     setStatus(tiles.length ? '' : emptyText());
     window.scrollTo?.(0, y);
@@ -1049,16 +1113,27 @@ async function deleteSelected() {
     const answer = await askToDelete(bulkDeleteQuestion(picked.images, picked.generations.size, picked.hidden),
                                      picked.images);
     if (!answer) return;
-    const data = await deleteManyGenerations({ generationIds: picked.generationIds, imageIds: picked.imageIds,
-                                               withFiles: answer.withFiles });
+    markAboveChanged();
+    // What is sent is what goes: a tick made while it is answered is not deleted.
+    const sent = new Set(selected);
+    const data = await changing(() => deleteManyGenerations({ generationIds: picked.generationIds,
+                                                              imageIds: picked.imageIds, withFiles: answer.withFiles }));
     if (!data.success) {
         setStatus(`Delete failed: ${data.error || 'no answer'}`);
         return;
     }
-    tiles = tiles.filter((tile) => !selected.has(tileKey(tile)));
+    // A generation the server could not delete is still there: the level is asked again.
+    if (data.missing?.length) {
+        clearSelection();
+        await reloadKeepingPlace();
+        setStatus(`${data.missing.length} generation(s) could not be deleted`);
+        return;
+    }
+    const before = tiles.length;
+    tiles = tiles.filter((tile) => !sent.has(tileKey(tile)));
+    removed += before - tiles.length;
     clearSelection();
     redrawAll();
-    markAboveChanged();
     await refreshTotals();
     setStatus(tiles.length ? bulkDeleteReport(data, answer.withFiles) : emptyText());
 }
@@ -1215,7 +1290,7 @@ const viewerSource = {
     },
     more: () => more,
     loadMore: async () => {
-        while (loading) await tabScope.sleep(50);
+        while (loading || changesOut) await tabScope.sleep(50);
         await loadNext();
     },
     onClick: (event, index) => {
@@ -1402,9 +1477,10 @@ async function deleteTile(index) {
     const n = tile.generation.image_count || tile.matching_count || 1;
     const answer = await askToDelete(`Delete this generation of ${n} image${n === 1 ? '' : 's'}?`, n);
     if (!answer) return;
-    if (await postDelete(requestGenerationDelete(tile.generation.id, answer.withFiles, setStatus))) {
-        removeTile(index);
-        markAboveChanged();
+    markAboveChanged();
+    if (await postDelete(changing(() => requestGenerationDelete(tile.generation.id, answer.withFiles, setStatus)))) {
+        const now = indexOfTile(tile);
+        if (now >= 0) removeTile(now);
         await refreshTotals();
     }
 }
@@ -1421,12 +1497,13 @@ async function deleteTask(index, tile) {
     const answer = await askToDelete(`Delete these ${runs} generation${runs === 1 ? '' : 's'} of task #${Number(tile.task.id)}, `
                                      + `${n} image${n === 1 ? '' : 's'}?`, n);
     if (!answer) return;
-    const data = await deleteManyGenerations({ generationIds: tile.task.generations, withFiles: answer.withFiles });
+    markAboveChanged();
+    const data = await changing(() => deleteManyGenerations({ generationIds: tile.task.generations,
+                                                              withFiles: answer.withFiles }));
     if (!data.success) {
         setStatus(`Delete failed: ${data.error || 'no answer'}`);
         return;
     }
-    markAboveChanged();
     // A generation the server could not delete is still there: the level is
     // asked again, rather than the tile taken away with it.
     if (data.missing?.length) {
@@ -1434,7 +1511,8 @@ async function deleteTask(index, tile) {
         setStatus(`${data.missing.length} generation(s) could not be deleted`);
         return;
     }
-    removeTile(index);
+    const now = indexOfTile(tile);
+    if (now >= 0) removeTile(now);
     await refreshTotals();
     setStatus(tiles.length ? bulkDeleteReport(data, answer.withFiles) : emptyText());
 }
@@ -1442,11 +1520,12 @@ async function deleteTask(index, tile) {
 /** Delete one image, asking first; true once it is gone, from the grid too. */
 async function deleteImage(index, image) {
     if (!image) return false;
+    const pressed = tiles[index];
     const answer = await askToDelete('Delete this image?', 1);
     if (!answer) return false;
-    if (!await postDelete(requestImageDelete(image.id, answer.withFiles, setStatus))) return false;
-    const reloading = forgetImage(index, image.id);
     markAboveChanged();
+    if (!await postDelete(changing(() => requestImageDelete(image.id, answer.withFiles, setStatus)))) return false;
+    const reloading = forgetImage(indexOfTile(pressed), image.id);
     // A task's tile is asked again whole (#401), its totals with it.
     if (reloading) await reloading;
     else await refreshTotals();
@@ -1464,9 +1543,12 @@ function forgetImage(index, imageId) {
     if (tile.generation?.image_count) tile.generation.image_count -= 1;
     if (tile.matching_count > 0 && tile.images.length) {
         redrawTile(index);
-        return;
+        return undefined;
     }
+    // Its previews gone, images of it still shown: asked again, as hideImage.
+    if (tile.matching_count > 0) return reloadKeepingPlace();
     removeTile(index);
+    return undefined;
 }
 
 /** A Delete's answer (shared/generations.mjs): whether it went, and any file it could not delete, said. */
@@ -1478,6 +1560,7 @@ async function postDelete(asked) {
 
 function removeTile(index) {
     tiles.splice(index, 1);
+    removed += 1;
     redrawAll();
     if (!tiles.length) setStatus(emptyText());
 }

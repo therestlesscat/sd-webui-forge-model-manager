@@ -533,7 +533,7 @@ def rated_task(db, nsfw: Any, generations: List[int], group: str = "", in_group:
 def browse_page(db, nsfw: Any, page: int = 1, group: str = "",
                 in_group: str = "", generation: Optional[int] = None,
                 in_subgroup: str = "", search: str = "", expand: bool = False,
-                task: Optional[int] = None, tasks: bool = False) -> Dict[str, Any]:
+                task: Optional[int] = None, tasks: bool = False, removed: int = 0) -> Dict[str, Any]:
     """
     Part `page` of a level of the Generations tab, newest first. The top level
     is a tile per generation - its first images and how many it has - or, with
@@ -595,8 +595,14 @@ def browse_page(db, nsfw: Any, page: int = 1, group: str = "",
             scope = dataclasses.replace(scope, task_key=True)
     section = chain[0] if sectioned else None
 
+    # A tile the page took off since the level's first part - a batch or an
+    # image rated where the NSFW switch hides it, or deleted (#361) - moved
+    # every later one up a place: the part starts as many places earlier, or
+    # the one moved into the part before would never show. A level of groups
+    # loses no tile: nothing is rated or deleted there.
+    offset = (page - 1) * size - (max(int(removed or 0), 0) if kind != "group" else 0)
     with db.generation_scope_level(scope, unit, section, nsfw, reading() == SINGLE_PASS) as level:
-        units = level.units((page - 1) * size, size + 1)
+        units = level.units(max(offset, 0), size + 1)
         more = len(units) > size
         units = units[:size]
         tiles = _tiles(db, level, kind, by, section, units, in_task=task is not None)
@@ -761,7 +767,7 @@ def _register(app: FastAPI):
                               group: str = "", in_group: str = "",
                               generation: Optional[int] = None, in_subgroup: str = "",
                               search: str = "", expand: bool = False, task: Optional[int] = None,
-                              tasks: bool = False):
+                              tasks: bool = False, removed: int = 0):
         """
         Part `page` of a level of the Generations tab, through the NSFW switch's
         mode (gallery.NSFW_MODES) - the tab's own setting decides it when not
@@ -778,12 +784,14 @@ def _register(app: FastAPI):
             task: the task opened (#401), its runs a tile each.
             tasks: the page draws a task's tile (#401): a page that does not
                 say so gets none, as it would draw one as a batch.
+            removed: the tiles the page took off since the level's first part
+                (browse_page).
         """
         try:
             nsfw = generations_nsfw() if nsfw_images is None else nsfw_mode(nsfw_images)
             return JSONResponse({"success": True, **browse_page(
                 get_models_db(), nsfw, page, group, in_group, generation, in_subgroup, search, expand,
-                task, tasks)})
+                task, tasks, removed)})
         except Exception as e:
             return failed(e, "Generations page error")
 

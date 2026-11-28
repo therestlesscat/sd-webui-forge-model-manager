@@ -378,7 +378,9 @@ function markAboveChanged() {
  */
 async function reloadKeepingPlace(y = currentScroll()) {
     const parts = Math.max(part, 1);
-    views += 1;
+    // A newer level - a reload, Back, a group opened - is told by `views`: a
+    // part loaded meanwhile moves `request` too.
+    const view = ++views;
     closeMenu();
     request += 1;
     loading = false;
@@ -389,10 +391,16 @@ async function reloadKeepingPlace(y = currentScroll()) {
     const grid = byId('gal_grid');
     if (grid) grid.innerHTML = '';
     placed?.reset();
+    // No part is asked while a rating is out (rateImage): wait for it, or
+    // the level would stay empty and come back from its top. Its answer may
+    // ask the next part itself: that one is waited for, not asked twice.
+    setStatus('Loading...');
     while (part < parts && more) {
+        while ((ratingsOut || loading) && view === views) await tabScope.sleep(50);
+        if (view !== views) return;
         const before = part;
         await loadNext();
-        if (part === before) break;
+        if (part === before && !loading) break;
     }
     setStatus(tiles.length ? '' : emptyText());
     window.scrollTo?.(0, y);
@@ -859,7 +867,7 @@ const viewerSource = {
     where: () => '',
     more: () => more,
     loadMore: async () => {
-        while (loading) await tabScope.sleep(50);
+        while (loading || ratingsOut) await tabScope.sleep(50);
         await loadNext();
     },
     onClick: (event, index) => {

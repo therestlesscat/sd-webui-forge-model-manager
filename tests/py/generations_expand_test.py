@@ -152,6 +152,45 @@ check('in parts of TILE_PART, more until the last',
 seen = [i for p in parts for _, imgs in shape(p) for i in imgs]
 check('every image once across the parts', (sorted(seen), len(seen)), (sorted(everything + ids(explicit)), 7))
 
+# A tile taken off moves every later one up a place (#361): the part after,
+# told how many the page took off, starts as many places earlier - or the
+# one that moved into the part before would never show.
+def safe_ids(**params):
+    pages, n = [], 1
+    while True:
+        part = client.get('/model-manager/generations/browse', params={'nsfw_images': 'safe', 'page': n, **params}).json()
+        pages.append(part)
+        if not part.get('more'):
+            return pages
+        n += 1
+
+
+def rate(**fields):
+    return client.post('/model-manager/generations/rate', data={'nsfw_images': 'safe', **fields}).json()
+
+
+before = [i for p in safe_ids(expand='true') for _, imgs in shape(p) for i in imgs]
+rate(image_id=before[0], level='8')
+second = [i for _, imgs in shape(client.get('/model-manager/generations/browse', params={
+    'nsfw_images': 'safe', 'expand': 'true', 'page': 2, 'removed': 1}).json()) for i in imgs]
+check('an image rated away from the first part: the second, told so, starts at the image that moved up',
+      (len(before) > 3, second), (True, before[3:6]))
+rate(image_id=before[0], level='')
+# More batches than a part holds, at a level of generations.
+for n in range(3):
+    record(f'a field of flowers {n}', [f'a field of flowers {n}'], f'2026-10-07T0{n}:00:00')
+units = [t['generation']['id'] for p in safe_ids() for t in p['tiles']]
+first_batch = units[0]
+rate(generation=first_batch, level='8')
+second = [t['generation']['id'] for t in client.get('/model-manager/generations/browse', params={
+    'nsfw_images': 'safe', 'page': 2, 'removed': 1}).json()['tiles']]
+check('a batch rated away, at a level of generations: the same',
+      (len(units) > 3, second), (True, units[3:6]))
+rate(generation=first_batch, level='')
+check('a level of groups is not moved by it: nothing is taken off one',
+      (browse(group='prompt_written').get('more'), shape(browse(group='prompt_written', page=2, removed=1))),
+      (True, shape(browse(group='prompt_written', page=2))))
+
 # A queued task of several checkpoints (#401): Expand lists images where a
 # level would list generations, a task's as a batch's - and inside the task.
 import generation_fixture                                # noqa: E402

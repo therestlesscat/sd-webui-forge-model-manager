@@ -376,19 +376,32 @@ await act('gallery.back');
 await waitFor('the groups again', () => tileEls().length === 2);
 check('Back after a rating inside: the groups asked again, not drawn as they were',
       [browses.length > above, browses[above]?.get('group'), browses[above]?.get('in_group')], [true, 'model', null]);
-// Back pressed while a rating inside is still out: the groups asked again all the same.
+// Back pressed while a rating inside is still out: the groups asked again all the same,
+// and the page put back where it was - 700 px down, as the browser keeps it.
+const keptScrollTo = window.scrollTo;
+const scrolledTo = [];
+window.scrollTo = (x, y) => { scrolledTo.push(Number(y) || 0); window.scrollY = Number(y) || 0; };
+window.scrollY = 700;
 act('gallery.open', { tile: 0 });
 await waitFor('the group again', () => tileEls().length === 3 && lastBrowse()?.get('in_group') === '40');
 rateHolds = [];
 press(chip(0, 'R'));
 await waitFor('asked inside', () => rateHolds.length === 1);
 const heldBack = browses.length;
-await act('gallery.back');
+const backing = act('gallery.back');
+await new Promise((resolve) => setTimeout(resolve, 120));
+check('while the rating is out, Back waits for it: Loading..., no part asked',
+      [$('gal_status')?.textContent, browses.length], ['Loading...', heldBack]);
+const scrolledBefore = scrolledTo.length;
 rateHolds.shift()();
 rateHolds = null;
+await backing;
 await waitFor('the groups after the answer', () => tileEls().length === 2 && browses.length > heldBack);
 check('Back while a rating inside is out: the groups asked again once it is answered',
       [browses[heldBack]?.get('group'), browses[heldBack]?.get('in_group')], ['model', null]);
+check('and, once loaded, the page put back where it was', scrolledTo.slice(scrolledBefore).at(-1), 700);
+window.scrollTo = keptScrollTo;
+window.scrollY = 0;
 call('gallery.groupBy', '');
 await waitFor('ungrouped again', () => lastBrowse()?.get('group') === null && tileEls().length === 5);
 tick('gallery.rating', false);
