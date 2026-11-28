@@ -12,7 +12,10 @@
  * text beside it. An image's ⋯ lists the checkpoints and LoRAs it was made
  * with, each in the Model Manager or the Civitai Browser (#298). The grid
  * scrolls: the next part loads as its end comes near.
- * Only the NSFW switch hides.
+ * Only the NSFW switch hides. Rate draws a row of levels under each image's
+ * tile, and the viewer always has it (#361): a rating takes the place of the
+ * level judged from Civitai's, and the tile is drawn again as the level now
+ * draws it - or taken away, where the NSFW switch now hides it.
  *
  * The order, the groups and the parts are the server's (api/gallery.py); the
  * grid's layout is the Generations tab's (shared/tiles.mjs).
@@ -24,7 +27,7 @@ const shared = (name) => import(new URL(`../shared/${name}${new URL(import.meta.
 // Asked for all at once, then taken one by one below.
 const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'ui_options.mjs', 'notes.mjs', 'gallery.mjs', 'media.mjs',
     'nsfw.mjs', 'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs', 'notices.mjs',
-    'tiles.mjs', 'previous_position.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs'];
+    'tiles.mjs', 'previous_position.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs', 'rating.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const { apiCall, escapeHtml, safeId, setText } = await shared('core.mjs');
@@ -52,7 +55,7 @@ await shared('update_notice.mjs');
 await shared('feedback.mjs');
 
 // The image viewer every gallery opens.
-const { openViewer, closeViewer, viewerIsOpen } = await shared('viewer.mjs');
+const { openViewer, closeViewer, viewerIsOpen, viewerIndex, showImage } = await shared('viewer.mjs');
 const { dialogShowing } = await shared('dialog.mjs');
 // The ⋯ menu, as the Generations tab opens it too (#298).
 const { openMenu, closeMenu, closeMenuOf, tabItem } = await shared('menu.mjs');
@@ -64,6 +67,8 @@ await shared('settings.mjs');
 // the toolbar's button goes back there.
 const { previousPosition, TILE_BUTTON } = await shared('previous_position.mjs');
 const { groupChain: chainOf, groupMenu: makeGroupMenu, startSearchBox } = await shared('grouping.mjs');
+// The row of levels to rate an image with, as your generations' (#361).
+const { ratingRowHtml } = await shared('rating.mjs');
 // The grid as Previous Position looks for the tile left in it (#264).
 const placeGrid = {
     count: () => tiles.length,
@@ -118,6 +123,10 @@ let groupBy = chainOf(readSetting(GROUP_BY_KEY, ''), GROUP_NAMES).length ? readS
 // the Resources dialog with the list. Kept in this browser; with nothing
 // kept, as the setting says - read in start().
 let chooseCheckpoint = false;
+// "Rate": a row of levels under every image's tile - not remembered (#361).
+let rating = false;
+// Ratings asked and not yet answered: no part is asked meanwhile (rateImage).
+let ratingsOut = 0;
 let search = '';
 // The NSFW switch's mode (shared/gallery.mjs, NSFW_MODES): Safe until the setting is read.
 let nsfwMode = 'safe';
@@ -133,6 +142,9 @@ let state = null;           // the totals, for the banner
 let scope = null;           // what the level is, for its header
 let part = 0;
 let more = true;
+// Tiles taken off since the level's first part - rated where the NSFW switch
+// hides them: the server starts each later part as many places earlier (#361).
+let removed = 0;
 let at = {};                // the groups opened: {in_group, in_subgroup}
 let title = '';             // the level's title, in the path
 const levels = [];
@@ -199,6 +211,7 @@ async function reload({ keepPlace = false } = {}) {
     tiles = [];
     part = 0;
     more = true;
+    removed = 0;
     loading = false;
     request += 1;
     const grid = byId('gal_grid');
@@ -211,13 +224,13 @@ async function reload({ keepPlace = false } = {}) {
 
 /** The next part, added to the end of the grid. */
 async function loadNext() {
-    if (loading || !more) return;
+    if (loading || !more || ratingsOut) return;
     loading = true;
     const asked = ++request;
     try {
         const data = await apiCall({ endpoint: '/model-manager/gallery/browse', params: {
             page: part + 1, nsfw_images: nsfwMode, group: groupBy,
-            in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '', search,
+            in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '', search, removed,
         } });
         if (asked !== request) return;
         if (!data.success) {
@@ -324,8 +337,12 @@ async function openTile(index) {
     await reload();
 }
 
-/** Back to the level above, where it was left: the same tiles, drawn again. */
-function goBack() {
+/**
+ * Back to the level above, where it was left: the same tiles, drawn again -
+ * or, where a rating inside may have changed them, asked again as far as
+ * they had been loaded.
+ */
+async function goBack() {
     if (!levels.length) return;
     views += 1;
     closeViewer();
@@ -334,6 +351,11 @@ function goBack() {
     loading = false;
     const above = levels.pop();
     ({ tiles, state, scope, part, more, at, title } = above);
+    if (above.dirty) {
+        renderPath();
+        await reloadKeepingPlace(above.scrollY);
+        return;
+    }
     const grid = byId('gal_grid');
     if (grid) grid.innerHTML = '';
     placed?.reset();
@@ -342,6 +364,38 @@ function goBack() {
     renderPath();
     setStatus(tiles.length ? '' : emptyText());
     window.scrollTo?.(0, above.scrollY);
+}
+
+/** Something above this level may have changed - a group's images, its count: it loads again on Back. */
+function markAboveChanged() {
+    for (const level of levels) level.dirty = true;
+}
+
+/**
+ * This level again, as far as it had been loaded, and the page at `y`: a
+ * level above after a rating inside, or a server not yet restarted, which
+ * answers a rating with no tile.
+ */
+async function reloadKeepingPlace(y = currentScroll()) {
+    const parts = Math.max(part, 1);
+    views += 1;
+    closeMenu();
+    request += 1;
+    loading = false;
+    tiles = [];
+    part = 0;
+    more = true;
+    removed = 0;
+    const grid = byId('gal_grid');
+    if (grid) grid.innerHTML = '';
+    placed?.reset();
+    while (part < parts && more) {
+        const before = part;
+        await loadNext();
+        if (part === before) break;
+    }
+    setStatus(tiles.length ? '' : emptyText());
+    window.scrollTo?.(0, y);
 }
 
 /** "Model: xyz" - `by`, what the group's images share; the first grouping if not said. */
@@ -432,11 +486,14 @@ function tileHtml(tile, index) {
         const label = [TYPE_NAMES[type] || type, tile.model?.name, size].filter(Boolean).join(' · ');
         if (label) media += `<span class="gen-date">${escapeHtml(label)}</span>`;
     }
+    // A group is not rated whole: its images are any model's (#361).
+    const rateRow = rating && tile.kind === 'image' ? ratingRowHtml(image, 'gallery.rate', { tile: index }) : '';
     const classes = ['gen-tile', wide(image) && 'gen-wide', tile.kind === 'group' && 'gen-group gen-grouping']
         .filter(Boolean).join(' ');
     return `
         <div class="${classes}" data-aspect="${aspect(image)}">
             <div class="gen-media">${media}</div>
+            ${rateRow}
             ${actions}
         </div>`;
 }
@@ -465,6 +522,35 @@ function appendTiles(from) {
     grid.insertAdjacentHTML('beforeend', tiles.slice(from).map((_, i) => setHtml(from + i)).join(''));
     setupLazyMedia(grid);
     layout();
+}
+
+/** One tile drawn again, as it now is: where it is, if it is on the page. */
+function redrawTile(index) {
+    if (fast && placed) {
+        placed.redraw(index);
+        return;
+    }
+    const set = document.querySelector(`#gal_grid .gen-set[data-tile="${index}"]`);
+    if (!set) return;
+    set.outerHTML = setHtml(index);
+    setupLazyMedia(byId('gal_grid'));
+    layout();
+}
+
+/** Every tile drawn again, from the first - Rate, or one taken out - the grid as tall until they are placed. */
+function redrawAll() {
+    const grid = byId('gal_grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    placed?.reset({ keepHeight: true });
+    appendTiles(0);
+}
+
+function removeTile(index) {
+    tiles.splice(index, 1);
+    removed += 1;
+    redrawAll();
+    if (!tiles.length) setStatus(emptyText());
 }
 
 /**
@@ -557,6 +643,94 @@ function showModel(tile) {
     closeViewer();
     previousPlace.remember(placeOf(tile, tile.image));
     return open('modelManager', 'showVersion', tile.version.id, tile.version.file_path);
+}
+
+// ------------------------------------------------------------- rating
+/**
+ * Rate an image (#361): the one a tile shows, or the viewer. Your rating
+ * again clears it. The answer is its tile as this level now draws it, which
+ * takes its place, or none, and the tile goes; and the level's counts. A
+ * part asked while a rating is out, or out while one is asked, would be cut
+ * from an order the rating may already have moved: a rating waits for a part
+ * on its way, and no part is asked until every rating is answered - then
+ * `removed` is the server's count.
+ */
+async function rateImage(index, image, value) {
+    if (!tiles[index] || !image?.id) return;
+    // At the press: Back while the answer is out asks the level above again.
+    markAboveChanged();
+    ratingsOut += 1;
+    let answer = null;
+    try {
+        while (loading) await tabScope.sleep(50);
+        answer = await postRating(image.id, image.user_level === value ? '' : value);
+    } finally {
+        ratingsOut -= 1;
+    }
+    // After Refresh or Back the level is empty until this is answered: no tile of it is found, and the part
+    // asked next brings the level's counts.
+    if (answer) await drawRated(image.id, answer);
+    if (!ratingsOut) loadIfNearEnd();
+}
+
+/**
+ * A rating's answer drawn: the tile of that image - found by its id, as an
+ * answer before it may have taken a tile off and moved the rest - put in its
+ * place or taken away, and the counts.
+ */
+async function drawRated(imageId, answer) {
+    // No tile said - a server not restarted since 0.87.0, or the level not read: asked again.
+    if (!('tile' in answer)) {
+        await reloadKeepingPlace();
+        return;
+    }
+    const index = tiles.findIndex((tile) => tile.kind === 'image' && tile.image?.id === imageId);
+    if (index >= 0 && answer.tile) {
+        tiles[index] = answer.tile;
+        redrawTile(index);
+    } else if (index >= 0) {
+        removeTile(index);
+    }
+    state = answer.state;
+    scope = { ...scope, ...answer.scope };
+    renderBanner();
+    renderPath();
+}
+
+/** Ask the server to rate, naming the level shown as a part of it is asked for: its answer, or null, said. */
+async function postRating(imageId, level) {
+    const body = new URLSearchParams({ image: String(imageId), level: String(level), nsfw_images: nsfwMode,
+                                       group: groupBy, in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '',
+                                       search });
+    try {
+        const response = await fetch('/model-manager/gallery/rate', {
+            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(),
+        });
+        const answer = await response.json();
+        if (answer?.success) return answer;
+        setStatus(`Could not rate: ${answer?.error || 'no answer'}`);
+    } catch (error) {
+        setStatus(`Could not rate: ${error.message}`);
+    }
+    return null;
+}
+
+/**
+ * Rate the image shown. If the NSFW switch now hides it, the viewer shows the
+ * one now in its place - the next - or the last.
+ */
+async function rateInViewer(value) {
+    const index = viewerIndex();
+    const place = viewerImages()[index];
+    if (!place) return;
+    await rateImage(place.t, place.image, value);
+    if (viewerIsOpen() && viewerIndex() === index) showImage(index);
+}
+
+/** Rate ticked or not: every tile drawn again, with its row or without. */
+function switchRating(checked) {
+    rating = !!checked;
+    redrawAll();
 }
 
 // ------------------------------------------------------------- the ⋯ menu
@@ -664,7 +838,8 @@ const viewerSource = {
         // What a Civitai image's card offers in the other tabs' viewers, in its order (#267).
         const image = place.image;
         const resources = resourceButtonLabel(image, tile?.version?.id);
-        return `<button type="button" class="mm-btn primary mm-btn-small" data-gal-send
+        return `${ratingRowHtml(image, 'gallery.rateInViewer')}
+            <button type="button" class="mm-btn primary mm-btn-small" data-gal-send
                         ${blocked ? `disabled title="${escapeHtml(blocked)}"` : ''}>Send to txt2img</button>
             <button type="button" class="mm-btn secondary mm-btn-small" data-copy="${escapeHtml(image.meta?.prompt || '')}">Copy Prompt</button>
             <button type="button" class="mm-btn secondary mm-btn-small" data-gal-show-all>Show All</button>
@@ -781,6 +956,12 @@ work.provide('gallery.showModel', ({ tile }) => showModel(tiles[Number(tile)]));
 work.provide('gallery.menu', ({ tile }, button) => openTileMenu(Number(tile), button));
 work.provide('gallery.previousPosition', () => previousPlace.restore());
 work.provide('gallery.closeAbout', () => closeAbout());
+work.provide('gallery.rating', (data, box) => switchRating(box?.checked));
+work.provide('gallery.rate', ({ tile, level }) => {
+    const index = Number(tile);
+    return rateImage(index, tiles[index]?.image, Number(level));
+});
+work.provide('gallery.rateInViewer', ({ level }) => rateInViewer(Number(level)));
 // Not markup's: for code, and tests - grouping, and the next part now.
 work.provide('gallery.groupBy', (value) => setGroupBy(value));
 work.provide('gallery.loadMore', () => loadNext());
@@ -798,6 +979,9 @@ export async function start(startScope) {
     showAbout();
     showGroupChoice();
     startSearchBox(byId('gal_search'), setSearch);
+    // "Rate" starts off, whatever the browser kept ticked from before.
+    const rate = byId('gal_rate');
+    if (rate) rate.checked = false;
     placed = placedGrid({
         scope: tabScope,
         grid: () => byId('gal_grid'),

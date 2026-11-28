@@ -52,8 +52,10 @@ VERSION = facts['version_ids'][0]
 
 
 def rate(**fields):
+    """The status and the level the route answers; the tile it answers with is gallery_tab_test's."""
     answer = client.post('/model-manager/gallery/rate', data={k: str(v) for k, v in fields.items()})
-    return answer.status_code, answer.json()
+    body = answer.json()
+    return answer.status_code, {k: body[k] for k in ('success', 'level') if k in body}
 
 
 def row(image_id):

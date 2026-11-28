@@ -19,7 +19,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from ..console import say_failure
 from ..gallery import ALL, nsfw_kept_sql
@@ -339,6 +339,13 @@ class _Level:
         self._cursor.execute(f"SELECT p.id, p.version_id FROM temp.{_LEVEL_TABLE} p WHERE {self._shown} "
                              "ORDER BY p.s, p.id LIMIT ? OFFSET ?", (int(limit), int(offset)))
         return [(row[0], row[1]) for row in self._cursor.fetchall()]
+
+    def shown_key(self, image_id: int) -> Optional[Tuple[int, int]]:
+        """One image's (image id, version id), if the level holds it and the NSFW switch shows it: a rated tile's."""
+        self._cursor.execute(f"SELECT p.id, p.version_id FROM temp.{_LEVEL_TABLE} p WHERE p.id = ? AND {self._shown}",
+                             (int(image_id),))
+        row = self._cursor.fetchone()
+        return (row[0], row[1]) if row else None
 
     def groups(self, grouping: str, previews: int = 4) -> List[Dict[str, Any]]:
         """

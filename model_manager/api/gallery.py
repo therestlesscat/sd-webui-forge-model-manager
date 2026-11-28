@@ -26,6 +26,7 @@ from ..model_dirs import held_here
 from ..nsfw import stamp_levels, user_level
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
+from ..console import say_failure
 from . import levels
 from .common import failed, gate
 from .images import gallery_switches
@@ -224,16 +225,12 @@ def _lora_name(key: str, images: List[Dict[str, Any]]) -> str:
     return ", ".join(sorted(wanted))
 
 
-def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
-                in_group: str = "", in_subgroup: str = "", search: str = "") -> Dict[str, Any]:
+def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search: str) -> Tuple[Scope, Optional[str]]:
     """
-    Part `page` of a level: every image, a grouping's groups, or one group's
-    images - one or two groupings deep, and only what the search finds. With
-    what the banner counts, and whether there is more.
+    A level as a request names it: its scope - the search's images, inside
+    the groups opened, through the NSFW switch's mode - and the grouping its
+    tiles are, or None where they are images.
     """
-    size = gallery_page_size()
-    page = max(int(page or 1), 1)
-    offset = (page - 1) * size
     chain = levels.grouping_chain(group, GROUPINGS)
     terms = levels.search_terms(search, tasks=False)
     opened = []
@@ -243,7 +240,25 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
         opened.append((grouping, group_key(grouping, text)))
     scope = Scope(nsfw_mode(nsfw), terms.words, opened, images=terms.images,
                   versions=terms.versions, models=terms.models)
-    grouping = chain[len(opened)] if len(opened) < len(chain) else None
+    return scope, (chain[len(opened)] if len(opened) < len(chain) else None)
+
+
+def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
+                in_group: str = "", in_subgroup: str = "", search: str = "", removed: int = 0) -> Dict[str, Any]:
+    """
+    Part `page` of a level: every image, a grouping's groups, or one group's
+    images - one or two groupings deep, and only what the search finds. With
+    what the banner counts, and whether there is more. At a level of images,
+    `removed` is how many tiles the page took off since the level's first
+    part, rated where the NSFW switch hides them (#361): every image after
+    each moved up a place, so the part starts as many places earlier, or the
+    one moved into the part before would never show. A grouping's tiles are
+    never taken off: nothing is rated there.
+    """
+    size = gallery_page_size()
+    page = max(int(page or 1), 1)
+    offset = (page - 1) * size
+    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search)
     # Before the level: what is kept is worked out again when it changed since.
     signature = db.gallery_signature() if grouping else ()
     # The level read once, its counts and its page or groups from it (#283).
@@ -252,7 +267,7 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
         if grouping:
             groups = ordered_groups(seed, grouping, scope, read, signature)
         else:
-            keys = read.image_keys(offset, size + 1)
+            keys = read.image_keys(max(offset - max(int(removed or 0), 0), 0), size + 1)
 
     if grouping:
         level = groups[offset:offset + size]
@@ -282,6 +297,29 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
             "state": _state(counts["total"], counts["nsfw"], nsfw), "scope": {"count": shown}}
 
 
+def rated_tile(db, seed: int, nsfw: Any, image_id: int, group: str = "",
+               in_group: str = "", in_subgroup: str = "", search: str = "") -> Dict[str, Any]:
+    """
+    A rated image's tile, as its level of images now draws it (#361) - None
+    where the NSFW switch now hides it - with what the banner and the path
+    count, as a part of the level says them: the page puts that one tile in
+    its place, or takes it away, as the Generations tab does (#239). At a
+    grouping's level, where nothing is rated - a group's tile has no row, and
+    the viewer opens only from an image's - no tile: the page asks the level
+    again.
+    """
+    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search)
+    with db.gallery_level(seed, scope) as read:
+        counts = read.counts()
+        key = None if grouping else read.shown_key(image_id)
+    answer = {"state": _state(counts["total"], counts["nsfw"], nsfw)}
+    if grouping:
+        return {**answer, "scope": {"count": counts["total"]}}
+    tiles = image_tiles(db, [key]) if key else []
+    return {**answer, "tile": tiles[0] if tiles else None,
+            "scope": {"count": nsfw_shown(counts["total"], counts["nsfw"], nsfw)}}
+
+
 def _state(total: int, explicit: int, nsfw: Any) -> Dict[str, int]:
     """What the banner counts, in the meanings every gallery's switch keeps (gallery.switch_counts)."""
     mode = nsfw_mode(nsfw)
@@ -298,7 +336,7 @@ def register(app: FastAPI) -> None:
     @app.get("/model-manager/gallery/browse")
     @gate("gallery")
     def get_gallery_page(page: int = 1, group: str = "", in_group: str = "", in_subgroup: str = "",
-                         search: str = "", nsfw_images: Optional[str] = None):
+                         search: str = "", nsfw_images: Optional[str] = None, removed: int = 0):
         """
         Part `page` of a level of the Civitai Images tab, in the seed's order, through
         the NSFW switch's mode (gallery.NSFW_MODES) - which starts as the Model
@@ -310,12 +348,13 @@ def register(app: FastAPI) -> None:
             in_group: the group opened, by its id (group_id); in_subgroup, the
                 group opened inside it, when grouped two deep.
             search: the words an image's prompt or negative prompt must hold.
+            removed: the tiles the page took off since the level's first part (browse_page).
         """
         try:
             db = get_models_db()
             nsfw, _ = gallery_switches(nsfw_images, None)
             return JSONResponse({"success": True, **browse_page(
-                db, gallery_seed(db), nsfw, page, group, in_group, in_subgroup, search)})
+                db, gallery_seed(db), nsfw, page, group, in_group, in_subgroup, search, removed)})
         except Exception as e:
             return failed(e, "Gallery page error")
 
@@ -337,17 +376,26 @@ def register(app: FastAPI) -> None:
 
     @app.post("/model-manager/gallery/rate")
     @gate("gallery")
-    def post_gallery_rate(image: Optional[int] = Form(default=None), level: str = Form(default="")):
+    def post_gallery_rate(image: Optional[int] = Form(default=None), level: str = Form(default=""),
+                          nsfw_images: Optional[str] = Form(default=None), group: str = Form(default=""),
+                          in_group: str = Form(default=""), in_subgroup: str = Form(default=""),
+                          search: str = Form(default="")):
         """
         Rate one Civitai image (#361): `level` one of nsfw.USER_LEVELS, or
         empty to clear your rating, back to the level judged from its record.
         Kept by the image's id, whatever galleries show it, and stamped on
         each of its gallery rows (ImagesOps.rate). Form fields, as
-        generations/rate's: a JSON body is parsed before the gate.
+        generations/rate's: a JSON body is parsed before the gate. The tab's
+        level comes with it, as browse takes it: the mode, the grouping, the
+        groups opened and the search.
 
         Returns:
             level: the level its gallery rows now hold, or None where nothing
             of it is stored.
+            tile, state, scope: the tile it is on as that level now draws it,
+            or None, and what the banner and the path count (rated_tile).
+            No tile where none can be said - a grouping's level, or the level
+            not read after the rating was kept: the page asks the level again.
         """
         try:
             # Every field has a default: a missing one would be answered 422
@@ -358,10 +406,19 @@ def register(app: FastAPI) -> None:
                 chosen = user_level(level)
             except ValueError as e:
                 return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+            db = get_models_db()
             try:
-                return JSONResponse({"success": True, "level": get_models_db().rate_image(image, chosen)})
+                stamped = db.rate_image(image, chosen)
             except UnreadableRecord as e:
                 return JSONResponse({"success": False, "error": str(e)}, status_code=409)
+            # Kept: a failure from here on is no failure to rate.
+            try:
+                nsfw, _ = gallery_switches(nsfw_images, None)
+                drawn = rated_tile(db, gallery_seed(db), nsfw, image, group, in_group, in_subgroup, search)
+            except Exception as e:
+                say_failure(f"Gallery rate: the rating is kept; its tile could not be read: {e}")
+                drawn = {}
+            return JSONResponse({"success": True, "level": stamped, **drawn})
         except Exception as e:
             return failed(e, "Gallery rate error")
 

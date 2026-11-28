@@ -5914,8 +5914,9 @@ textarea.mm-settings-input {
 }
 
 /* "Rate": a row of NSFW levels under each of your own images - in the
-   Generations tab and a model's "Your generations" - and always in the
-   viewer. The level it has is outlined; a person's own rating is filled. */
+   Generations tab and a model's "Your generations" - and under each image of
+   the Civitai Images tab (#361); always in the viewer. The level it has is
+   outlined; a person's own rating is filled. */
 .mm-rate {
     display: flex;
     gap: 3px;

@@ -230,6 +230,80 @@ check('inside a group in NSFW mode, its explicit images alone',
       inner, {'v%d' % m: sorted([i for i in ids if i in explicit], key=lambda i: (score(i, seed), i))
               for m, ids in model_images.items() if any(i in explicit for i in ids)})
 
+# ------------------------------------------------------------ the rated tile (#361)
+# The route answers with the tile the image is on, as the tab's level now
+# draws it - the level named as browse names it - or none, and the banner's
+# and the path's counts: the page puts that one tile in its place.
+def rate(image_id, level, **params):
+    answer = client.post('/model-manager/gallery/rate', data={'image': str(image_id), 'level': str(level), **params})
+    return answer.json() if answer.status_code == 200 else {'status': answer.status_code}
+
+
+def tile_of(tiles, image_id):
+    return next((t for t in tiles if t.get('kind') == 'image' and t['image']['id'] == image_id), None)
+
+
+safe_one = next(i for i in order if i not in explicit and i != SHARED)
+answer = rate(safe_one, 2, nsfw_images='safe')
+now, data = every_page(nsfw_images='safe')
+check('361. rated PG-13 under NSFW hidden: its tile as the level now draws it, your level on it',
+      (answer.get('tile'), (answer.get('tile') or {}).get('image', {}).get('user_level')),
+      (tile_of(now, safe_one), 2))
+check('361. with the banner\'s counts and the path\'s, as a part of the level says them',
+      (answer.get('state'), answer.get('scope')), (data.get('state'), data.get('scope')))
+answer = rate(safe_one, 8, nsfw_images='safe')
+now, data = every_page(nsfw_images='safe')
+check('361. rated X under NSFW hidden: no tile, the counts with it hidden',
+      ('tile' in answer, answer.get('tile'), answer.get('state'), answer.get('scope'), tile_of(now, safe_one)),
+      (True, None, data.get('state'), data.get('scope'), None))
+answer = rate(safe_one, '', nsfw_images='safe')
+check('361. cleared: its tile again, at the level judged from its record',
+      (answer.get('tile'), (answer.get('tile') or {}).get('image', {}).get('mm_level')),
+      (tile_of(every_page(nsfw_images='safe')[0], safe_one), 1))
+# Taken off the grid, every tile after it moves up a place: the next part,
+# told how many the page took off, starts as many places earlier - or the
+# image that moved into the first part would never show.
+before_rating = ids_of(every_page(nsfw_images='safe')[0])
+rate(before_rating[0], 8, nsfw_images='safe')
+second = ids_of(browse(page=2, nsfw_images='safe', removed=1).get('tiles') or [])
+check('361. one rated away from the first part: the second, told so, starts at the image that moved up into the first',
+      (len(before_rating) > 10, second), (True, before_rating[10:20]))
+check('361. so the first part as the page holds it, then the second, hold every image left, once',
+      before_rating[1:10] + second, before_rating[1:20])
+rate(before_rating[0], '', nsfw_images='safe')
+check('361. a search the image is not found by: no tile, the search\'s counts',
+      (rate(safe_one, 2, search='nowhere'), rate(safe_one, '', search='nowhere')['tile']),
+      ({'success': True, 'level': 2, 'tile': None, 'state': browse(page=1, search='nowhere').get('state'),
+        'scope': browse(page=1, search='nowhere').get('scope')}, None))
+# A grouping's level: nothing is rated there - a group's tile has no row -
+# so no tile is said, and the page asks the level again.
+group_one = next(t for t in groups if t['matching_count'] >= 2)
+inner_one = inside[group_one['group']['key']][0]
+answer = rate(inner_one, 8, group='model', nsfw_images='safe')
+check('361. at a grouping\'s level: no tile said, the counts as a part of the groups says them',
+      ('tile' in answer, answer.get('state'), answer.get('scope', {}).get('count')),
+      (False, every_page(group='model', nsfw_images='safe')[1].get('state'),
+       every_page(group='model', nsfw_images='safe')[1].get('scope', {}).get('count')))
+answer = rate(inner_one, 2, group='model', in_group=group_one['group']['key'], nsfw_images='safe')
+check('361. inside the group opened: the image\'s own tile',
+      answer.get('tile'), tile_of(every_page(group='model', in_group=group_one['group']['key'],
+                                             nsfw_images='safe')[0], inner_one))
+rate(inner_one, '')
+# The rating kept, then the level failing to read: no failure to rate - no
+# tile said, and the page asks the level again.
+import model_manager.api.gallery as gallery_api       # noqa: E402
+reads_level = gallery_api.rated_tile
+def no_level(*args, **kwargs):
+    raise RuntimeError('the level could not be read')
+gallery_api.rated_tile = no_level
+try:
+    answer = rate(safe_one, 2, nsfw_images='safe')
+finally:
+    gallery_api.rated_tile = reads_level
+check('361. the level failing after the rating is kept: success, its level, no tile said; the rating kept',
+      (answer, db.image_ratings([safe_one]).get(safe_one)), ({'success': True, 'level': 2}, (2, False)))
+rate(safe_one, '')
+
 # ------------------------------------------------------------ what a page reads
 # Picked by its keys, then only its rows read: the reading of a page's rows
 # does not grow with the library. SQLite's steps counted, as the grid's

@@ -18,7 +18,8 @@ const { RATING_LEVELS } = await shared('nsfw.mjs');
  * rating. `of` is an image - its mm_level and user_level - or something
  * holding several, with the level and user_level they share, if they do.
  * `action` is what a click does (shared/calls.mjs), with the level as
- * data-level beside `data`. Both tabs that show your generations draw it.
+ * data-level beside `data`. Both tabs that show your generations draw it,
+ * and the Civitai Images tab (#361).
  */
 export function ratingRowHtml(of, action, data = {}) {
     const level = of.mm_level ?? of.level;

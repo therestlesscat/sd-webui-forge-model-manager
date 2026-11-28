@@ -72,6 +72,10 @@ def create_gallery_ui():
                         <input type="checkbox" id="gal_choose_checkpoint" data-action="gallery.chooseCheckpoint">
                         Choose checkpoint
                     </label>
+                    <label class="gen-view-switch" title="Rate each image's NSFW level: a row of levels under every image. Your rating takes the place of the level worked out from Civitai's, here and in the image's model's gallery in the Model Manager; click it again to clear it.">
+                        <input type="checkbox" id="gal_rate" data-action="gallery.rating">
+                        Rate
+                    </label>
                     <span class="gen-toolbar-fill"></span>
                     <button type="button" class="mm-btn secondary" id="gal_refresh_btn"
                             data-action="gallery.refresh">Refresh</button>

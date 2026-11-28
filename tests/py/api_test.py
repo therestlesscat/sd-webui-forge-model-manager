@@ -721,8 +721,13 @@ check('each kind\'s number the same in every mode',
 # rated PG shows under Safe, a PG one rated X does not, each with your level.
 gallery_tab_before = getattr(sys.modules['modules.shared'].opts, 'model_manager_gallery_tab', None)
 sys.modules['modules.shared'].opts.model_manager_gallery_tab = True   # the route is the tab's
-rated_x = post('/model-manager/gallery/rate', image=91001, level='8')
-rated_pg = post('/model-manager/gallery/rate', image=91000, level='1')
+# The level its rows hold; the tile it answers with is gallery_tab_test's.
+def said(answer):
+    return answer[0], {k: answer[1].get(k) for k in ('success', 'level')}
+
+
+rated_x = said(post('/model-manager/gallery/rate', image=91001, level='8'))
+rated_pg = said(post('/model-manager/gallery/rate', image=91000, level='1'))
 check('361. the route rates an image: the level its gallery rows now hold', (rated_x, rated_pg),
       ((200, {'success': True, 'level': 8}), (200, {'success': True, 'level': 1})))
 body = page(1, hide_promptless_images='false')
@@ -739,8 +744,8 @@ check('361. the banner and the page\'s note count by your ratings',
 check('361. a level nobody can rate is refused, the image left as it was',
       (post('/model-manager/gallery/rate', image=91002, level='64')[0], db.image_ratings([91002])), (400, {}))
 check('361. clearing: back to the judged levels',
-      (post('/model-manager/gallery/rate', image=91000, level=''), post('/model-manager/gallery/rate',
-                                                                       image=91001, level='')),
+      (said(post('/model-manager/gallery/rate', image=91000, level='')),
+       said(post('/model-manager/gallery/rate', image=91001, level=''))),
       ((200, {'success': True, 'level': 8}), (200, {'success': True, 'level': 1})))
 sys.modules['modules.shared'].opts.model_manager_gallery_tab = gallery_tab_before
 shared_opts = sys.modules['modules.shared'].opts

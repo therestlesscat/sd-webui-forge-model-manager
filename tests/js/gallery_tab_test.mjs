@@ -9,7 +9,10 @@
 // and says why; Show model opens its version in the Model Manager. Group by
 // goes two deep, "then by" another grouping, and the search asks the server
 // for the images whose prompts hold its words (#283). An image's ⋯ lists its
-// checkpoints and LoRAs, asked of the server when pressed (#298).
+// checkpoints and LoRAs, asked of the server when pressed (#298). Rate draws
+// a row of levels under each image's tile, never a group's; a press rates it,
+// naming the level shown, and the tile the server answers with takes its
+// place - or the tile goes (#361).
 import { readFileSync } from 'node:fs';
 import { ROOT, act, call, checker, mountTab, press, sendLoaders, sharedModule, startTab, tabEntries, tabMarkup,
          tick } from './harness.mjs';
@@ -47,6 +50,15 @@ const menuItems = (id) => [
     { role: 'lora', type: 'LORA', model_id: null, version_id: 901, name: 'Nameless', version_name: '', file_path: null },
 ];
 
+// The rate route, as api/gallery.rated_tile answers it: the tile as the
+// level now draws it - none for XXX here, as if the mode hid it - and counts
+// of its own, so the banner shows they were taken.
+const rates = [];
+let rateOld = false;         // a server not restarted since 0.87.0: no tile in its answer
+let thirdPart = false;       // the top level in three parts, the second held until let go
+let secondHeld = null;
+let rateHolds = null;        // while a list, each answer waits to be let go, in turn
+const RATED_STATE = { total: 30, filtered: 23, hidden_nsfw: 7, nsfw_count: 7 };
 const browses = [];
 const seeds = [];
 let seed = 123;
@@ -94,8 +106,10 @@ globalThis.fetch = async (url, init = {}) => {
                        { type: 'lora', modelVersionId: 400, name: 'A LoRA', modelVersionName: 'v1' }] } }),
                    imageTile(8, { meta: { prompt: 'a cat 8', Model: 'someCheckpoint', civitaiResources: [
                        { type: 'lora', modelVersionId: 400, name: 'A LoRA', modelVersionName: 'v1' }] } })] : [])]
-            : [imageTile(4, { width: 1600, height: 900 }), embedding(5)];
-        return reply({ success: true, seed, more: page === 1, state: STATE, scope: { count: 30 }, tiles });
+            : page === 2 ? [imageTile(4, { width: 1600, height: 900 }), embedding(5)] : [];
+        if (page === 2 && secondHeld) await secondHeld;
+        return reply({ success: true, seed, more: page === 1 || (thirdPart && page === 2), state: STATE,
+                       scope: { count: 30 }, tiles });
     }
     if (href.includes('/model-manager/gallery/menu')) {
         const params = new URL(href, 'http://webui').searchParams;
@@ -104,6 +118,17 @@ globalThis.fetch = async (url, init = {}) => {
         if (holdEach) await new Promise((resolve) => menuOwnHolds.push(resolve));
         return reply(menuFails ? { success: false, error: 'Gallery menu error: no database' }
             : { success: true, items: menuItems(params.get('image_id')) });
+    }
+    if (href.includes('/model-manager/gallery/rate')) {
+        const body = new URLSearchParams(String(init.body || ''));
+        rates.push(body);
+        const id = Number(body.get('image'));
+        const level = body.get('level') ? Number(body.get('level')) : null;
+        if (rateHolds) await new Promise((resolve) => rateHolds.push(resolve));
+        if (rateOld) return reply({ success: true, level: level ?? 1 });
+        const tile = level === 16 ? null
+            : imageTile(id, level === null ? {} : { mm_level: level, user_level: level });
+        return reply({ success: true, level: level ?? 1, tile, state: RATED_STATE, scope: { count: 23 } });
     }
     if (href.includes('/model-manager/gallery/seed')) {
         const body = init.body instanceof URLSearchParams ? init.body : new URLSearchParams(String(init.body || ''));
@@ -123,6 +148,8 @@ await startTab('modelManager');
 const shownVersions = [];
 (await tabEntries('model_manager.mjs')).showVersion = async (...args) => { shownVersions.push(args); };
 
+// Rate ticked as a browser may keep a box from before: the tab unticks it.
+document.getElementById('gal_rate').checked = true;
 await startTab('gallery');
 const $ = (id) => document.getElementById(id);
 const tileEls = () => [...document.querySelectorAll('#gal_grid .gen-set')];
@@ -237,6 +264,138 @@ check('and the path gone', $('gal_path')?.innerHTML.trim(), '');
 call('gallery.groupBy', '');
 await waitFor('ungrouped again', () => lastBrowse()?.get('group') === null && tileEls().length === 5);
 check('Group by Nothing: the images again', $('gal_group_by')?.textContent, 'Nothing');
+
+// ------------------------------------------------------------- Rate (#361)
+try {
+const rowOf = (index) => tileEls()[index]?.querySelector('.mm-rate');
+const chip = (index, name) => [...(rowOf(index)?.querySelectorAll('.mm-rate-chip') || [])]
+    .find((el) => el.textContent.trim() === name);
+check('Rate starts unticked: no tile has a row', [$('gal_rate')?.checked, tileEls().some((el) => el.querySelector('.mm-rate'))],
+      [false, false]);
+tick('gallery.rating', true);
+check('Rate ticked: every image tile has the row of the levels one gives, the level it has outlined',
+      [tileEls().every((el) => el.querySelectorAll('.mm-rate .mm-rate-chip').length === 5),
+       [...rowOf(0).querySelectorAll('.mm-rate-current')].map((el) => el.textContent.trim())],
+      [true, ['PG']]);
+const asked = rates.length;
+press(chip(0, 'PG-13'));
+await waitFor('the rating answered', () => rates.length > asked && chip(0, 'PG-13')?.classList.contains('mm-rate-mine'));
+check('a click rates that image, naming the level shown: mode, grouping, groups opened, search',
+      ['image', 'level', 'nsfw_images', 'group', 'in_group', 'in_subgroup', 'search'].map((k) => rates.at(-1)?.get(k)),
+      ['1', '2', 'all', '', '', '', '']);
+check('its tile drawn again as the server answers it, your rating filled, the banner\'s counts the answer\'s',
+      [chip(0, 'PG-13')?.classList.contains('mm-rate-mine'), /23/.test($('gal_banner')?.textContent || ''),
+       tileEls().length], [true, true, 5]);
+press(chip(0, 'PG-13'));
+await waitFor('cleared', () => rates.length > asked + 1 && !chip(0, 'PG-13')?.classList.contains('mm-rate-mine'));
+check('your rating again clears it', rates.at(-1)?.get('level'), '');
+const hidden = tileEls()[1]?.innerHTML.includes('/2.jpeg');
+press(chip(1, 'XXX'));
+await waitFor('the tile gone', () => tileEls().length === 4);
+check('a tile the server answers with none - the mode now hides it - leaves the grid, the others kept',
+      [hidden, tileEls().some((el) => el.innerHTML.includes('/2.jpeg')), tileEls().length], [true, false, 4]);
+// A server not restarted since the route came answers no tile: the level is asked again, as far as loaded.
+rateOld = true;
+const reloads = browses.length;
+press(chip(0, 'R'));
+await waitFor('asked again', () => browses.length > reloads && tileEls().length === 5);
+check('a server answering no tile: the level asked again from its first part, nothing taken off it yet',
+      [browses[reloads]?.get('page'), browses[reloads]?.get('removed')], ['1', '0']);
+rateOld = false;
+// A tile taken off moves every one after it up a place on the server: the
+// next part says how many, so it starts as many places earlier.
+thirdPart = true;
+let letGo;
+secondHeld = new Promise((resolve) => { letGo = resolve; });
+const fresh = browses.length;
+act('gallery.refresh');
+await waitFor('the first part, the second asked', () => tileEls().length === 3
+    && browses.slice(fresh).some((b) => b.get('page') === '2'));
+// Pressed while the second part is on its way: the rating waits for it, and
+// the third is asked only once the rating is answered.
+const ratedBefore = rates.length;
+press(chip(1, 'XXX'));
+await new Promise((resolve) => setTimeout(resolve, 120));
+check('a rating pressed while a part is on its way waits for it', rates.length, ratedBefore);
+letGo();
+secondHeld = null;
+await waitFor('taken off', () => tileEls().length === 4);
+await waitFor('the third part asked', () => browses.slice(fresh).some((b) => b.get('page') === '3'));
+check('the parts asked after a tile is taken off say so; those before, and the refresh, none',
+      browses.slice(fresh).map((b) => [b.get('page'), b.get('removed')]), [['1', '0'], ['2', '0'], ['3', '1']]);
+thirdPart = false;
+const refreshed = browses.length;
+act('gallery.refresh');
+await waitFor('the five tiles again', () => tileEls().length === 5);
+check('Refresh after a tile was taken off: its parts start again from nothing taken off',
+      browses.slice(refreshed).map((b) => b.get('removed')), ['0', '0']);
+// Two ratings out at once, answered in turn: the first takes a tile off and
+// moves the rest; the second still finds its own image's tile.
+rateHolds = [];
+press(chip(1, 'XXX'));
+press(chip(3, 'XXX'));
+await waitFor('both asked', () => rateHolds.length === 2);
+const shownIds = () => tileEls().map((el) => el.innerHTML.match(/\/(\d+)\.jpeg/)?.[1]);
+const twoBefore = shownIds();
+rateHolds.shift()();
+await waitFor('the first answered', () => tileEls().length === 4);
+rateHolds.shift()();
+await waitFor('the second answered', () => tileEls().length === 3);
+check('two ratings out at once: each answer takes its own image\'s tile off',
+      shownIds(), twoBefore.filter((id, i) => i !== 1 && i !== 3));
+// An answer that comes after Refresh is not drawn into the new level, and no
+// part is asked while it is out.
+act('gallery.refresh');
+await waitFor('the five tiles again', () => tileEls().length === 5);
+const askedBefore = browses.length;
+press(chip(0, 'PG-13'));
+await waitFor('asked', () => rateHolds.length === 1);
+act('gallery.refresh');
+await new Promise((resolve) => setTimeout(resolve, 120));
+check('no part asked while a rating is out', browses.length, askedBefore);
+rateHolds.shift()();
+rateHolds = null;
+await waitFor('the level again', () => browses.length > askedBefore && tileEls().length === 5);
+await new Promise((resolve) => setTimeout(resolve, 60));
+check('a rating answered after Refresh: the new level as the server sent it, the answer not drawn into it',
+      [tileEls().some((el) => el.querySelector('.mm-rate-mine')), browses[askedBefore]?.get('page')], [false, '1']);
+// Grouped: a group's tile has no row; one rated inside makes Back ask again.
+call('gallery.groupBy', 'model');
+await waitFor('the groups', () => tileEls().length === 2 && lastBrowse()?.get('group') === 'model');
+check('a group\'s tile has no row: a group is not rated whole', tileEls().map((el) => !!el.querySelector('.mm-rate')),
+      [false, false]);
+act('gallery.open', { tile: 0 });
+await waitFor('the group', () => tileEls().length === 3 && lastBrowse()?.get('in_group') === '40');
+const inside = rates.length;
+press(chip(0, 'X'));
+await waitFor('rated inside', () => rates.length > inside);
+check('rated inside a group: the group named', [rates.at(-1)?.get('group'), rates.at(-1)?.get('in_group')], ['model', '40']);
+await waitFor('drawn', () => chip(0, 'X')?.classList.contains('mm-rate-mine'));
+const above = browses.length;
+await act('gallery.back');
+await waitFor('the groups again', () => tileEls().length === 2);
+check('Back after a rating inside: the groups asked again, not drawn as they were',
+      [browses.length > above, browses[above]?.get('group'), browses[above]?.get('in_group')], [true, 'model', null]);
+// Back pressed while a rating inside is still out: the groups asked again all the same.
+act('gallery.open', { tile: 0 });
+await waitFor('the group again', () => tileEls().length === 3 && lastBrowse()?.get('in_group') === '40');
+rateHolds = [];
+press(chip(0, 'R'));
+await waitFor('asked inside', () => rateHolds.length === 1);
+const heldBack = browses.length;
+await act('gallery.back');
+rateHolds.shift()();
+rateHolds = null;
+await waitFor('the groups after the answer', () => tileEls().length === 2 && browses.length > heldBack);
+check('Back while a rating inside is out: the groups asked again once it is answered',
+      [browses[heldBack]?.get('group'), browses[heldBack]?.get('in_group')], ['model', null]);
+call('gallery.groupBy', '');
+await waitFor('ungrouped again', () => lastBrowse()?.get('group') === null && tileEls().length === 5);
+tick('gallery.rating', false);
+check('Rate unticked: the rows gone', tileEls().some((el) => el.querySelector('.mm-rate')), false);
+} catch (error) {
+    check('Rate: the box, the row, a press, the tile it answers with', String(error), null);
+}
 
 // ------------------------------------------------------------- two deep (#283)
 // Each block reports what is missing as a failure, rather than stopping the suite.

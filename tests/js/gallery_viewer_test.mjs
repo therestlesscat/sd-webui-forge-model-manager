@@ -7,6 +7,8 @@
 // its own with part of it: no id, no resources list, no Copy Prompt, Show All
 // or View on Civitai, and a Resources with no count, offered on an image
 // with none. It now draws the card's own text, and the card's buttons.
+// And the Rate row, always (#361): a click rates the image shown, and one the
+// server now leaves out gives way to the one in its place.
 import { checker, mountTab, press, startServices, startTab } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_gallery.py');
@@ -34,9 +36,19 @@ const checkpointTile = (img) => ({ ...tile(img),
     version: { id: 500, name: 'v1', file_path: 'C:/models/a.safetensors', file_type: 'Checkpoint', base_model: 'SDXL 1.0' } });
 
 globalThis.onAfterUiUpdate = () => {};
-globalThis.fetch = async (url) => {
+// The rate route, as api/gallery.rated_tile answers it: XXX leaves the image out, as if the mode hid it.
+const rates = [];
+globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (href.includes('/model-manager/gallery/rate')) {
+        const body = new URLSearchParams(String(init.body || ''));
+        rates.push(body);
+        const level = Number(body.get('level'));
+        const of = [WITH, WITHOUT, NO_DATA].find((img) => img.id === Number(body.get('image')));
+        const drawn = level === 16 ? null : (of === NO_DATA ? checkpointTile : tile)({ ...of, mm_level: level, user_level: level });
+        return reply({ success: true, level, tile: drawn, state: { total: 3, filtered: 2 }, scope: { count: 2 } });
+    }
     if (href.includes('/model-manager/gallery/browse')) {
         return reply({ success: true, seed: 1, more: false, state: { total: 3, filtered: 3 }, scope: { count: 3 },
                        tiles: [tile(WITH), tile(WITHOUT), checkpointTile(NO_DATA)] });
@@ -88,5 +100,28 @@ check('the tile\'s Send disabled, saying why', [tileSend?.disabled, tileSend?.ge
 viewer()?.querySelector('.mm-viewer-next')?.dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the third image', () => viewer()?.querySelector('.mm-image-id')?.textContent.includes('9003'));
 check('the viewer\'s Send disabled, saying why', [button('Send')?.disabled, button('Send')?.getAttribute('title')], [true, WHY]);
+
+// ------------------------------------------------------------- Rate (#361)
+try {
+const chip = (name) => [...(viewer()?.querySelectorAll('.mm-viewer-actions .mm-rate-chip') || [])]
+    .find((el) => el.textContent.trim() === name);
+viewer()?.querySelector('.mm-viewer-prev')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the second image again', () => viewer()?.querySelector('.mm-image-id')?.textContent.includes('9002'));
+check('the viewer has the Rate row, the level it has outlined',
+      [viewer()?.querySelectorAll('.mm-viewer-actions .mm-rate-chip').length, chip('PG')?.classList.contains('mm-rate-current')],
+      [5, true]);
+press(chip('X'));
+await waitFor('rated', () => chip('X')?.classList.contains('mm-rate-mine'));
+check('a click rates the image shown; it stays shown, your rating filled',
+      [rates.at(-1)?.get('image'), rates.at(-1)?.get('level'), viewer()?.querySelector('.mm-image-id')?.textContent.includes('9002')],
+      ['9002', '8', true]);
+press(chip('XXX'));
+await waitFor('the next in its place', () => viewer()?.querySelector('.mm-image-id')?.textContent.includes('9003'));
+check('rated so the server leaves it out: the viewer shows the image now in its place, the grid without its tile',
+      [viewer()?.querySelector('.mm-image-id')?.textContent.includes('9003'),
+       document.querySelectorAll('#gal_grid .gen-tile').length], [true, 2]);
+} catch (error) {
+    check('Rate in the viewer: the row, a press, the image after', String(error), null);
+}
 
 done();
