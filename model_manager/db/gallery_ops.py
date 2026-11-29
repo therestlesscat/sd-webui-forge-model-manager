@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequ
 
 from ..console import say_failure
 from ..gallery import ALL, nsfw_kept_sql
-from ..nsfw import SFW_MAX
+from ..nsfw import LEVEL_PICKS, SFW_MAX, level_pick_sql
 from .images_ops import IMAGE_PROMPTS
 from .prompt_table import like_pattern
 
@@ -124,7 +124,9 @@ class Scope:
     The images a level holds: the NSFW switch's mode (gallery.nsfw_mode), a
     search's words, the groups opened above it, each (grouping, key), and the
     images, versions and models a search names (#336) - an empty list naming
-    none.
+    none. `levels` and `mine_hidden` are the level filter's picks (#440):
+    given - a list, empty where only Hidden is picked - they decide what is
+    shown in place of the mode.
     """
     nsfw: Any = ALL
     words: List[str] = field(default_factory=list)
@@ -132,6 +134,8 @@ class Scope:
     images: List[int] = field(default_factory=list)
     versions: List[int] = field(default_factory=list)
     models: List[int] = field(default_factory=list)
+    levels: Optional[List[int]] = None
+    mine_hidden: bool = False
 
 
 # The images whose resources name one of a list's versions, or models, or
@@ -248,10 +252,13 @@ class GalleryOps:
             cursor.execute("PRAGMA temp_store = MEMORY")
             try:
                 cursor.execute(f"DROP TABLE IF EXISTS temp.{_LEVEL_TABLE}")
+                # With the level filter on (#440), each image's pick, worked out
+                # once: read three times a request, it cost a part 100 to 130 ms.
+                pick = f", {level_pick_sql('p.level')} AS pick" if scope.levels is not None else ""
                 cursor.execute(f"CREATE TEMP TABLE {_LEVEL_TABLE} AS {head} SELECT p.id AS id, "
                                f"p.version_id AS version_id, p.level AS level, {_SCORE} AS s, "
-                               f"{_MINE_HIDDEN} AS mine_hidden {body}", args)
-                yield _Level(cursor, scope.nsfw)
+                               f"{_MINE_HIDDEN} AS mine_hidden{pick} {body}", args)
+                yield _Level(cursor, scope)
             finally:
                 try:
                     cursor.execute(f"DROP TABLE IF EXISTS temp.{_LEVEL_TABLE}")
@@ -331,22 +338,43 @@ class GalleryOps:
 class _Level:
     """A level read into its table (GalleryOps.level): its counts, a page, its groups."""
 
-    def __init__(self, cursor, nsfw: Any):
+    def __init__(self, cursor, scope: Scope):
         self._cursor = cursor
+        self.picked = scope.levels is not None
         # What is shown, as SQL over the level's table: never an image you
-        # hid (#440), and of the rest what the NSFW switch lets through.
-        self._shown = f"(NOT p.mine_hidden AND {nsfw_kept_sql(nsfw, f'(NOT {_EXPLICIT})')})"
+        # hid (#440), and of the rest what the NSFW switch lets through - or,
+        # with the level filter on, the levels picked, and every image you
+        # hid where Hidden is picked.
+        if self.picked:
+            levels = ", ".join(str(int(level)) for level in scope.levels) or "NULL"
+            self._shown = (f"((NOT p.mine_hidden AND p.pick IN ({levels}))"
+                           f" OR (p.mine_hidden AND {int(bool(scope.mine_hidden))}))")
+        else:
+            self._shown = f"(NOT p.mine_hidden AND {nsfw_kept_sql(scope.nsfw, f'(NOT {_EXPLICIT})')})"
 
     def counts(self) -> Dict[str, int]:
         """
         Every image the level holds - the NSFW switch aside, your hidden ones
         too - how many of those not hidden are explicit, and how many you hid
-        (#440): "stored" counts them, and the banner says them once.
+        (#440): "stored" counts them, and the banner says them once. With the
+        level filter on, also how many are shown, and how many of those not
+        hidden each pick holds (`levels`, by its level): each pick's own
+        number, which holds when it is pressed.
         """
+        # With the level filter on, what it shows and each pick's number in
+        # the same pass; under a mode, the statement as before it.
+        per_pick = (f", TOTAL({self._shown})"
+                    + "".join(f", TOTAL((NOT p.mine_hidden) AND p.pick = {pick})" for pick in LEVEL_PICKS)
+                    if self.picked else "")
         self._cursor.execute(f"SELECT COUNT(*), TOTAL((NOT p.mine_hidden) AND {_EXPLICIT}), TOTAL(p.mine_hidden)"
-                             f" FROM temp.{_LEVEL_TABLE} p")
-        total, explicit, mine = self._cursor.fetchone()
-        return {"total": int(total or 0), "nsfw": int(explicit or 0), "hidden_mine": int(mine or 0)}
+                             f"{per_pick} FROM temp.{_LEVEL_TABLE} p")
+        total, explicit, mine, *rest = self._cursor.fetchone()
+        shown, each = (rest[0], rest[1:]) if self.picked else (None, [])
+        counts = {"total": int(total or 0), "nsfw": int(explicit or 0), "hidden_mine": int(mine or 0)}
+        if self.picked:
+            counts["shown"] = int(shown or 0)
+            counts["levels"] = {pick: int(n) for pick, n in zip(LEVEL_PICKS, each) if n}
+        return counts
 
     def image_keys(self, offset: int, limit: int) -> List[Tuple[int, int]]:
         """
@@ -381,20 +409,23 @@ class _Level:
         key, label, needs = GROUPINGS[grouping]
         # The LoRA combination is worked out only for the grouping that reads it.
         combo_cte = _COMBO.lstrip(",\n ") + "," if "combo" in needs else ""
+        # What the level filter shows of each group (#440): only with it on.
+        n_shown = ",\n                               TOTAL(shown) OVER (PARTITION BY k) AS n_shown" if self.picked else ""
         sql = f"""WITH {combo_cte}
             scored AS (SELECT p.id, p.version_id, {key} AS k, {label} AS name, p.s AS s,
                               p.mine_hidden AS mine, {_EXPLICIT} AS explicit, ({self._shown}) AS shown
                        {_joins(f"temp.{_LEVEL_TABLE}", needs)}),
             counted AS (SELECT *, TOTAL(NOT mine) OVER (PARTITION BY k) AS n_all,
-                               TOTAL((NOT mine) AND explicit) OVER (PARTITION BY k) AS n_explicit FROM scored),
+                               TOTAL((NOT mine) AND explicit) OVER (PARTITION BY k) AS n_explicit{n_shown}
+                        FROM scored),
             ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY k ORDER BY s, id) AS rn
                        FROM counted WHERE shown)
-            SELECT k, name, id, version_id, rn, n_all, n_explicit FROM ranked
+            SELECT k, name, id, version_id, rn, n_all, n_explicit{", n_shown" if self.picked else ", NULL"} FROM ranked
             WHERE rn <= ? ORDER BY k, rn"""
         found: Dict[Any, Dict[str, Any]] = {}
         self._cursor.execute(sql, (int(previews),))
-        for k, name, image_id, version_id, _, n_all, n_explicit in self._cursor.fetchall():
+        for k, name, image_id, version_id, _, n_all, n_explicit, n_shown in self._cursor.fetchall():
             entry = found.setdefault(k, {"key": k, "name": name or "", "count": int(n_all),
-                                         "nsfw": int(n_explicit), "previews": []})
+                                         "nsfw": int(n_explicit), "shown": int(n_shown or 0), "previews": []})
             entry["previews"].append((image_id, version_id))
         return list(found.values())

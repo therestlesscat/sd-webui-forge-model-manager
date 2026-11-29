@@ -23,7 +23,7 @@ from ..db.gallery_ops import GROUPINGS, NUMBER_KEYS, Scope
 from ..db.images_ops import UnreadableRecord, resource_rows
 from ..gallery import NSFW, SAFE, gallery_page_size, nsfw_mode, nsfw_shown
 from ..model_dirs import held_here
-from ..nsfw import stamp_levels, user_level
+from ..nsfw import LEVEL_PICKS, stamp_levels, user_level
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
 from ..console import say_failure
@@ -81,7 +81,8 @@ def ordered_groups(seed: int, group: str, scope: Scope, level, signature: Tuple[
     was kept under the signature of the store with them (#434).
     """
     kept = (group, seed, nsfw_mode(scope.nsfw), tuple(scope.words), tuple(scope.opened), tuple(scope.images),
-            tuple(scope.versions), tuple(scope.models), signature)
+            tuple(scope.versions), tuple(scope.models),
+            None if scope.levels is None else tuple(scope.levels), scope.mine_hidden, signature)
     with _lock:
         if kept in _groups_kept:
             return _groups_kept[kept]
@@ -225,11 +226,32 @@ def _lora_name(key: str, images: List[Dict[str, Any]]) -> str:
     return ", ".join(sorted(wanted))
 
 
-def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search: str) -> Tuple[Scope, Optional[str]]:
+def level_picks(levels: str, mine_hidden: str) -> Optional[Tuple[List[int], bool]]:
+    """
+    The level filter's picks as a request sends them (#440): `levels`, the
+    levels picked, comma-joined (nsfw.LEVEL_PICKS), and `mine_hidden`, 1
+    where Hidden is picked. None where neither is given: the mode decides.
+    Raises ValueError on anything else, a filter with nothing picked
+    included: the page keeps the last pick.
+    """
+    if not levels and mine_hidden in ("", "0"):
+        return None
+    if mine_hidden not in ("", "0", "1"):
+        raise ValueError("Hidden is 1 or 0")
+    picked = [int(part) for part in levels.split(",") if part.strip()] if levels else []
+    if any(level not in LEVEL_PICKS for level in picked):
+        raise ValueError("A level is one of " + ", ".join(str(level) for level in LEVEL_PICKS))
+    if not picked and mine_hidden != "1":
+        raise ValueError("Pick a level, or Hidden")
+    return sorted(set(picked)), mine_hidden == "1"
+
+
+def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search: str,
+                 picks: Optional[Tuple[List[int], bool]] = None) -> Tuple[Scope, Optional[str]]:
     """
     A level as a request names it: its scope - the search's images, inside
-    the groups opened, through the NSFW switch's mode - and the grouping its
-    tiles are, or None where they are images.
+    the groups opened, through the NSFW switch's mode or the level filter's
+    picks - and the grouping its tiles are, or None where they are images.
     """
     chain = levels.grouping_chain(group, GROUPINGS)
     terms = levels.search_terms(search, tasks=False)
@@ -239,12 +261,14 @@ def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search:
             break
         opened.append((grouping, group_key(grouping, text)))
     scope = Scope(nsfw_mode(nsfw), terms.words, opened, images=terms.images,
-                  versions=terms.versions, models=terms.models)
+                  versions=terms.versions, models=terms.models,
+                  levels=picks[0] if picks else None, mine_hidden=bool(picks and picks[1]))
     return scope, (chain[len(opened)] if len(opened) < len(chain) else None)
 
 
 def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
-                in_group: str = "", in_subgroup: str = "", search: str = "", removed: int = 0) -> Dict[str, Any]:
+                in_group: str = "", in_subgroup: str = "", search: str = "", removed: int = 0,
+                picks: Optional[Tuple[List[int], bool]] = None) -> Dict[str, Any]:
     """
     Part `page` of a level: every image, a grouping's groups, or one group's
     images - one or two groupings deep, and only what the search finds. With
@@ -258,7 +282,7 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
     size = gallery_page_size()
     page = max(int(page or 1), 1)
     offset = (page - 1) * size
-    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search)
+    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks)
     # Before the level: what is kept is worked out again when it changed since.
     signature = db.gallery_signature() if grouping else ()
     # The level read once, its counts and its page or groups from it (#283).
@@ -285,18 +309,19 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
                 "kind": "group",
                 "group": {"key": group_id(g["key"]), "value": name, "by": grouping, "count": g["count"]},
                 "images": images,
-                "matching_count": nsfw_shown(g["count"], g["nsfw"], nsfw),
+                "matching_count": g["shown"] if picks else nsfw_shown(g["count"], g["nsfw"], nsfw),
             })
         return {"seed": seed, "tiles": tiles, "more": offset + size < len(groups),
-                "state": _state(counts, nsfw), "scope": {"count": _visible(counts), "groups": len(groups)}}
+                "state": _state(counts, nsfw, picks), "scope": {"count": _visible(counts), "groups": len(groups)}}
 
     # The level's count is what it shows, as its group's tile says it.
     return {"seed": seed, "tiles": image_tiles(db, keys[:size]), "more": len(keys) > size,
-            "state": _state(counts, nsfw), "scope": {"count": _shown(counts, nsfw)}}
+            "state": _state(counts, nsfw, picks), "scope": {"count": _shown(counts, nsfw)}}
 
 
 def rated_tile(db, seed: int, nsfw: Any, image_id: int, group: str = "",
-               in_group: str = "", in_subgroup: str = "", search: str = "") -> Dict[str, Any]:
+               in_group: str = "", in_subgroup: str = "", search: str = "",
+               picks: Optional[Tuple[List[int], bool]] = None) -> Dict[str, Any]:
     """
     A rated or hidden image's tile, as its level of images now draws it
     (#361, #440) - None where it is not shown now, by the NSFW switch or as
@@ -308,11 +333,11 @@ def rated_tile(db, seed: int, nsfw: Any, image_id: int, group: str = "",
     nothing is rated - a group's tile has no row, and the viewer opens only
     from an image's - no tile: the page asks the level again.
     """
-    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search)
+    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks)
     with db.gallery_level(seed, scope) as read:
         counts = read.counts()
         found = None if grouping else read.find(image_id)
-    answer = {"state": _state(counts, nsfw)}
+    answer = {"state": _state(counts, nsfw, picks)}
     if grouping:
         return {**answer, "scope": {"count": _visible(counts)}}
     drawn = image_tiles(db, [found[0]]) if found else []
@@ -327,17 +352,32 @@ def _visible(counts: Dict[str, int]) -> int:
 
 
 def _shown(counts: Dict[str, int], nsfw: Any) -> int:
-    """What a level shows: its images not hidden by you, through the NSFW switch's mode."""
-    return nsfw_shown(_visible(counts), counts["nsfw"], nsfw)
+    """What a level shows: its images not hidden by you, through the NSFW
+    switch's mode - or what the level filter's picks show, where it is on."""
+    return counts["shown"] if "shown" in counts else nsfw_shown(_visible(counts), counts["nsfw"], nsfw)
 
 
-def _state(counts: Dict[str, int], nsfw: Any) -> Dict[str, int]:
+def _state(counts: Dict[str, int], nsfw: Any, picks: Optional[Tuple[List[int], bool]] = None) -> Dict[str, Any]:
     """
     What the banner counts, in the meanings every gallery's switch keeps
     (gallery.switch_counts). `total` is every image stored, hidden by you
     or not, and `hidden_mine` those you hid, said once: the rest is taken
     over the images not hidden, so stored = what matches + each clause.
+    With the level filter on (#440), what matches is what the picks show -
+    the images you hid among it where Hidden is picked - `hidden_levels`
+    those of the rest the picks leave out, and `level_counts` each pick's
+    own number: the images of its level not hidden. Hidden picked, the
+    images you hid are among what matches, and said in no clause.
     """
+    if picks is not None:
+        visible, mine = _visible(counts), counts.get("hidden_mine", 0)
+        shown = counts.get("shown", 0)
+        return {"total": counts["total"], "filtered": shown,
+                "hidden_nsfw": 0, "hidden_safe": 0,
+                "hidden_levels": visible - (shown - (mine if picks[1] else 0)),
+                "nsfw_count": counts["nsfw"], "safe_count": visible - counts["nsfw"],
+                "hidden_mine": mine, "level_counts": {str(k): v for k, v in counts.get("levels", {}).items()},
+                "levels": picks[0], "mine_hidden": picks[1]}
     mode = nsfw_mode(nsfw)
     visible, explicit = _visible(counts), counts["nsfw"]
     shown = nsfw_shown(visible, explicit, mode)
@@ -354,7 +394,8 @@ def register(app: FastAPI) -> None:
     @app.get("/model-manager/gallery/browse")
     @gate("gallery")
     def get_gallery_page(page: int = 1, group: str = "", in_group: str = "", in_subgroup: str = "",
-                         search: str = "", nsfw_images: Optional[str] = None, removed: int = 0):
+                         search: str = "", nsfw_images: Optional[str] = None, removed: int = 0,
+                         levels: str = "", mine_hidden: str = ""):
         """
         Part `page` of a level of the Civitai Images tab, in the seed's order, through
         the NSFW switch's mode (gallery.NSFW_MODES) - which starts as the Model
@@ -367,12 +408,18 @@ def register(app: FastAPI) -> None:
                 group opened inside it, when grouped two deep.
             search: the words an image's prompt or negative prompt must hold.
             removed: the tiles the page took off since the level's first part (browse_page).
+            levels, mine_hidden: the level filter's picks (#440, level_picks): given,
+                they decide what is shown in place of the mode.
         """
         try:
+            try:
+                picks = level_picks(levels, mine_hidden)
+            except ValueError as e:
+                return JSONResponse({"success": False, "error": str(e)}, status_code=400)
             db = get_models_db()
             nsfw, _ = gallery_switches(nsfw_images, None)
             return JSONResponse({"success": True, **browse_page(
-                db, gallery_seed(db), nsfw, page, group, in_group, in_subgroup, search, removed)})
+                db, gallery_seed(db), nsfw, page, group, in_group, in_subgroup, search, removed, picks)})
         except Exception as e:
             return failed(e, "Gallery page error")
 
@@ -398,7 +445,8 @@ def register(app: FastAPI) -> None:
                           hidden: str = Form(default=""),
                           nsfw_images: Optional[str] = Form(default=None), group: str = Form(default=""),
                           in_group: str = Form(default=""), in_subgroup: str = Form(default=""),
-                          search: str = Form(default="")):
+                          search: str = Form(default=""), levels: str = Form(default=""),
+                          mine_hidden: str = Form(default="")):
         """
         Rate one Civitai image (#361): `level` one of nsfw.USER_LEVELS, or
         empty to clear your rating, back to the level judged from its record.
@@ -407,8 +455,8 @@ def register(app: FastAPI) -> None:
         0 - hide it or show it again (#440), its rating as it is
         (ImagesOps.hide): a level and `hidden` together are refused. Form fields, as
         generations/rate's: a JSON body is parsed before the gate. The tab's
-        level comes with it, as browse takes it: the mode, the grouping, the
-        groups opened and the search.
+        level comes with it, as browse takes it: the mode or the level
+        filter's picks, the grouping, the groups opened and the search.
 
         Returns:
             level: the level its gallery rows now hold, or None where nothing
@@ -429,6 +477,7 @@ def register(app: FastAPI) -> None:
                                     status_code=400)
             try:
                 chosen = user_level(level)
+                picks = level_picks(levels, mine_hidden)
             except ValueError as e:
                 return JSONResponse({"success": False, "error": str(e)}, status_code=400)
             db = get_models_db()
@@ -442,7 +491,7 @@ def register(app: FastAPI) -> None:
             # Kept: a failure from here on is no failure to rate.
             try:
                 nsfw, _ = gallery_switches(nsfw_images, None)
-                drawn = rated_tile(db, gallery_seed(db), nsfw, image, group, in_group, in_subgroup, search)
+                drawn = rated_tile(db, gallery_seed(db), nsfw, image, group, in_group, in_subgroup, search, picks)
             except Exception as e:
                 say_failure(f"Gallery rate: the rating is kept; its tile could not be read: {e}")
                 drawn = {}

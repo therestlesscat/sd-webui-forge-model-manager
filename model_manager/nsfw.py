@@ -126,6 +126,20 @@ def level_name(level: Optional[int]) -> str:
     return "Unknown"
 
 
+#: The level filter's picks (#440), in its order: a level each, Unknown last.
+LEVEL_PICKS = (PG, PG13, R, X, XXX, BLOCKED, UNKNOWN)
+
+
+def level_pick_sql(level: str) -> str:
+    """The pick an image of level `level` (SQL) falls under: level_name()'s
+    bit, its most explicit - so a mix of bits reads as a badge reads it - and
+    Unknown where no bit is set, NULL included: picks started from NSFW mode
+    show exactly its images. A level of 0 would be safe to the modes and
+    Unknown here; no writer stamps one."""
+    bits = " ".join(f"WHEN ({level}) & {bit} THEN {bit}" for bit in (BLOCKED, XXX, X, R, PG13, PG))
+    return f"(CASE {bits} ELSE {UNKNOWN} END)"
+
+
 def parse_level(name: Optional[str]) -> int:
     """Turn a level name back into its bit, Unknown if it is not one."""
     if not name:

@@ -131,6 +131,26 @@ function modesHtml(s) {
 }
 
 /**
+ * The level filter's picks (#440), in the NSFW switch's place: the levels'
+ * bar, several pressed, each with its own number, and Hidden, a bar of its
+ * own after it. A pick that is the last one picked says it stays.
+ */
+function picksHtml(s) {
+    const option = (pick, action, data) => `
+                <label class="mm-settings-seg-option${pick.locked ? ' mm-level-locked' : ''}"${
+                    pick.locked ? ' title="At least one stays picked: pick another first"' : ''}>
+                    <input type="checkbox" ${pick.checked ? 'checked' : ''} data-action="${escapeHtml(action)}"${data}>
+                    <span>${pick.icon || ''}${escapeHtml(pick.name)} (${pick.count})</span>
+                </label>`;
+    return `<div class="mm-level-bars" id="${escapeHtml(s.id)}">
+            <div class="mm-settings-seg filter-banner-modes" role="group" aria-label="Levels to show">${
+                s.picks.map((pick) => option(pick, s.action, ` data-level="${Number(pick.value)}"`)).join('')}</div>
+            <div class="mm-settings-seg filter-banner-modes" role="group" aria-label="Images you hid">${
+                option({ ...s.hiddenPick, name: 'Hidden' }, s.hiddenAction, '')}</div>
+        </div>`;
+}
+
+/**
  * The gallery's filter banner: one sentence, and a switch for each filter.
  *
  *   300 images stored · 168 match the filters (100 shown) · 132 hidden due to unusable prompt
@@ -176,16 +196,25 @@ function modesHtml(s) {
  *     does not change when it is flipped - and said as a clause of its own.
  * @param {number} [options.mine] - images you hid (#440): in `total`, in no
  *     switch's number, and said once as a clause of their own.
+ * @param {string} [options.after] - markup of the caller's own, after the
+ *     switches.
+ *
+ * A switch with `picks` is the level filter (#440): its levels, each
+ * {value, name, count, checked, locked}, `hiddenPick` the same for Hidden
+ * (with an `icon`), `action` and `hiddenAction` what a press of each does,
+ * and `hidden` what its picks leave out: "N hidden by the level filter".
  */
 export function renderFilterBanner({ matching, total, onScreen, word = 'stored', bannerClass,
-                                     labelClass, switches, both = 0, mine = 0 }) {
+                                     labelClass, switches, both = 0, mine = 0, after = '' }) {
     if (!total) return '';
     const active = switches.filter((s) => s.applies !== false);
 
-    // The NSFW switch in NSFW mode hides the safe images: said as such.
+    // The NSFW switch in NSFW mode hides the safe images: said as such. The
+    // level filter, in its place, says what its picks leave out (#440).
     const clauses = active
-        .filter((s) => (s.modes ? s.mode !== 'all' : !s.showing) && s.hidden > 0)
-        .map((s) => (s.mode === 'nsfw' ? `${s.hidden} hidden as safe` : `${s.hidden} hidden due to ${s.reason}`));
+        .filter((s) => (s.picks ? true : s.modes ? s.mode !== 'all' : !s.showing) && s.hidden > 0)
+        .map((s) => (s.picks ? `${s.hidden} hidden by the level filter`
+            : s.mode === 'nsfw' ? `${s.hidden} hidden as safe` : `${s.hidden} hidden due to ${s.reason}`));
     if (both > 0) clauses.push(`${both} hidden due to both`);
     if (mine > 0) clauses.push(`${mine} hidden by you`);
 
@@ -193,7 +222,8 @@ export function renderFilterBanner({ matching, total, onScreen, word = 'stored',
     // or something it hides now - else every mode would show the same; and
     // while it is off Safe, to come back.
     const offered = active
-        .map((s) => ({ ...s, number: s.modes ? s.modes.nsfw + s.hidden : s.total ?? (s.showing ? s.count : s.hidden) }))
+        .map((s) => ({ ...s, number: s.picks ? 1 : s.modes ? s.modes.nsfw + s.hidden
+            : s.total ?? (s.showing ? s.count : s.hidden) }))
         .filter((s) => s.number > 0 || s.showing);
 
     const counted = `${total} ${total === 1 ? 'image' : 'images'} ${word}`
@@ -204,12 +234,14 @@ export function renderFilterBanner({ matching, total, onScreen, word = 'stored',
     const notes = offered.map((s) => s.noteHtml).filter(Boolean);
     const sentence = counted + notes.map((n) => `<small class="filter-banner-note">${n}</small>`).join('');
 
-    const controls = offered.length
-        ? `<div class="filter-banner-switches">${offered.map((s) => (s.modes ? modesHtml(s) : `
+    // `after`: a control of the caller's own at the end - the Civitai Images
+    // tab's switch to the level filter and back (#440).
+    const controls = offered.length || after
+        ? `<div class="filter-banner-switches">${offered.map((s) => (s.picks ? picksHtml(s) : s.modes ? modesHtml(s) : `
                 <label class="${labelClass}">
                     <input type="checkbox" id="${s.id}" ${s.showing ? 'checked' : ''} data-action="${escapeHtml(s.action)}">
                     ${s.label} (${s.number})
-                </label>`)).join('')}
+                </label>`)).join('')}${after}
            </div>`
         : '';
 

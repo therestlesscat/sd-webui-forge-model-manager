@@ -64,6 +64,8 @@ const RATED_STATE = { total: 30, filtered: 23, hidden_nsfw: 7, nsfw_count: 7 };
 const hiddenIds = new Set();
 // One of the 30 hidden by you (#440), in All mode: stored counts it, the rest leave it out.
 const HIDDEN_STATE = { total: 30, filtered: 29, hidden_nsfw: 0, nsfw_count: 6, safe_count: 23, hidden_mine: 1 };
+// Each pick's number, as the server counts the images of its level not hidden.
+const LEVEL_COUNTS = { 1: 15, 2: 7, 4: 3, 8: 2, 16: 2 };
 const browses = [];
 const seeds = [];
 let seed = 123;
@@ -74,6 +76,14 @@ globalThis.fetch = async (url, init = {}) => {
         const params = new URL(href, 'http://webui').searchParams;
         browses.push(params);
         const page = Number(params.get('page'));
+        // The level filter's picks (#440): the server's counts for them, each pick's its own.
+        if (params.has('levels') || params.has('mine_hidden')) {
+            const mineHidden = params.get('mine_hidden') === '1';
+            return reply({ success: true, seed, more: false, scope: { count: 3 }, tiles: [1, 2, 3].map((id) => imageTile(id)),
+                           state: { total: 30, filtered: 3, hidden_nsfw: 0, hidden_safe: 0,
+                                    hidden_levels: mineHidden ? 27 : 26, nsfw_count: 7, safe_count: 22, hidden_mine: 1,
+                                    level_counts: { ...LEVEL_COUNTS } } });
+        }
         if (params.get('search') === 'mine') {
             return reply({ success: true, seed, more: false, scope: { count: 0 }, tiles: [],
                            state: { total: 2, filtered: 0, hidden_nsfw: 0, nsfw_count: 0, safe_count: 0, hidden_mine: 2 } });
@@ -255,6 +265,150 @@ check('NSFW: asked again for the explicit images alone, from the first part',
 await waitFor('the banner again', () => !!document.querySelector('[data-action="gallery.nsfwMode"][data-mode="all"]'));
 tick('gallery.nsfwMode', true, { mode: 'all' });
 await waitFor('the grid with every image again', () => lastBrowse()?.get('nsfw_images') === 'all');
+
+// ------------------------------------------------------------- the level filter (#440)
+// A sliders icon at the banner's end puts the picks in the NSFW switch's
+// place, starting as the mode had them, and back to the mode the picks are,
+// else the one it was in. Unknown and Blocked are drawn only where an image
+// has them; the last pick stays; Hidden picked, the banner says no "hidden by you".
+try {
+const picksEl = () => document.querySelector('#gal_levels');
+const pickNames = () => [...(picksEl()?.querySelectorAll('.mm-settings-seg-option') || [])]
+    .map((el) => `${el.textContent.replace(/\s+/g, ' ').trim()}${el.querySelector('input')?.checked ? ' *' : ''}`);
+const lfSentence = () => ($('gal_banner')?.querySelector('span')?.textContent || '').trim();
+const asks = () => browses.length;
+check('440. the level filter\'s switch at the banner\'s end, off',
+      [$('gal_by_level')?.getAttribute('aria-pressed'), !!document.querySelector('#gal_show_nsfw'), picksEl()], ['false', true, null]);
+let lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('the picks', () => asks() > lfBefore && !!picksEl());
+check('440. on from All: every level asked for, Hidden not, the NSFW switch out of sight',
+      [lastBrowse()?.get('levels'), lastBrowse()?.has('mine_hidden'), lastBrowse()?.get('page'),
+       !!document.querySelector('#gal_show_nsfw'), $('gal_by_level')?.getAttribute('aria-pressed')],
+      ['1,2,4,8,16,32,64', false, '1', false, 'true']);
+check('440. each pick with the server\'s own number; no Blocked or Unknown pick where no image has them; Hidden apart',
+      pickNames(), ['PG (15) *', 'PG-13 (7) *', 'R (3) *', 'X (2) *', 'XXX (2) *', 'Hidden (1)']);
+check('440. the banner says what the picks leave out, and what you hid',
+      lfSentence(), '30 images stored · 3 match the filters (3 shown) · 26 hidden by the level filter, 1 hidden by you');
+lfBefore = asks();
+tick('gallery.pick', false, { level: '16' });
+await waitFor('XXX taken off', () => asks() > lfBefore);
+check('440. a pick taken off: asked again from the first part without it',
+      [lastBrowse()?.get('levels'), lastBrowse()?.get('page')], ['1,2,4,8,32,64', '1']);
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('the NSFW switch back', () => asks() > lfBefore && !picksEl());
+check('440. off, the picks no mode\'s: back to the mode it was in, the picks not sent',
+      [lastBrowse()?.get('nsfw_images'), lastBrowse()?.has('levels'), lastBrowse()?.has('mine_hidden'),
+       document.querySelector('#gal_show_nsfw input:checked')?.value], ['all', false, false, 'all']);
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('the picks again', () => asks() > lfBefore && !!picksEl());
+for (const level of ['4', '8', '16']) {
+    lfBefore = asks();
+    tick('gallery.pick', false, { level });
+    await waitFor(`level ${level} off`, () => asks() > lfBefore);
+}
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('the NSFW switch back again', () => asks() > lfBefore && !picksEl());
+check('440. off with PG and PG-13 picked: Safe, as the picks are', lastBrowse()?.get('nsfw_images'), 'safe');
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('the picks from Safe', () => asks() > lfBefore && !!picksEl());
+check('440. on from Safe: PG and PG-13', lastBrowse()?.get('levels'), '1,2');
+lfBefore = asks();
+let drawn = picksEl();
+tick('gallery.pick', false, { level: '2' });
+await waitFor('PG-13 off, drawn again', () => asks() > lfBefore && picksEl() && picksEl() !== drawn);
+lfBefore = asks();
+const lfLast = picksEl()?.querySelector('[data-action="gallery.pick"][data-level="1"]');
+check('440. the last pick says it stays', lfLast?.closest('label')?.classList.contains('mm-level-locked'), true);
+tick('gallery.pick', false, { level: '1' });
+await new Promise((resolve) => setTimeout(resolve, 30));
+check('440. taking the last pick off: it stays picked, nothing asked',
+      [picksEl()?.querySelector('[data-level="1"]')?.checked, asks() - lfBefore], [true, 0]);
+lfBefore = asks();
+drawn = picksEl();
+tick('gallery.pickHidden', true);
+await waitFor('Hidden picked, drawn again', () => asks() > lfBefore && picksEl() && picksEl() !== drawn);
+check('440. Hidden picked: asked for, and the banner leaves "hidden by you" out - they are among what matches',
+      [lastBrowse()?.get('mine_hidden'), lastBrowse()?.get('levels'), lfSentence()],
+      ['1', '1', '30 images stored · 3 match the filters (3 shown) · 27 hidden by the level filter']);
+lfBefore = asks();
+drawn = picksEl();
+tick('gallery.pick', false, { level: '1' });
+await waitFor('PG off, Hidden alone, drawn again', () => asks() > lfBefore && picksEl() && picksEl() !== drawn);
+check('440. Hidden alone: no level asked for', [lastBrowse()?.has('levels'), lastBrowse()?.get('mine_hidden')], [false, '1']);
+check('440. and Hidden, the last pick, stays', picksEl()?.querySelector('[data-action="gallery.pickHidden"]')
+    ?.closest('label')?.classList.contains('mm-level-locked'), true);
+LEVEL_COUNTS[64] = 1;
+lfBefore = asks();
+tick('gallery.pick', true, { level: '1' });
+await waitFor('PG again, with an image of no level', () => asks() > lfBefore && pickNames().length === 7);
+check('440. an image of no level: the Unknown pick drawn, after XXX; Blocked still not',
+      pickNames(), ['PG (15) *', 'PG-13 (7)', 'R (3)', 'X (2)', 'XXX (2)', 'Unknown (1)', 'Hidden (1) *']);
+delete LEVEL_COUNTS[64];
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('back to the modes', () => asks() > lfBefore && !picksEl());
+check('440. off, PG and Hidden picked: no mode is PG alone, so the mode it was turned on from', lastBrowse()?.get('nsfw_images'), 'safe');
+tick('gallery.nsfwMode', true, { mode: 'all' });
+await waitFor('All again', () => lastBrowse()?.get('nsfw_images') === 'all' && !lastBrowse()?.has('levels'));
+// On again after Hidden was picked: it starts unpicked, as the mode had it.
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('the picks from All again', () => asks() > lfBefore && !!picksEl());
+check('440. on again: Hidden not picked, whatever was picked before', lastBrowse()?.has('mine_hidden'), false);
+// Down to PG among the levels drawn: the last pick, though Blocked and
+// Unknown, drawn nowhere, are still among the picks the mode gave.
+for (const level of ['2', '4', '8', '16']) {
+    lfBefore = asks();
+    drawn = picksEl();
+    tick('gallery.pick', false, { level });
+    await waitFor(`level ${level} off, drawn again`, () => asks() > lfBefore && picksEl() && picksEl() !== drawn);
+}
+check('440. PG the last pick drawn: it stays, though picks not drawn are held',
+      picksEl()?.querySelector('[data-level="1"]')?.closest('label')?.classList.contains('mm-level-locked'), true);
+LEVEL_COUNTS[32] = 1;
+lfBefore = asks();
+drawn = picksEl();
+tick('gallery.pick', true, { level: '2' });
+await waitFor('PG-13 again, with a blocked image', () => asks() > lfBefore && picksEl() && picksEl() !== drawn);
+check('440. a blocked image: the Blocked pick drawn, after XXX - picked, as All gave it',
+      pickNames().slice(4, 6), ['XXX (2)', 'Blocked (1) *']);
+delete LEVEL_COUNTS[32];
+// A rating with the filter on names the picks, as browse does.
+tick('gallery.rating', true);
+const rateChip = () => [...(tileEls()[0]?.querySelectorAll('.mm-rate-chip') || [])].find((el) => el.textContent.trim() === 'PG-13');
+const rated = rates.length;
+press(rateChip());
+await waitFor('the rating sent', () => rates.length > rated);
+check('440. a rating with the filter on sends the picks, as browse does',
+      [rates.at(-1)?.get('levels'), rates.at(-1)?.get('mine_hidden')], ['1,2,32,64', '']);
+tick('gallery.rating', false);
+rates.length = rated;
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('off, as Safe', () => asks() > lfBefore && !picksEl());
+check('440. off with Blocked picked and drawn beside PG and PG-13: no mode\'s picks, so the one it was turned on from',
+      lastBrowse()?.get('nsfw_images'), 'all');
+// On from NSFW: R to XXX, and Blocked and Unknown; off again: NSFW.
+tick('gallery.nsfwMode', true, { mode: 'nsfw' });
+await waitFor('NSFW', () => lastBrowse()?.get('nsfw_images') === 'nsfw' && !lastBrowse()?.has('levels'));
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('the picks from NSFW', () => asks() > lfBefore && !!picksEl());
+check('440. on from NSFW: R, X and XXX, and Blocked and Unknown', lastBrowse()?.get('levels'), '4,8,16,32,64');
+lfBefore = asks();
+act('gallery.byLevel');
+await waitFor('off, as NSFW', () => asks() > lfBefore && !picksEl());
+check('440. off untouched: NSFW again', lastBrowse()?.get('nsfw_images'), 'nsfw');
+tick('gallery.nsfwMode', true, { mode: 'all' });
+await waitFor('All once more', () => lastBrowse()?.get('nsfw_images') === 'all' && !lastBrowse()?.has('levels'));
+} catch (error) {
+    check('440. the level filter: its switch, its picks, what they ask and what the banner says', String(error), null);
+}
 
 // ------------------------------------------------------------- Group by
 call('gallery.groupBy', 'model');

@@ -44,7 +44,7 @@ const {
     setupLazyMedia, sizedMediaUrl, IMAGE_PLACEHOLDER_SVG, isVideoUrl, videoPosterUrl, originalMediaUrl,
     mediaFallback, mediaShape, viewerVideoUrl,
 } = await shared('media.mjs');
-const { nsfwBadge } = await shared('nsfw.mjs');
+const { nsfwBadge, NSFW_LEVELS } = await shared('nsfw.mjs');
 const { imageDetailsHtml, showImageMeta } = await shared('image_card.mjs');
 const { showImageResources, resourceButtonLabel, resourcesMenuItem } = await shared('resources.mjs');
 const { sendGalleryImage, cannotSend, gallerySendLine, IMG2IMG_SENDS } = await shared('send.mjs');
@@ -71,7 +71,7 @@ await shared('settings.mjs');
 const { previousPosition, TILE_BUTTON } = await shared('previous_position.mjs');
 const { groupChain: chainOf, groupMenu: makeGroupMenu, startSearchBox } = await shared('grouping.mjs');
 // The row of levels to rate an image with, as your generations' (#361).
-const { ratingRowHtml } = await shared('rating.mjs');
+const { ratingRowHtml, EYE } = await shared('rating.mjs');
 // The grid as Previous Position looks for the tile left in it (#264).
 const placeGrid = {
     count: () => tiles.length,
@@ -142,6 +142,15 @@ const changesOut = new Map();
 let search = '';
 // The NSFW switch's mode (shared/gallery.mjs, NSFW_MODES): Safe until the setting is read.
 let nsfwMode = 'safe';
+// The level filter (#440): its picks in the NSFW switch's place while it is
+// on - the levels picked, and Hidden - and the mode it was turned on from.
+// Off at each page load: nothing kept.
+let byLevel = false;
+let picks = new Set();
+let pickHidden = false;
+let modeBefore = 'safe';
+// Each mode's levels, as the picks start from it and are matched to it.
+const MODE_PICKS = { safe: [1, 2], all: [1, 2, 4, 8, 16, 32, 64], nsfw: [4, 8, 16, 32, 64] };
 // How the grid is placed, as the settings say (#240): Fast, by the tab - its
 // placement, from start() - or Classic, by the browser.
 let fast = true;
@@ -243,7 +252,7 @@ async function loadNext() {
     try {
         const data = await apiCall({ endpoint: '/model-manager/gallery/browse', params: {
             page: part + 1, nsfw_images: nsfwMode, group: groupBy,
-            in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '', search, removed,
+            in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '', search, removed, ...pickParams(),
         } });
         if (asked !== request) return;
         if (!data.success) {
@@ -271,6 +280,7 @@ async function loadNext() {
 
 function emptyText() {
     if (search && !(state && state.total)) return 'No image matches the search.';
+    if (byLevel && state && state.total) return 'No image is at the levels picked.';
     if (state && state.total) {
         const mine = state.hidden_mine || 0;
         if (mine >= state.total) return 'Every image here is hidden by you.';
@@ -612,12 +622,89 @@ function renderBanner() {
         word: search ? 'found by the search' : 'stored',
         bannerClass: 'mm-nsfw-warning',
         labelClass: 'mm-show-all-label',
-        switches: [nsfwSwitch({
+        switches: [byLevel ? levelPicks() : nsfwSwitch({
             id: 'gal_show_nsfw', mode: nsfwMode, counts: state,
             action: 'gallery.nsfwMode', noteHtml: nsfwModelNoteHtml(),
         })],
-        mine: state.hidden_mine || 0,
+        // Hidden picked, the images you hid are among what matches.
+        mine: byLevel && pickHidden ? 0 : state.hidden_mine || 0,
+        after: levelSwitchHtml(),
     });
+}
+
+// ------------------------------------------------------------- the level filter (#440)
+// A sliders icon at the banner's end puts the level picks in the NSFW
+// switch's place, starting as the mode had them, and back to the mode the
+// picks are, else the one it was in. Each pick's number is the server's,
+// its own (level_counts); Unknown and Blocked are drawn only where an image
+// has them; the last pick cannot be taken off.
+const SLIDERS = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+     stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/>
+    <line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2.2" fill="currentColor"/>
+    <circle cx="15" cy="12" r="2.2" fill="currentColor"/><circle cx="7" cy="18" r="2.2" fill="currentColor"/></svg>`;
+
+function levelSwitchHtml() {
+    const title = byLevel ? 'Back to Safe, All and NSFW' : 'Pick levels one by one: PG to XXX, and Hidden';
+    return `<button type="button" class="mm-level-switch" id="gal_by_level" data-action="gallery.byLevel"
+        aria-pressed="${byLevel}" title="${title}" aria-label="${title}">${SLIDERS}</button>`;
+}
+
+/** The levels drawn as picks: PG to XXX, then Blocked and Unknown where an image has them. */
+function drawnLevels() {
+    const counts = state?.level_counts || {};
+    return NSFW_LEVELS.map(([value]) => value).filter((value) => value <= 16 || counts[value] > 0);
+}
+
+/** How many picks are on, of those drawn, Hidden among them. */
+function picksOn() {
+    return drawnLevels().filter((value) => picks.has(value)).length + (pickHidden ? 1 : 0);
+}
+
+function levelPicks() {
+    const counts = state?.level_counts || {};
+    const last = picksOn() === 1;
+    return {
+        id: 'gal_levels', action: 'gallery.pick', hiddenAction: 'gallery.pickHidden', hidden: state?.hidden_levels || 0,
+        picks: drawnLevels().map((value) => ({
+            value, name: NSFW_LEVELS.find(([v]) => v === value)[1], count: counts[value] || 0,
+            checked: picks.has(value), locked: last && picks.has(value),
+        })),
+        hiddenPick: { count: state?.hidden_mine || 0, checked: pickHidden, locked: last && pickHidden, icon: EYE },
+    };
+}
+
+/** The picks as browse and rate take them: none while the filter is off, and the mode decides. */
+function pickParams() {
+    return byLevel ? { levels: [...picks].sort((a, b) => a - b).join(','), mine_hidden: pickHidden ? '1' : '' } : {};
+}
+
+function setByLevel() {
+    if (!byLevel) {
+        modeBefore = nsfwMode;
+        picks = new Set(MODE_PICKS[nsfwMode]);
+        pickHidden = false;
+    } else {
+        const drawn = drawnLevels();
+        const picked = drawn.filter((value) => picks.has(value)).join();
+        const match = Object.keys(MODE_PICKS).find((mode) => drawn.filter((value) => MODE_PICKS[mode].includes(value))
+            .join() === picked);
+        nsfwMode = match || modeBefore;
+    }
+    byLevel = !byLevel;
+    return reload();
+}
+
+/** A pick pressed: on or off, unless it is the last one on - then it stays. */
+function setPick(box, level) {
+    const on = level === null ? pickHidden : picks.has(level);
+    if (!box.checked && on && picksOn() === 1) {
+        box.checked = true;
+        return undefined;
+    }
+    if (level === null) pickHidden = box.checked;
+    else if (box.checked) picks.add(level);
+    else picks.delete(level);
+    return reload();
 }
 
 // ------------------------------------------------------------- Previous Position
@@ -801,7 +888,7 @@ async function drawMarked(imageId, answer) {
 async function postMark(imageId, fields) {
     const body = new URLSearchParams({ image: String(imageId), nsfw_images: nsfwMode,
                                        group: groupBy, in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '',
-                                       search });
+                                       search, ...pickParams() });
     for (const [key, value] of Object.entries(fields)) body.set(key, String(value));
     const what = 'hidden' in fields ? (Number(fields.hidden) ? 'hide' : 'show') : 'rate';
     try {
@@ -1067,6 +1154,9 @@ work.provide('gallery.newSeed', () => keepSeed(null));
 work.provide('gallery.refresh', () => reload());
 work.provide('gallery.search', (data, box) => setSearch(box.value));
 work.provide('gallery.nsfwMode', (data, box) => setNsfwMode(box.value));
+work.provide('gallery.byLevel', () => setByLevel());
+work.provide('gallery.pick', ({ level }, box) => setPick(box, Number(level)));
+work.provide('gallery.pickHidden', (data, box) => setPick(box, null));
 work.provide('gallery.back', () => goBack());
 work.provide('gallery.open', ({ tile }) => openTile(Number(tile)));
 work.provide('gallery.view', ({ tile }) => viewTile(Number(tile)));

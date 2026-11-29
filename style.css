@@ -5985,6 +5985,76 @@ textarea.mm-settings-input {
     padding: 0 2px;
 }
 
+/* The level filter's switch (#440): a sliders icon at the banner's end, as
+   tall as the bar beside it - the switches' row stretches it. Quiet like the
+   bar's other options until pressed. */
+#gallery_app .mm-level-switch[type="button"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 !important;
+    padding: 0 8px !important;
+    min-width: 32px;
+    border: 1px solid var(--border-color-primary, #d1d5db);
+    border-radius: 6px;
+    background: transparent !important;
+    color: var(--neutral-500, #6b7280) !important;
+    cursor: pointer;
+}
+
+#gallery_app .mm-level-switch svg,
+#gallery_app .mm-level-switch svg *,
+.mm-level-bars svg,
+.mm-level-bars svg * {
+    color: inherit !important;
+}
+
+.dark #gallery_app .mm-level-switch[type="button"] {
+    color: var(--body-text-color-subdued, #9ca3af) !important;
+}
+
+#gallery_app .mm-level-switch:hover {
+    color: var(--body-text-color, #1f2937) !important;
+    border-color: var(--neutral-400, #9ca3af);
+}
+
+.dark #gallery_app .mm-level-switch:hover {
+    color: var(--body-text-color, #e5e7eb) !important;
+}
+
+/* Pressed, in the bar's pressed colour, as a picked level is - the same in
+   both modes: the theme's colour, white on it. */
+#gallery_app .mm-level-switch[aria-pressed="true"],
+.dark #gallery_app .mm-level-switch[aria-pressed="true"] {
+    color: #fff !important;
+    border-color: var(--primary-500, #3b82f6);
+    background: var(--primary-500, #3b82f6) !important;
+}
+
+#gallery_app .mm-level-switch:focus-visible {
+    outline: 2px solid var(--primary-500, #3b82f6);
+    outline-offset: 1px;
+}
+
+/* Its picks: the NSFW switch's bar, several pressed, and Hidden a bar of its
+   own after it, its eye beside the word. */
+.mm-level-bars {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+}
+
+.mm-level-bars .mm-settings-seg-option > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.mm-settings-seg-option.mm-level-locked > span {
+    cursor: not-allowed;
+}
+
 /* A tile of an image hidden by you, where it shows (#440): faded, and said
    on a dark badge, the same in both modes. */
 .gen-tile.gen-hidden .mm-generation-tile > img,

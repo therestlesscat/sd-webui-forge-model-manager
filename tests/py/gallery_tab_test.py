@@ -399,6 +399,101 @@ rate(same_level, 1)
 check('440. so does a rating equal to the level it is stamped with', db.gallery_signature() != before_mark, True)
 rate(same_level, '')
 
+# ------------------------------------------------------------ the level filter (#440)
+# Picks in place of the mode: the levels picked, and Hidden - every image you
+# hid - where it is picked. Each pick's number is its own and holds when it is
+# pressed; stored = what matches + hidden by the level filter + hidden by you,
+# who are among what matches once Hidden is picked. An image is under its most
+# explicit level's pick, Unknown where it has none: picks as Safe or NSFW start
+# show exactly that mode's images. Grouped, a group's number follows the picks.
+PG_TO_R = next(i for i in order if i not in explicit and i != SHARED)
+X_TO_XXX = explicit[2]
+PG_HIDDEN = next(i for i in order if i not in explicit and i not in (SHARED, PG_TO_R))
+X_HIDDEN = explicit[3]
+rate(PG_TO_R, 4)
+rate(X_TO_XXX, 16)
+hide(PG_HIDDEN, 1)
+hide(X_HIDDEN, 1)
+# An image Civitai gave no level, and one it blocked: under Unknown and Blocked.
+# And two of mixed levels, under their most explicit as a badge reads them:
+# PG and PG-13 (3) safe, as Safe has it; PG and R (5) under R, explicit.
+UNRATED, BLOCKED_ONE, MIXED_SAFE, MIXED_R = 5100, 5101, 5102, 5103
+EXTRA = (UNRATED, BLOCKED_ONE, MIXED_SAFE, MIXED_R)
+db.store_images(versions[0], page=3, images=[dict(image(UNRATED, 1), browsingLevel=None),
+                                             image(BLOCKED_ONE, 32), image(MIXED_SAFE, 3), image(MIXED_R, 5)])
+level_of = {i: 16 if i == X_TO_XXX else 4 if i == PG_TO_R else 8 if i in explicit else 1 for i in library}
+level_of.update({UNRATED: 64, BLOCKED_ONE: 32, MIXED_SAFE: 2, MIXED_R: 4})
+everything = [i for i in ids_of(every_page()[0])]
+order_all = sorted(set(order) | set(EXTRA), key=lambda i: score(i, seed))
+mine = {PG_HIDDEN, X_HIDDEN}
+check('440. the images Civitai left unrated, blocked and of mixed levels are in the level', sorted(everything) ==
+      sorted(set(order_all) - mine), True)
+counts_wanted = {}
+for i in order_all:
+    if i not in mine:
+        counts_wanted[str(level_of[i])] = counts_wanted.get(str(level_of[i]), 0) + 1
+
+
+def picked(levels, mine_hidden='', **params):
+    return every_page(levels=','.join(str(n) for n in levels), mine_hidden=mine_hidden, **params)
+
+
+for levels, with_mine in (([1], ''), ([4, 16], ''), ([], '1'), ([1], '1'), ([1, 2], ''), ([4, 8, 16, 32, 64], '')):
+    shown, data = picked(levels, with_mine)
+    state = data.get('state', {})
+    want = [i for i in order_all if (i in mine and with_mine) or (i not in mine and level_of[i] in levels)]
+    name = f'{levels}{" + Hidden" if with_mine else ""}'
+    check(f'440. picks {name}: those images alone, in the seed\'s order', ids_of(shown), want)
+    check(f'440. picks {name}: each pick\'s number its own, as with any other picks', state.get('level_counts'),
+          counts_wanted)
+    check(f'440. picks {name}: stored = what matches + hidden by the level filter + hidden by you, unless picked',
+          (state.get('total'), state.get('filtered'), state.get('filtered', 0) + state.get('hidden_levels', 0)
+           + (0 if with_mine else state.get('hidden_mine', 0)), state.get('hidden_mine')),
+          (len(order_all), len(want), len(order_all), 2))
+    check(f'440. picks {name}: the level\'s header counts what it shows', data.get('scope', {}).get('count'),
+          len(want))
+check('440. picks as Safe has them: Safe\'s images exactly',
+      ids_of(picked([1, 2])[0]), ids_of(every_page(nsfw_images='safe')[0]))
+check('440. picks as NSFW has them: NSFW\'s images exactly, unrated, blocked and PG with R among them',
+      ids_of(picked([4, 8, 16, 32, 64])[0]), ids_of(every_page(nsfw_images='nsfw')[0]))
+# Grouped, each group's number is what the picks show of it; one pick set is
+# never served another's kept groups.
+inside_all = {k: [i for i in ids] for k, ids in inside.items()}
+inside_all[next(k for k, ids in inside.items() if set(ids) & set(stored[versions[0]]))] += list(EXTRA)
+for levels, with_mine in (([1], ''), ([8, 16], ''), ([], '1')):
+    by_model = picked(levels, with_mine, group='model')[0]
+    keep = lambda i: (i in mine and with_mine) or (i not in mine and level_of[i] in levels)  # noqa: E731
+    check(f'440. grouped, picks {levels}{" + Hidden" if with_mine else ""}: each group\'s number, of what it shows',
+          {t['group']['key']: t['matching_count'] for t in by_model},
+          {k: n for k, n in ((k, len([i for i in ids if keep(i)])) for k, ids in inside_all.items()) if n})
+# A rating under picks answers by them: rated out of the picks, no tile.
+answer = rate(PG_TO_R, 1, levels='4,16')
+check('440. rated under picks it leaves: no tile, the counts by the picks',
+      (answer.get('tile'), (answer.get('state') or {}).get('filtered'), (answer.get('state') or {}).get('levels')),
+      (None, len([i for i in order_all if i not in mine and i != PG_TO_R and level_of[i] in (4, 16)]), [4, 16]))
+check('440. picks a request cannot mean are refused, nothing picked among them',
+      [client.get('/model-manager/gallery/browse', params=p).status_code
+       for p in ({'levels': '3'}, {'levels': 'x'}, {'mine_hidden': '2'}, {'levels': '1', 'mine_hidden': 'yes'},
+                 {'levels': ' '}, {'levels': ','}, {'levels': ',', 'mine_hidden': '0'})],
+      [400, 400, 400, 400, 400, 400, 400])
+check('440. Hidden not picked and no level named: no picks, the mode decides',
+      ids_of(every_page(nsfw_images='safe', mine_hidden='0')[0]), ids_of(every_page(nsfw_images='safe')[0]))
+check('440. a level named twice, with spaces or a comma after it, is the same picks',
+      [ids_of(every_page(levels=text)[0]) for text in (' 1 , 1 ', '1,')], [ids_of(picked([1])[0])] * 2)
+check('440. the rate route too, nothing rated', (client.post('/model-manager/gallery/rate', data={
+    'image': str(PG_TO_R), 'level': '8', 'levels': '3'}).status_code, db.image_ratings([PG_TO_R]).get(PG_TO_R)),
+    (400, (1, False)))
+rate(PG_TO_R, '')
+rate(X_TO_XXX, '')
+hide(PG_HIDDEN, 0)
+hide(X_HIDDEN, 0)
+with db._cursor() as cursor:
+    for table, column in (('image_galleries', 'image_id'), ('images', 'id'), ('image_records', 'image_id'),
+                          ('image_resources', 'image_id')):
+        cursor.execute(f'DELETE FROM {table} WHERE {column} IN (?, ?, ?, ?)', EXTRA)
+check('440. the level filter\'s marks and images taken back: every image as before',
+      (ids_of(every_page()[0]) == order, db.image_ratings(list(mine) + [PG_TO_R, X_TO_XXX])), (True, {}))
+
 # ------------------------------------------------------------ what a page reads
 # Picked by its keys, then only its rows read: the reading of a page's rows
 # does not grow with the library. SQLite's steps counted, as the grid's

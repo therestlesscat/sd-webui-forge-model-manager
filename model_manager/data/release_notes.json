@@ -1,5 +1,16 @@
 [
     {
+        "id": "rate-hide-0-87-6",
+        "version": "0.87.6",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "gallery"
+        ],
+        "title": "Rate and hide Civitai's images",
+        "text": "Tick Rate in the toolbar to give an image the NSFW level you see in it, PG to XXX, or hide it with the eye after them. Your level becomes the image's own wherever it shows - this tab, a model's gallery in the Model Manager, a card's level and cover, and the Civitai Browser while the library stores the image - and a sync keeps it; click your level again to clear it. An image you hid is left out of every gallery and is no card's cover. The sliders button at the end of the banner puts one pick per level in place of Safe, All and NSFW, and Hidden, which shows the images you hid so you can show them again."
+    },
+    {
         "id": "shared-database-0-87-0",
         "version": "0.87.0",
         "kind": "warning",

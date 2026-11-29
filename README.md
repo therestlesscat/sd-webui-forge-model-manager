@@ -14,6 +14,14 @@ https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
 ## What's new
 
+**0.87 - Rate and hide Civitai's images.** In the Civitai Images tab, tick **Rate** to give an
+image the NSFW level you see in it, PG to XXX, or hide it with the eye after them. Your level becomes
+the image's own wherever it shows - the Civitai Images tab, a model's gallery in the Model Manager, a
+card's level and cover, and the Civitai Browser while the library stores the image - and a sync keeps it. An image you hid is left out of
+every gallery and is no card's cover, and each gallery's banner counts it as hidden by you. The sliders
+button at the end of the tab's banner puts one pick per level in place of Safe, All and NSFW, and
+**Hidden**, which shows the images you hid so you can show them again.
+
 **0.86 - The checkpoint an image names, by its file's name.** An image can name its checkpoint only by a
 name and a hash Civitai does not know. Where your library holds a file of exactly that name, the Resources
 dialog's list of your checkpoints suggests it, marked **Same file name**, and leaves the pick to you: nothing
