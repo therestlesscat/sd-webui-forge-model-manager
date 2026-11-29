@@ -438,13 +438,39 @@ def generated_level(meta: Optional[Dict[str, Any]]) -> int:
     return PROMPT_LEVEL if prompt_is_explicit({"meta": meta or {}}) else PG
 
 
-def rating_of(ratings: Optional[Mapping[int, Tuple[Optional[int], bool]]], image: Any) -> Optional[int]:
-    """Your rating of an image, from what ImagesOps.ratings() answered for its
-    page - (rating, hidden) by image id - or None."""
-    if not ratings or not isinstance(image, dict):
+# The number a Civitai image's address ends with: .../original=true/<number>.jpeg.
+_ADDRESS_NUMBER = re.compile(r"/(\d+)\.\w+$")
+
+
+def image_id(image: Any) -> Optional[int]:
+    """
+    A Civitai image's id, by which your marks of it are kept (#361, #440): its
+    `id`, or where Civitai gives none the number its address ends with. A
+    model's answer - a sync's, a search's in the Civitai Browser - gives a
+    version's showcase images an address alone, its file name the image's
+    number: on one test library, 27 of 27 showcase images a gallery also
+    stores had their id there.
+    """
+    if not isinstance(image, dict):
         return None
-    mark = ratings.get(image.get("id"))
-    return mark[0] if mark else None
+    if image.get("id") is not None:
+        return image.get("id")
+    found = _ADDRESS_NUMBER.search(str(image.get("url") or ""))
+    return int(found.group(1)) if found else None
+
+
+def mark_of(ratings: Optional[Mapping[int, Tuple[Optional[int], bool]]], image: Any
+            ) -> Tuple[Optional[int], bool]:
+    """What you said of an image - (your rating or None, hidden) - from what
+    ImagesOps.ratings() answered for its page, found by image_id()."""
+    if not ratings:
+        return None, False
+    return ratings.get(image_id(image)) or (None, False)
+
+
+def rating_of(ratings: Optional[Mapping[int, Tuple[Optional[int], bool]]], image: Any) -> Optional[int]:
+    """Your rating of an image (mark_of), or None."""
+    return mark_of(ratings, image)[0]
 
 
 def stamp_levels(images: Optional[List[Dict[str, Any]]], filled: Optional[bool] = None,
@@ -473,8 +499,7 @@ def stamp_levels(images: Optional[List[Dict[str, Any]]], filled: Optional[bool] 
             image["mm_level_from_prompt"] = rating is None and level != rated_level(image)
             if rating is not None:
                 image["user_level"] = rating
-            mark = (ratings or {}).get(image.get("id"))
-            if mark and mark[1]:
+            if mark_of(ratings, image)[1]:
                 image["mm_hidden"] = True
     return images
 
@@ -552,7 +577,7 @@ def version_covers(images: Optional[List[Dict[str, Any]]], complete: bool,
     """
     if images is None:
         return None, None
-    urls = [img for img in images if img.get("url") and not (ratings or {}).get(img.get("id"), (None, False))[1]]
+    urls = [img for img in images if img.get("url") and not mark_of(ratings, img)[1]]
     safe = next((img["url"] for img in urls if image_level(img, rating=rating_of(ratings, img)) <= SFW_MAX), "")
     cover = (urls[0]["url"] if urls else "") if complete else None
     if not complete and not safe:

@@ -682,7 +682,10 @@ export function browserGalleryAnswer(href, images, extra = {}, { more = false, s
         };
     };
     const rows = images.slice((number - 1) * size, number * size);
-    const page = count(rows);
+    // An image you hid (#440), marked `hiddenByYou` here as the server knows it
+    // from its marks: taken out before the switches, counted apart.
+    const mine = rows.filter((img) => img.hiddenByYou).length;
+    const page = count(rows.filter((img) => !img.hiddenByYou));
     const hasMore = images.length > number * size || more;
     return {
         success: true,
@@ -694,6 +697,7 @@ export function browserGalleryAnswer(href, images, extra = {}, { more = false, s
                 hidden_both: page.counts.hidden_both, nsfw_count: page.counts.nsfw_count,
                 safe_count: page.counts.safe_count,
                 promptless_count: page.counts.promptless_count, promptless_total: page.counts.promptless_total,
+                ...(mine ? { hidden_mine: mine } : {}),
                 more: hasMore, error: null },
         ...extra,
     };

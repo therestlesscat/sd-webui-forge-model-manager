@@ -10,7 +10,8 @@ from typing import Any, Dict, List, Set
 from ..civitai import paid_access_info
 from ..model_dirs import held_here, ignored_because
 from .. import newer_versions
-from ..nsfw import stamp_levels
+from ..db import get_models_db
+from ..nsfw import image_id, mark_of, stamp_levels
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
 
@@ -37,10 +38,19 @@ def annotate_image_levels(models: List[Dict[str, Any]]):
     """Stamp every showcase image of these models with its level - see nsfw.stamp_levels() - and its
     card's sampler and schedule type (send.stamp_readings), its data filled from its ComfyUI graph
     (#232). Judged filled too: Civitai's live images are never stored, so nothing about them waits
-    for the Fill notice."""
-    for model in models:
-        for version in model.get("modelVersions", []) or []:
-            stamp_readings(fill_images(stamp_levels(version.get("images"), filled=True)))
+    for the Fill notice. An image you rated is judged by your rating (#361), and one you hid is taken
+    out (#440), so it is no card's picture - each by its id from its address (nsfw.image_id), and
+    only where its record is stored (ImagesOps.ratings), as the Hidden pick lists it: one lookup for
+    every image of the page."""
+    versions = [version for model in models for version in model.get("modelVersions", []) or []]
+    ids = {found for version in versions for found in map(image_id, version.get("images") or [])
+           if found is not None}
+    ratings = get_models_db().image_ratings(sorted(ids), stored=True) if ids else None
+    for version in versions:
+        images = version.get("images")
+        if ratings and isinstance(images, list):
+            version["images"] = images = [image for image in images if not mark_of(ratings, image)[1]]
+        stamp_readings(fill_images(stamp_levels(images, filled=True, ratings=ratings)))
 
 
 def ownership(db, model_ids, version_ids) -> Dict[str, Dict[int, Dict[str, Any]]]:

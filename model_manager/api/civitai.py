@@ -32,7 +32,7 @@ from ..civitai import (
 from ..civitai.licensing import versions_on_site_only
 from .annotations import (annotate_image_levels, annotate_local_ownership, annotate_paid_access,
                           has_newer_version, held_model_ids, held_versions, ownership)
-from ..nsfw import stamp_levels
+from ..nsfw import image_id, stamp_levels
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
 from ..gallery import cb_images_page_size
@@ -609,8 +609,9 @@ def register(app: FastAPI):
         Returns:
             images (the page's shown images, judged); page: its number, size,
             how many it holds and shows, what each switch hid and how many of
-            each kind it holds, whether more come after it, and the error if
-            Civitai failed part-way; next_cursor, for the page after.
+            each kind it holds, how many you hid (hidden_mine, in no switch's
+            number), whether more come after it, and the error if Civitai
+            failed part-way; next_cursor, for the page after.
         """
         try:
             size = cb_images_page_size()
@@ -645,10 +646,15 @@ def register(app: FastAPI):
 
             # Filtered, judged and shown filled from their ComfyUI graphs (#232):
             # live images are never stored, so nothing about them waits for Fill.
-            shown, counts = filter_images(images, nsfw_images, hide_promptless_images, filled=True)
+            # Your marks as a model's gallery takes them (#361, #440), of the
+            # images whose record is stored, as the Hidden pick lists them.
+            ids = [found for found in map(image_id, images) if found is not None]
+            ratings = get_models_db().image_ratings(ids, stored=True) if ids else None
+            shown, counts = filter_images(images, nsfw_images, hide_promptless_images, filled=True,
+                                          ratings=ratings)
             return JSONResponse({
                 "success": True,
-                "images": stamp_readings(fill_images(stamp_levels(shown, filled=True))),
+                "images": stamp_readings(fill_images(stamp_levels(shown, filled=True, ratings=ratings))),
                 "page": {
                     "number": page,
                     "size": size,
@@ -662,6 +668,7 @@ def register(app: FastAPI):
                     "safe_count": counts["safe_count"],
                     "promptless_count": counts["promptless_count"],
                     "promptless_total": counts["promptless_total"],
+                    "hidden_mine": counts["hidden_mine"],
                     "more": bool(next_cursor),
                     "error": error,
                 },

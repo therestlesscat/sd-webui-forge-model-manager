@@ -1488,5 +1488,89 @@ status, body = get('/model-manager/civitai/versions/90200/images', hide_promptle
 check('232. with "hide images with no prompt": kept, judged by its graph\'s prompt',
       (sorted(i['id'] for i in body.get('images') or []), body['page'].get('hidden_promptless')), ([96000, 96001], 0))
 
+# ------------------------------- your marks on the Browser's live images (#361, #440)
+# Matched by image id against the marks of images whose record is stored, as
+# the Hidden pick lists them: a rated one judged by your rating, a hidden one
+# left out - of a page of a version's gallery, counted apart, and of a search's
+# showcase, which names its images by their address alone (as Civitai's model
+# answer does), so no card takes it for its picture. A mark of an image whose
+# record is not stored waits, and applies once a sync or a download stores it.
+SHOW = 'https://image.civitai.com/key/k%d/original=true/%d.jpeg'
+
+
+def live(n, level=1, showcase=False):
+    found = {'url': SHOW % (n, 97000 + n), 'browsingLevel': level, 'meta': USABLE}
+    return found if showcase else dict(found, id=97000 + n)
+
+
+db.store_images(OWNED_VERSION, 9, [live(1), live(2), live(3)])
+db.hide_image(97001, True)
+db.rate_image(97002, 4)
+db.hide_image(97004, True)                  # its record not stored
+shared_opts.model_manager_cb_images_per_page = 10
+Stub.get_model_images = staticmethod(Gallery([live(n) for n in (1, 2, 3, 4)]))
+civitai(generation={})
+
+
+def page_of(**params):
+    status, body = get('/model-manager/civitai/versions/90300/images', **params)
+    shown = [(i['id'], i.get('mm_level'), i.get('user_level'), i.get('mm_hidden')) for i in body.get('images') or []]
+    return shown, {k: body['page'].get(k) for k in ('count', 'shown', 'hidden_nsfw', 'hidden_mine')}
+
+
+check('440. a gallery page: the hidden image left out and counted apart, the rated one judged by your rating, '
+      'one hidden but not stored shown unmarked',
+      page_of(), ([(97002, 4, 4, None), (97003, 1, None, None), (97004, 1, None, None)],
+                  {'count': 4, 'shown': 3, 'hidden_nsfw': 0, 'hidden_mine': 1}))
+check('440. and with NSFW hidden: the image you rated R hidden as NSFW, the hidden one in no switch\'s number',
+      page_of(nsfw_images='safe'), ([(97003, 1, None, None), (97004, 1, None, None)],
+                                    {'count': 4, 'shown': 2, 'hidden_nsfw': 1, 'hidden_mine': 1}))
+
+
+def showcase(url, **params):
+    status, body = get(url, **params)
+    found = body.get('models') or [body.get('model') or {}]
+    return [(i['url'].rsplit('/', 1)[-1], i.get('mm_level'), i.get('user_level'))
+            for i in found[0]['modelVersions'][0]['images']]
+
+
+civitai(models={'items': [remote(90301, 90302, images=[live(n, showcase=True) for n in (1, 2, 3, 4)])],
+                'nextCursor': None},
+        model=remote(90301, 90302, images=[live(n, showcase=True) for n in (1, 2, 3, 4)]))
+check('440. a search\'s showcase, named by address alone: the hidden image out, so no card\'s picture, '
+      'the rated one by your rating',
+      showcase('/model-manager/civitai/models', query='marks'),
+      [('97002.jpeg', 4, 4), ('97003.jpeg', 1, None), ('97004.jpeg', 1, None)])
+check('440. and a model looked up by id alike',
+      showcase('/model-manager/civitai/models/90301'),
+      [('97002.jpeg', 4, 4), ('97003.jpeg', 1, None), ('97004.jpeg', 1, None)])
+db.store_images(OWNED_VERSION, 10, [live(4)])
+check('440. once its record is stored again, the image hidden before is hidden again: in the showcase',
+      showcase('/model-manager/civitai/models', query='marks'), [('97002.jpeg', 4, 4), ('97003.jpeg', 1, None)])
+check('440. and in a gallery page', page_of()[1]['hidden_mine'], 2)
+
+# Hide an image, delete its model: its records go with the model's last file
+# (prune_orphans, forget_unshown), so the Browser shows it unmarked, the mark
+# kept; downloaded again - its gallery stored - it is hidden again.
+GONE_VERSION, GONE_PATH = facts['version_ids'][-1], facts['linked_paths'][-1]
+db.store_images(GONE_VERSION, 2, [live(6)])
+db.hide_image(97006, True)
+Stub.get_model_images = staticmethod(Gallery([live(3), live(6)]))
+check('440. a stored image you hid: out of the Browser\'s gallery page', page_of()[0], [(97003, 1, None, None)])
+db.delete_version(GONE_PATH)
+db.prune_orphans()
+check('440. its model deleted, its record gone: shown unmarked, the mark kept',
+      (page_of()[0], db.image_ratings([97006])), ([(97003, 1, None, None), (97006, 1, None, None)], {97006: (None, True)}))
+db.store_images(OWNED_VERSION, 11, [live(6)])
+check('440. its gallery stored again: hidden again', page_of()[0], [(97003, 1, None, None)])
+
+# An image's `id` is its id, whatever number its address ends with: the address
+# is read only where Civitai gives no id (nsfw.image_id).
+db.store_images(OWNED_VERSION, 12, [live(7)])
+db.hide_image(97007, True)
+Stub.get_model_images = staticmethod(Gallery([dict(live(7), url=SHOW % (7, 97002))]))
+check('440. an image hidden by its id, its address ending in the number of one you rated R: hidden, by its id',
+      page_of(), ([], {'count': 1, 'shown': 0, 'hidden_nsfw': 0, 'hidden_mine': 1}))
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

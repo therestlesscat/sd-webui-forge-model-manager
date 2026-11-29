@@ -4,7 +4,6 @@ Sync service for fetching model data from Civitai.
 import contextlib
 import os
 import json
-import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, asdict
@@ -28,7 +27,7 @@ from .payload_rows import file_row, model_row, version_row
 from .storage import get_metadata_paths, names_a_version, read_model_payload, write_civitai_info
 from .file_identity import identify
 from .identity_store import needs_check, record_architecture, store_architecture
-from .nsfw import showcase_is_complete, version_covers
+from .nsfw import image_id, showcase_is_complete, version_covers
 from .db import get_models_db
 from .forge_host import DEFAULTS, setting
 from .gallery import fetch_gallery, refresh_size
@@ -41,33 +40,16 @@ from .console import said, say, say_failure
 OTHER_RECORDS_SINCE = "2026-10-25"
 
 
-# A showcase image's number, as its address ends: .../original=true/<number>.jpeg.
-_SHOWCASE_NUMBER = re.compile(r"/(\d+)\.\w+$")
-
-
-def _showcase_id(image: Dict[str, Any]) -> Optional[int]:
-    """
-    A showcase image's Civitai id. Civitai's model answer gives a version's
-    images no id, only an address whose file name is the image's number -
-    the image's id: on one test library, 27 of 27 showcase images stored in a
-    gallery too had their id there.
-    """
-    if image.get("id") is not None:
-        return image.get("id")
-    found = _SHOWCASE_NUMBER.search(str(image.get("url") or ""))
-    return int(found.group(1)) if found else None
-
-
 def _covers(images: Optional[List[Dict[str, Any]]], complete: bool) -> Tuple[Optional[str], Optional[str]]:
     """A version's covers from its showcase (nsfw.version_covers), your
     ratings of its images and those you hid first (#361, #440): a sync would
     otherwise pick an image you rated above PG-13 as the safe cover again,
-    or one you hid as either. Each image known by its id (_showcase_id)."""
+    or one you hid as either. Each image known by its id (nsfw.image_id):
+    Civitai gives a showcase image none, only its number in its address."""
     if images is None:
         return version_covers(None, complete)
-    named = [dict(image, id=_showcase_id(image)) if isinstance(image, dict) else image for image in images]
-    ids = [image.get("id") for image in named if isinstance(image, dict) and image.get("id") is not None]
-    return version_covers(named, complete, get_models_db().image_ratings(ids) if ids else None)
+    ids = [found for found in map(image_id, images) if found is not None]
+    return version_covers(images, complete, get_models_db().image_ratings(ids) if ids else None)
 
 
 @dataclass

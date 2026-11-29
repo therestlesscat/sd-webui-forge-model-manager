@@ -19,7 +19,7 @@ import math
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .forge_host import DEFAULTS, setting
-from .nsfw import SFW_MAX, image_level, rating_of
+from .nsfw import SFW_MAX, image_level, mark_of, rating_of
 from .prompt_rules import image_readable
 
 # What each gallery with pages pages by, and how many images a sync keeps
@@ -229,8 +229,8 @@ def filter_images(images: List[Dict[str, Any]], nsfw: Any, hide_promptless: bool
     (comfy_graph.judged). An image you hid (#440) is taken out before the
     switches and counted apart, `hidden_mine`: in `total` and `hidden`, and
     in no switch's number - so total = filtered + each clause."""
-    mine = [img for img in images if (ratings or {}).get(img.get("id"), (None, False))[1]]
-    kept = [img for img in images if not (ratings or {}).get(img.get("id"), (None, False))[1]] if mine else images
+    mine = [img for img in images if mark_of(ratings, img)[1]]
+    kept = [img for img in images if not mark_of(ratings, img)[1]] if mine else images
     shown, counts = switch_counts(
         kept,
         [image_level(img, filled, rating_of(ratings, img)) <= SFW_MAX for img in kept],

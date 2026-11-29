@@ -9,7 +9,9 @@ rating of an image not stored is kept, and stamped once a gallery stores the
 image. A row holds a rating or Hidden: clearing the rating of a hidden image
 keeps the row, hidden; clearing that of an image only rated takes the row
 away; clearing that of a stored image whose record cannot be read is
-refused, nothing changed. The ratings of a list longer than SQLite's bound values are read whole.
+refused, nothing changed. The ratings of a list longer than SQLite's bound values are read whole;
+asked for the marks of stored images alone (#440), the lookup reads each
+mark's record by its key, its work the same however many are stored.
 What each gallery shows of a rating is held by the suites of those galleries
 (gallery_tab_test, api_test, switch_counts_test, grid_query_test, cover_test).
 """
@@ -119,6 +121,40 @@ db._get_connection().commit()
 asked = list(range(100000, 101200)) + [None, 'not an id']
 check('361. the ratings of 1,200 images read whole, past SQLite\'s bound values',
       len(db.image_ratings(asked)), 1200)
+
+# Only of images whose record is stored (#440, the Civitai Browser's): each
+# mark found looked up by its key, never a list of every record made first -
+# that form read the whole table, 916 to 934 ms on one library's 333,212
+# records for 100 or 400 ids. Counted in SQLite's steps, with more records
+# stored and the same ask.
+conn = db._get_connection()
+for n in range(40):
+    conn.execute("INSERT INTO image_records (image_id, url, data) VALUES (?, '', '{}')", (100000 + n,))
+conn.commit()
+
+
+def steps_of_stored_lookup():
+    count = [0]
+
+    def tick():
+        count[0] += 1
+    conn.set_progress_handler(tick, 1)
+    try:
+        found = db.image_ratings(list(range(100000, 100100)), stored=True)
+    finally:
+        conn.set_progress_handler(None, 1)
+    return found, count[0]
+
+
+found, few = steps_of_stored_lookup()
+conn.executemany("INSERT INTO image_records (image_id, url, data) VALUES (?, '', '{}')",
+                 [(900000 + n,) for n in range(5000)])
+conn.commit()
+_, many = steps_of_stored_lookup()
+check('440. the marks of stored images alone: of 100 asked, the 40 whose record is stored', sorted(found),
+      list(range(100000, 100040)))
+check('440. and the lookup\'s work stays as it was with 5,000 more records stored', (many <= few * 1.2, few, many)[0],
+      True)
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

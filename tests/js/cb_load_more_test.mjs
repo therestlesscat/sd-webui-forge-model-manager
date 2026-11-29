@@ -170,4 +170,20 @@ check('and Esc closes it', viewer(), null);
 check('only it: the model\'s details stay open behind it (#83)',
       document.getElementById('cb_details').style.display !== 'none', true);
 
+// An image you hid (#440): the server leaves it out of the page and counts it
+// apart, and the banner and each page's note say it once - in "loaded", in no
+// switch's number - so the sentence adds up, as in a model's gallery.
+cached.splice(0, cached.length, image(1, 1), { ...image(2, 1), hiddenByYou: true }, image(3, 8),
+              image(4, 1), image(5, 1), { ...image(6, 8), hiddenByYou: true });
+await tick('civitaiBrowser.nsfwMode', true, { mode: 'safe' });
+await waitFor('page 1 again', () => separators().length === 0 && cards().length === 1);
+await act('civitaiBrowser.loadMoreImages');
+await waitFor('page 2', () => separators().length === 1);
+check('440. a hidden image: the banner and each page\'s note count it once, and no switch\'s number',
+      [sentence(), notes(), buttons()],
+      ['6 images loaded · 3 match the filters (3 shown) · 1 hidden due to NSFW filter, 2 hidden by you',
+       ['Displaying 1 image for page 1 · 1 hidden due to NSFW filter · 1 hidden by you',
+        'Displaying 2 images for page 2 · 1 hidden by you · no more images on Civitai'],
+       ['Safe (3)', 'All (4)', 'NSFW (1)']]);
+
 done();

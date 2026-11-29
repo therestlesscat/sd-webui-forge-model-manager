@@ -562,14 +562,23 @@ class ImagesOps:
         filled, _ = switch_from(dict(cursor.fetchall()))
         return derived_rows(record, filled)["level"]
 
-    def ratings(self, image_ids: Iterable[int]) -> Dict[int, Tuple[Optional[int], bool]]:
+    def ratings(self, image_ids: Iterable[int], stored: bool = False) -> Dict[int, Tuple[Optional[int], bool]]:
         """What you said of these images (#361): (your rating or None, hidden),
-        by image id, for those you rated or hid - one query a few hundred."""
+        by image id, for those you rated or hid - one query a few hundred.
+        `stored`: only of images whose record is stored, so every mark the
+        Civitai Browser applies is one the Hidden pick lists, to be undone
+        there: a mark outlives its image, and applies again once a sync or a
+        download stores it again (#440)."""
         found: Dict[int, Tuple[Optional[int], bool]] = {}
+        # A lookup by its key for each mark found: IN (SELECT image_id FROM
+        # image_records) made a list of every record first - 916 to 934 ms at
+        # 333,212 records for 100 or 400 ids, where this takes 0.04 to 0.20 ms.
+        held = (" AND EXISTS (SELECT 1 FROM image_records c WHERE c.image_id = image_ratings.image_id)"
+                if stored else "")
         with self._cursor() as cursor:
             for part in _chunks(image_ids):
                 cursor.execute("SELECT image_id, user_nsfw_level, hidden FROM image_ratings WHERE image_id IN"
-                               f" ({', '.join('?' * len(part))})", part)
+                               f" ({', '.join('?' * len(part))}){held}", part)
                 found.update((row[0], (row[1], bool(row[2]))) for row in cursor.fetchall())
         return found
 

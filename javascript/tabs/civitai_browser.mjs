@@ -1209,12 +1209,14 @@ async function fetchImagesPage(number) {
 /** Every loaded page's counts added up: what the banner states. */
 function addUpPages() {
     const keys = ['count', 'shown', 'hidden_nsfw', 'hidden_safe', 'hidden_promptless', 'hidden_both', 'nsfw_count',
-                  'safe_count', 'promptless_count', 'promptless_total'];
+                  'safe_count', 'promptless_count', 'promptless_total', 'hidden_mine'];
     const sums = Object.fromEntries(keys.map((key) =>
         [key, imageGallery.pages.reduce((sum, page) => sum + (page[key] || 0), 0)]));
     return { total: sums.count, filtered: sums.shown, hidden_nsfw: sums.hidden_nsfw, hidden_safe: sums.hidden_safe,
              hidden_promptless: sums.hidden_promptless, hidden_both: sums.hidden_both,
              nsfw_count: sums.nsfw_count, safe_count: sums.safe_count,
+             // The images you hid (#440): loaded, in no switch's number, said once.
+             hidden_mine: sums.hidden_mine,
              // Only when every page says it: a page without it would make it short.
              promptless_total: imageGallery.pages.every((page) => typeof page.promptless_total === 'number')
                  ? sums.promptless_total : undefined,
@@ -1312,6 +1314,7 @@ function imagesBannerHtml() {
         bannerClass: 'cb-nsfw-warning',
         labelClass: 'cb-show-all-label',
         both: counts.hidden_both || 0,
+        mine: counts.hidden_mine || 0,
         switches: [
             nsfwSwitch({ id: 'cb_show_all_images', mode: nsfwMode, counts,
                          action: 'civitaiBrowser.nsfwMode', noteHtml: nsfwModelNoteHtml() }),
