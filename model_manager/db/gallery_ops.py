@@ -82,6 +82,11 @@ _JOIN_READS = {"models": "versions", "prompts": "images"}
 # Explicit, as everywhere: an image no rule has judged reads as not safe.
 _EXPLICIT = f"(NOT COALESCE(p.level <= {SFW_MAX}, 0))"
 _SCORE = f"((((p.id | :seed) - (p.id & :seed)) * {_MIX}) % {_SPAN})"
+# Hidden by you (#440): the images you hid, as a list - a person hides tens
+# or hundreds - read through the partial index on the hidden rows, which only
+# this form uses (the literal 1, no per-row EXISTS). Never the NSFW switch's
+# hiding (_EXPLICIT).
+_MINE_HIDDEN = "(p.id IN (SELECT image_id FROM image_ratings WHERE hidden = 1))"
 # A level's images, read once a request (level()): this connection's alone.
 _LEVEL_TABLE = "mm_gallery_level"
 
@@ -244,7 +249,8 @@ class GalleryOps:
             try:
                 cursor.execute(f"DROP TABLE IF EXISTS temp.{_LEVEL_TABLE}")
                 cursor.execute(f"CREATE TEMP TABLE {_LEVEL_TABLE} AS {head} SELECT p.id AS id, "
-                               f"p.version_id AS version_id, p.level AS level, {_SCORE} AS s {body}", args)
+                               f"p.version_id AS version_id, p.level AS level, {_SCORE} AS s, "
+                               f"{_MINE_HIDDEN} AS mine_hidden {body}", args)
                 yield _Level(cursor, scope.nsfw)
             finally:
                 try:
@@ -301,7 +307,7 @@ class GalleryOps:
         """
         What changes when the Civitai Images tab's images or groups might:
         images stored, removed or judged again, their prompts or LoRAs
-        changed, files coming or going. A kept group list is worked out again
+        changed, files coming or going, an image rated or hidden. A kept group list is worked out again
         when it changes.
         """
         with self._cursor() as cursor:
@@ -314,7 +320,12 @@ class GalleryOps:
             loras = tuple(cursor.fetchone())
             cursor.execute("SELECT COUNT(*), COUNT(DISTINCT version_id) FROM files WHERE version_id IS NOT NULL")
             files = tuple(cursor.fetchone())
-        return galleries + images + loras + files
+            # Your ratings and Hidden (#361, #440): a Hide stamps nothing, and
+            # a rating equal to the stamp changes no gallery row.
+            cursor.execute("SELECT COUNT(*), TOTAL(hidden), TOTAL(image_id * hidden),"
+                           " TOTAL(image_id * COALESCE(user_nsfw_level, 0)), MAX(updated_at) FROM image_ratings")
+            marks = tuple(cursor.fetchone())
+        return galleries + images + loras + files + marks
 
 
 class _Level:
@@ -322,14 +333,20 @@ class _Level:
 
     def __init__(self, cursor, nsfw: Any):
         self._cursor = cursor
-        # What the NSFW switch lets through, as SQL over the level's table.
-        self._shown = nsfw_kept_sql(nsfw, f"(NOT {_EXPLICIT})")
+        # What is shown, as SQL over the level's table: never an image you
+        # hid (#440), and of the rest what the NSFW switch lets through.
+        self._shown = f"(NOT p.mine_hidden AND {nsfw_kept_sql(nsfw, f'(NOT {_EXPLICIT})')})"
 
     def counts(self) -> Dict[str, int]:
-        """Every image the level holds - the NSFW switch aside - and how many of them are explicit."""
-        self._cursor.execute(f"SELECT COUNT(*), TOTAL({_EXPLICIT}) FROM temp.{_LEVEL_TABLE} p")
-        total, explicit = self._cursor.fetchone()
-        return {"total": int(total or 0), "nsfw": int(explicit or 0)}
+        """
+        Every image the level holds - the NSFW switch aside, your hidden ones
+        too - how many of those not hidden are explicit, and how many you hid
+        (#440): "stored" counts them, and the banner says them once.
+        """
+        self._cursor.execute(f"SELECT COUNT(*), TOTAL((NOT p.mine_hidden) AND {_EXPLICIT}), TOTAL(p.mine_hidden)"
+                             f" FROM temp.{_LEVEL_TABLE} p")
+        total, explicit, mine = self._cursor.fetchone()
+        return {"total": int(total or 0), "nsfw": int(explicit or 0), "hidden_mine": int(mine or 0)}
 
     def image_keys(self, offset: int, limit: int) -> List[Tuple[int, int]]:
         """
@@ -340,19 +357,24 @@ class _Level:
                              "ORDER BY p.s, p.id LIMIT ? OFFSET ?", (int(limit), int(offset)))
         return [(row[0], row[1]) for row in self._cursor.fetchall()]
 
-    def shown_key(self, image_id: int) -> Optional[Tuple[int, int]]:
-        """One image's (image id, version id), if the level holds it and the NSFW switch shows it: a rated tile's."""
-        self._cursor.execute(f"SELECT p.id, p.version_id FROM temp.{_LEVEL_TABLE} p WHERE p.id = ? AND {self._shown}",
+    def find(self, image_id: int) -> Optional[Tuple[Tuple[int, int], bool]]:
+        """
+        One image's (image id, version id), if the level holds it, and
+        whether it is shown - not hidden by you, and let through by the NSFW
+        switch: a rated or hidden tile's.
+        """
+        self._cursor.execute(f"SELECT p.id, p.version_id, {self._shown} FROM temp.{_LEVEL_TABLE} p WHERE p.id = ?",
                              (int(image_id),))
         row = self._cursor.fetchone()
-        return (row[0], row[1]) if row else None
+        return ((row[0], row[1]), bool(row[2])) if row else None
 
     def groups(self, grouping: str, previews: int = 4) -> List[Dict[str, Any]]:
         """
         Every group of a grouping within the level: its key, its name, how many
         images it has and how many are explicit, and its first `previews` shown
-        images by score. A group whose every image the NSFW switch hides - its
-        explicit ones, or in NSFW mode its safe ones - is left out. The groups' own order is the caller's (one from the seed and
+        images by score - an image you hid in none of them (#440). A group
+        whose every image is hidden - by the NSFW switch, its explicit ones or
+        in NSFW mode its safe ones, or by you - is left out. The groups' own order is the caller's (one from the seed and
         the group): placed by their lowest-scoring image, the biggest groups
         came first for almost every seed (#209).
         """
@@ -361,10 +383,10 @@ class _Level:
         combo_cte = _COMBO.lstrip(",\n ") + "," if "combo" in needs else ""
         sql = f"""WITH {combo_cte}
             scored AS (SELECT p.id, p.version_id, {key} AS k, {label} AS name, p.s AS s,
-                              {_EXPLICIT} AS explicit, ({self._shown}) AS shown
+                              p.mine_hidden AS mine, {_EXPLICIT} AS explicit, ({self._shown}) AS shown
                        {_joins(f"temp.{_LEVEL_TABLE}", needs)}),
-            counted AS (SELECT *, COUNT(*) OVER (PARTITION BY k) AS n_all,
-                               TOTAL(explicit) OVER (PARTITION BY k) AS n_explicit FROM scored),
+            counted AS (SELECT *, TOTAL(NOT mine) OVER (PARTITION BY k) AS n_all,
+                               TOTAL((NOT mine) AND explicit) OVER (PARTITION BY k) AS n_explicit FROM scored),
             ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY k ORDER BY s, id) AS rn
                        FROM counted WHERE shown)
             SELECT k, name, id, version_id, rn, n_all, n_explicit FROM ranked

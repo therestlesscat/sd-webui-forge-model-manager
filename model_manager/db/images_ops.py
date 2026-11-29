@@ -472,6 +472,28 @@ class ImagesOps:
                 cursor.execute(_CLEAR_COVER_OF, (image_id,))
             return stamped
 
+    def hide(self, image_id: int, hidden: bool) -> bool:
+        """
+        Hide one Civitai image, or show it again (#440): kept in image_ratings
+        by its id beside your rating, whatever galleries show it, and read by
+        each read that shows or counts images - never stamped. A row holds a
+        rating or Hidden, or is not there. Returns whether it is now hidden.
+        """
+        with self._cursor() as cursor:
+            if not cursor.connection.in_transaction:
+                cursor.execute("BEGIN IMMEDIATE")
+            now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+            if hidden:
+                cursor.execute("INSERT INTO image_ratings (image_id, user_nsfw_level, hidden, updated_at)"
+                               " VALUES (?, NULL, 1, ?) ON CONFLICT(image_id) DO UPDATE SET"
+                               " hidden = 1, updated_at = excluded.updated_at", (image_id, now))
+            else:
+                cursor.execute("UPDATE image_ratings SET hidden = 0, updated_at = ? WHERE image_id = ?",
+                               (now, image_id))
+                cursor.execute("DELETE FROM image_ratings WHERE image_id = ? AND user_nsfw_level IS NULL"
+                               " AND hidden = 0", (image_id,))
+            return bool(hidden)
+
     @staticmethod
     def _judged_in(cursor, image_id: int) -> Optional[int]:
         """The level an image's record gives it, as storing would stamp it now

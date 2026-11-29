@@ -174,9 +174,11 @@ function modesHtml(s) {
  * @param {number} [options.both] - images both switches hide: counted in
  *     neither's `hidden`, so each switch's number is what it alone hides and
  *     does not change when it is flipped - and said as a clause of its own.
+ * @param {number} [options.mine] - images you hid (#440): in `total`, in no
+ *     switch's number, and said once as a clause of their own.
  */
 export function renderFilterBanner({ matching, total, onScreen, word = 'stored', bannerClass,
-                                     labelClass, switches, both = 0 }) {
+                                     labelClass, switches, both = 0, mine = 0 }) {
     if (!total) return '';
     const active = switches.filter((s) => s.applies !== false);
 
@@ -185,6 +187,7 @@ export function renderFilterBanner({ matching, total, onScreen, word = 'stored',
         .filter((s) => (s.modes ? s.mode !== 'all' : !s.showing) && s.hidden > 0)
         .map((s) => (s.mode === 'nsfw' ? `${s.hidden} hidden as safe` : `${s.hidden} hidden due to ${s.reason}`));
     if (both > 0) clauses.push(`${both} hidden due to both`);
+    if (mine > 0) clauses.push(`${mine} hidden by you`);
 
     // The NSFW switch is offered while its modes differ - some explicit image,
     // or something it hides now - else every mode would show the same; and

@@ -118,9 +118,15 @@ export function closeViewer() {
     source.onClose?.(index);
 }
 
-/** Show image `index` - kept within what is loaded. */
+/**
+ * Show image `index` - kept within what is loaded. A source whose list
+ * changes as the viewer moves - the Civitai Images tab's keeps an image its
+ * grid lost until the viewer moves on (#440) - says, in `moving(from, to)`,
+ * the place `to` now is.
+ */
 export function showImage(index) {
     if (!current) return;
+    if (index !== current.index && current.source.moving) index = current.source.moving(current.index, index);
     const count = current.source.count();
     if (!count) {
         closeViewer();
@@ -133,9 +139,15 @@ export function showImage(index) {
     render();
 }
 
-/** Draw the image shown again: something about it changed. */
-export function refreshViewer() {
-    if (current) showImage(current.index);
+/**
+ * Draw the image shown again: something about it changed. Given `index`, the
+ * place the image shown now has in the source's list - images came or went
+ * before it - it stays on that image, no move made.
+ */
+export function refreshViewer(index) {
+    if (!current) return;
+    if (index !== undefined) current.index = index;
+    showImage(current.index);
 }
 
 /**

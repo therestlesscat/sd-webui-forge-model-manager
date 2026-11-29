@@ -263,8 +263,10 @@ def first_key(by):
     return gallery_api.group_key(by, list(grouping(by))[0])
 
 
-ALWAYS = ['files', 'image_galleries', 'versions']
-check('a level with no search reads the galleries, the library\'s files and its versions, and no more; no index is made',
+# And the images you hid (#440), each level as a list from image_ratings.
+ALWAYS = ['files', 'image_galleries', 'image_ratings', 'versions']
+check('a level with no search reads the galleries, the library\'s files and its versions, the images you hid, and no more; '
+      'no index is made',
       attempt('plain', lambda: asked(Scope())), (ALWAYS, False))
 check('a search by word reads the images and the prompts besides', attempt('words', lambda: asked(Scope(words=['fox']))[0]),
       sorted(ALWAYS + ['images', 'image_prompts']))

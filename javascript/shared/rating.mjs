@@ -20,13 +20,34 @@ const { RATING_LEVELS } = await shared('nsfw.mjs');
  * `action` is what a click does (shared/calls.mjs), with the level as
  * data-level beside `data`. Both tabs that show your generations draw it,
  * and the Civitai Images tab (#361).
+ *
+ * `hide`, the Civitai Images tab's alone (#440), is what a click on Hide
+ * does - an eye after XXX, filled while `of.mm_hidden` - with `data`, and
+ * data-hidden the value it asks for. Without it the row is as it was.
  */
-export function ratingRowHtml(of, action, data = {}) {
+export function ratingRowHtml(of, action, data = {}, { hide = null } = {}) {
     const level = of.mm_level ?? of.level;
     const mine = of.user_level;
-    return `<div class="mm-rate" title="NSFW level: click to rate, click your rating again to clear it">
+    return `<div class="mm-rate${hide ? ' mm-rate-with-hide' : ''}" title="NSFW level: click to rate, click your rating again to clear it">
         ${RATING_LEVELS.map(([value, name]) => `<button type="button" class="mm-rate-chip${
             level === value ? ' mm-rate-current' : ''}${mine === value ? ' mm-rate-mine' : ''}"
-            data-action="${escapeHtml(action)}" data-level="${value}"${dataAttributes(data)}>${name}</button>`).join('')}
+            data-action="${escapeHtml(action)}" data-level="${value}"${dataAttributes(data)}>${name}</button>`).join('')}${
+        hide ? hideButtonHtml(of, hide, data) : ''}
     </div>`;
+}
+
+// An eye, struck through: Hide (#440). Drawn in the button's colour.
+const EYE = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor"
+     stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>
+    <circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg>`;
+
+/** Hide, or - on an image hidden - its way back, filled as a rating of your own is. */
+function hideButtonHtml(of, action, data) {
+    const hidden = Boolean(of.mm_hidden);
+    const title = hidden
+        ? 'Hidden by you: click to show it again'
+        : 'Hide this image: it leaves this tab, and the banner counts it as hidden by you';
+    return `<button type="button" class="mm-rate-chip mm-rate-hide${hidden ? ' mm-rate-mine' : ''}"
+            data-action="${escapeHtml(action)}" data-hidden="${hidden ? 0 : 1}"${dataAttributes(data)}
+            title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" aria-pressed="${hidden}">${EYE}</button>`;
 }

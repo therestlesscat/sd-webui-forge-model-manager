@@ -462,7 +462,8 @@ def stamp_levels(images: Optional[List[Dict[str, Any]]], filled: Optional[bool] 
 
     `ratings` is ImagesOps.ratings() for these images: a rated image's level
     is your rating, its user_level says so - the name the Generations tab's
-    rate row reads - and no prompt rule set it.
+    rate row reads - and no prompt rule set it. A hidden one's mm_hidden
+    says so (#440).
     """
     for image in images or []:
         if isinstance(image, dict):
@@ -472,6 +473,9 @@ def stamp_levels(images: Optional[List[Dict[str, Any]]], filled: Optional[bool] 
             image["mm_level_from_prompt"] = rating is None and level != rated_level(image)
             if rating is not None:
                 image["user_level"] = rating
+            mark = (ratings or {}).get(image.get("id"))
+            if mark and mark[1]:
+                image["mm_hidden"] = True
     return images
 
 

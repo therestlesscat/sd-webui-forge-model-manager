@@ -304,6 +304,101 @@ check('361. the level failing after the rating is kept: success, its level, no t
       (answer, db.image_ratings([safe_one]).get(safe_one)), ({'success': True, 'level': 2}, (2, False)))
 rate(safe_one, '')
 
+# ------------------------------------------------------------ Hidden by you (#440)
+# An image you hide is in no page, group or preview of the tab, in any mode;
+# "stored" still counts it, and the banner says it once, so stored = what
+# matches + each clause. An explicit one and a safe one, each also in a
+# model's group, so every count has one to leave out.
+def hide(image_id, value, **params):
+    answer = client.post('/model-manager/gallery/rate', data={'image': str(image_id), 'hidden': str(value), **params})
+    return answer.json() if answer.status_code == 200 else {'status': answer.status_code}
+
+
+# The order under the seed the grouped checks above kept.
+order = ids_of(every_page()[0])
+HID_X = explicit[1]
+HID_SAFE = next(i for i in order if i not in explicit and i != SHARED and i != safe_one)
+answer = hide(HID_X, 1, nsfw_images='nsfw')
+check('440. hidden: success, hidden said, no tile - the image as it now is, marked hidden',
+      (answer.get('success'), answer.get('hidden'), 'tile' in answer, answer.get('tile'),
+       (answer.get('image') or {}).get('id'), (answer.get('image') or {}).get('mm_hidden')),
+      (True, True, True, None, HID_X, True))
+check('440. kept by its id, no rating', db.image_ratings([HID_X]).get(HID_X), (None, True))
+hide(HID_SAFE, 1)
+gone = {HID_X, HID_SAFE}
+for mode, kept in (('all', set(library)), ('safe', set(library) - set(explicit)), ('nsfw', set(explicit))):
+    shown, data = every_page(nsfw_images=mode)
+    state = data.get('state', {})
+    check(f'440. {mode}: neither hidden image on any page, every other image of the mode there, in order',
+          ids_of(shown), [i for i in order if i in kept - gone])
+    check(f'440. {mode}: stored counts them, hidden by you says them, and the rest leaves them out',
+          {k: state.get(k) for k in ('total', 'hidden_mine', 'filtered', 'nsfw_count', 'safe_count')},
+          {'total': len(library), 'hidden_mine': 2, 'filtered': len(kept - gone),
+           'nsfw_count': len(set(explicit) - gone), 'safe_count': len(set(library) - set(explicit) - gone)})
+    check(f'440. {mode}: stored = what matches + each clause',
+          state.get('filtered', 0) + state.get('hidden_nsfw', 0) + state.get('hidden_safe', 0)
+          + state.get('hidden_mine', 0), len(library))
+    check(f'440. {mode}: the level\'s header counts what it shows', data.get('scope', {}).get('count'),
+          len(kept - gone))
+# Grouped: each group's number, its previews and its images leave them out.
+by_model, data = every_page(group='model')
+check('440. grouped: a group\'s number and its first four leave the hidden out',
+      {t['group']['key']: ([img['id'] for img in t['images']], t['matching_count']) for t in by_model},
+      {k: ([i for i in ids if i not in gone][:4], len([i for i in ids if i not in gone]))
+       for k, ids in inside.items()})
+check('440. grouped: the header counts the images not hidden', data.get('scope', {}).get('count'),
+      len(library) - 2)
+for mode, keep in (('safe', lambda i: i not in explicit), ('nsfw', lambda i: i in explicit)):
+    by_mode = every_page(group='model', nsfw_images=mode)[0]
+    check(f'440. grouped, {mode}: a group\'s number leaves the hidden out of the images its mode shows',
+          {t['group']['key']: t['matching_count'] for t in by_mode},
+          {k: n for k, n in ((k, len([i for i in ids if i not in gone and keep(i)])) for k, ids in inside.items()) if n})
+key_x = next(k for k, ids in inside.items() if HID_X in ids)
+check('440. inside its group: not there', HID_X in ids_of(every_page(group='model', in_group=key_x)[0]), False)
+# A rating while hidden keeps it hidden; showing it again keeps the rating.
+answer = rate(HID_X, 1)
+check('440. rated while hidden: still hidden, the rating kept beside it, no tile',
+      (db.image_ratings([HID_X]).get(HID_X), answer.get('tile'), (answer.get('image') or {}).get('user_level')),
+      ((1, True), None, 1))
+answer = hide(HID_X, 0)
+check('440. shown again: its tile as the level draws it, its rating kept',
+      ((answer.get('tile') or {}).get('image', {}).get('id'), answer.get('hidden'),
+       'mm_hidden' in (answer.get('tile') or {}).get('image', {}), db.image_ratings([HID_X]).get(HID_X)),
+      (HID_X, False, False, (1, False)))
+rate(HID_X, '')
+check('440. rating cleared too: no row left', db.image_ratings([HID_X]), {})
+answer = hide(HID_SAFE, 0, nsfw_images='safe')
+check('440. both shown again: every image back, in the seed\'s order',
+      (answer.get('tile', {}) or {}).get('image', {}).get('id') == HID_SAFE and ids_of(every_page()[0]) == order,
+      True)
+check('440. shown again with no rating: no row left - a row holds a rating or Hidden, or is not there',
+      db.image_ratings([HID_SAFE]), {})
+check('440. hidden 2, or with a level: refused, nothing kept',
+      (client.post('/model-manager/gallery/rate', data={'image': str(HID_X), 'hidden': '2'}).status_code,
+       client.post('/model-manager/gallery/rate', data={'image': str(HID_X), 'hidden': '1', 'level': '8'}).status_code,
+       db.image_ratings([HID_X])), (400, 400, {}))
+# The kept group list (ordered_groups) is worked out again after a Hide - a
+# Hide stamps nothing, so the galleries' sums are as they were - and after a
+# Hide of a rated image, and a rating equal to its stamp.
+kept_first = every_page(group='model')[0]
+preview_one = kept_first[0]['images'][0]['id']
+hide(preview_one, 1)
+regrouped = every_page(group='model')[0]
+check('440. after a Hide, the kept groups are worked out again: the hidden image is no group\'s preview',
+      [img['id'] for t in regrouped for img in t['images'] if img['id'] == preview_one], [])
+before_mark = db.gallery_signature()
+rate(preview_one, 8)
+rated_hidden = db.gallery_signature()
+hide(preview_one, 0)
+check('440. a Hide of an image already rated changes what the kept groups are kept by',
+      (rated_hidden != before_mark, db.gallery_signature() != rated_hidden), (True, True))
+rate(preview_one, '')
+same_level = next(i for i in order if i not in explicit and i != SHARED)
+before_mark = db.gallery_signature()
+rate(same_level, 1)
+check('440. so does a rating equal to the level it is stamped with', db.gallery_signature() != before_mark, True)
+rate(same_level, '')
+
 # ------------------------------------------------------------ what a page reads
 # Picked by its keys, then only its rows read: the reading of a page's rows
 # does not grow with the library. SQLite's steps counted, as the grid's

@@ -547,6 +547,10 @@ class ModelsDatabase:
         """Rate a Civitai image, or clear your rating. See ImagesOps.rate()."""
         return self._images.rate(image_id, level)
 
+    def hide_image(self, image_id: int, hidden: bool) -> bool:
+        """Hide a Civitai image, or show it again. See ImagesOps.hide()."""
+        return self._images.hide(image_id, hidden)
+
     def image_ratings(self, image_ids) -> Dict[int, Tuple[Optional[int], bool]]:
         """What you said of these Civitai images. See ImagesOps.ratings()."""
         return self._images.ratings(image_ids)

@@ -12,7 +12,8 @@
 // checkpoints and LoRAs, asked of the server when pressed (#298). Rate draws
 // a row of levels under each image's tile, never a group's; a press rates it,
 // naming the level shown, and the tile the server answers with takes its
-// place - or the tile goes (#361).
+// place - or the tile goes (#361). Its eye hides the image: its tile goes,
+// and the banner says "hidden by you" (#440).
 import { readFileSync } from 'node:fs';
 import { ROOT, act, call, checker, mountTab, press, sendLoaders, sharedModule, startTab, tabEntries, tabMarkup,
          tick } from './harness.mjs';
@@ -59,6 +60,10 @@ let thirdPart = false;       // the top level in three parts, the second held un
 let secondHeld = null;
 let rateHolds = null;        // while a list, each answer waits to be let go, in turn
 const RATED_STATE = { total: 30, filtered: 23, hidden_nsfw: 7, nsfw_count: 7 };
+// The images hidden, as the server keeps them (#440): a rating leaves them hidden.
+const hiddenIds = new Set();
+// One of the 30 hidden by you (#440), in All mode: stored counts it, the rest leave it out.
+const HIDDEN_STATE = { total: 30, filtered: 29, hidden_nsfw: 0, nsfw_count: 6, safe_count: 23, hidden_mine: 1 };
 const browses = [];
 const seeds = [];
 let seed = 123;
@@ -69,6 +74,14 @@ globalThis.fetch = async (url, init = {}) => {
         const params = new URL(href, 'http://webui').searchParams;
         browses.push(params);
         const page = Number(params.get('page'));
+        if (params.get('search') === 'mine') {
+            return reply({ success: true, seed, more: false, scope: { count: 0 }, tiles: [],
+                           state: { total: 2, filtered: 0, hidden_nsfw: 0, nsfw_count: 0, safe_count: 0, hidden_mine: 2 } });
+        }
+        if (params.get('search') === 'shown hidden') {
+            return reply({ success: true, seed, more: false, state: STATE, scope: { count: 1 },
+                           tiles: [imageTile(9, { mm_hidden: true })] });
+        }
         if (params.get('search') === 'nothing') {
             return reply({ success: true, seed, more: false, state: { total: 0, filtered: 0, hidden_nsfw: 0, nsfw_count: 0 },
                            scope: { count: 0 }, tiles: [] });
@@ -126,9 +139,19 @@ globalThis.fetch = async (url, init = {}) => {
         const level = body.get('level') ? Number(body.get('level')) : null;
         if (rateHolds) await new Promise((resolve) => rateHolds.push(resolve));
         if (rateOld) return reply({ success: true, level: level ?? 1 });
-        const tile = level === 16 ? null
-            : imageTile(id, level === null ? {} : { mm_level: level, user_level: level });
-        return reply({ success: true, level: level ?? 1, tile, state: RATED_STATE, scope: { count: 23 } });
+        if (body.has('hidden')) {
+            const hiding = body.get('hidden') === '1';
+            if (hiding) hiddenIds.add(id);
+            else hiddenIds.delete(id);
+            return reply({ success: true, hidden: hiding, tile: hiding ? null : imageTile(id),
+                           image: image(id, hiding ? { mm_hidden: true } : {}),
+                           state: hiding ? HIDDEN_STATE : STATE, scope: { count: hiding ? 29 : 24 } });
+        }
+        const rated = { ...(level === null ? {} : { mm_level: level, user_level: level }),
+                        ...(hiddenIds.has(id) ? { mm_hidden: true } : {}) };
+        const tile = level === 16 || hiddenIds.has(id) ? null : imageTile(id, rated);
+        return reply({ success: true, level: level ?? 1, tile, image: image(id, rated), state: RATED_STATE,
+                       scope: { count: 23 } });
     }
     if (href.includes('/model-manager/gallery/seed')) {
         const body = init.body instanceof URLSearchParams ? init.body : new URLSearchParams(String(init.body || ''));
@@ -274,7 +297,7 @@ check('Rate starts unticked: no tile has a row', [$('gal_rate')?.checked, tileEl
       [false, false]);
 tick('gallery.rating', true);
 check('Rate ticked: every image tile has the row of the levels one gives, the level it has outlined',
-      [tileEls().every((el) => el.querySelectorAll('.mm-rate .mm-rate-chip').length === 5),
+      [tileEls().every((el) => el.querySelectorAll('.mm-rate .mm-rate-chip:not(.mm-rate-hide)').length === 5),
        [...rowOf(0).querySelectorAll('.mm-rate-current')].map((el) => el.textContent.trim())],
       [true, ['PG']]);
 const asked = rates.length;
@@ -408,6 +431,250 @@ tick('gallery.rating', false);
 check('Rate unticked: the rows gone', tileEls().some((el) => el.querySelector('.mm-rate')), false);
 } catch (error) {
     check('Rate: the box, the row, a press, the tile it answers with', String(error), null);
+}
+
+// ------------------------------------------------------------- Hide (#440)
+let letSecond = null;
+try {
+const rowOf = (index) => tileEls()[index]?.querySelector('.mm-rate');
+const hideOf = (index) => rowOf(index)?.querySelector('.mm-rate-hide');
+const idsShown = () => tileEls().map((el) => el.innerHTML.match(/\/(\d+)\.(?:jpeg|mp4)/)?.[1]);
+tick('gallery.rating', true);
+check('440. Rate ticked: every image tile\'s row ends with Hide, after its five levels, not filled',
+      tileEls().map((el) => [el.querySelectorAll('.mm-rate-chip:not(.mm-rate-hide)').length,
+                             el.querySelector('.mm-rate > :last-child')?.classList.contains('mm-rate-hide'),
+                             el.querySelector('.mm-rate-hide')?.getAttribute('aria-pressed')]),
+      tileEls().map(() => [5, true, 'false']));
+// Pressed while a part is on its way: it waits for it, as a rating does, and
+// the next part counts the tile it took off.
+thirdPart = true;
+secondHeld = new Promise((resolve) => { letSecond = resolve; });
+const fresh = browses.length;
+act('gallery.refresh');
+await waitFor('the first part, the second asked', () => tileEls().length === 3
+    && browses.slice(fresh).some((b) => b.get('page') === '2'));
+const before = rates.length;
+const second = idsShown()[1];
+press(hideOf(1));
+await new Promise((resolve) => setTimeout(resolve, 120));
+check('440. Hide pressed while a part is on its way waits for it', rates.length, before);
+letSecond();
+secondHeld = null;
+await waitFor('hidden', () => rates.length > before && !idsShown().includes(second));
+check('440. Hide asks to hide that image, naming the level shown, no level',
+      [...['image', 'hidden', 'nsfw_images', 'group', 'in_group', 'in_subgroup', 'search'].map((k) => rates.at(-1)?.get(k)),
+       rates.at(-1)?.has('level')], [second, '1', 'all', '', '', '', '', false]);
+await waitFor('the third part asked', () => browses.slice(fresh).some((b) => b.get('page') === '3'));
+check('440. its tile goes, and the part asked after counts it taken off',
+      [idsShown().includes(second), browses.slice(fresh).find((b) => b.get('page') === '3')?.get('removed')],
+      [false, '1']);
+thirdPart = false;
+// With no part after it, the banner as the answer counts.
+act('gallery.refresh');
+await waitFor('the five tiles again', () => tileEls().length === 5);
+const counted = rates.length;
+press(hideOf(0));
+await waitFor('hidden, counted', () => rates.length > counted && tileEls().length === 4);
+check('440. the banner says it once, as hidden by you: stored = what matches + each clause',
+      $('gal_banner')?.textContent.replace(/\s+/g, ' ').match(/30 images stored[^A-Z]*/)?.[0].trim(),
+      '30 images stored · 29 match the filters (4 shown) · 1 hidden by you');
+// A hidden image, where it is shown: faded, said, its Hide filled - a press shows it again.
+const searchFor = (text) => { $('gal_search').value = text; press($('gal_search')); };
+searchFor('shown hidden');
+await waitFor('the hidden image', () => tileEls().length === 1 && lastBrowse()?.get('search') === 'shown hidden');
+check('440. a hidden image\'s tile: faded and marked Hidden, its Hide filled, offering to show it again',
+      [tileEls()[0]?.querySelector('.gen-tile')?.classList.contains('gen-hidden'),
+       tileEls()[0]?.querySelector('.gen-hidden-mark')?.textContent, hideOf(0)?.classList.contains('mm-rate-mine'),
+       hideOf(0)?.getAttribute('data-hidden'), hideOf(0)?.getAttribute('aria-pressed')],
+      [true, 'Hidden', true, '0', 'true']);
+const shownAgain = rates.length;
+press(hideOf(0));
+await waitFor('shown again', () => rates.length > shownAgain && !tileEls()[0]?.querySelector('.gen-hidden-mark'));
+check('440. pressed: asked to show it again, its tile as answered, no longer marked',
+      [rates.at(-1)?.get('hidden'), tileEls()[0]?.querySelector('.gen-tile')?.classList.contains('gen-hidden')], ['0', false]);
+// Every image of a level hidden by you: said so, not blamed on the NSFW filter.
+searchFor('mine');
+await waitFor('nothing shown', () => lastBrowse()?.get('search') === 'mine' && tileEls().length === 0
+    && $('gal_status')?.textContent !== 'Loading...');
+check('440. every image of the level hidden by you: said so', $('gal_status')?.textContent, 'Every image here is hidden by you.');
+searchFor('');
+await waitFor('the five tiles again', () => tileEls().length === 5 && lastBrowse()?.get('search') === null);
+// In the viewer: hidden there, then shown again while the viewer has moved
+// on: its tile goes back to its place, counted back.
+await press(document.querySelector('#gal_grid [data-action="gallery.view"][data-tile="1"]'));
+const viewer = () => document.querySelector('.mm-viewer');
+await waitFor('the viewer', () => viewer());
+const viewed = idsShown()[1];
+const viewerHide = () => viewer()?.querySelector('.mm-viewer-actions .mm-rate-hide');
+press(viewerHide());
+await waitFor('hidden in the viewer', () => !idsShown().includes(viewed) && viewerHide()?.classList.contains('mm-rate-mine'));
+rateHolds = [];
+press(viewerHide());
+await waitFor('asked to show it again', () => rateHolds.length === 1);
+viewer()?.querySelector('.mm-viewer-next')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await new Promise((resolve) => setTimeout(resolve, 60));
+rateHolds.shift()();
+rateHolds = null;
+await waitFor('back in the grid', () => idsShown().includes(viewed));
+check('440. shown again from the viewer after it moved on: its tile back at its place in the grid',
+      idsShown().indexOf(viewed), 1);
+} catch (error) {
+    check('Hide: the row, a press, the banner, a hidden tile, the viewer', String(error), null);
+} finally {
+    // Put back whatever a failure above left held, so the blocks after run.
+    thirdPart = false;
+    letSecond?.();
+    secondHeld = null;
+    (rateHolds || []).splice(0).forEach((release) => release());
+    rateHolds = null;
+    document.querySelector('.mm-viewer-close')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+    if ($('gal_search')?.value) {
+        $('gal_search').value = '';
+        press($('gal_search'));
+    }
+    tick('gallery.rating', false);
+    await waitFor('the five tiles after Hide', () => tileEls().length === 5 && lastBrowse()?.get('search') === null);
+}
+
+// ------------------------------------------------------------- the viewer's kept images (#440)
+// An image the grid loses while the viewer shows it stays there; each is
+// known by its id, so answers in any order, tiles coming and going before
+// it, and the viewer moving on leave the grid and the viewer right.
+const sentinel = $('gal_sentinel');
+const sentinelRect = sentinel?.getBoundingClientRect;
+hiddenIds.clear();
+try {
+const viewer = () => document.querySelector('.mm-viewer');
+const shownId = () => viewer()?.querySelector('.mm-image-id')?.textContent.replace(/\D+/g, '');
+const idsShown = () => tileEls().map((el) => el.innerHTML.match(/\/(\d+)\.(?:jpeg|mp4)/)?.[1]);
+const step = (by) => viewer()?.querySelector(by > 0 ? '.mm-viewer-next' : '.mm-viewer-prev')
+    ?.dispatchEvent(new window.Event('click', { bubbles: true }));
+const hideButton = () => viewer()?.querySelector('.mm-viewer-actions .mm-rate-hide');
+const level = (name) => [...(viewer()?.querySelectorAll('.mm-viewer-actions .mm-rate-chip') || [])]
+    .find((el) => el.textContent.trim() === name);
+const closeViewerNow = () => viewer()?.querySelector('.mm-viewer-close')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+const openOn = async (id) => {
+    await press(document.querySelector(`#gal_grid [data-action="gallery.view"][data-tile="${idsShown().indexOf(id)}"]`));
+    await waitFor(`the viewer on ${id}`, () => shownId() === id);
+};
+const fresh = async (count) => {
+    closeViewerNow();
+    act('gallery.refresh');
+    await waitFor(`${count} tiles`, () => tileEls().length === count && !viewer());
+};
+const hold = () => { rateHolds = []; };
+const letGoAnswer = (at) => { rateHolds.splice(at, 1)[0]?.(); if (!rateHolds.length) rateHolds = null; };
+const walk = async (count) => {
+    const seen = [];
+    for (let i = 0; i < count; i += 1) {
+        const from = shownId();
+        step(1);
+        await waitFor('the next image', () => shownId() !== from);
+        seen.push(shownId());
+    }
+    return seen;
+};
+await fresh(5);
+// Shown again while the viewer has moved on: the tile goes back before the
+// viewer's image, and the viewer stays on what it shows.
+await openOn('2');
+press(hideButton());
+await waitFor('2 kept', () => !idsShown().includes('2') && hideButton()?.classList.contains('mm-rate-mine'));
+hold();
+press(hideButton());
+await waitFor('Show again asked', () => rateHolds?.length === 1);
+step(1);
+await waitFor('on to 3', () => shownId() === '3');
+letGoAnswer(0);
+await waitFor('2 back', () => idsShown().includes('2'));
+check('440. shown again after the viewer moved on: its tile back at its place, the viewer still on the image it moved to',
+      [idsShown(), shownId()], [['1', '2', '3', '4', '5'], '3']);
+check('440. and on from there: the images after it, none twice', await walk(2), ['4', '5']);
+// Rated away after the viewer moved on: not kept - it is not shown - and the
+// viewer stays on its image, the next one after it next.
+await fresh(5);
+await openOn('2');
+hold();
+press(level('XXX'));
+await waitFor('XXX asked', () => rateHolds?.length === 1);
+step(1);
+await waitFor('on to 3', () => shownId() === '3');
+letGoAnswer(0);
+await waitFor('2 gone', () => !idsShown().includes('2'));
+check('440. rated away after the viewer moved on: the viewer stays on its image', [idsShown(), shownId()],
+      [['1', '3', '4', '5'], '3']);
+check('440. and the next is the one after it, none skipped', await walk(1), ['4']);
+// Two kept at once, answered in the other order: each finds its own.
+await fresh(5);
+await openOn('3');
+press(hideButton());
+await waitFor('3 kept', () => !idsShown().includes('3'));
+hold();
+press(hideButton());
+await waitFor('Show again of 3 asked', () => rateHolds?.length === 1);
+step(1);
+await waitFor('on to 4', () => shownId() === '4');
+press(hideButton());
+await waitFor('Hide of 4 asked', () => rateHolds?.length === 2);
+letGoAnswer(1);
+await waitFor('4 gone', () => !idsShown().includes('4'));
+letGoAnswer(0);
+await waitFor('3 back', () => idsShown().includes('3'));
+check('440. two kept, answered in the other order: 3 back at its place, 4 off the grid and still shown',
+      [idsShown(), shownId()], [['1', '2', '3', '5'], '4']);
+check('440. and on from 4: the one after it', await walk(1), ['5']);
+// The count of tiles taken off: down again once one is shown again. The
+// end out of reach, a part is asked only when called for.
+sentinel.getBoundingClientRect = () => ({ top: 1e9 });
+await fresh(3);
+await openOn('2');
+press(hideButton());
+await waitFor('2 kept', () => !idsShown().includes('2'));
+// A later answer for the kept image is taken: its row as it now is.
+press(level('XXX'));
+await waitFor('rated while kept', () => level('XXX')?.classList.contains('mm-rate-mine'));
+press(level('XXX'));
+await waitFor('cleared asked', () => rates.at(-1)?.get('level') === '');
+check('440. a rating of a kept image drawn on it: your rating again clears it', rates.at(-1)?.get('image'), '2');
+press(hideButton());
+await waitFor('2 back', () => idsShown().includes('2'));
+closeViewerNow();
+const partsBefore = browses.length;
+call('gallery.loadMore');
+await waitFor('the second part', () => browses.length > partsBefore);
+check('440. hidden and shown again: the next part counts nothing taken off', browses.at(-1)?.get('removed'), '0');
+// Refresh while a Show again of a kept image is out: the answer is not put
+// into the new level, which comes as the server sends it - the end in reach
+// again, as an empty grid's is.
+sentinel.getBoundingClientRect = sentinelRect;
+await fresh(5);
+await openOn('2');
+press(hideButton());
+await waitFor('2 kept', () => !idsShown().includes('2'));
+hold();
+press(hideButton());
+await waitFor('Show again asked', () => rateHolds?.length === 1);
+act('gallery.refresh');
+letGoAnswer(0);
+await waitFor('the level again', () => tileEls().length === 5);
+await new Promise((resolve) => setTimeout(resolve, 60));
+check('440. Refresh while a Show again is out: the new level as the server sent it, nothing put in twice',
+      idsShown(), ['1', '2', '3', '4', '5']);
+// A row drawn without Hide - your generations' - has neither Hide nor its class.
+const { ratingRowHtml } = await sharedModule('rating.mjs');
+const plain = ratingRowHtml({ id: 1, mm_level: 1 }, 'generations.rate', { tile: 0 });
+check('440. a row drawn without Hide, as your generations\' are: no Hide, no class of it',
+      [plain.includes('mm-rate-hide'), plain.includes('mm-rate-with-hide')], [false, false]);
+} catch (error) {
+    check('the viewer\'s kept images: shown again, rated away, two at once, the count, Refresh', String(error), null);
+} finally {
+    if (sentinel) sentinel.getBoundingClientRect = sentinelRect;
+    hiddenIds.clear();
+    (rateHolds || []).splice(0).forEach((release) => release());
+    rateHolds = null;
+    document.querySelector('.mm-viewer-close')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+    act('gallery.refresh');
+    await waitFor('the five tiles after the viewer\'s checks', () => tileEls().length === 5);
 }
 
 // ------------------------------------------------------------- two deep (#283)

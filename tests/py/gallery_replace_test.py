@@ -110,12 +110,19 @@ level = lambda i: [r[0] for r in db._get_connection().execute(
     "SELECT effective_nsfw_level FROM image_galleries WHERE image_id = ?", (i,))]
 db.rate_image(11, 8)
 db.rate_image(10, 4)
+# Hidden too (#440): kept beside the rating, never with the gallery's rows.
+# Looked up, so the code before it fails these checks rather than stopping here.
+hide_image = getattr(db, 'hide_image', None)
+if hide_image:
+    hide_image(10, True)
 check('361. a refresh of the gallery keeps your rating on its rows', (sync(), level(11), level(10)), (True, [8], [4]))
 Civitai.answer = {'images': [{'id': 11, 'url': 'new11', 'browsingLevel': 1}], 'next_cursor': None}
 check('361. an image the refresh drops is forgotten', (sync(), level(10)), (True, []))
+check('440. its mark is not: rated and hidden still', db.image_ratings([10]).get(10), (4, True))
 Civitai.answer = {'images': [{'id': 10, 'url': 'new10', 'browsingLevel': 1},
                              {'id': 11, 'url': 'new11', 'browsingLevel': 1}], 'next_cursor': 'new-cursor'}
 check('361. stored again by a later refresh, it has your rating again', (sync(), level(10)), (True, [4]))
+check('440. and is hidden again', db.image_ratings([10]).get(10), (4, True))
 
 # Two files of one version landing at once (#374): each download's sync
 # replaces the version's gallery, both at the same moment here - held until

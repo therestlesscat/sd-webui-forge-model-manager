@@ -288,46 +288,64 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
                 "matching_count": nsfw_shown(g["count"], g["nsfw"], nsfw),
             })
         return {"seed": seed, "tiles": tiles, "more": offset + size < len(groups),
-                "state": _state(counts["total"], counts["nsfw"], nsfw),
-                "scope": {"count": counts["total"], "groups": len(groups)}}
+                "state": _state(counts, nsfw), "scope": {"count": _visible(counts), "groups": len(groups)}}
 
     # The level's count is what it shows, as its group's tile says it.
-    shown = nsfw_shown(counts["total"], counts["nsfw"], nsfw)
     return {"seed": seed, "tiles": image_tiles(db, keys[:size]), "more": len(keys) > size,
-            "state": _state(counts["total"], counts["nsfw"], nsfw), "scope": {"count": shown}}
+            "state": _state(counts, nsfw), "scope": {"count": _shown(counts, nsfw)}}
 
 
 def rated_tile(db, seed: int, nsfw: Any, image_id: int, group: str = "",
                in_group: str = "", in_subgroup: str = "", search: str = "") -> Dict[str, Any]:
     """
-    A rated image's tile, as its level of images now draws it (#361) - None
-    where the NSFW switch now hides it - with what the banner and the path
-    count, as a part of the level says them: the page puts that one tile in
-    its place, or takes it away, as the Generations tab does (#239). At a
-    grouping's level, where nothing is rated - a group's tile has no row, and
-    the viewer opens only from an image's - no tile: the page asks the level
-    again.
+    A rated or hidden image's tile, as its level of images now draws it
+    (#361, #440) - None where it is not shown now, by the NSFW switch or as
+    hidden by you - with what the banner and the path count, as a part of
+    the level says them: the page puts that one tile in its place, or takes
+    it away, as the Generations tab does (#239). And the image itself as it
+    is now, shown or not, where the level holds it: the viewer keeps showing
+    it until it moves on (#440's decision 8). At a grouping's level, where
+    nothing is rated - a group's tile has no row, and the viewer opens only
+    from an image's - no tile: the page asks the level again.
     """
     scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search)
     with db.gallery_level(seed, scope) as read:
         counts = read.counts()
-        key = None if grouping else read.shown_key(image_id)
-    answer = {"state": _state(counts["total"], counts["nsfw"], nsfw)}
+        found = None if grouping else read.find(image_id)
+    answer = {"state": _state(counts, nsfw)}
     if grouping:
-        return {**answer, "scope": {"count": counts["total"]}}
-    tiles = image_tiles(db, [key]) if key else []
-    return {**answer, "tile": tiles[0] if tiles else None,
-            "scope": {"count": nsfw_shown(counts["total"], counts["nsfw"], nsfw)}}
+        return {**answer, "scope": {"count": _visible(counts)}}
+    drawn = image_tiles(db, [found[0]]) if found else []
+    if drawn:
+        answer["image"] = drawn[0]["image"]
+    return {**answer, "tile": drawn[0] if drawn and found[1] else None, "scope": {"count": _shown(counts, nsfw)}}
 
 
-def _state(total: int, explicit: int, nsfw: Any) -> Dict[str, int]:
-    """What the banner counts, in the meanings every gallery's switch keeps (gallery.switch_counts)."""
+def _visible(counts: Dict[str, int]) -> int:
+    """A level's images but those you hid (#440): what every count but "stored" is taken over."""
+    return counts["total"] - counts.get("hidden_mine", 0)
+
+
+def _shown(counts: Dict[str, int], nsfw: Any) -> int:
+    """What a level shows: its images not hidden by you, through the NSFW switch's mode."""
+    return nsfw_shown(_visible(counts), counts["nsfw"], nsfw)
+
+
+def _state(counts: Dict[str, int], nsfw: Any) -> Dict[str, int]:
+    """
+    What the banner counts, in the meanings every gallery's switch keeps
+    (gallery.switch_counts). `total` is every image stored, hidden by you
+    or not, and `hidden_mine` those you hid, said once: the rest is taken
+    over the images not hidden, so stored = what matches + each clause.
+    """
     mode = nsfw_mode(nsfw)
-    shown = nsfw_shown(total, explicit, mode)
-    return {"total": total, "filtered": shown,
-            "hidden_nsfw": total - shown if mode == SAFE else 0,
-            "hidden_safe": total - shown if mode == NSFW else 0,
-            "nsfw_count": explicit, "safe_count": total - explicit}
+    visible, explicit = _visible(counts), counts["nsfw"]
+    shown = nsfw_shown(visible, explicit, mode)
+    return {"total": counts["total"], "filtered": shown,
+            "hidden_nsfw": visible - shown if mode == SAFE else 0,
+            "hidden_safe": visible - shown if mode == NSFW else 0,
+            "nsfw_count": explicit, "safe_count": visible - explicit,
+            "hidden_mine": counts.get("hidden_mine", 0)}
 
 
 def register(app: FastAPI) -> None:
@@ -377,6 +395,7 @@ def register(app: FastAPI) -> None:
     @app.post("/model-manager/gallery/rate")
     @gate("gallery")
     def post_gallery_rate(image: Optional[int] = Form(default=None), level: str = Form(default=""),
+                          hidden: str = Form(default=""),
                           nsfw_images: Optional[str] = Form(default=None), group: str = Form(default=""),
                           in_group: str = Form(default=""), in_subgroup: str = Form(default=""),
                           search: str = Form(default="")):
@@ -384,16 +403,19 @@ def register(app: FastAPI) -> None:
         Rate one Civitai image (#361): `level` one of nsfw.USER_LEVELS, or
         empty to clear your rating, back to the level judged from its record.
         Kept by the image's id, whatever galleries show it, and stamped on
-        each of its gallery rows (ImagesOps.rate). Form fields, as
+        each of its gallery rows (ImagesOps.rate). Or, given `hidden` - 1 or
+        0 - hide it or show it again (#440), its rating as it is
+        (ImagesOps.hide): a level and `hidden` together are refused. Form fields, as
         generations/rate's: a JSON body is parsed before the gate. The tab's
         level comes with it, as browse takes it: the mode, the grouping, the
         groups opened and the search.
 
         Returns:
             level: the level its gallery rows now hold, or None where nothing
-            of it is stored.
-            tile, state, scope: the tile it is on as that level now draws it,
-            or None, and what the banner and the path count (rated_tile).
+            of it is stored; for `hidden`, hidden: whether it now is.
+            tile, image, state, scope: the tile it is on as that level now
+            draws it, or None; the image as it now is, where the level holds
+            it; and what the banner and the path count (rated_tile).
             No tile where none can be said - a grouping's level, or the level
             not read after the rating was kept: the page asks the level again.
         """
@@ -402,15 +424,21 @@ def register(app: FastAPI) -> None:
             # by FastAPI, before the gate could say the tab is off.
             if image is None:
                 return JSONResponse({"success": False, "error": "No image to rate"}, status_code=400)
+            if hidden != "" and (hidden not in ("0", "1") or level != ""):
+                return JSONResponse({"success": False, "error": "Hidden is 1 or 0, without a level"},
+                                    status_code=400)
             try:
                 chosen = user_level(level)
             except ValueError as e:
                 return JSONResponse({"success": False, "error": str(e)}, status_code=400)
             db = get_models_db()
-            try:
-                stamped = db.rate_image(image, chosen)
-            except UnreadableRecord as e:
-                return JSONResponse({"success": False, "error": str(e)}, status_code=409)
+            if hidden != "":
+                kept = {"hidden": db.hide_image(image, hidden == "1")}
+            else:
+                try:
+                    kept = {"level": db.rate_image(image, chosen)}
+                except UnreadableRecord as e:
+                    return JSONResponse({"success": False, "error": str(e)}, status_code=409)
             # Kept: a failure from here on is no failure to rate.
             try:
                 nsfw, _ = gallery_switches(nsfw_images, None)
@@ -418,7 +446,7 @@ def register(app: FastAPI) -> None:
             except Exception as e:
                 say_failure(f"Gallery rate: the rating is kept; its tile could not be read: {e}")
                 drawn = {}
-            return JSONResponse({"success": True, "level": stamped, **drawn})
+            return JSONResponse({"success": True, **kept, **drawn})
         except Exception as e:
             return failed(e, "Gallery rate error")
 

@@ -12,10 +12,13 @@
  * text beside it. An image's ⋯ lists the checkpoints and LoRAs it was made
  * with, each in the Model Manager or the Civitai Browser (#298). The grid
  * scrolls: the next part loads as its end comes near.
- * Only the NSFW switch hides. Rate draws a row of levels under each image's
- * tile, and the viewer always has it (#361): a rating takes the place of the
- * level judged from Civitai's, and the tile is drawn again as the level now
- * draws it - or taken away, where the NSFW switch now hides it.
+ * The NSFW switch hides, and so do you. Rate draws a row of levels under each
+ * image's tile, and the viewer always has it (#361): a rating takes the place
+ * of the level judged from Civitai's, and the tile is drawn again as the
+ * level now draws it - or taken away, where the NSFW switch now hides it.
+ * The row's eye hides the image (#440): its tile goes, and the banner counts
+ * it as hidden by you. In the viewer, an image rated away or hidden stays
+ * shown until the viewer moves on, so it can be taken back there.
  *
  * The order, the groups and the parts are the server's (api/gallery.py); the
  * grid's layout is the Generations tab's (shared/tiles.mjs).
@@ -55,7 +58,7 @@ await shared('update_notice.mjs');
 await shared('feedback.mjs');
 
 // The image viewer every gallery opens.
-const { openViewer, closeViewer, viewerIsOpen, viewerIndex, showImage } = await shared('viewer.mjs');
+const { openViewer, closeViewer, viewerIsOpen, viewerIndex, refreshViewer } = await shared('viewer.mjs');
 const { dialogShowing } = await shared('dialog.mjs');
 // The ⋯ menu, as the Generations tab opens it too (#298).
 const { openMenu, closeMenu, closeMenuOf, tabItem } = await shared('menu.mjs');
@@ -125,8 +128,17 @@ let groupBy = chainOf(readSetting(GROUP_BY_KEY, ''), GROUP_NAMES).length ? readS
 let chooseCheckpoint = false;
 // "Rate": a row of levels under every image's tile - not remembered (#361).
 let rating = false;
-// Ratings asked and not yet answered: no part is asked meanwhile (rateImage).
+// Ratings and Hides asked and not yet answered: no part is asked meanwhile (markImage).
 let ratingsOut = 0;
+// Images the viewer keeps that the grid lost while the viewer showed them -
+// rated away or hidden there (#440, decision 8) - by image id: each in the
+// viewer's list where its tile was (keptAt) while `shown`, until the viewer
+// moves on or closes; then only while a change of it is out (`changesOut`),
+// so that a Show again puts its tile back. Known by id, never by place:
+// tiles come and go before it.
+const kept = new Map();
+// Changes asked and not yet answered, by image id.
+const changesOut = new Map();
 let search = '';
 // The NSFW switch's mode (shared/gallery.mjs, NSFW_MODES): Safe until the setting is read.
 let nsfwMode = 'safe';
@@ -206,6 +218,7 @@ const closeGroupMenu = () => groupMenu.close();
 async function reload({ keepPlace = false } = {}) {
     views += 1;
     closeViewer();
+    kept.clear();
     // Previous Position is a height in the grid that goes now.
     if (!keepPlace) previousPlace.clear();
     tiles = [];
@@ -258,7 +271,11 @@ async function loadNext() {
 
 function emptyText() {
     if (search && !(state && state.total)) return 'No image matches the search.';
-    if (state && state.total) return 'Every image is hidden by the NSFW filter.';
+    if (state && state.total) {
+        const mine = state.hidden_mine || 0;
+        if (mine >= state.total) return 'Every image here is hidden by you.';
+        return mine ? 'Every image is hidden by the NSFW filter or by you.' : 'Every image is hidden by the NSFW filter.';
+    }
     return 'No stored images yet: a sync with Civitai stores each model\'s images, and they appear here.';
 }
 
@@ -346,6 +363,7 @@ async function goBack() {
     if (!levels.length) return;
     views += 1;
     closeViewer();
+    kept.clear();
     previousPlace.clear();
     request += 1;
     loading = false;
@@ -382,6 +400,7 @@ async function reloadKeepingPlace(y = currentScroll()) {
     // part loaded meanwhile moves `request` too.
     const view = ++views;
     closeMenu();
+    kept.clear();
     request += 1;
     loading = false;
     tiles = [];
@@ -453,7 +472,9 @@ function imageHtml(image) {
         : `<img data-src="${escapeHtml(shown || IMAGE_PLACEHOLDER_SVG)}" class="mm-lazy-media"
                 src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" alt="Civitai image" loading="lazy"
                 ${mediaShape(image)} ${mediaFallback(originalMediaUrl(src), IMAGE_PLACEHOLDER_SVG)}>`;
-    return `<div class="mm-generation-tile">${media}${badge}</div>`;
+    // Hidden by you (#440), where it shows: faded, and said.
+    const hidden = image.mm_hidden ? '<span class="gen-hidden-mark">Hidden</span>' : '';
+    return `<div class="mm-generation-tile">${media}${badge}${hidden}</div>`;
 }
 
 /**
@@ -494,10 +515,11 @@ function tileHtml(tile, index) {
         const label = [TYPE_NAMES[type] || type, tile.model?.name, size].filter(Boolean).join(' · ');
         if (label) media += `<span class="gen-date">${escapeHtml(label)}</span>`;
     }
-    // A group is not rated whole: its images are any model's (#361).
-    const rateRow = rating && tile.kind === 'image' ? ratingRowHtml(image, 'gallery.rate', { tile: index }) : '';
-    const classes = ['gen-tile', wide(image) && 'gen-wide', tile.kind === 'group' && 'gen-group gen-grouping']
-        .filter(Boolean).join(' ');
+    // A group is not rated whole, nor hidden: its images are any model's (#361).
+    const rateRow = rating && tile.kind === 'image'
+        ? ratingRowHtml(image, 'gallery.rate', { tile: index }, { hide: 'gallery.hide' }) : '';
+    const classes = ['gen-tile', wide(image) && 'gen-wide', tile.kind === 'group' && 'gen-group gen-grouping',
+                     tile.kind === 'image' && image.mm_hidden && 'gen-hidden'].filter(Boolean).join(' ');
     return `
         <div class="${classes}" data-aspect="${aspect(image)}">
             <div class="gen-media">${media}</div>
@@ -594,6 +616,7 @@ function renderBanner() {
             id: 'gal_show_nsfw', mode: nsfwMode, counts: state,
             action: 'gallery.nsfwMode', noteHtml: nsfwModelNoteHtml(),
         })],
+        mine: state.hidden_mine || 0,
     });
 }
 
@@ -655,84 +678,154 @@ function showModel(tile) {
 
 // ------------------------------------------------------------- rating
 /**
- * Rate an image (#361): the one a tile shows, or the viewer. Your rating
- * again clears it. The answer is its tile as this level now draws it, which
- * takes its place, or none, and the tile goes; and the level's counts. A
- * part asked while a rating is out, or out while one is asked, would be cut
- * from an order the rating may already have moved: a rating waits for a part
- * on its way, and no part is asked until every rating is answered - then
+ * Rate an image (#361), or hide it or show it again (#440): the one a tile
+ * shows, or the viewer - `fields` is the level, or hidden. Your rating again
+ * clears it. The answer is its tile as this level now draws it, which takes
+ * its place, or none, and the tile goes; and the level's counts. A part
+ * asked while a change is out, or out while one is asked, would be cut from
+ * an order the change may already have moved: a change waits for a part on
+ * its way, and no part is asked until every change is answered - then
  * `removed` is the server's count.
  */
-async function rateImage(index, image, value) {
-    if (!tiles[index] || !image?.id) return;
+async function markImage(image, fields) {
+    if (!image?.id) return;
     // At the press: Back while the answer is out asks the level above again.
     markAboveChanged();
     ratingsOut += 1;
+    changesOut.set(image.id, (changesOut.get(image.id) || 0) + 1);
     let answer = null;
     try {
         while (loading) await tabScope.sleep(50);
-        answer = await postRating(image.id, image.user_level === value ? '' : value);
+        answer = await postMark(image.id, fields);
     } finally {
         ratingsOut -= 1;
+        changesOut.set(image.id, changesOut.get(image.id) - 1);
+        if (!changesOut.get(image.id)) changesOut.delete(image.id);
     }
     // After Refresh or Back the level is empty until this is answered: no tile of it is found, and the part
     // asked next brings the level's counts.
-    if (answer) await drawRated(image.id, answer);
+    if (answer) await drawMarked(image.id, answer);
+    forgetKept();
     if (!ratingsOut) loadIfNearEnd();
 }
 
+/** A tile's or the viewer's level pressed: that level, or - your rating again - none. */
+function rateImage(image, value) {
+    return markImage(image, { level: image?.user_level === value ? '' : value });
+}
+
+/** The id of the image the viewer shows, or null. */
+function viewerShownId() {
+    return viewerIsOpen() ? viewerImages()[viewerIndex()]?.image?.id ?? null : null;
+}
+
+/** The viewer kept on image `id`, wherever the list now has it, drawn again as it now is. */
+function followViewer(id) {
+    if (!viewerIsOpen()) return;
+    const at = id === null ? -1 : viewerImages().findIndex((place) => place.image?.id === id);
+    refreshViewer(at >= 0 ? at : viewerIndex());
+}
+
 /**
- * A rating's answer drawn: the tile of that image - found by its id, as an
- * answer before it may have taken a tile off and moved the rest - put in its
- * place or taken away, and the counts.
+ * Where a kept image goes back among `ids` - the grid's or the viewer's, in
+ * order: before the image its tile came before, else after the one it came
+ * after, else first or last as it was, else at its old place.
  */
-async function drawRated(imageId, answer) {
+function keptAt(entry, ids) {
+    const next = entry.before === null ? -1 : ids.indexOf(entry.before);
+    if (next >= 0) return next;
+    const previous = entry.after === null ? -1 : ids.indexOf(entry.after);
+    if (previous >= 0) return previous + 1;
+    if (entry.after === null) return 0;
+    if (entry.before === null) return ids.length;
+    return Math.min(entry.t, ids.length);
+}
+
+/** The images of the grid's tiles, by id, in order - a group's as none. */
+const tileImageIds = () => tiles.map((tile) => (tile.kind === 'image' ? tile.image?.id ?? null : null));
+
+/** Kept images the viewer has left, with no change of them out: let go. */
+function forgetKept() {
+    for (const [id, entry] of kept) {
+        if (!entry.shown && !changesOut.get(id)) kept.delete(id);
+    }
+}
+
+/**
+ * A change's answer drawn: the tile of that image - found by its id, as an
+ * answer before it may have taken a tile off and moved the rest - put in its
+ * place or taken away, and the counts. A tile taken away while the viewer
+ * shows its image is kept in the viewer (`kept`); one kept and shown again
+ * goes back to its place in the grid. The viewer stays on the image it
+ * shows, wherever the list now has it.
+ */
+async function drawMarked(imageId, answer) {
     // No tile said - a server not restarted since 0.87.0, or the level not read: asked again.
     if (!('tile' in answer)) {
         await reloadKeepingPlace();
         return;
     }
+    const shownId = viewerShownId();
     const index = tiles.findIndex((tile) => tile.kind === 'image' && tile.image?.id === imageId);
+    const entry = kept.get(imageId);
     if (index >= 0 && answer.tile) {
         tiles[index] = answer.tile;
         redrawTile(index);
     } else if (index >= 0) {
+        if (shownId === imageId) {
+            const image = answer.image || tiles[index].image;
+            kept.set(imageId, { place: { t: -1, image, tile: { ...tiles[index], image } }, t: index, shown: true,
+                                after: index > 0 ? tiles[index - 1].image?.id ?? null : null,
+                                before: index < tiles.length - 1 ? tiles[index + 1].image?.id ?? null : null });
+        }
         removeTile(index);
+    } else if (entry && answer.tile) {
+        // Shown again: back where its tile was, and counted back, as the
+        // server's order holds it again.
+        tiles.splice(keptAt(entry, tileImageIds()), 0, answer.tile);
+        removed = Math.max(removed - 1, 0);
+        kept.delete(imageId);
+        redrawAll();
+        if (tiles.length) setStatus('');
+    } else if (entry && answer.image) {
+        entry.place = { t: -1, image: answer.image, tile: { ...entry.place.tile, image: answer.image } };
     }
     state = answer.state;
     scope = { ...scope, ...answer.scope };
     renderBanner();
     renderPath();
+    followViewer(shownId);
 }
 
-/** Ask the server to rate, naming the level shown as a part of it is asked for: its answer, or null, said. */
-async function postRating(imageId, level) {
-    const body = new URLSearchParams({ image: String(imageId), level: String(level), nsfw_images: nsfwMode,
+/** Ask the server to rate or hide, naming the level shown as a part of it is asked for: its answer, or null, said. */
+async function postMark(imageId, fields) {
+    const body = new URLSearchParams({ image: String(imageId), nsfw_images: nsfwMode,
                                        group: groupBy, in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '',
                                        search });
+    for (const [key, value] of Object.entries(fields)) body.set(key, String(value));
+    const what = 'hidden' in fields ? (Number(fields.hidden) ? 'hide' : 'show') : 'rate';
     try {
         const response = await fetch('/model-manager/gallery/rate', {
             method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(),
         });
         const answer = await response.json();
         if (answer?.success) return answer;
-        setStatus(`Could not rate: ${answer?.error || 'no answer'}`);
+        setStatus(`Could not ${what}: ${answer?.error || 'no answer'}`);
     } catch (error) {
-        setStatus(`Could not rate: ${error.message}`);
+        setStatus(`Could not ${what}: ${error.message}`);
     }
     return null;
 }
 
 /**
- * Rate the image shown. If the NSFW switch now hides it, the viewer shows the
- * one now in its place - the next - or the last.
+ * Rate, or hide, the image the viewer shows. Taken off the grid - the NSFW
+ * switch now hides it, or you do - it stays shown, its row as it now is,
+ * until the viewer moves on (#440, decision 8).
  */
-async function rateInViewer(value) {
-    const index = viewerIndex();
-    const place = viewerImages()[index];
-    if (!place) return;
-    await rateImage(place.t, place.image, value);
-    if (viewerIsOpen() && viewerIndex() === index) showImage(index);
+function markInViewer(fields) {
+    const image = viewerImages()[viewerIndex()]?.image;
+    if (!viewerIsOpen() || !image) return undefined;
+    return markImage(image, 'level' in fields ? { level: image.user_level === fields.level ? '' : fields.level } : fields);
 }
 
 /** Rate ticked or not: every tile drawn again, with its row or without. */
@@ -825,6 +918,10 @@ function viewerImages() {
         if (tile.kind === 'image') list.push({ t, image: tile.image, tile });
         else (tile.images || []).forEach((image) => list.push({ t, image, tile }));
     });
+    // The images the grid lost while shown, after the image each followed (`kept`).
+    for (const entry of kept.values()) {
+        if (entry.shown) list.splice(keptAt(entry, list.map((place) => place.image?.id)), 0, entry.place);
+    }
     return list;
 }
 
@@ -846,7 +943,7 @@ const viewerSource = {
         // What a Civitai image's card offers in the other tabs' viewers, in its order (#267).
         const image = place.image;
         const resources = resourceButtonLabel(image, tile?.version?.id);
-        return `${ratingRowHtml(image, 'gallery.rateInViewer')}
+        return `${ratingRowHtml(image, 'gallery.rateInViewer', {}, { hide: 'gallery.hideInViewer' })}
             <button type="button" class="mm-btn primary mm-btn-small" data-gal-send
                         ${blocked ? `disabled title="${escapeHtml(blocked)}"` : ''}>Send to txt2img</button>
             <button type="button" class="mm-btn secondary mm-btn-small" data-copy="${escapeHtml(image.meta?.prompt || '')}">Copy Prompt</button>
@@ -869,6 +966,18 @@ const viewerSource = {
     loadMore: async () => {
         while (loading || ratingsOut) await tabScope.sleep(50);
         await loadNext();
+    },
+    // Moving on from an image the grid lost lets it go, and the list closes
+    // up behind it: the image asked for is found again by its id.
+    moving: (from, to) => {
+        const list = viewerImages();
+        const entry = kept.get(list[from]?.image?.id);
+        if (!entry?.shown) return to;
+        const target = list[to]?.image?.id;
+        entry.shown = false;
+        forgetKept();
+        const at = target === undefined ? -1 : viewerImages().findIndex((place) => place.image?.id === target);
+        return at >= 0 ? at : to;
     },
     onClick: (event, index) => {
         const place = viewerImages()[index];
@@ -896,9 +1005,14 @@ const viewerSource = {
     },
     onClose: (index) => {
         const place = viewerImages()[index];
-        if (!place) return;
-        if (fast && placed) placed.scrollTo(place.t);
-        else showTile(byId('gal_grid'), place.t);
+        // An image the grid lost: the page goes to the tile now in its place.
+        const entry = place && place.t < 0 ? kept.get(place.image?.id) : null;
+        const t = entry ? Math.min(keptAt(entry, tileImageIds()), tiles.length - 1) : place?.t;
+        for (const one of kept.values()) one.shown = false;
+        forgetKept();
+        if (!place || t < 0) return;
+        if (fast && placed) placed.scrollTo(t);
+        else showTile(byId('gal_grid'), t);
     },
 };
 
@@ -965,11 +1079,10 @@ work.provide('gallery.menu', ({ tile }, button) => openTileMenu(Number(tile), bu
 work.provide('gallery.previousPosition', () => previousPlace.restore());
 work.provide('gallery.closeAbout', () => closeAbout());
 work.provide('gallery.rating', (data, box) => switchRating(box?.checked));
-work.provide('gallery.rate', ({ tile, level }) => {
-    const index = Number(tile);
-    return rateImage(index, tiles[index]?.image, Number(level));
-});
-work.provide('gallery.rateInViewer', ({ level }) => rateInViewer(Number(level)));
+work.provide('gallery.rate', ({ tile, level }) => rateImage(tiles[Number(tile)]?.image, Number(level)));
+work.provide('gallery.hide', ({ tile, hidden }) => markImage(tiles[Number(tile)]?.image, { hidden: Number(hidden) }));
+work.provide('gallery.rateInViewer', ({ level }) => markInViewer({ level: Number(level) }));
+work.provide('gallery.hideInViewer', ({ hidden }) => markInViewer({ hidden: Number(hidden) }));
 // Not markup's: for code, and tests - grouping, and the next part now.
 work.provide('gallery.groupBy', (value) => setGroupBy(value));
 work.provide('gallery.loadMore', () => loadNext());
