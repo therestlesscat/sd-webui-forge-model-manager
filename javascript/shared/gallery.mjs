@@ -240,6 +240,7 @@ export function pageNoteHtml(page, { end = 'no more images on Civitai' } = {}) {
     if (page.hidden_safe) parts.push(`${page.hidden_safe} hidden as safe`);
     if (page.hidden_promptless) parts.push(`${page.hidden_promptless} hidden due to unusable prompt`);
     if (page.hidden_both) parts.push(`${page.hidden_both} hidden due to both`);
+    if (page.hidden_mine) parts.push(`${page.hidden_mine} hidden by you`);
     if (page.error) parts.push(`more could not be fetched from Civitai: ${page.error}`);
     else if (!page.more && end) parts.push(end);
     return `<div class="mm-page-note">${escapeHtml(parts.join(' · '))}</div>`;

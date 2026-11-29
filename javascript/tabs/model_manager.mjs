@@ -183,6 +183,8 @@ let promptlessImageCount = 0;
 // neither, so each switch's number stays put when it is flipped.
 let hiddenPromptlessCount = 0;
 let hiddenByBothCount = 0;
+// The images you hid (#440): stored, in no switch's number, said once.
+let hiddenMineCount = 0;
 // Every image with an unusable prompt: the number on the prompt switch.
 let promptlessImageTotal = null;
 // The gallery is a list of pages, each a slice of what is stored, in gallery
@@ -932,6 +934,7 @@ function applyImagesState(state) {
     hiddenSafeCount = state.hidden_safe || 0;
     hiddenPromptlessCount = state.hidden_promptless || 0;
     hiddenByBothCount = state.hidden_both || 0;
+    hiddenMineCount = state.hidden_mine || 0;
     nsfwImageCount = state.nsfw_count || 0;
     safeImageCount = state.safe_count || 0;
     promptlessImageCount = state.promptless_count || 0;
@@ -2238,6 +2241,7 @@ function imagesBannerHtml() {
         bannerClass: 'mm-nsfw-warning',
         labelClass: 'mm-show-all-label',
         both: hiddenByBothCount,
+        mine: hiddenMineCount,
         switches: [
             nsfwSwitch({
                 id: 'mm_show_nsfw_images', mode: nsfwMode, action: 'modelManager.nsfwMode', noteHtml: nsfwModelNoteHtml(),

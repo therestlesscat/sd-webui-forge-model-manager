@@ -112,6 +112,38 @@ check('with counts to tell apart', len(set(counts)) > 2)
 rows, _ = query(sort_by='image_count', sort_order='asc')
 check('and fewest first', [stored.get(r['id'], 0) for r in rows], sorted(counts))
 
+# Hidden by you (#440): "Only Show Models with SFW images" reads the first
+# 20 images not hidden - a card whose only explicit image you hid passes, one
+# whose images are all hidden has nothing to show and does not - and the sort
+# by image count still counts an image you hid, as "stored" does.
+hide = getattr(db, 'hide_image', lambda *a: None)
+sfw = lambda: {r['id'] for r in query(sfw_only=True)[0]}
+check('440. a card whose gallery holds an XXX image is not SFW', rated_version in sfw(), False)
+level_of = lambda: {r['id']: r for r in query()[0]}.get(rated_version, {}).get('max_image_nsfw')
+xxx = lambda: rated_version in {r['id'] for r in query(nsfw_levels=[16], nsfw_mode='contains')[0]}
+xxx_before = xxx()
+hide(1000 * n + 9, True)
+check('440. that image hidden, the images not hidden decide: SFW', rated_version in sfw(), True)
+# Decision 5: hiding says "not this picture", not "this model is safe".
+check('440. a card\'s highest image level still counts the XXX image you hid', level_of(), 16)
+check('440. and so does the grid\'s level filter', (xxx_before, xxx()), (True, True))
+others = [image_id for image_id in db.get_image_ids(rated_version) if image_id != 1000 * n + 9]
+for image_id in others:
+    hide(image_id, True)
+check('440. every image hidden: nothing shows it is SFW, so it is left out', rated_version in sfw(), False)
+for image_id in others + [1000 * n + 9]:
+    hide(image_id, False)
+# On a card's own version, two of its three images: left out of the count,
+# it would sort below its neighbours.
+by_count = [r['id'] for r in query(sort_by='image_count', sort_order='desc')[0]]
+check('440. the card whose images are hidden is sorted by its count', rated_version in by_count, True)
+hide(1000 * n + 1, True)
+hide(1000 * n + 5, True)
+check('440. sorted by image count, an image you hid still counted',
+      [r['id'] for r in query(sort_by='image_count', sort_order='desc')[0]], by_count)
+hide(1000 * n + 1, False)
+hide(1000 * n + 5, False)
+
 # ------------------------------------------------------------------- paging
 for sort in ('base_model', 'file_modified', 'name', 'downloaded_at', 'image_count'):
     everything, total = query(sort_by=sort, sort_order='asc')

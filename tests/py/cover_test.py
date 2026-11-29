@@ -183,6 +183,75 @@ check('361. the rule alone, given the ratings', version_covers(WITH_IDS, True, {
       (U % 'r-cover', U % 'pg-first'))
 db.rate_image(701, None)
 
+# Hidden by you (#440): an image you hide is neither cover any more, a sync
+# passes over it, and so does the grid when it takes a gallery's first image.
+# Looked up, so the code before it fails these checks rather than stopping.
+hide = getattr(db, 'hide_image', lambda *a: None)
+sync._update_database(path, full_model, HashResult.from_stored({}))
+check('440. the showcase\'s covers before', covers_of(path), (U % 'r-cover', U % 'pg13'))
+hide(700, True)
+check('440. its cover hidden: no cover, the safe cover kept', covers_of(path), ('', U % 'pg13'))
+hide(701, True)
+check('440. its safe cover hidden too: neither', covers_of(path), ('', ''))
+sync._update_database(path, full_model, HashResult.from_stored({}))
+check('440. a sync passes over both: the first image not hidden is the cover, and the safe one',
+      covers_of(path), (U % 'pg-first', U % 'pg-first'))
+check('440. the rule alone, given the marks', version_covers(WITH_IDS, True, {700: (None, True), 701: (None, True)}),
+      (U % 'pg-first', U % 'pg-first'))
+# Covers naming the hidden images, as another WebUI sharing the database
+# could have stored them: Show again leaves them.
+with db._cursor() as cursor:
+    cursor.execute("UPDATE versions SET cover_url = ?, safe_cover_url = ? WHERE id = ?",
+                   (U % 'r-cover', U % 'pg13', row['id']))
+covers_before = covers_of(path)
+hide(700, False)
+check('440. shown again: the covers stay as they are until a sync picks them', covers_of(path), covers_before)
+hide(701, False)
+# Civitai spells one image two ways: a version's showcase as
+# .../<key>/original=true/<its number>.jpeg, its gallery record as
+# .../<key>/original=true/<key>.jpeg. A rating above PG-13 (#361) and a Hide
+# (#440) find the cover by the image's key all the same.
+KEYS = ('0d3c1f2a-1111-4a5b-8c9d-aaaaaaaaaaaa', '0d3c1f2a-2222-4a5b-8c9d-bbbbbbbbbbbb')
+SHOW = 'https://image.civitai.com/key/%s/original=true/%d.jpeg'
+RECORD = 'https://image.civitai.com/key/%s/original=true/%s.jpeg'
+db.store_images(row['id'], page=9, images=[{'id': 7100 + n, 'url': RECORD % (key, key), 'browsingLevel': 2}
+                                           for n, key in enumerate(KEYS)])
+with db._cursor() as cursor:
+    cursor.execute("UPDATE versions SET cover_url = ?, safe_cover_url = ? WHERE id = ?",
+                   (SHOW % (KEYS[0], 7100), SHOW % (KEYS[1], 7101), row['id']))
+db.rate_image(7101, 4)
+check('361. the showcase\'s address for a safe cover: rated R, it is no longer the safe cover',
+      covers_of(path), (SHOW % (KEYS[0], 7100), ''))
+hide(7100, True)
+check('440. and for a cover: hidden, it is no longer the cover', covers_of(path), ('', ''))
+db.rate_image(7101, None)
+hide(7100, False)
+# And a sync, with the showcase as Civitai's model answer gives it: no id,
+# each image known by the number its address ends with - your rating judged
+# and an image you hid passed over all the same (#361, #440).
+db.store_images(row['id'], page=9, images=[{'id': 7102, 'url': RECORD % (KEYS[0] + '3', KEYS[0] + '3'),
+                                            'browsingLevel': 1}])
+NO_IDS = [{'url': SHOW % (KEYS[0], 7100), 'nsfwLevel': 1}, {'url': SHOW % (KEYS[1], 7101), 'nsfwLevel': 1},
+          {'url': SHOW % (KEYS[0] + '3', 7102), 'nsfwLevel': 1}]
+full_model['modelVersions'][0]['images'] = NO_IDS
+hide(7100, True)
+db.rate_image(7101, 4)
+sync._update_database(path, full_model, HashResult.from_stored({}))
+check('361/440. a showcase with no ids: the first image not hidden is the cover, the first safe one by your rating the safe cover',
+      covers_of(path), (SHOW % (KEYS[1], 7101), SHOW % (KEYS[0] + '3', 7102)))
+db.rate_image(7101, None)
+hide(7100, False)
+full_model['modelVersions'][0]['images'] = WITH_IDS
+set_gallery(m, 8, 2, 1)
+set_covers(m, None, None)
+version = shown_version(m)
+hide(version * 1000, True)
+check('440. no cover stored: the first image not hidden with NSFW allowed', card(m, True)['preview_url'], U % 'g1')
+hide(version * 1000 + 1, True)
+check('440. and the first safe image not hidden with NSFW hidden', card(m, False)['preview_url'], U % 'g2')
+hide(version * 1000, False)
+hide(version * 1000 + 1, False)
+
 # ------------------------------------------- a sidecar, for a model Civitai lacks
 class NoModel:
     """Civitai, with no model by the sidecar's id."""

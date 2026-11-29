@@ -747,6 +747,34 @@ check('361. clearing: back to the judged levels',
       (said(post('/model-manager/gallery/rate', image=91000, level='')),
        said(post('/model-manager/gallery/rate', image=91001, level=''))),
       ((200, {'success': True, 'level': 8}), (200, {'success': True, 'level': 1})))
+# Hidden by you (#440), through the same route: 91000, an explicit image,
+# is in no page of its model's gallery in any mode, and the page's note and
+# the banner count it once - "stored" still holds it, every other count
+# leaves it out.
+before = {mode: page(1, nsfw_images=mode, hide_promptless_images='false') for mode in ('safe', 'all', 'nsfw')}
+post('/model-manager/gallery/rate', image=91000, hidden='1')
+after = {mode: page(1, nsfw_images=mode, hide_promptless_images='false') for mode in ('safe', 'all', 'nsfw')}
+check('440. hidden: in no page of its model\'s gallery, in any mode',
+      {mode: 91000 in {i['id'] for i in body['images']} for mode, body in after.items()},
+      {'safe': False, 'all': False, 'nsfw': False})
+check('440. the page\'s note says it: All shows one fewer, Safe hides one fewer as NSFW',
+      ((after['all']['page'].get('hidden_mine'), after['all']['page']['shown']),
+       (after['safe']['page'].get('hidden_mine'), after['safe']['page']['shown'], after['safe']['page']['hidden_nsfw'])),
+      ((1, before['all']['page']['shown'] - 1),
+       (1, before['safe']['page']['shown'], before['safe']['page']['hidden_nsfw'] - 1)))
+state, was = after['safe']['images_state'], before['safe']['images_state']
+check('440. the banner: stored still counts it, hidden by you says it, the rest leaves it out',
+      {k: state.get(k) for k in ('total_count', 'hidden_mine', 'filtered_count', 'safe_count', 'nsfw_count', 'hidden_nsfw')},
+      {'total_count': was['total_count'], 'hidden_mine': 1, 'filtered_count': was['filtered_count'],
+       'safe_count': was['safe_count'], 'nsfw_count': was['nsfw_count'] - 1, 'hidden_nsfw': was['hidden_nsfw'] - 1})
+for mode, body in after.items():
+    st = body['images_state']
+    check(f'440. {mode}: stored = what matches + each clause',
+          st['filtered_count'] + st['hidden_nsfw'] + st['hidden_safe'] + st['hidden_promptless']
+          + st['hidden_both'] + st.get('hidden_mine', 0), st['total_count'])
+post('/model-manager/gallery/rate', image=91000, hidden='0')
+check('440. shown again: the page as before', page(1, nsfw_images='all', hide_promptless_images='false')['page'],
+      before['all']['page'])
 sys.modules['modules.shared'].opts.model_manager_gallery_tab = gallery_tab_before
 shared_opts = sys.modules['modules.shared'].opts
 shared_opts.model_manager_mm_images_per_page = 30

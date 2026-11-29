@@ -71,6 +71,7 @@ function answer(mode, hidePromptless) {
 const asked = [];               // [nsfw_images, hide_promptless_images] per request
 let everyImageLacksAPrompt = false;
 let everyImagePasses = false;
+let oneHidden = false;          // one more image stored, hidden by you (#440)
 
 globalThis.fetch = withGalleryPages(async (url) => {
     const href = String(url);
@@ -108,7 +109,8 @@ globalThis.fetch = withGalleryPages(async (url) => {
                             hidden_both: a.hidden_both, promptless_total: a.promptless_total,
                             nsfw_count: a.nsfw_count, safe_count: a.safe_count, promptless_count: a.promptless_count,
                             nsfw_images: mode,
-                            hide_promptless_images: hidePromptless } } }) };
+                            hide_promptless_images: hidePromptless,
+                            ...(oneHidden ? { total_count: LIBRARY.length + 1, hidden_mine: 1 } : {}) } } }) };
     }
     if (href.includes('/models/versions')) {
         return { ok: true, json: async () => ({ success: true, versions: [MODEL] }) };
@@ -195,6 +197,22 @@ asked.length = 0;
 await tick('modelManager.showPromptless', false);
 await waitFor('the reload', () => cards() === 1);
 check('unticking asks it to hide them again', asked, [['safe', 'true']]);
+
+// ------------------------------------------------- an image you hid (#440)
+// Stored, so "stored" counts it; in no switch's number; said once, in the
+// banner and the page's note.
+const buttonsBefore = buttons();
+oneHidden = true;
+await call('modelManager.nsfwMode', {}, { value: 'safe' });
+await waitFor('the gallery with one hidden', () => sentence().includes('hidden by you'));
+check('440. the banner says it once: stored = what matches + each clause', sentence(),
+      '5 images stored · 1 match the filters (1 shown) · 1 hidden due to NSFW filter, 1 hidden due to unusable prompt, '
+      + '1 hidden due to both, 1 hidden by you');
+check('440. no switch\'s number moves for it', buttons(), buttonsBefore);
+check('440. the page\'s note says it too', images().querySelector('.mm-page-note')?.textContent,
+      'Displaying 1 image for page 1 · 1 hidden due to NSFW filter · 1 hidden due to unusable prompt · '
+      + '1 hidden by you · no more images on Civitai');
+oneHidden = false;
 
 // ------------------------------------------------- a gallery emptied by a filter
 everyImageLacksAPrompt = true;

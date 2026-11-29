@@ -734,9 +734,12 @@ export function withGalleryPages(fetch) {
             success: true,
             images,
             images_state: state,
-            page: { number, size: 100, count: images.length + (state.hidden_nsfw || 0) + (state.hidden_promptless || 0),
+            page: { number, size: 100, count: images.length + (state.hidden_nsfw || 0) + (state.hidden_promptless || 0)
+                        + (state.hidden_mine || 0),
                     shown: images.length, hidden_nsfw: state.hidden_nsfw || 0,
-                    hidden_promptless: state.hidden_promptless || 0, more: false, error: null },
+                    hidden_promptless: state.hidden_promptless || 0, more: false, error: null,
+                    // Images you hid (#440), where the state counts any.
+                    ...(state.hidden_mine ? { hidden_mine: state.hidden_mine } : {}) },
         }) };
     };
 }

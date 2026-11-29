@@ -26,6 +26,11 @@ from .console import say
 from .tabs import on
 
 FINGERPRINT_KEY = "nsfw_prompt_words"
+# Set once the safe covers now above PG-13 have been cleared by the image's
+# id (0.87.4): until then the rule compared whole addresses, which Civitai
+# spells two ways for one image, and found none - 38 were left on one
+# library. Run once at the first start, for both WebUIs sharing a database.
+COVERS_KEY = "safe_covers_by_image_id"
 KIND = "restamp"
 
 
@@ -127,10 +132,19 @@ def progress() -> Dict[str, Any]:
 def bring_up_to_date(db, progress: Optional[RestampProgress] = None) -> Optional[int]:
     """
     Restamp every stored image if the words changed since the last pass.
+    And, once, clear the safe covers now above PG-13 the rule before 0.87.4
+    missed (COVERS_KEY).
 
     Returns:
         How many images changed level, or None if nothing needed doing.
     """
+    if db.get_info(COVERS_KEY) != "1":
+        cleared = db.clear_unsafe_covers()
+        db.set_info(COVERS_KEY, "1")
+        if cleared:
+            say(f"Safe covers: {cleared} whose image is now above PG-13 cleared, once - "
+                "each found by the image's key in its address, which the rule before "
+                "0.87.4 missed")
     fingerprint = prompt_words_fingerprint()
     if db.get_info(FINGERPRINT_KEY) == fingerprint:
         return None

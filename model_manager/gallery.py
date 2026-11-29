@@ -226,9 +226,17 @@ def filter_images(images: List[Dict[str, Any]], nsfw: Any, hide_promptless: bool
     """Civitai images through the switches: judged by nsfw.py, your rating
     first (`ratings`, ImagesOps.ratings() for them), read by prompt_rules -
     filled from their ComfyUI graphs as the switch, or `filled`, says
-    (comfy_graph.judged)."""
-    return switch_counts(
-        images,
-        [image_level(img, filled, rating_of(ratings, img)) <= SFW_MAX for img in images],
-        [image_readable(img, filled) for img in images],
+    (comfy_graph.judged). An image you hid (#440) is taken out before the
+    switches and counted apart, `hidden_mine`: in `total` and `hidden`, and
+    in no switch's number - so total = filtered + each clause."""
+    mine = [img for img in images if (ratings or {}).get(img.get("id"), (None, False))[1]]
+    kept = [img for img in images if not (ratings or {}).get(img.get("id"), (None, False))[1]] if mine else images
+    shown, counts = switch_counts(
+        kept,
+        [image_level(img, filled, rating_of(ratings, img)) <= SFW_MAX for img in kept],
+        [image_readable(img, filled) for img in kept],
         nsfw, hide_promptless)
+    counts["total"] += len(mine)
+    counts["hidden"] += len(mine)
+    counts["hidden_mine"] = len(mine)
+    return shown, counts

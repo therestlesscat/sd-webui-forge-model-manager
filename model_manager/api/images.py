@@ -72,10 +72,12 @@ def gallery_page(db, version_id: int, page: int, nsfw: Any, hide_promptless: boo
     has no more.
 
     Returns:
-        images: the page's images the switches let through, judged;
+        images: the page's images the switches let through, judged - none
+            you hid (#440);
         page: its number and size, how many images it holds, how many are
-            shown, what each switch hid, whether more come after it, and
-            the error if fetching failed - what is stored is shown anyway;
+            shown, what each switch hid and how many you hid, whether more
+            come after it, and the error if fetching failed - what is stored
+            is shown anyway;
         images_state: the gallery's totals, for the banner.
     """
     size = mm_images_page_size()
@@ -115,6 +117,7 @@ def gallery_page(db, version_id: int, page: int, nsfw: Any, hide_promptless: boo
             "hidden_safe": counts["hidden_safe"],
             "hidden_promptless": counts["hidden_promptless"],
             "hidden_both": counts["hidden_both"],
+            "hidden_mine": counts["hidden_mine"],
             "more": stored > page * size or civitai_has_more(version),
             "error": error,
         },
@@ -167,6 +170,7 @@ def gallery_state(db, version_id: int, nsfw: Any, hide_promptless: bool) -> Dict
         "hidden_safe": counts["hidden_safe"],
         "hidden_promptless": counts["hidden_promptless"],
         "hidden_both": counts["hidden_both"],
+        "hidden_mine": counts["hidden_mine"],
         "nsfw_count": counts["nsfw_count"],
         "safe_count": counts["safe_count"],
         "promptless_count": counts["promptless_count"],

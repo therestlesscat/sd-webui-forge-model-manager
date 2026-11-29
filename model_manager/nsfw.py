@@ -537,7 +537,9 @@ def version_covers(images: Optional[List[Dict[str, Any]]], complete: bool,
 
     An image you rated is judged by your rating, by `ratings` -
     ImagesOps.ratings() for the showcase (#361): a sync would otherwise pick
-    an image you rated R as the safe cover again.
+    an image you rated R as the safe cover again. An image you hid (#440) is
+    passed over: the cover is the first showcase image not hidden, the safe
+    cover the first safe one not hidden.
 
     Args:
         images: The version's showcase, or None if the payload had none.
@@ -550,7 +552,7 @@ def version_covers(images: Optional[List[Dict[str, Any]]], complete: bool,
     """
     if images is None:
         return None, None
-    urls = [img for img in images if img.get("url")]
+    urls = [img for img in images if img.get("url") and not (ratings or {}).get(img.get("id"), (None, False))[1]]
     safe = next((img["url"] for img in urls if image_level(img, rating=rating_of(ratings, img)) <= SFW_MAX), "")
     cover = (urls[0]["url"] if urls else "") if complete else None
     if not complete and not safe:

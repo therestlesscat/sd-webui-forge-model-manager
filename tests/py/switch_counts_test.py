@@ -76,8 +76,10 @@ check('none of the counts is zero by accident', all(both[k] for k in KEYS), True
 safe = [img['browsingLevel'] <= SFW_MAX for img in IMAGES]
 readable = [bool(img['meta'] and len((img['meta'].get('prompt') or '').strip(' \t\r\n')) >= 4)
             for img in IMAGES]
-check('switch_counts, given the verdicts, counts as filter_images does',
-      switch_counts(IMAGES, safe, readable, True, True)[1], both)
+# filter_images adds what you hid (#440), none here.
+check('switch_counts, given the verdicts, counts as filter_images does - none hidden by you',
+      (switch_counts(IMAGES, safe, readable, True, True)[1], both.get('hidden_mine')),
+      ({k: v for k, v in both.items() if k != 'hidden_mine'}, 0))
 
 # The same counts in SQL, for a read that counts in the database (#231): every
 # mix of verdicts, through every combination of the switches.
@@ -170,6 +172,53 @@ for mode in NSFW_MODES:
 check('361. NSFW only shows the images your ratings make explicit, and not those they make safe',
       [img['id'] for img in filter_images(IMAGES, 'nsfw', False, ratings=ratings)[0] if img['id'] in (1, 8, 14, 27)],
       [1, 8])
+
+# Hidden by you (#440), among the rated: an image both explicit and with no
+# prompt, a safe one with a prompt worth reading, and one you rated X. The
+# page leaves them out, the banner counts them once; Python and SQL agree in
+# every mode, stored = the rest + hidden by you, and each switch's number
+# holds as it is flipped.
+EXPLICIT_PROMPTLESS = next(img['id'] for img in IMAGES if img['browsingLevel'] == 8 and img['meta'] is None)
+SAFE_READABLE = next(img['id'] for img in IMAGES if img['browsingLevel'] == 2 and img['meta']
+                     and len(img['meta']['prompt']) > 10)
+# And a safe one with no prompt: in NSFW mode with unusable prompts hidden,
+# what "both" would count.
+SAFE_PROMPTLESS = next(img['id'] for img in IMAGES if img['browsingLevel'] == 2 and img['meta'] is None)
+HIDDEN = (EXPLICIT_PROMPTLESS, SAFE_READABLE, SAFE_PROMPTLESS, 1)
+for image_id in HIDDEN:
+    db.hide_image(image_id, True)
+ratings = db.image_ratings([img['id'] for img in IMAGES])
+counted = {}
+for mode in NSFW_MODES:
+    for hide_promptless in (False, True):
+        shown, py = filter_images(IMAGES, mode, hide_promptless, ratings=ratings)
+        sql = db.get_image_counts(VERSION, max_nsfw_level=SFW_MAX if mode == 'safe' else None,
+                                  require_prompt=hide_promptless,
+                                  min_nsfw_level=SFW_MAX if mode == 'nsfw' else None)
+        counted[mode, hide_promptless] = py
+        check(f'440. hidden, {mode}, hide unusable prompts {hide_promptless}: the page counts as the banner',
+              {k: py.get(k) for k in MODE_KEYS + ('hidden_mine',)}, {k: sql.get(k) for k in MODE_KEYS + ('hidden_mine',)})
+        check(f'440. hidden, {mode}, {hide_promptless}: none shown, all stored, said once',
+              ([img['id'] for img in shown if img['id'] in HIDDEN], py['total'], py.get('hidden_mine')),
+              ([], len(IMAGES), 4))
+        check(f'440. hidden, {mode}, {hide_promptless}: stored = what matches + each clause',
+              py['filtered'] + py['hidden_nsfw'] + py['hidden_safe'] + py['hidden_promptless'] + py['hidden_both']
+              + py.get('hidden_mine', 0), py['total'])
+        check(f'440. hidden, {mode}, {hide_promptless}: what is not shown is each clause and hidden by you',
+              py['hidden'], py['hidden_nsfw'] + py['hidden_safe'] + py['hidden_promptless'] + py['hidden_both']
+              + py.get('hidden_mine', 0))
+for hide_promptless in (False, True):
+    check(f'440. each kind\'s number the same in every mode with images hidden, hide unusable prompts {hide_promptless}',
+          {mode: (counted[mode, hide_promptless]['safe_count'], counted[mode, hide_promptless]['nsfw_count'])
+           for mode in NSFW_MODES},
+          {mode: (counted['all', hide_promptless]['safe_count'], counted['all', hide_promptless]['nsfw_count'])
+           for mode in NSFW_MODES})
+check('440. the prompt switch\'s number leaves the hidden out, whatever the NSFW switch',
+      {mode: counted[mode, True]['promptless_total'] for mode in NSFW_MODES},
+      {mode: sum(1 for img in IMAGES if img['id'] not in HIDDEN and not (img['meta'] and len(
+          (img['meta'].get('prompt') or '').strip(' \t\r\n')) >= 4)) for mode in NSFW_MODES})
+for image_id in HIDDEN:
+    db.hide_image(image_id, False)
 
 db.close()
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')

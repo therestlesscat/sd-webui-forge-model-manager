@@ -116,6 +116,16 @@ with db._cursor() as cursor:
     cursor.execute("UPDATE versions SET safe_cover_url = ? WHERE id = "
                    "(SELECT version_id FROM files WHERE file_path = ?)",
                    ('https://example.invalid/snib.jpeg', path))
+# Another version's safe cover in the address Civitai gives a showcase -
+# .../<key>/original=true/<its number>.jpeg - of an image its gallery stores
+# as .../<key>/original=true/<key>.jpeg: one image, found by its key (0.87.4).
+KEY = '0d3c1f2a-3333-4a5b-8c9d-cccccccccccc'
+other = facts['version_ids'][1]
+db.store_images(other, 9, [{'id': 9104, 'url': f'https://image.civitai.com/key/{KEY}/original=true/{KEY}.jpeg',
+                            'browsingLevel': 1, 'meta': {'prompt': 'another snib'}}])
+with db._cursor() as cursor:
+    cursor.execute("UPDATE versions SET safe_cover_url = ? WHERE id = ?",
+                   (f'https://image.civitai.com/key/{KEY}/original=true/9104.jpeg', other))
 opts.model_manager_nsfw_prompt_words = 'snib'
 changed = prompt_levels.bring_up_to_date(db)
 check('a change of words restamps what is stored', (changed >= 1, stored(9101)), (True, nsfw.X))
@@ -123,6 +133,8 @@ with db._cursor() as cursor:
     cursor.execute("SELECT safe_cover_url FROM versions WHERE id = "
                    "(SELECT version_id FROM files WHERE file_path = ?)", (path,))
     check('a safe cover no longer safe is cleared', cursor.fetchone()[0], '')
+    cursor.execute("SELECT safe_cover_url FROM versions WHERE id = ?", (other,))
+    check('and one the showcase spells another way, found by the image\'s key', cursor.fetchone()[0], '')
 # The card shows its model's newest version: this one, made so - the fixture's
 # two share a date, which a tie decides (grid_query_test.py).
 with db._cursor() as cursor:
@@ -271,6 +283,36 @@ check('and no images, none', nsfw.stamp_levels(None), None)
 client = TestClient((lambda app: (setup_api(app), app)[1])(FastAPI()))
 check('the words are not sent to the browser any more',
       client.get('/model-manager/nsfw-prompt-words').status_code, 404)
+
+# ----------------------------------------------------- the stale covers, once (0.87.4)
+# Before 0.87.4 the rule that clears a safe cover now above PG-13 compared
+# whole addresses, and Civitai spells one image two ways: covers it should
+# have cleared are still stored. The first pass after updating clears them
+# once, the words unchanged, and never again.
+STALE = '0d3c1f2a-4444-4a5b-8c9d-dddddddddddd'
+LATER = '0d3c1f2a-5555-4a5b-8c9d-eeeeeeeeeeee'
+held_versions = facts['version_ids'][2:4]
+for n, key in enumerate((STALE, LATER)):
+    db.store_images(held_versions[n], 9, [{'id': 9110 + n, 'browsingLevel': 8,
+                                          'url': f'https://image.civitai.com/key/{key}/original=true/{key}.jpeg'}])
+def safe_cover_of(version_id):
+    with db._cursor() as cursor:
+        cursor.execute("SELECT safe_cover_url FROM versions WHERE id = ?", (version_id,))
+        return cursor.fetchone()[0]
+def set_safe_cover(version_id, key, number):
+    with db._cursor() as cursor:
+        cursor.execute("UPDATE versions SET safe_cover_url = ? WHERE id = ?",
+                       (f'https://image.civitai.com/key/{key}/original=true/{number}.jpeg', version_id))
+prompt_levels.bring_up_to_date(db)                         # the words as they are, recorded
+set_safe_cover(held_versions[0], STALE, 9110)
+db.set_info('safe_covers_by_image_id', '')                  # as a library from before 0.87.4
+check('the words unchanged: no restamp to run', prompt_levels.bring_up_to_date(db), None)
+check('a safe cover the old rule left, its image X: cleared at the first pass, and the pass marked done',
+      (safe_cover_of(held_versions[0]), db.get_info('safe_covers_by_image_id')), ('', '1'))
+set_safe_cover(held_versions[1], LATER, 9111)
+prompt_levels.bring_up_to_date(db)
+check('once: a later pass, the words unchanged, clears nothing', safe_cover_of(held_versions[1]),
+      f'https://image.civitai.com/key/{LATER}/original=true/9111.jpeg')
 
 # ----------------------------------------------------- the list that ships
 nsfw.PROMPT_WORDS_FILE = os.path.join(ROOT, 'model_manager', 'data', 'nsfw_prompt_words.txt')

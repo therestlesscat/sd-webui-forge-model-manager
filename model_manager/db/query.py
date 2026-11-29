@@ -28,6 +28,9 @@ from .library import LIBRARY
 # How many of a version's images "Only Show Models with SFW images" looks at - the same
 # sample the Civitai Browser judges a model by (PROMPT_SAMPLE_SIZE there).
 SFW_SAMPLE_SIZE = 20
+# Not an image you hid (#440), over image_galleries unaliased: the hidden
+# rows' partial index, read as a list.
+NOT_HIDDEN = "image_id NOT IN (SELECT image_id FROM image_ratings WHERE hidden = 1)"
 
 # What a file is, for the Type filter and Checkpoint Type alike.
 FILE_TYPE_SQL = "COALESCE(v.file_type, m.type, 'Unknown')"
@@ -330,7 +333,8 @@ def query_models_grouped(
     if grid.sfw_only:
         # "Only Show Models with SFW images", as the Civitai Browser asks it: none of the
         # first 20 images of the version the card shows - in the order its
-        # gallery shows them - is above PG-13, or unrated. And there has to
+        # gallery shows them, those you hid passed over (#440) - is above
+        # PG-13, or unrated. And there has to
         # be at least one: a model with no images has nothing to show it
         # does not generate NSFW, so it is left out too.
         #
@@ -338,11 +342,11 @@ def query_models_grouped(
         # of every version: checking every image of every version took
         # 13.7 s against a library of 101,759 images, the unfiltered grid 1.1.
         outer_conditions.append(f"""EXISTS (
-            SELECT 1 FROM image_galleries WHERE version_id = ranked.id
+            SELECT 1 FROM image_galleries WHERE version_id = ranked.id AND {NOT_HIDDEN}
         ) AND NOT EXISTS (
             SELECT 1 FROM (
                 SELECT effective_nsfw_level FROM image_galleries
-                WHERE version_id = ranked.id
+                WHERE version_id = ranked.id AND {NOT_HIDDEN}
                 ORDER BY {GALLERY_ORDER}
                 LIMIT ?
             ) WHERE effective_nsfw_level > ?
@@ -366,10 +370,12 @@ def query_models_grouped(
     # "not known"; either way the gallery is looked at next. See
     # version_covers().
     # The image is picked from its gallery's index, then its address read by key.
+    # An image you hid is passed over (#440); the covers stored are kept so
+    # by the hide and the sync (ImagesOps.hide, nsfw.version_covers).
     first_image = (f"(SELECT url FROM image_records WHERE image_id = (SELECT image_id FROM image_galleries "
-                   f"WHERE version_id = page.id ORDER BY {GALLERY_ORDER} LIMIT 1))")
+                   f"WHERE version_id = page.id AND {NOT_HIDDEN} ORDER BY {GALLERY_ORDER} LIMIT 1))")
     first_safe_image = (f"(SELECT url FROM image_records WHERE image_id = (SELECT image_id FROM image_galleries "
-                        f"WHERE version_id = page.id AND effective_nsfw_level <= {SFW_MAX} "
+                        f"WHERE version_id = page.id AND effective_nsfw_level <= {SFW_MAX} AND {NOT_HIDDEN} "
                         f"ORDER BY {GALLERY_ORDER} LIMIT 1))")
     preview_url_column = (
         f"COALESCE(NULLIF(page.safe_cover_url, ''), {first_safe_image})" if grid.preview_least_nsfw

@@ -8,6 +8,7 @@ galleries show it, where, and how explicit it is.
 Used by ModelsDatabase facade - do not import directly.
 """
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -44,22 +45,21 @@ _PARAMS_UPSERT = (f"INSERT OR REPLACE INTO image_params (image_id, {', '.join(IM
 _PARAMS_FILL = (f"INSERT INTO image_params (image_id, {', '.join(IMAGE_COLUMNS)}) "
                 f"VALUES (?, {', '.join('?' * len(IMAGE_COLUMNS))}) ON CONFLICT(image_id) DO UPDATE SET "
                 + ", ".join(f"{c} = excluded.{c}" for c in IMAGE_COLUMNS))
-# A version's safe cover that is now an image above PG-13 goes; the grid
-# falls back to the version's first safe image until a sync picks it again.
-# The restamp's rule, written out again in restamp_levels, which the plan
-# keeps as it was (#232); a change to one is made to both.
-_CLEAR_UNSAFE_COVERS = ("UPDATE versions SET safe_cover_url = '' WHERE safe_cover_url IN"
-                        " (SELECT r.url FROM image_records r WHERE EXISTS (SELECT 1 FROM image_galleries g"
-                        " WHERE g.image_id = r.image_id AND g.effective_nsfw_level > ?))")
 
+
+# Not an image you hid (#440): the hidden rows' partial index, read as a list.
+_NOT_MINE = "g.image_id NOT IN (SELECT image_id FROM image_ratings WHERE hidden = 1)"
+# The key in an image's address on Civitai's image server, a uuid. A
+# version's cover comes from its showcase as
+# .../<key>/original=true/<image's number>.jpeg, the image's record from its
+# gallery as .../<key>/original=true/<key>.jpeg: one image, two addresses,
+# and the key the part they share (on one test library,
+# 27 of 56 covers were stored images by it, none by the whole address).
+_IMAGE_KEY = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 # The level a writer stamps on an image's gallery rows (#361): your rating
 # where you gave one, else the level judged from its record - the second value.
 _STAMPED = "SELECT COALESCE((SELECT user_nsfw_level FROM image_ratings WHERE image_id = ?), ?)"
-# The safe cover a version has in this image, gone once its level is above
-# PG-13: _CLEAR_UNSAFE_COVERS's rule for one image, which a rating changes.
-_CLEAR_COVER_OF = ("UPDATE versions SET safe_cover_url = '' WHERE safe_cover_url != '' AND safe_cover_url ="
-                   " (SELECT url FROM image_records WHERE image_id = ?)")
 
 
 class UnreadableRecord(ValueError):
@@ -124,6 +124,35 @@ def _chunks(ids: Iterable[int]):
     ids = list(dict.fromkeys(i for i in ids if i is not None))
     for start in range(0, len(ids), _CHUNK):
         yield ids[start:start + _CHUNK]
+
+
+def clear_unsafe_covers_in(cursor) -> int:
+    """
+    The restamp's rule, and Fill's (#232): every version's safe cover that is
+    now an image above PG-13 goes, and the grid falls back to the version's
+    first safe image until a sync picks one again. A cover is found by the
+    image's key in its address (_IMAGE_KEY), else by the address itself: the
+    showcase spells another address for the same image. Compared whole,
+    until 0.87.4, it found none. Returns how many were cleared.
+    """
+    cursor.execute("SELECT r.url FROM image_records r WHERE EXISTS (SELECT 1 FROM image_galleries g"
+                   " WHERE g.image_id = r.image_id AND g.effective_nsfw_level > ?)", (SFW_MAX,))
+    urls, keys = set(), set()
+    for (url,) in cursor:
+        if url:
+            urls.add(url)
+            key = _IMAGE_KEY.search(url)
+            if key:
+                keys.add(key.group(0))
+    cursor.execute("SELECT id, safe_cover_url FROM versions WHERE safe_cover_url != ''")
+    stale = []
+    for version_id, cover in cursor.fetchall():
+        key = _IMAGE_KEY.search(cover or "")
+        if cover in urls or (key and key.group(0) in keys):
+            stale.append(version_id)
+    for part in _chunks(stale):
+        cursor.execute(f"UPDATE versions SET safe_cover_url = '' WHERE id IN ({', '.join('?' * len(part))})", part)
+    return len(stale)
 
 
 def forget_unshown(cursor, image_ids: Iterable[int]) -> int:
@@ -306,11 +335,8 @@ class ImagesOps:
                                " (SELECT MAX(g.effective_nsfw_level) FROM image_galleries g WHERE g.image_id = ?)"
                                " IS ? AND NOT EXISTS (SELECT 1 FROM image_ratings m WHERE m.image_id = ?"
                                " AND m.user_nsfw_level IS NOT NULL)", changed)
-            cursor.execute(
-                "UPDATE versions SET safe_cover_url = '' WHERE safe_cover_url IN"
-                " (SELECT r.url FROM image_records r WHERE EXISTS (SELECT 1 FROM image_galleries g"
-                " WHERE g.image_id = r.image_id AND g.effective_nsfw_level > ?))", (SFW_MAX,))
-            covers = cursor.rowcount
+            # One rule with Fill's (clear_unsafe_covers_in).
+            covers = clear_unsafe_covers_in(cursor)
         return len(changed), len(rows), covers
 
     # ---------------- the Fill notice's job (#232)
@@ -404,8 +430,7 @@ class ImagesOps:
         """Versions' safe covers now above PG-13 cleared, by the restamp's
         rule: how many."""
         with self._cursor() as cursor:
-            cursor.execute(_CLEAR_UNSAFE_COVERS, (SFW_MAX,))
-            return cursor.rowcount
+            return clear_unsafe_covers_in(cursor)
 
     def clear_version(self, version_id: int):
         """Clear a version's gallery, and the images no other gallery shows."""
@@ -469,7 +494,7 @@ class ImagesOps:
             cursor.execute("UPDATE image_galleries SET effective_nsfw_level = ? WHERE image_id = ?"
                            " AND effective_nsfw_level IS NOT ?", (stamped, image_id, stamped))
             if stamped > SFW_MAX:
-                cursor.execute(_CLEAR_COVER_OF, (image_id,))
+                self._clear_covers(cursor, image_id, ("safe_cover_url",))
             return stamped
 
     def hide(self, image_id: int, hidden: bool) -> bool:
@@ -477,7 +502,9 @@ class ImagesOps:
         Hide one Civitai image, or show it again (#440): kept in image_ratings
         by its id beside your rating, whatever galleries show it, and read by
         each read that shows or counts images - never stamped. A row holds a
-        rating or Hidden, or is not there. Returns whether it is now hidden.
+        rating or Hidden, or is not there. Hidden, it is no version's cover or
+        safe cover any more; shown again, the covers stay as they are until a
+        sync picks them. Returns whether it is now hidden.
         """
         with self._cursor() as cursor:
             if not cursor.connection.in_transaction:
@@ -487,12 +514,36 @@ class ImagesOps:
                 cursor.execute("INSERT INTO image_ratings (image_id, user_nsfw_level, hidden, updated_at)"
                                " VALUES (?, NULL, 1, ?) ON CONFLICT(image_id) DO UPDATE SET"
                                " hidden = 1, updated_at = excluded.updated_at", (image_id, now))
+                self._clear_covers(cursor, image_id, ("cover_url", "safe_cover_url"))
             else:
                 cursor.execute("UPDATE image_ratings SET hidden = 0, updated_at = ? WHERE image_id = ?",
                                (now, image_id))
                 cursor.execute("DELETE FROM image_ratings WHERE image_id = ? AND user_nsfw_level IS NULL"
                                " AND hidden = 0", (image_id,))
             return bool(hidden)
+
+    @staticmethod
+    def _clear_covers(cursor, image_id: int, columns: Tuple[str, ...]) -> None:
+        """
+        Every version's cover in `columns` that is this image, emptied - ''
+        is "has none", so the card takes its gallery's first image until a
+        sync picks one: a safe cover once a rating puts the image above
+        PG-13 (#361), either once you hide it (#440). A cover is found by
+        the image's key in its address (_IMAGE_KEY), else by the address
+        itself: the showcase spells another address for the same image.
+        """
+        cursor.execute("SELECT url FROM image_records WHERE image_id = ?", (image_id,))
+        row = cursor.fetchone()
+        url = row[0] if row else None
+        if not url:
+            return
+        key = _IMAGE_KEY.search(url)
+        for column in columns:
+            if key:
+                cursor.execute(f"UPDATE versions SET {column} = '' WHERE {column} != ''"
+                               f" AND ({column} = ? OR instr({column}, ?) > 0)", (url, f"/{key.group(0)}/"))
+            else:
+                cursor.execute(f"UPDATE versions SET {column} = '' WHERE {column} != '' AND {column} = ?", (url,))
 
     @staticmethod
     def _judged_in(cursor, image_id: int) -> Optional[int]:
@@ -662,14 +713,18 @@ class ImagesOps:
             and 'hidden_promptless', what each filter alone hides, and
             'hidden_both', what both do - the three adding up to 'hidden';
             and 'promptless_total', every image with an unusable prompt.
+            An image you hid (#440) is in 'total' alone, and said once as
+            'hidden_mine': every other count is taken over the images not
+            hidden, so 'hidden' is the three and 'hidden_mine'.
         """
-        def count(*conditions, args=()):
-            where = " AND ".join(("g.version_id = ?",) + conditions)
+        def count(*conditions, args=(), mine=False):
+            where = " AND ".join(("g.version_id = ?",) + (() if mine else (_NOT_MINE,)) + conditions)
             cursor.execute(f"SELECT COUNT(*) FROM image_galleries g{_WITH_PROMPT} WHERE {where}",
                            (version_id,) + tuple(args))
             return cursor.fetchone()[0]
 
         with self._cursor() as cursor:
+            stored = count(mine=True)
             total = count()
 
             # What each filter hides on its own, so the panel can say which
@@ -714,13 +769,14 @@ class ImagesOps:
             hidden_by_nsfw = total - nsfw_kept - both
 
             return {
-                "total": total,
+                "total": stored,
+                "hidden_mine": stored - total,
                 "filtered": filtered,
                 "hidden_nsfw": 0 if min_nsfw_level is not None else hidden_by_nsfw,
                 "hidden_safe": hidden_by_nsfw if min_nsfw_level is not None else 0,
                 "hidden_promptless": nsfw_kept - filtered,
                 "hidden_both": both,
-                "hidden": total - filtered,
+                "hidden": stored - filtered,
                 "nsfw_count": nsfw_count,
                 "safe_count": safe_count,
                 "promptless_count": promptless_count,
