@@ -17,6 +17,7 @@ does.
 """
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 
@@ -38,7 +39,15 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from ..console import say
 
 
-def _targeted_search_condition(search: str) -> Optional[Tuple[str, Any]]:
+# A list of ids after model: or version:, a space allowed around each comma
+# (#456): "101,102" and "101, 102" alike. One id is a list of one.
+_ID_LIST = re.compile(r"\d+(?:\s*,\s*\d+)*")
+# The same for hash:, two or more; anything else after hash: - one hash, or
+# a value with an empty part - is matched whole, as before the lists.
+_HASH_LIST = re.compile(r"[^,\s]+(?:\s*,\s*[^,\s]+)+")
+
+
+def _targeted_search_condition(search: str) -> Optional[Tuple[str, List[Any]]]:
     """
     Turn a "prefix:value" search into an exact lookup.
 
@@ -46,14 +55,18 @@ def _targeted_search_condition(search: str) -> Optional[Tuple[str, Any]]:
     button, say - point at one specific model instead of hoping a free-text
     search happens to match it.
 
-    Supported: model:<id>, version:<id>, hash:<any hash>, file:<name>, and
+    Supported: model:<ids>, version:<ids>, hash:<hashes>, file:<name>, and
     path:<the file's full path>, exactly - where a generation's record says
     which checkpoint it used; file: matches any name containing its value.
+    model:, version: and hash: take one value or a comma-separated list, any
+    of which matches (#456), so a list worked out elsewhere - a set of
+    duplicates, the resources of several images - can be pasted whole. file:
+    and path: take one: a name or a path can hold a comma.
     Anything else (including a plain search that happens to contain a
     colon) returns None so the caller falls back to free-text matching.
 
     Returns:
-        Tuple of (SQL condition with one placeholder, value), or None.
+        Tuple of (SQL condition, its values in placeholder order), or None.
     """
     prefix, separator, value = search.partition(":")
     if not separator:
@@ -64,19 +77,25 @@ def _targeted_search_condition(search: str) -> Optional[Tuple[str, Any]]:
     if not value:
         return None
 
-    if prefix in ("model", "version") and value.isdigit():
+    if prefix in ("model", "version") and _ID_LIST.fullmatch(value):
         column = "v.model_id" if prefix == "model" else "v.id"
-        return f"{column} = ?", int(value)
+        ids = [int(n) for n in re.split(r"\s*,\s*", value)]
+        return f"{column} IN ({', '.join('?' for _ in ids)})", ids
 
     if prefix == "hash":
-        # file_hashes is a JSON object of hash type -> uppercase hash
-        return "UPPER(COALESCE(v.file_hashes, '')) LIKE ?", f"%{value.upper()}%"
+        # file_hashes is a JSON object of hash type -> uppercase hash. A hash
+        # holds no comma, so one in the value parts a list. The parentheses
+        # keep the OR inside this condition: without them a hash list would
+        # pass every other filter the grid has.
+        hashes = re.split(r"\s*,\s*", value) if _HASH_LIST.fullmatch(value) else [value]
+        condition = " OR ".join("UPPER(COALESCE(v.file_hashes, '')) LIKE ?" for _ in hashes)
+        return (f"({condition})" if len(hashes) > 1 else condition), [f"%{h.upper()}%" for h in hashes]
 
     if prefix == "file":
-        return "v.file_name LIKE ?", f"%{value}%"
+        return "v.file_name LIKE ?", [f"%{value}%"]
 
     if prefix == "path":
-        return "v.file_path = ? COLLATE NOCASE", value
+        return "v.file_path = ? COLLATE NOCASE", [value]
 
     return None
 
@@ -191,9 +210,9 @@ def query_models_grouped(
     if grid.search:
         targeted = _targeted_search_condition(grid.search)
         if targeted:
-            condition, value = targeted
+            condition, values = targeted
             conditions.append(condition)
-            params.append(value)
+            params.extend(values)
         else:
             conditions.append("""(
                 v.file_name LIKE ? OR
