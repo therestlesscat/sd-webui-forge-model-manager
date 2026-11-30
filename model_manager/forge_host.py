@@ -1060,6 +1060,147 @@ def parse_generation_parameters(infotext: str) -> Dict[str, Any]:
     return parse_generation_parameters(infotext)
 
 
+# ----------------------------------- weights Forge's reader refuses (#315)
+
+def _attention():
+    """The module whose prompt parser Forge's paste reads with: the
+    original Forge's `modules.prompt_parser`, Neo's
+    `backend.text_processing.parsing`. The original Forge has a `parsing`
+    module of its own too, for Generate, which the paste never reads."""
+    if is_neo():
+        from backend.text_processing import parsing
+        return parsing
+    from modules import prompt_parser
+    return prompt_parser
+
+
+def _readable(weight: str) -> bool:
+    try:
+        float(weight)
+        return True
+    except ValueError:
+        return False
+
+
+def _refused_in(prompt: str, pattern: Any) -> List[Dict[str, Any]]:
+    """The weights `parse_prompt_attention` would refuse in one prompt, each
+    with its bracket: walked as Forge walks it - one bracket stack for the
+    prompt, a weight converted only where it closes an open round bracket -
+    but going on past the first, to name them all."""
+    found: List[Dict[str, Any]] = []
+    round_brackets: List[int] = []
+    square_brackets: List[int] = []
+    for m in pattern.finditer(prompt):
+        text, weight = m.group(0), m.group(1)
+        if text.startswith("\\"):
+            continue
+        if text == "(":
+            round_brackets.append(m.start())
+        elif text == "[":
+            square_brackets.append(m.start())
+        elif weight is not None and round_brackets:
+            start = round_brackets.pop()
+            if not _readable(weight):
+                found.append({"start": start, "end": m.end(), "weight_start": m.start(1),
+                              "weight_end": m.end(1), "weight": weight})
+        elif text == ")" and round_brackets:
+            round_brackets.pop()
+        elif text == "]" and square_brackets:
+            square_brackets.pop()
+    return found
+
+
+def mended_weight(weight: str) -> str:
+    """The closest number to a weight Forge cannot read (#315): runs of dots
+    made one and trailing dots dropped; if that is not yet a number, a
+    leading dot dropped; if still not, every dot after the first; and 1
+    where what is left is still not a number. `.1.1` becomes 1.1, `.5.` .5."""
+    sign = weight[0] if weight[:1] in ("+", "-") else ""
+    body = weight[len(sign):]
+    while ".." in body:
+        body = body.replace("..", ".")
+    body = body.rstrip(".")
+    if not _readable(body) and body.startswith("."):
+        body = body[1:]
+    if not _readable(body) and "." in body:
+        head, _, tail = body.partition(".")
+        body = head + "." + tail.replace(".", "")
+    return sign + body if _readable(body) else "1"
+
+
+def refused_weights(text: str, prompt: Any, negative_prompt: Any) -> Optional[Dict[str, Any]]:
+    """
+    Whether Forge's paste would refuse an infotext for a weight it cannot
+    read as a number (#315), and which. Forge's own reader is asked first:
+    a text it reads, or fails on in any other way than a ValueError -
+    Neo's raises TypeError while no checkpoint is selected, which the
+    paste waits out - is no refusal, and outside a WebUI there is none.
+
+    `prompt` and `negative_prompt`: the two prompts as the reader takes
+    them out of the text (a Civitai record's, a generation's stored
+    reading), each walked on its own, as Forge parses them.
+
+    Returns:
+        None, or {error: Forge's message, weights: [{was, now, negative,
+        start, end, weight_start, weight_end, weight}]}, each bracket as
+        written and with its closest number; none named where the walk
+        finds none.
+    """
+    try:
+        parse_generation_parameters(text)
+        return None
+    except ValueError as e:
+        error = str(e)
+    except Exception:
+        return None
+    weights: List[Dict[str, Any]] = []
+    try:
+        pattern = _attention().re_attention
+        for negative, words in ((False, prompt), (True, negative_prompt)):
+            if not isinstance(words, str) or not words:
+                continue
+            for found in _refused_in(words, pattern):
+                was = words[found["start"]:found["end"]]
+                at = found["weight_start"] - found["start"]
+                now = was[:at] + mended_weight(found["weight"]) + was[at + len(found["weight"]):]
+                weights.append({**found, "was": was, "now": now, "negative": negative})
+    except Exception:
+        # A refusal all the same: none named, and the page says so.
+        weights = []
+    return {"error": error, "weights": weights}
+
+
+def mended(text: str, weights: List[Dict[str, Any]]) -> str:
+    """
+    The text with each refused weight replaced by its closest number: the
+    text itself walked as Forge walks a prompt - the prompt's part, then
+    from its "Negative prompt:" line on - and each refused bracket found
+    there that is one of `weights` (by its words as written, in order) has
+    only its digits replaced. An escaped copy, or one closing no bracket, is
+    never one; a weight not found is left as it is.
+    """
+    negative_at = text.find("\nNegative prompt:")
+    if negative_at < 0:
+        negative_at = len(text)
+    spans = []
+    try:
+        pattern = _attention().re_attention
+        for negative, low, high in ((False, 0, negative_at), (True, negative_at, len(text))):
+            left = [w["was"] for w in weights if w["negative"] == negative]
+            part = text[low:high]
+            for found in _refused_in(part, pattern):
+                was = part[found["start"]:found["end"]]
+                if was in left:
+                    left.remove(was)
+                    spans.append((low + found["weight_start"], low + found["weight_end"],
+                                  mended_weight(found["weight"])))
+    except Exception:
+        return text
+    for start, end, number in sorted(spans, reverse=True):
+        text = text[:start] + number + text[end:]
+    return text
+
+
 def main_infotext(p, first: Optional[str]) -> Optional[str]:
     """The generation's infotext, as Forge writes it for a grid; the first
     result's when Forge cannot say."""

@@ -728,5 +728,42 @@ check('408. a prompt wholly in quotes is kept as written - Civitai\'s unquoting 
 check('and a Civitai image\'s still loses them, as before',
       send.build_infotext({'prompt': '"a cat"', 'Size': '64x64'}, PO_SAMPLERS, PO_SCHEDULERS).split('\n')[0], 'a cat')
 
+# ------------------------- a weight Forge's reader refuses, mended (#315)
+# Send with these: the text the loader builds has each weight Forge cannot
+# read as a number in its closest number's place; without `mend`, as stored.
+# Forge's reader stood in (weight_reader).
+import weight_reader                                     # noqa: E402
+from model_manager import forge_host                     # noqa: E402
+restore_reader = weight_reader.install(forge_host)
+send.forge_lists = lambda: (SAMPLERS, SCHEDULERS)
+REFUSED = {'prompt': 'a lighthouse, (stormy sky:.1.1), (gold:1.2)', 'negativePrompt': '(blurry:.0.4), lowres',
+           'sampler': 'Euler', 'steps': 20, 'cfgScale': 7, 'seed': 1, 'Size': '512x512'}
+civitai_db = type('Db', (), {'filled_records': lambda self, ids: [{'meta': REFUSED, 'width': 512, 'height': 512}]})()
+as_stored = attempt(lambda: send.civitai_settings(civitai_db, {'image': 1})['text'].split('\n')[:2])
+mended_civitai = attempt(lambda: send.civitai_settings(civitai_db, {'image': 1, 'mend': True})['text'].split('\n')[:2])
+check('315. a Civitai image sent with mend: its weights replaced by their closest numbers',
+      mended_civitai, ['a lighthouse, (stormy sky:1.1), (gold:1.2)', 'Negative prompt: (blurry:0.4), lowres'])
+check('    without mend, as stored (guard)', as_stored,
+      ['a lighthouse, (stormy sky:.1.1), (gold:1.2)', 'Negative prompt: (blurry:.0.4), lowres'])
+renamed_db = type('Db', (), {'filled_records': lambda self, ids: [
+    {'meta': {**REFUSED, 'prompt': '(<lora:alias:1> stormy sky:.1.1)'}, 'width': 512, 'height': 512}]})()
+check('    and the page\'s renamed prompt is the one walked and mended, a rename inside the bracket too',
+      attempt(lambda: send.civitai_settings(renamed_db, {'image': 1, 'mend': True,
+                                                         'prompt': '(<lora:file:1> stormy sky:.1.1)'})['text']
+              .split('\n')[0]), '(<lora:file:1> stormy sky:1.1)')
+refused_gen = Generations({40: {'mode': 'txt2img', 'inputs': None, 'infotext': None, 'images': [
+    {'id': 400, 'infotext': 'a lighthouse, (stormy sky:.1.1) <lora:alias:1>\nNegative prompt: (blurry:.0.4)\n'
+                            'Steps: 20, Sampler: Euler, CFG scale: 7',
+     'meta': {'prompt': 'a lighthouse, (stormy sky:.1.1) <lora:alias:1>', 'negativePrompt': '(blurry:.0.4)'}}]}})
+RENAMES = [{'from': 'alias', 'to': 'file'}]
+check('    a generation sent with mend: the same, its renames applied too',
+      attempt(lambda: send.generation_settings(refused_gen, {'generation': 40, 'image': 400, 'renames': RENAMES,
+                                                             'mend': True})['text'].split('\n')[:2]),
+      ['a lighthouse, (stormy sky:1.1) <lora:file:1>', 'Negative prompt: (blurry:0.4)'])
+check('    without mend, as stored (guard)',
+      attempt(lambda: send.generation_settings(refused_gen, {'generation': 40, 'image': 400})['text'].split('\n')[:2]),
+      ['a lighthouse, (stormy sky:.1.1) <lora:alias:1>', 'Negative prompt: (blurry:.0.4)'])
+restore_reader()
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

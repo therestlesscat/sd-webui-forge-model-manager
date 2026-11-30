@@ -902,6 +902,61 @@ if has_fastapi:
         check('a generation nobody recorded has no plan',
               plan_of(999999).status_code, 404)
 
+        # A weight Forge's paste would refuse (#315): named by the plan for
+        # the text the paste would get - the image's, or the generation's own
+        # with `whole` - and not where its kept press is set back, which no
+        # paste reads. Forge's reader stood in (weight_reader).
+        import weight_reader                                     # noqa: E402
+        restore_reader = weight_reader.install(host)
+        line = '\nSteps: 20, Sampler: Euler, CFG scale: 7'
+
+        made_315 = [0]
+
+        def refused_generation(inputs=None, same_text=True):
+            # Its own text names (own:.2.2) and is its first image's, unless
+            # same_text is off - then that image names (first:.4.4); (sky:.1.1)
+            # is on its second image alone; its
+            # prompt as typed, before styles and wildcards, names another.
+            own = '(own:.2.2) lighthouse\nNegative prompt: lowres' + line
+            generation = {'created_at': '2026-02-02T00:00:00', 'mode': 'txt2img', 'image_count': 2,
+                          'prompt': '(typed:.3.3) lighthouse', 'negative_prompt': 'lowres', 'infotext': own}
+            if inputs:
+                generation['inputs'] = inputs
+            images = []
+            for position, prompt in enumerate(('(own:.2.2) lighthouse' if same_text else '(first:.4.4) lighthouse',
+                                               '(sky:.1.1) lighthouse')):
+                made_315[0] += 1
+                images.append({'position': position, 'path': os.path.join(OUT, 'p315', '%d.png' % made_315[0]),
+                               'prompt': prompt, 'negative_prompt': 'lowres',
+                               'infotext': prompt + '\nNegative prompt: lowres' + line,
+                               'meta': {'prompt': prompt, 'negativePrompt': 'lowres'}})
+            return db.record_generation(generation, images, [[], []])
+
+        def problem(weights, error):
+            return {'weights': [{'was': w, 'now': w.replace(':.', ':'), 'negative': False} for w in weights],
+                    'mendable': bool(weights), 'error': "could not convert string to float: '%s'" % error}
+
+        try:
+            pasted, other_text = refused_generation(), refused_generation(same_text=False)
+            kept_press = refused_generation(inputs='{"prompt": "kept"}')
+            asked = lambda gid, **kw: client.get('/model-manager/send/plan', params={
+                'kind': 'generation', 'generation': gid, **kw}).json().get('prompt_problem')
+            image_of = lambda gid, at: db.get_generation(gid)['images'][at]['id']
+            check('315. a generation\'s plan names the weight Forge cannot read in the picked image\'s text',
+                  [asked(pasted, image=image_of(pasted, 1)), asked(pasted, image=image_of(pasted, 0))],
+                  [problem(['(sky:.1.1)'], '.1.1'), problem(['(own:.2.2)'], '.2.2')])
+            check('    with whole, its own text\'s, by its first image\'s reading of the same text - not the '
+                  'prompt as typed', asked(pasted, whole='true'), problem(['(own:.2.2)'], '.2.2'))
+            check('    with whole and a first image of another text: a refusal, none named, by no prompt as typed',
+                  asked(other_text, whole='true'), problem([], '.2.2'))
+            check('    none where its kept press is set back, which no paste reads (guard)',
+                  asked(kept_press, image=image_of(kept_press, 1)), None)
+            check('    named where that press is sent into img2img: a txt2img press is not set back there, '
+                  'its text is pasted', asked(kept_press, image=image_of(kept_press, 1), into=1),
+                  problem(['(sky:.1.1)'], '.1.1'))
+        finally:
+            restore_reader()
+
         # Its checkpoint in the library, its folder away (#418): Forge may
         # still list it - its load would fail - so Send stops, saying why;
         # one deleted through the panel - no row - is missing, as before.

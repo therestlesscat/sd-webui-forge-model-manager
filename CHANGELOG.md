@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.88 - A prompt weight Forge cannot read
+
+*30 November 2026*
+
+Forge cannot read a prompt weight such as (sky:.1.1) as a number; read in the code, its paste fails after Send has already changed Forge's UI preset and checkpoint, and the image's settings never go in (#315). Send now finds such a weight before it touches Forge; from 0.88.1 it asks whether to send it as its closest number, (sky:1.1).
+
+- **0.88.0** (build 825) - Groundwork for 0.88.1, nothing a user sees yet: Send's plan names a weight Forge cannot read in an image's prompt, such as (sky:.1.1), and its closest number, before Send changes anything in Forge (#315).
+
 ## 0.87 - Your rating of a Civitai image
 
 *27 November 2026*

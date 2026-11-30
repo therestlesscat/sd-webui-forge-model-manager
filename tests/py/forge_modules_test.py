@@ -745,6 +745,47 @@ check('an image the library has no record of: 404',
 check('a kind there is none of: 400',
       client.get('/model-manager/send/plan', params={'kind': 'painting'}).status_code, 400)
 
+# A weight Forge's paste would refuse (#315), named by the plan before
+# anything in Forge changes, with its closest number; and the text route,
+# which Forge's own paste button uses, sends it mended when asked. Forge's
+# reader stood in (weight_reader).
+import weight_reader                                     # noqa: E402
+restore_reader = weight_reader.install(host)
+db.store_images(flux_id, 1, [{'id': 990004, 'url': 'https://image.civitai.com/x/990004.jpeg', 'width': 512,
+                              'height': 512, 'nsfwLevel': 1, 'type': 'image',
+                              'meta': {'prompt': 'a lighthouse, (stormy sky:.1.1)', 'negativePrompt': 'lowres',
+                                       'vaes': ['ae.safetensors'], 'steps': 20, 'sampler': 'Euler', 'cfgScale': 7}}])
+refused_plan = client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990004, **asked}).json()
+check('315. a Civitai image\'s plan names the weight Forge cannot read, and its closest number',
+      refused_plan.get('prompt_problem'),
+      {'weights': [{'was': '(stormy sky:.1.1)', 'now': '(stormy sky:1.1)', 'negative': False}], 'mendable': True,
+       'error': "could not convert string to float: '.1.1'"})
+
+
+def refuses_mended_too(text):
+    # A reader that refuses the mended text as well, as for a weight the record's prompt does not hold.
+    if '(stormy sky:1.1)' in text:
+        raise ValueError("could not convert string to float: '..'")
+    return weight_reader.parse_generation_parameters(text)
+
+
+host.parse_generation_parameters = refuses_mended_too
+check('    where Forge refuses the mended text too, the weights are named, not mendable',
+      (client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990004, **asked}).json()
+       .get('prompt_problem') or {}).get('mendable'), False)
+host.parse_generation_parameters = weight_reader.parse_generation_parameters
+check('    one with nothing refused has no such key: its plan unchanged (guard)',
+      'prompt_problem' in client.get('/model-manager/send/plan',
+                                     params={'kind': 'civitai', 'image': 990001, **asked}).json(), False)
+texts = {mend: client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990004, 'text': 1,
+                                                              **({'mend': 'true'} if mend else {})}).json()
+         for mend in (False, True)}
+check('    the text route sends it mended when asked, and as stored when not',
+      [texts[True].get('text', '').split('\n')[0], texts[False].get('text', '').split('\n')[0]],
+      ['a lighthouse, (stormy sky:1.1)', 'a lighthouse, (stormy sky:.1.1)'])
+check('    and answers no prompts of its own', 'prompts' in texts[True], False)
+restore_reader()
+
 # The library's checkpoint the image names is looked up once a plan: the
 # model to set up for and the checkpoint to load both start from it.
 named_by = db.versions_named_by

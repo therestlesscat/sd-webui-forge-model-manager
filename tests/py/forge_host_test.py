@@ -457,5 +457,114 @@ check('no checkpoint is selected where the setting kept is None, and only there'
       {'none': True, 'a name': False, 'an empty name': False, 'no key': False, 'not a dictionary': False,
        'no data': False, 'outside a WebUI': False})
 
+# ------------------------------- weights Forge's reader refuses (#315)
+# Forge's paste reads an infotext's two prompts with parse_prompt_attention,
+# which raises ValueError on a weight float() refuses. The reader is stood in
+# (weight_reader); the pattern the weights are named by is Forge's own, from
+# the module the paste uses - in Neo `backend.text_processing.parsing`, in the
+# original Forge `modules.prompt_parser`, though it has a `parsing` too.
+import re                                                # noqa: E402
+import weight_reader                                     # noqa: E402
+
+refused_weights = getattr(host, 'refused_weights', None)
+mended_weight = getattr(host, 'mended_weight', None)
+mended = getattr(host, 'mended', None)
+
+
+def ask(prompt, negative=''):
+    if refused_weights is None:
+        return 'missing'
+    text = prompt + '\nNegative prompt: ' + negative + '\nSteps: 20, Sampler: Euler, CFG scale: 7'
+    found = refused_weights(text, prompt, negative)
+    return None if found is None else [(w['was'], w['now'], w['negative']) for w in found['weights']]
+
+
+def stand_in(name, pattern):
+    module = types.ModuleType(name)
+    module.re_attention = pattern
+    return module
+
+
+NEVER = re.compile(r'(?:(\b\B))?[^\n]+')                # names no weight; its group 1, as Forge's, never matches
+held_reader = host.parse_generation_parameters
+host.parse_generation_parameters = weight_reader.parse_generation_parameters
+held_modules_315 = {k: sys.modules.get(k) for k in ('backend', 'backend.text_processing', 'backend.text_processing.parsing',
+                                                    'modules.prompt_parser')}
+held_prompt_parser = getattr(sys.modules['modules'], 'prompt_parser', None)
+by_shape = {}
+for neo in (True, False):
+    neo_parsing = stand_in('backend.text_processing.parsing', weight_reader.RE_ATTENTION if neo else NEVER)
+    prompt_parser = stand_in('modules.prompt_parser', NEVER if neo else weight_reader.RE_ATTENTION)
+    backend, text_processing = types.ModuleType('backend'), types.ModuleType('backend.text_processing')
+    backend.text_processing, text_processing.parsing = text_processing, neo_parsing
+    sys.modules.update({'backend': backend, 'backend.text_processing': text_processing,
+                        'backend.text_processing.parsing': neo_parsing, 'modules.prompt_parser': prompt_parser})
+    sys.modules['modules'].prompt_parser = prompt_parser
+    host.is_neo = lambda neo=neo: neo
+    by_shape[neo] = [ask('a lighthouse, (sky:.1.1), waves'), ask('(red hat:1.2.)'), ask('(a:.)'), ask('(a [b:1.2.)'),
+                     ask('(x:.0.4) and (y:.1.6)')]
+host.is_neo = real_is_neo
+host.parse_generation_parameters = held_reader
+for name, module in held_modules_315.items():
+    if module is None:
+        sys.modules.pop(name, None)
+    else:
+        sys.modules[name] = module
+if held_prompt_parser is None:
+    delattr(sys.modules['modules'], 'prompt_parser')
+else:
+    sys.modules['modules'].prompt_parser = held_prompt_parser
+named = [[('(sky:.1.1)', '(sky:1.1)', False)], [('(red hat:1.2.)', '(red hat:1.2)', False)], [('(a:.)', '(a:1)', False)],
+         [('(a [b:1.2.)', '(a [b:1.2)', False)], [('(x:.0.4)', '(x:0.4)', False), ('(y:.1.6)', '(y:1.6)', False)]]
+check('315. Neo: each refused weight named from its round bracket, with its closest number', by_shape[True], named)
+check('    the original Forge: the same, by its prompt_parser\'s pattern, not its own parsing module\'s', by_shape[False], named)
+
+restore = weight_reader.install(host)
+check('    only a weight that closes an open round bracket counts: the rest stay plain words (guard)',
+      ask(r'(sky:.1.1) a:1.2.) \(b:1.2.\) [c:1.2.) (d:1.2)'), [('(sky:.1.1)', '(sky:1.1)', False)])
+check('    a text Forge reads is no refusal', [ask('(d:1.2), [e]'), ask('')], [None, None])
+check('    each prompt has its own bracket stack: an open ( in the prompt takes no weight of the negative\'s',
+      ask('(z:.1.1) (a, b', 'c:1.2.)'), [('(z:.1.1)', '(z:1.1)', False)])
+check('    the negative prompt\'s are named as its', ask('x', '(blurry:.0.4), lowres'), [('(blurry:.0.4)', '(blurry:0.4)', True)])
+check('    spaces around the weight stay', ask('(sky: .1.1 )'), [('(sky: .1.1 )', '(sky: 1.1 )', False)])
+host.parse_generation_parameters = lambda text: (_ for _ in ()).throw(TypeError('no checkpoint selected'))
+check('    a reader failing another way - TypeError while no checkpoint is selected - is no refusal',
+      ask('(sky:.1.1)'), None)
+host.parse_generation_parameters = held_reader
+check('    nor is a reader that cannot be imported, outside a WebUI', ask('(sky:.1.1)'), None)
+host.parse_generation_parameters = weight_reader.parse_generation_parameters
+
+check('    the closest number of each shape', None if mended_weight is None else
+      [mended_weight(w) for w in ('.1.1', '.0.4', '.1.6', '1.2.', '.5.', '.75.', '..5', '1..2', '1.2.3', '.', '-.', '-.1.1')],
+      ['1.1', '0.4', '1.6', '1.2', '.5', '.75', '.5', '1.2', '1.23', '1', '1', '-1.1'])
+TEXT = ('a lighthouse, ((sky:.1.1) clouds:.2.2), (gold:1.2)\nNegative prompt: (sky:.1.1), lowres\n'
+        'Steps: 20, Sampler: Euler, CFG scale: 7, ADetailer prompt: "(face:.5.)"')
+found = refused_weights(TEXT, 'a lighthouse, ((sky:.1.1) clouds:.2.2), (gold:1.2)', '(sky:.1.1), lowres') \
+    if refused_weights else None
+check('    mended: each weight\'s digits replaced where its bracket stands, one inside another too, the settings '
+      'line untouched', mended(TEXT, found['weights']) if found and mended else None,
+      'a lighthouse, ((sky:1.1) clouds:2.2), (gold:1.2)\nNegative prompt: (sky:1.1), lowres\n'
+      'Steps: 20, Sampler: Euler, CFG scale: 7, ADetailer prompt: "(face:.5.)"')
+ESCAPED = '\\(sky:.1.1) (sky:.1.1)\nNegative prompt: lowres\nSteps: 20, Sampler: Euler, CFG scale: 7'
+found = refused_weights(ESCAPED, '\\(sky:.1.1) (sky:.1.1)', 'lowres') if refused_weights else None
+check('    an escaped copy of the bracket before it is no bracket: only the real one is mended',
+      mended(ESCAPED, found['weights']).split('\n')[0] if found and mended else None, '\\(sky:.1.1) (sky:1.1)')
+host._attention = lambda: 1 / 0
+
+
+def safely(fn):
+    try:
+        return fn()
+    except Exception as e:                               # noqa: BLE001
+        return 'raised %s' % type(e).__name__
+
+
+check('    the walk failing: a refusal all the same, none named; and the text left as it was',
+      [safely(lambda: ask('(sky:.1.1)')),
+       safely(lambda: mended(TEXT, [{'was': '(sky:.1.1)', 'negative': False}]) if mended else None)],
+      [[], TEXT])
+restore()
+check('    install() put the stub\'s reader back', host.parse_generation_parameters is held_reader)
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

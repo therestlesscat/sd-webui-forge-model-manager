@@ -72,7 +72,8 @@ def register(app: FastAPI):
                   use_checkpoint: str = "", image_model: int = 0, text: int = 0, upscaler: str = "",
                   denoise: Optional[float] = None,
                   video: str = "", frames: int = 0, prompt: Optional[str] = None,
-                  negative_prompt: Optional[str] = None, renames: str = "", into: int = 0, usual: str = ""):
+                  negative_prompt: Optional[str] = None, renames: str = "", into: int = 0, usual: str = "",
+                  whole: str = "", mend: str = ""):
         """
         How to set Forge up before a Send, for any source (#302): see
         send.plan(). `kind` is civitai - the image's id, the gallery's
@@ -89,7 +90,10 @@ def register(app: FastAPI):
         the source as the page hands the loader, `upscaler` to
         `negative_prompt` for an image, `renames` (JSON) for a generation,
         `usual` for the pick's usual settings, ticked (#378): `true`, as the
-        page writes a source's flag (fetchSendText).
+        page writes a source's flag (fetchSendText); `mend` where the person
+        chose to send a weight Forge cannot read as its closest number (#315).
+        A generation's plan takes `image`, `whole` and `into` as its loader
+        is handed them, to build the same text (send.plan).
         """
         from ..db import get_models_db
         from ..send import plan, settings
@@ -108,9 +112,10 @@ def register(app: FastAPI):
                 "video": video == "true", "frames": frames or None, "prompt": prompt,
                 "negative_prompt": negative_prompt, "generation": generation, "renames": pairs,
                 "use_checkpoint": use_checkpoint, "image_model": image_model, "version_ids": version_ids,
-                "hashes": hashes, "usual": usual in ("true", "1")}
+                "hashes": hashes, "usual": usual in ("true", "1"), "mend": mend in ("true", "1")}
             found = settings(get_models_db(), source, bool(into), chosen(get_models_db(), source))
             if found is not None:
+                found.pop("prompts", None)
                 # Forge's paste button pastes the text: what it took is what went (#378).
                 found.pop("usual", None)
                 if found.get("usual_text"):
@@ -124,7 +129,8 @@ def register(app: FastAPI):
                                            "base_model": base_model, "version_ids": version_ids,
                                            "hashes": hashes, "model_name": model_name,
                                            "generation": generation, "task": task,
-                                           "use_checkpoint": use_checkpoint, "image_model": image_model})
+                                           "use_checkpoint": use_checkpoint, "image_model": image_model,
+                                           "into": bool(into), "whole": whole in ("true", "1")})
         except ValueError as e:
             return JSONResponse({"success": False, "error": str(e)}, status_code=400)
         if found is None:

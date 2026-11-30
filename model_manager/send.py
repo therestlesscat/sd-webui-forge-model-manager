@@ -37,8 +37,12 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                     `base_model`, the checkpoint the page read of it -
                     `version_ids`, `hashes`, `model_name` - and a pick:
                     `use_checkpoint`, with `image_model`
-        generation  `generation`, and a pick: `use_checkpoint`, `image_model`
+        generation  `generation`, and a pick: `use_checkpoint`, `image_model`;
+                    `image`, `whole` and `into` as the loader is handed them
         task        `task`
+
+    A Civitai image's or a generation's plan names a weight Forge's paste
+    would refuse (`prompt_problem`, #315), absent where there is none.
 
     A pick (#377) is a checkpoint chosen in the Resources dialog, by the name
     Forge lists it under; `image_model` the Civitai model the page learnt the
@@ -63,9 +67,23 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         # Encoder control: the page selects it by name, as it always did -
         # none with a pick of another model, of whose family it is not (#377).
         answer["named_vae"] = None if answer.get("other_model") else named_vae(record.get("meta"))
+        # A weight Forge's paste would refuse, asked before anything in Forge
+        # changes (#315): of the text the loader builds, none of the page's
+        # extras touching a weight.
+        problem = prompt_problem(civitai_settings(db, {"image": source.get("image")}))
+        if problem:
+            answer["prompt_problem"] = problem
     elif kind == "generation":
         answer = generation_plan(db, int(source.get("generation") or 0), source.get("use_checkpoint") or None,
                                  image_model)
+        generation = db.get_generation(int(source.get("generation") or 0)) if answer is not None else None
+        # Not where its kept press is set back: that never goes through Forge's paste.
+        if generation and not replays(generation, bool(source.get("into"))):
+            problem = prompt_problem(generation_settings(db, {"generation": source.get("generation"),
+                                                              "image": source.get("image"),
+                                                              "whole": source.get("whole")}))
+            if problem:
+                answer["prompt_problem"] = problem
     elif kind == "task":
         answer = task_plan(db, int(source.get("task") or 0))
     else:
@@ -1419,8 +1437,10 @@ def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]]
     `source`, as the page sends it: `image` (its id), `upscaler` (an
     upscaler's gallery's own, for Hires fix), `denoise` (img2img's for an
     image-to-video model), `video` and `frames`, and `prompt` /
-    `negative_prompt` where the chips renamed a LoRA tag. `usual`: the pick's
-    usual settings, ticked (usual_settings.chosen). None for no such image.
+    `negative_prompt` where the chips renamed a LoRA tag, and `mend` where the
+    person chose to send a weight Forge cannot read as its closest number
+    (#315). `usual`: the pick's usual settings, ticked
+    (usual_settings.chosen). None for no such image.
     """
     record = next(iter(db.filled_records([int(source.get("image") or 0)])), None)
     if record is None:
@@ -1428,12 +1448,18 @@ def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]]
     samplers, schedulers = forge_lists()
     meta = with_usual_meta(civitai_meta(record, source.get("frames"), bool(source.get("video"))), usual,
                            samplers, schedulers)
+    prompts = [source.get("prompt") if source.get("prompt") is not None else meta.get("prompt"),
+               source.get("negative_prompt") if source.get("negative_prompt") is not None
+               else meta.get("negativePrompt")]
+    text = civitai_infotext(record, samplers, schedulers, denoising_strength=source.get("denoise"),
+                            hires_upscaler=source.get("upscaler"), frames=source.get("frames"),
+                            video=bool(source.get("video")), prompt=source.get("prompt"),
+                            negative_prompt=source.get("negative_prompt"), upscalers=forge_upscalers(),
+                            usual=usual)
     return {
-        "text": civitai_infotext(record, samplers, schedulers, denoising_strength=source.get("denoise"),
-                                 hires_upscaler=source.get("upscaler"), frames=source.get("frames"),
-                                 video=bool(source.get("video")), prompt=source.get("prompt"),
-                                 negative_prompt=source.get("negative_prompt"), upscalers=forge_upscalers(),
-                                 usual=usual),
+        "text": _mended(text, *prompts) if source.get("mend") else text,
+        # The two prompts the text holds, for prompt_problem (#315).
+        "prompts": prompts,
         "scheduler": image_scheduler(meta, samplers, schedulers) or "Automatic",
         "hires": had_hires(meta),
         # For Forge's Clip Skip setting (#318): none for Flux, which takes
@@ -1615,6 +1641,35 @@ def replays(generation: Dict[str, Any], into: bool) -> bool:
     return bool(generation.get("inputs")) and (not into or generation.get("mode") == "img2img")
 
 
+def _mended(text: str, prompt: Any, negative_prompt: Any) -> str:
+    """The text with each weight Forge's reader refuses replaced by its
+    closest number (#315): what Send with these sends."""
+    from .forge_host import mended, refused_weights
+    refused = refused_weights(text, prompt, negative_prompt)
+    return mended(text, refused["weights"]) if refused else text
+
+
+def prompt_problem(found: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    Why Forge's paste would refuse what a builder made - civitai_settings()
+    or generation_settings() - before anything in Forge changes (#315): each
+    weight it cannot read as a number, as written (`was`) and with its
+    closest number (`now`), and whether Forge reads the text once they are
+    replaced (`mendable`). None where Forge reads the text.
+    """
+    from .forge_host import mended, refused_weights
+    if not found or not found.get("text"):
+        return None
+    prompt, negative_prompt = (found.get("prompts") or [None, None])[:2]
+    refused = refused_weights(found["text"], prompt, negative_prompt)
+    if refused is None:
+        return None
+    weights = refused["weights"]
+    mendable = bool(weights) and refused_weights(mended(found["text"], weights), None, None) is None
+    return {"weights": [{"was": w["was"], "now": w["now"], "negative": w["negative"]} for w in weights],
+            "mendable": mendable, "error": refused["error"]}
+
+
 def generation_settings(db, source: Dict[str, Any], into: bool = False,
                         usual: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
@@ -1628,7 +1683,8 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
     `renames`, the page's `{from, to}`, and `whole` for the Model Manager's
     card, which sends the generation's own infotext - its first image's
     where it has none - as the page did (`card.infotext || first.infotext`:
-    2 of one library's 7,174 differ). `usual`: the pick's usual settings,
+    2 of one library's 7,174 differ), and `mend` as civitai_settings() takes
+    it (#315). `usual`: the pick's usual settings,
     ticked (usual_settings.chosen), in its settings line and handed on for the
     replay. A prompts-only image's text is built from its data
     (prompts_only_text), the renames applied to it. None for no such
@@ -1654,8 +1710,22 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
     # The paste's event sets the schedule type the line was given: none where
     # the text has no settings line to give the usual ones to.
     pasted = (usual or {}).get("schedule_type") if settings_line(text) else None
+    # The two prompts as Forge's reader takes them out of the text (#315):
+    # the image's stored reading; where the generation's own text is sent,
+    # its first image's, only if that image's text is the same - the
+    # generation's prompt columns are the prompts as typed, before styles and
+    # wildcards. Else none: no weight is named. The chips' renames applied.
+    if source.get("whole") and generation.get("infotext"):
+        first = images[0] if images else {}
+        read = (first.get("meta") or {}) if first.get("infotext") == generation.get("infotext") else {}
+    else:
+        read = meta
+    prompts = [renamed(read.get("prompt"), source.get("renames")),
+               renamed(read.get("negativePrompt"), source.get("renames"))]
+    sent = with_adetailer_switches(without_lora_hashes(text)) if infotext else ""
     return {
-        "text": with_adetailer_switches(without_lora_hashes(text)) if infotext else "",
+        "text": _mended(sent, *prompts) if sent and source.get("mend") else sent,
+        "prompts": prompts,
         "scheduler": pasted or image_scheduler(meta, samplers, schedulers) or "Automatic",
         "hires": had_hires(meta),
         # Neo writes `Clip skip` into its own text for SD 1.x alone.
