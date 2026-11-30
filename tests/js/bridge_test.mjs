@@ -100,9 +100,62 @@ function remoteModel(id) {
 // which needs something for the prompt filter to act on.
 let galleryImages = [];
 
-globalThis.fetch = async (url) => {
+// A lookup by a list of ids (#456): what each asked for, and an answer as the
+// server's, streamed - a status line, then the answer. Version 9002 is model
+// 555's older one; any other even version is model v / 2's only one. Model
+// 404404 and version 40404 are ones Civitai has no record of; version 90909
+// one it could not be asked about. A promise in holdLookup holds the next
+// answer after its status line, until it settles.
+const lookups = [];
+let holdLookup = null;
+function byIdAnswer(form) {
+    const ids = (key) => (form.get(key) || '').split(',').filter(Boolean).map(Number);
+    lookups.push({ models: ids('models'), versions: ids('versions') });
+    const missing = { models: [], versions: [] };
+    const unasked = { models: [], versions: [] };
+    const order = [];
+    const opens = {};
+    for (const id of ids('models')) {
+        if (id === 404404) missing.models.push(id);
+        else if (!order.includes(id)) order.push(id);
+    }
+    if (ids('versions').includes(13)) {
+        return { ok: true, status: 200, headers: { get: () => 'application/json' },
+                 json: async () => ({ success: false, error: 'Civitai is down' }) };
+    }
+    for (const id of ids('versions')) {
+        if (id === 40404 || id >= 50000000) { missing.versions.push(id); continue; }
+        if (id === 90909) { unasked.versions.push(id); continue; }
+        // 31337: a version Civitai says is 555's, which 555's own list no longer holds.
+        const holder = id === 9002 || id === 31337 ? 555 : id / 2;
+        if (!order.includes(holder)) order.push(holder);
+        if (!(String(holder) in opens)) opens[String(holder)] = id;
+    }
+    const models = order.map((id) => {
+        const model = remoteModel(id);
+        if (id === 555) model.modelVersions.push({ ...model.modelVersions[0], id: 9002, name: 'older' });
+        return model;
+    });
+    const lines = [{ type: 'status', text: `Asking Civitai which models hold ${ids('versions').length} versions`, wait: null },
+                   { type: 'result', result: { success: true, models, opens, missing, unasked } }]
+        .map((line) => new TextEncoder().encode(JSON.stringify(line) + '\n'));
+    const held = holdLookup;
+    holdLookup = null;
+    let sent = 0;
+    return { ok: true, status: 200, headers: { get: () => 'application/x-ndjson' }, body: { getReader: () => ({
+        read: async () => {
+            if (sent === 1 && held) await held;
+            return sent < lines.length ? { done: false, value: lines[sent++] } : { done: true };
+        },
+        cancel: async () => {},
+    }) } };
+}
+
+globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     asked.push(href);
+    // Before the search's branch, which would answer it as a search.
+    if (href.includes('/model-manager/civitai/models/by-id')) return byIdAnswer(new URLSearchParams(init.body || ''));
     if (href.includes('/model-manager/civitai/models/404404')) {
         return { ok: true, json: async () => ({ success: false, error: 'Model not found' }) };
     }
@@ -116,8 +169,11 @@ globalThis.fetch = async (url) => {
         return { ok: true, json: async () => ({ success: true, model }) };
     }
     if (href.includes('/model-manager/civitai/models')) {
+        // A search for "five hundred" lists model 555, both its versions.
+        const five = remoteModel(555);
+        five.modelVersions.push({ ...five.modelVersions[0], id: 9002, name: 'older' });
         return { ok: true, json: async () => ({
-            success: true, models: [remoteModel(1), remoteModel(2)],
+            success: true, models: href.includes('five') ? [five] : [remoteModel(1), remoteModel(2)],
             nextCursor: null, pageSize: 10, cardWidth: 200, cardHeight: 280,
         }) };
     }
@@ -189,7 +245,7 @@ check('returning what Civitai listed',
       $('cb_grid').querySelectorAll('.model-card').length, 2);
 
 // ------------------------------------------------ what is not a lookup
-for (const query of ['model:', 'model:abc', 'a model:12', 'version:99', '12345']) {
+for (const query of ['model:', 'model:abc', 'a model:12', '12345', 'version:1, ,2']) {
     asked.length = 0;
     $('cb_search').value = query;
     await act('civitaiBrowser.search');
@@ -219,6 +275,108 @@ $('cb_search').value = 'model:555 version:';
 await act('civitaiBrowser.search');
 await waitFor('the search for "model:555 version:" answered', searchAnswered);
 check('"model:555 version:" is a search, not a lookup', singleLookups().length, 0);
+check('and nothing above went to the lookup by a list', lookups.length, 0);
+
+// ------------------------------------------------ a lookup by a list (#456)
+// model: and version: with a list, or version: alone: the models fetched by
+// id on the server, one page, a card reached through a version opening on it.
+const lookupAnswered = (n) => () => lookups.length === n && /^Showing \d+ models?\./.test($('cb_status').textContent);
+const cardsShown = () => $('cb_grid').querySelectorAll('.model-card').length;
+// The page hides the details (display: none), and leaves their markup.
+const detailsOpen = () => $('cb_details').style.display !== 'none' && Boolean($('cb_details').querySelector('.mm-version-pill, .cb-detail-header, h2, h3'));
+const press = (element) => element.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true }));
+
+await openTab('civitaiBrowser', 'showModel', 'model:12345');     // details open, for the next to close
+asked.length = 0;
+$('cb_search').value = 'model:1,2';
+await act('civitaiBrowser.search');
+await waitFor('the lookup of model:1,2', lookupAnswered(1));
+check('456. model:1,2 asks the lookup by a list once, with both, and never the search or a single lookup',
+      [lookups[0], searches().length, singleLookups().length], [{ models: [1, 2], versions: [] }, 0, 0]);
+check('456. two cards, no details open, and the count', [cardsShown(), detailsOpen(), $('cb_status').textContent],
+      [2, false, 'Showing 2 models.']);
+
+await openTab('civitaiBrowser', 'showModel', 'version:9002');
+await waitFor('the lookup of version:9002', lookupAnswered(2));
+check('456. version:9002 alone: one card, its details open on that version, and the count',
+      [cardsShown(), shownPill(), $('cb_status').textContent], [1, 'older', 'Showing 1 model.']);
+
+for (const [query, want] of [['version:9002 model:555', { models: [555], versions: [9002] }],
+                             ['model: 1, 2', { models: [1, 2], versions: [] }]]) {
+    const before = lookups.length;
+    $('cb_search').value = query;
+    await act('civitaiBrowser.search');
+    await waitFor(`the lookup of "${query}"`, lookupAnswered(before + 1));
+    check(`456. "${query}" goes to the lookup by a list`, lookups[before], want);
+}
+
+$('cb_search').value = 'version:9002, 2';
+await act('civitaiBrowser.search');
+await waitFor('the lookup of two versions', lookupAnswered(lookups.length));
+await waitFor('two cards', () => cardsShown() === 2);
+press(document.querySelectorAll('#cb_grid .model-card')[0]);
+await waitFor('model 555 opened', detailsOpen);
+check('456. a card reached through version:9002 opens on it', shownPill(), 'older');
+press(document.querySelectorAll('#cb_grid .model-card')[1]);
+await waitFor('model 1 opened', () => $('cb_details').textContent.includes('Remote 1'));
+check('456. and the other card opens its own model', $('cb_details').textContent.includes('Remote 1'), true);
+tick('civitaiBrowser.selecting', true);
+press(document.querySelector('#cb_grid .model-card .cb-view-btn'));
+await waitFor('model 555 viewed', () => shownPill() === 'older');
+check('456. View while selecting opens it on the version named too', shownPill(), 'older');
+tick('civitaiBrowser.selecting', false);
+asked.length = 0;
+$('cb_search').value = 'five hundred';
+await act('civitaiBrowser.search');
+await waitFor('the search for "five hundred" answered', () => searches().length > 0 && /^Showing 1 model/.test($('cb_status').textContent));
+press(document.querySelectorAll('#cb_grid .model-card')[0]);
+await waitFor('model 555 opened from a search', () => shownPill() === 'v1');
+check('456. after a plain search, the same model\'s card opens on its first', shownPill(), 'v1');
+
+$('cb_search').value = 'model:404404 version:40404,90909,2';
+await act('civitaiBrowser.search');
+await waitFor('the lookup with ids not found', lookupAnswered(lookups.length));
+const twelve = Array.from({ length: 12 }, (_, i) => 50000001 + i);
+$('cb_search').value = 'version:2,' + twelve.join(',');
+await act('civitaiBrowser.search');
+await waitFor('the lookup with twelve not found', () => $('cb_status').textContent.includes('and 2 more'));
+check('456. twelve not found: the first ten named, then how many more',
+      $('cb_status').textContent,
+      `Showing 1 model. Civitai has no versions ${twelve.slice(0, 10).join(', ')} and 2 more.`);
+$('cb_search').value = 'model:404404 version:40404,90909,2';
+await act('civitaiBrowser.search');
+await waitFor('the lookup with ids not found again', lookupAnswered(lookups.length));
+check('456. ids not found, and ids not asked: the status line names each',
+      $('cb_status').textContent,
+      'Showing 1 model. Civitai has no model 404404 or version 40404. '
+      + 'Could not ask Civitai about version 90909; search again to try again.');
+
+let release;
+holdLookup = new Promise((settle) => { release = settle; });
+$('cb_search').value = 'version:2,4';
+act('civitaiBrowser.search');
+await waitFor('the lookup\'s status line', () => $('cb_status').textContent === 'Asking Civitai which models hold 2 versions');
+check('456. while the lookup waits, the status line says what it waits on', $('cb_status').textContent,
+      'Asking Civitai which models hold 2 versions');
+const lookupsWhileHeld = lookups.length;
+await act('civitaiBrowser.search');
+check('456. and Search pressed meanwhile asks nothing more', lookups.length, lookupsWhileHeld);
+release();
+await waitFor('the held lookup answered', () => $('cb_status').textContent === 'Showing 2 models.');
+check('456. then the count', $('cb_status').textContent, 'Showing 2 models.');
+
+await openTab('civitaiBrowser', 'showModel', 'version:31337');
+await waitFor('the lookup of a version 555 no longer lists', () => /^Showing 1 model\./.test($('cb_status').textContent));
+check('456. a version the model no longer lists: the newest opens, and the status line says so',
+      [shownPill(), $('cb_status').textContent],
+      ['v1', "Showing 1 model. Version 31337 is no longer among model 555's versions on Civitai; showing the newest."]);
+
+$('cb_search').value = 'version:13';
+await act('civitaiBrowser.search');
+await waitFor('the failed lookup', () => $('cb_status').textContent.startsWith('Could not look these up'));
+check('456. a lookup that fails: no cards from before, no details, and the server\'s words',
+      [cardsShown(), detailsOpen(), $('cb_status').textContent],
+      [0, false, 'Could not look these up on Civitai: Civitai is down']);
 
 // ------------------------------------------------------- a model that is gone
 asked.length = 0;

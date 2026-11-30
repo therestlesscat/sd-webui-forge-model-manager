@@ -25,6 +25,12 @@ const model = (id, extra = {}) => ({
 const PAGES = [[model(1, { owned_locally: true }), model(2), model(3)], [model(4), model(5), model(6)],
                [model(7), model(8), model(9)]];
 
+// Model 55: its newest version 550, and an older one, 551.
+const TWO = model(55);
+TWO.modelVersions.push({ id: 551, name: 'v1', images: [], paid_access: null,
+                         files: [{ id: 5511, name: 'm55_old_fp32.safetensors' },
+                                 { id: 5512, name: 'm55_old.safetensors', primary: true, sizeKB: 512 }] });
+let holdById = null;        // a promise the lookup by a list's answer waits for
 const posted = [];          // each download asked for: model, version, file
 const labels = [];          // and the name and size the row shows until its turn
 let answers = {};           // version id -> the server's answer, when not "queued"
@@ -62,8 +68,16 @@ globalThis.fetch = async (url, init = {}) => {
             cancel: async () => {},
         }) } };
     }
+    // A lookup by a list (#456): model 55's older version 551, and model 41's only one.
+    if (href.includes('/civitai/models/by-id')) {
+        if (holdById) await holdById;
+        const versions = (new URLSearchParams(init.body || '').get('versions') || '').split(',').map(Number);
+        return reply({ success: true, models: versions.map((v) => structuredClone(v === 551 ? TWO : model(v / 10))),
+                       opens: Object.fromEntries(versions.map((v) => [String(v === 551 ? 55 : v / 10), v])),
+                       missing: { models: [], versions: [] }, unasked: { models: [], versions: [] } });
+    }
     const single = href.match(/\/civitai\/models\/(\d+)/);
-    if (single) return reply({ success: true, model: structuredClone(PAGES.flat().find((m) => m.id === Number(single[1]))) });
+    if (single) return reply({ success: true, model: structuredClone([...PAGES.flat(), TWO].find((m) => m.id === Number(single[1]))) });
     if (href.includes('/model-manager/civitai/models')) {
         const cursor = new URL(href, 'http://webui').searchParams.get('cursor') || 'c0';
         const n = Number(cursor.slice(1));
@@ -253,5 +267,70 @@ click(0);
 await openTab('civitaiBrowser', 'showModel', 'model:4');
 await waitFor('model 4 shown', () => cards().length === 1);
 check('so does a model shown from another tab', count(), '0 models selected');
+
+// ------------------------------------- a version named, then Download selected (#456)
+// Another tab's Show in Civitai Browser opens a model on a version: ticked,
+// its card downloads that version, not the newest - as a lookup by a list's do.
+tick('civitaiBrowser.selecting', true);
+posted.length = 0;
+await openTab('civitaiBrowser', 'showModel', 'model:55 version:551');
+await waitFor('model 55 shown', () => cards().length === 1 && cards()[0].textContent.includes('Model 55'));
+click(0);
+await act('civitaiBrowser.downloadSelected');
+check('456. after model:55 version:551, Download selected asks for 551, by its primary file', posted,
+      [{ model: 55, version: 551, file: 5512 }]);
+
+// The server forgets what it queued: 551's file is not on its way now.
+progress = [];
+await waitFor('the downloads list to empty', () => !document.getElementById('cb_download_list')?.children.length);
+posted.length = 0;
+$('cb_search').value = 'version:551, 410';
+act('civitaiBrowser.search');
+await waitFor('the lookup by a list', () => status() === 'Showing 2 models.');
+act('civitaiBrowser.selectAll');
+await act('civitaiBrowser.downloadSelected');
+check('456. on a version: list\'s page, Download selected asks for each version named, not each newest', posted,
+      [{ model: 55, version: 551, file: 5512 }, { model: 41, version: 410, file: 412 }]);
+
+// A draw after it: the lookup's versions are forgotten, and model 55 drawn
+// is downloaded on its first, newest version.
+progress = [];
+await waitFor('the downloads list to empty again', () => !document.getElementById('cb_download_list')?.children.length);
+posted.length = 0;
+draws = [[structuredClone(TWO), model(42), model(43)]];
+tick('civitaiBrowser.feelingLucky', true);
+act('civitaiBrowser.search');
+await waitFor('the draw holding model 55', () => cards().length === 3 && cards()[0].textContent.includes('Model 55'));
+click(0);
+await act('civitaiBrowser.downloadSelected');
+check('456. a draw after a lookup: model 55\'s card downloads its newest version, not the one the lookup named',
+      posted, [{ model: 55, version: 550, file: 552 }]);
+tick('civitaiBrowser.feelingLucky', false);
+
+// A Draw pressed while a lookup by a list still waits is the newer: the
+// lookup's answer, landing after, is dropped - its cards, its count and the
+// versions it named.
+progress = [];
+await waitFor('the downloads list to empty once more', () => !document.getElementById('cb_download_list')?.children.length);
+posted.length = 0;
+let releaseLookup;
+holdById = new Promise((settle) => { releaseLookup = settle; });
+$('cb_search').value = 'version:551, 410';
+act('civitaiBrowser.search');
+await waitFor('the lookup waiting', () => status().startsWith('Looking up'));
+draws = [[structuredClone(TWO), model(44), model(45)]];
+tick('civitaiBrowser.feelingLucky', true);
+act('civitaiBrowser.search');
+await waitFor('the draw over it', () => cards().length === 3 && cards()[1].textContent.includes('Model 44'));
+holdById = null;
+releaseLookup();
+await new Promise((settle) => setTimeout(settle, 300));
+check('456. the lookup answering after the Draw: its answer dropped, the draw\'s cards stay',
+      [cards().length, cards()[1].textContent.includes('Model 44'), status().startsWith('Showing 2 models')], [3, true, false]);
+click(0);
+await act('civitaiBrowser.downloadSelected');
+check('456. and the drawn model 55 downloads its newest version, not the one the dropped lookup named',
+      posted, [{ model: 55, version: 550, file: 552 }]);
+tick('civitaiBrowser.feelingLucky', false);
 
 done();

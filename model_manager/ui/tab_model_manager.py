@@ -146,7 +146,7 @@ def create_ui():
                              (#288). -->
                         <div class="filter-group filter-group-fill">
                             <label>Search</label>
-                            <input type="text" id="mm_search" placeholder="Search name or trigger words, or model: / version: / hash: / file:" title="Prefixed searches match exactly: model:&lt;id&gt;, version:&lt;id&gt;, hash:&lt;any hash&gt;, file:&lt;filename&gt;">
+                            <input type="text" id="mm_search" placeholder="Search name or trigger words, or model: / version: / hash: / file:" title="Prefixed searches match exactly: model:&lt;id&gt;, version:&lt;id&gt; and hash:&lt;hash&gt; each take one value or a comma-separated list, such as version:101,102, and file:&lt;filename&gt; takes one.">
                         </div>
                     </div>
                     <details class="mm-advanced" id="mm_advanced">

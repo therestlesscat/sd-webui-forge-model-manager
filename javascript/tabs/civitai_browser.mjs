@@ -105,6 +105,16 @@ let selecting = false;
 const picked = new Map();      // model id -> { model, page, index }
 let lastPicked = -1;           // the card last ticked on this page, for shift-click
 let batch = null;              // Download selected while it runs: { stop }
+// A lookup by id (#456): for each card reached through a version, that
+// version - what opening the card, View and Download selected take, where
+// any other card takes its first. Forgotten at the next search, draw or
+// lookup.
+let opensOn = new Map();       // model id -> version id
+// Which draw or lookup by a list the page started last (#456): a lookup, a
+// minute or more without a key, cannot be stopped, and a Draw pressed
+// meanwhile is the newer - the lookup's answer, and what it says while it
+// waits, are dropped once it is not the newest.
+let pageRequest = 0;
 // In I'm feeling lucky a draw is the next page: ticks stay while the draw's
 // filters do. The filters the ticks' draws were made under, how many draws
 // since, and which of them the grid shows - 0 for a search's page.
@@ -580,6 +590,8 @@ async function drawModels() {
 
     currentModels = [];
     currentPage = 1;
+    opensOn = new Map();
+    pageRequest++;                   // newer than any lookup still waiting
     // A draw is one page: nothing comes before or after it.
     cursors = [""];
     hasMorePages = false;
@@ -655,6 +667,7 @@ async function showModelById(modelId, versionId = null) {
         const data = await apiCall({ endpoint: `/model-manager/civitai/models/${modelId}` });
         if (!data.success || !data.model) {
             currentModels = [];
+            opensOn = new Map();
             renderGrid();
             closeDetails();
             updateStatus(data.error === 'Model not found'
@@ -672,6 +685,9 @@ async function showModelById(modelId, versionId = null) {
         // Versions get deleted on Civitai; the model is still worth showing.
         const versionIndex = versionId === null ? 0
             : (data.model.modelVersions || []).findIndex(v => v.id === versionId);
+        // The version it opened on is the card's too: Download selected
+        // took the newest (#456).
+        opensOn = new Map(versionId !== null && versionIndex >= 0 ? [[data.model.id, versionId]] : []);
         updateStatus(versionIndex >= 0
             ? `Showing model ${modelId}`
             : `Version ${versionId} is no longer on Civitai; showing the newest`);
@@ -680,6 +696,113 @@ async function showModelById(modelId, versionId = null) {
         console.error('[CivitaiBrowser] Targeted lookup failed:', e);
         updateStatus(`Could not load model ${modelId}: ${e.message}`);
     } finally {
+        isLoading = false;
+    }
+}
+
+/**
+ * The model: and version: lists a search box holds (#456) - those keys alone,
+ * each with one id or a comma-separated list, in any order, a key again
+ * adding to its list, spaces allowed around a comma or after a colon - or
+ * null. targetedLookup's two shapes are read first, and keep their own path.
+ */
+function listLookup(query) {
+    const text = String(query || '').trim().replace(/\s*,\s*/g, ',').replace(/:\s+/g, ':');
+    if (!text) return null;
+    const lists = { model: [], version: [] };
+    for (const word of text.split(/\s+/)) {
+        const match = /^(model|version):(\d+(?:,\d+)*)$/i.exec(word);
+        if (!match) return null;
+        lists[match[1].toLowerCase()].push(...match[2].split(','));
+    }
+    return { models: lists.model, versions: lists.version };
+}
+
+/** "model 5", "versions 7, 8": the ids of one answer's list, the first ten named. */
+function namedIds({ models = [], versions = [] }) {
+    const part = (word, ids) => {
+        if (!ids.length) return '';
+        const shown = ids.slice(0, 10).join(', ');
+        return `${word}${ids.length > 1 ? 's' : ''} ${shown}${ids.length > 10 ? ` and ${ids.length - 10} more` : ''}`;
+    };
+    return [part('model', models), part('version', versions)].filter(Boolean).join(' or ');
+}
+
+/** The version a card opens on: the one its lookup named, else its first. -1: named, and no longer listed. */
+function namedVersionIndex(model) {
+    const versionId = opensOn.get(model?.id);
+    return versionId === undefined ? 0 : (model.modelVersions || []).findIndex((v) => v.id === versionId);
+}
+
+/** The version a card stands for: the one its lookup named, where Civitai still lists it, else its first. */
+function cardVersion(model) {
+    return (model?.modelVersions || [])[Math.max(0, namedVersionIndex(model))];
+}
+
+/** A lookup that failed: no cards from before, whose versions it has already forgotten, as a single lookup's failure. */
+function showNoModels() {
+    currentModels = [];
+    renderGrid();
+    closeDetails();
+}
+
+/**
+ * Show the models a list of ids names (#456), fetched whole by the server
+ * (/model-manager/civitai/models/by-id): one page, no paging; one model
+ * found opens, on the version named. The status line says what the server
+ * waits on as it goes, then what came back and which ids found nothing.
+ */
+async function showModelsByIds(models, versions) {
+    isLoading = true;
+    opensOn = new Map();
+    const request = ++pageRequest;
+    const current = () => request === pageRequest;
+    const status = statusSayer((text) => { if (current()) updateStatus(text); });
+    updateStatus('Looking up on Civitai...');
+    try {
+        const data = await apiCallTelling({
+            endpoint: '/model-manager/civitai/models/by-id',
+            form: { models: models.join(','), versions: versions.join(',') },
+            onStatus: status.say,
+        });
+        status.done();
+        if (!current()) return;
+        if (!data.success) {
+            showNoModels();
+            updateStatus(`Could not look these up on Civitai: ${data.error || 'unknown error'}`);
+            return;
+        }
+        currentModels = data.models || [];
+        currentPage = 1;
+        cursors = [""];
+        hasMorePages = false;
+        opensOn = new Map(Object.entries(data.opens || {}).map(([model, version]) => [Number(model), version]));
+        renderGrid();
+        askOnSite(cardVersions());
+
+        const said = [`Showing ${modelCount(currentModels.length)}.`];
+        const missing = namedIds(data.missing || {});
+        if (missing) said.push(`Civitai has no ${missing}.`);
+        const unasked = namedIds(data.unasked || {});
+        if (unasked) said.push(`Could not ask Civitai about ${unasked}; search again to try again.`);
+        if (currentModels.length === 1) {
+            const model = currentModels[0];
+            const index = namedVersionIndex(model);
+            if (index < 0) {
+                said.push(`Version ${opensOn.get(model.id)} is no longer among model ${model.id}'s versions on Civitai; showing the newest.`);
+            }
+            openModel(0, Math.max(0, index));
+        } else {
+            closeDetails();
+        }
+        updateStatus(said.join(' '));
+    } catch (e) {
+        console.error('[CivitaiBrowser] Lookup by id failed:', e);
+        if (!current()) return;
+        showNoModels();
+        updateStatus(`Could not look these up on Civitai: ${e.message}`);
+    } finally {
+        status.done();
         isLoading = false;
     }
 }
@@ -713,6 +836,13 @@ async function searchModels(page = 1) {
         await showModelById(targeted.modelId, targeted.versionId);
         return;
     }
+    // A box of model: and version: lists alone is a lookup too (#456).
+    const listed = listLookup(document.getElementById('cb_search')?.value);
+    if (listed !== null) {
+        await showModelsByIds(listed.models, listed.versions);
+        return;
+    }
+    opensOn = new Map();
 
     // A range nothing can be in would spend every search it is allowed on
     // finding that out.
@@ -884,6 +1014,11 @@ function chosenFileIndex(version) {
         return selectedFileIndex;
     }
     return primaryFileIndex(version);
+}
+
+/** A card pressed: its details, on the version its lookup named, else its first. */
+function openCard(index) {
+    return openModel(index, Math.max(0, namedVersionIndex(currentModels[index])));
 }
 
 // Open model detail
@@ -1720,7 +1855,7 @@ async function downloadSelected() {
         for (const { model } of order) {
             if (batch.stop) break;
             asked++;
-            const version = model.modelVersions?.[0];
+            const version = cardVersion(model);
             const file = (version?.files || [])[primaryFileIndex(version)];
             let result;
             if (!version?.id) {
@@ -2353,9 +2488,9 @@ work.provide('civitaiBrowser.toggleTypeDropdown', () => typeList?.toggle());
 work.provide('civitaiBrowser.feelingLucky', () => syncLucky());
 work.provide('civitaiBrowser.startOver', () => startOver());
 // Selecting, a click on a card ticks it instead (the listener beside Select).
-work.provide('civitaiBrowser.openModel', ({ index }) => (selecting ? undefined : openModel(Number(index))));
+work.provide('civitaiBrowser.openModel', ({ index }) => (selecting ? undefined : openCard(Number(index))));
 // View, on a card while selecting (#280): opens it all the same.
-work.provide('civitaiBrowser.viewModel', ({ index }) => openModel(Number(index)));
+work.provide('civitaiBrowser.viewModel', ({ index }) => openCard(Number(index)));
 work.provide('civitaiBrowser.goToPage', ({ page }) => goToPage(Number(page)));
 work.provide('civitaiBrowser.prevPage', () => prevPage());
 work.provide('civitaiBrowser.nextPage', () => nextPage());
