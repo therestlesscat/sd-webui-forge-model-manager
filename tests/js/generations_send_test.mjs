@@ -778,4 +778,64 @@ await waitFor('the send of the img2img run', () => loaderAsked.length > at && la
 check('and sends it with its own run, through img2img\'s button, showing img2img',
       [lastSource()?.generation, loaderAsked.at(-1)?.tab, shown.slice(shownBefore)[0]], [3, 'img2img', 'tab_img2img-button']);
 
+// ------------------------------------ a weight Forge's paste cannot read (#315)
+// A generation's plan names it for the text its loader would paste: the plan
+// is asked with the image, `whole` and `into` the loader is handed. Send asks
+// before anything in Forge changes, and goes on only on Send with these.
+const { sendInfotext } = await sharedModule('send.mjs');
+const questions = () => [...document.querySelectorAll('dialog.mm-question')].filter((d) => d.open && !d.matches('.mm-progress'));
+const clickOn = (element) => element?.dispatchEvent(new window.Event('click', { bubbles: true }));
+const REFUSED = { weights: [{ was: '(sky:.1.1)', now: '(sky:1.1)', negative: false }], mendable: true,
+                  error: "could not convert string to float: '.1.1'" };
+const SEND_ARGS = { infotext: '(sky:.1.1) a lighthouse\nSteps: 20, Seed: 7', mode: 'txt2img',
+                    meta: { prompt: '(sky:.1.1) a lighthouse', steps: 20 }, generationId: 1, imageId: 11 };
+// The plan names a checkpoint, pressed through Forge's selectCheckpoint (stood
+// in): pressed before the question would be Forge changed before it was asked.
+const pressedCheckpoints = [];
+async function sendRefused(press, args = {}, extraPlan = {}) {
+    planAnswer = { ...NO_PLAN, checkpoint: 'other.safetensors [ab]', ...extraPlan, prompt_problem: REFUSED };
+    document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+    const heldSelect = globalThis.selectCheckpoint;
+    globalThis.selectCheckpoint = window.selectCheckpoint = (name) => pressedCheckpoints.push(name);
+    pressedCheckpoints.length = 0;
+    const from = loaderAsked.length, askedFrom = asked.length;
+    const sending = sendInfotext({ ...SEND_ARGS, ...args });
+    await waitFor('the question', () => questions().length);
+    const question = questions()[0];
+    const seen = { title: question?.querySelector('h3')?.textContent, loaderAsks: loaderAsked.length - from,
+                   pressed: [...pressedCheckpoints],
+                   tab: [...(question?.querySelectorAll('.mm-question-message') || [])].at(-1)?.textContent };
+    clickOn(question?.querySelector(`[data-value="${press}"]`));
+    const sent = await sending;
+    await whenSendSettled();
+    globalThis.selectCheckpoint = window.selectCheckpoint = heldSelect;
+    const plans = asked.slice(askedFrom).filter((h) => h.includes('/send/plan'));
+    return { seen, sent, pressed: [...pressedCheckpoints],
+             notices: [...document.querySelectorAll('.mm-notice')].map((n) => n.textContent),
+             sources: loaderAsked.slice(from).filter((r) => r.source !== undefined).map((r) => r.source),
+             plan: plans.length ? Object.fromEntries(new URL(plans[0], 'http://x').searchParams) : null };
+}
+const skipped = await sendRefused('skip');
+check('315. a generation\'s Send asks before anything is pasted; Don\'t send: nothing sent, the send says it stopped',
+      [skipped.seen.title, skipped.seen.loaderAsks, skipped.sources, skipped.sent],
+      ['Forge cannot read a weight in this image\'s prompt', 0, [], false]);
+check('    no checkpoint pressed while it asks, nor after Don\'t send', [skipped.seen.pressed, skipped.pressed], [[], []]);
+check('    its plan asked with the image the loader is handed, and no whole or into',
+      [skipped.plan?.image, skipped.plan?.whole, skipped.plan?.into], ['11', undefined, undefined]);
+const sentWith = await sendRefused('send');
+check('    Send with these: sent, with mend in its source', [sentWith.sent, sentWith.sources.at(-1)?.mend], [true, true]);
+const wholeSent = await sendRefused('skip', { whole: true });
+check('    the Model Manager card\'s Send (whole): its plan asked with whole', wholeSent.plan?.whole, 'true');
+const intoSent = await sendRefused('skip', { into: { mode: 0 } });
+check('    into img2img: its plan asked with into, and the question names img2img',
+      [intoSent.plan?.into, intoSent.seen.tab?.includes('in what it sends to img2img')], ['1', true]);
+// Into img2img its checkpoint missing is said, not a stop - only once the question has let the send go on.
+const MISSING = { checkpoint: null, checkpoint_problem: { reason: 'missing', name: 'gone.safetensors' } };
+const keptSkip = await sendRefused('skip', { into: { mode: 0 } }, MISSING);
+const keptSend = await sendRefused('send', { into: { mode: 0 } }, MISSING);
+check('    into img2img, its checkpoint missing too: nothing said of it on Don\'t send; said after Send with these',
+      [keptSkip.notices.some((n) => n.includes('gone.safetensors')), keptSend.notices.some((n) => n.includes('gone.safetensors'))],
+      [false, true]);
+planAnswer = NO_PLAN;
+
 done();

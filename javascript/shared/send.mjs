@@ -32,7 +32,7 @@ const {
 const { videoFrames } = await shared('wan.mjs');
 const { showImageResources, isAway } = await shared('resources.mjs');
 const { refreshWebUiModelList, forgeCalls, eventsOf, stepsAfter, idle, answered } = await shared('forge.mjs');
-const { showProgress } = await shared('dialog.mjs');
+const { ask, showProgress } = await shared('dialog.mjs');
 const { ready, call } = await shared('calls.mjs');
 const { showNotice } = await shared('notices.mjs');
 
@@ -94,7 +94,7 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
     meta = meta || {};
     // `usual`: the pick's usual settings, ticked in the Resources dialog (#378) - `{ name }`, the pick as it says it.
     const pick = useCheckpoint ? { checkpoint: useCheckpoint, imageModel, usual } : null;
-    const askPlan = () => fetchGenerationPlan(generationId, pick);
+    const askPlan = () => fetchGenerationPlan(generationId, pick, { imageId, whole, into: Boolean(sending) });
     const plan = await whenListed(await askPlan(), askPlan);
     // The server builds what is set (#302): with no plan, there is nothing to send.
     if (!plan) {
@@ -116,9 +116,10 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
         await showImageResources({ meta }, null, { note, send, recheck: problem?.reason === 'not_listed' });
         return false;
     }
-    if (problem && sending) {
-        showNotice(keptCheckpointNote(problem), { info: true });
-    } else if (problem) {
+    // Into img2img a checkpoint problem is said, not a stop: said once the
+    // question below (#315) has let the send go on, never for one that did not.
+    const kept = problem && sending ? keptCheckpointNote(problem) : null;
+    if (problem && !sending) {
         // Why, as a Civitai image's send says it (stopForCheckpoint): not in
         // the library, in a folder only the other WebUI loads, or not listed yet.
         const note = checkpointNote(problem) || checkpointNote({ ...problem, reason: 'missing' });
@@ -129,6 +130,11 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
         if (!await showImageResources({ meta }, null, { note, send, recheck: listing })) showNotice(note);
         return false;
     }
+    // A weight Forge's paste cannot read (#315): asked before anything in Forge changes.
+    const mend = plan.prompt_problem ? await weightQuestion(plan.prompt_problem, sending ? 'img2img' : sendTab({ mode }))
+        : false;
+    if (plan.prompt_problem && !mend) return false;
+    if (kept) showNotice(kept, { info: true });
     // An image read from ComfyUI's workflow sent with another checkpoint is
     // told so first (#232): its data is its own, the checkpoint is not.
     const workflow = readFrom(meta).includes('workflow');
@@ -173,7 +179,9 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
                      // A pick (#377): the loader leaves the image's Hires fix and refiner out for another model's.
                      ...(pick ? { use_checkpoint: pick.checkpoint, image_model: pick.imageModel || null } : {}),
                      // Ticked (#378): the server works the values out again at the Send.
-                     ...(pick?.usual ? { usual: true } : {}) };
+                     ...(pick?.usual ? { usual: true } : {}),
+                     // Send with these (#315): the weights Forge cannot read, as their closest numbers.
+                     ...(mend ? { mend: true } : {}) };
     // A press set back: its modules, the mode it was made in, its canvases
     // through the mode's own button - the picture sent in (#299), or the
     // press's own (#34) - and what kept what was on screen.
@@ -201,16 +209,62 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
 }
 
 /** A generation's plan (send.generation_plan) - with a checkpoint picked (#377) - or null if the server cannot say. */
-async function fetchGenerationPlan(generationId, pick = null) {
+async function fetchGenerationPlan(generationId, pick = null, { imageId = null, whole = false, into = false } = {}) {
     try {
         const params = { kind: 'generation', generation: Number(generationId) };
         if (pick) Object.assign(params, { use_checkpoint: pick.checkpoint, image_model: pick.imageModel || '' });
+        // What the loader is handed, for the plan to read the same text (#315).
+        if (imageId !== null && imageId !== undefined) params.image = Number(imageId);
+        if (whole) params.whole = 'true';
+        if (into) params.into = 1;
         const answer = await apiCall({ endpoint: '/model-manager/send/plan', params });
         return answer && answer.success ? answer : null;
     } catch (error) {
         console.warn('[ModelManager] Could not ask how the generation was made:', error);
         return null;
     }
+}
+
+/**
+ * A weight Forge's paste cannot read as a number (#315) - the plan's
+ * `prompt_problem` - asked about before anything in Forge changes: each as
+ * written and its closest number, Don't send or Send with these. True to
+ * send with the closest numbers (`mend`), false to stop - Don't send, Esc or
+ * a click beside it, or nothing Send can do. A refusal naming no weight is
+ * said in a notice, and stops.
+ */
+async function weightQuestion(problem, tab) {
+    const weights = problem?.weights || [];
+    if (!weights.length) {
+        showNotice(`Not sent: Forge's paste cannot read this image's text (${problem?.error || 'an unreadable value'}). `
+                   + 'Nothing in Forge was changed.');
+        return false;
+    }
+    const many = weights.length > 1;
+    // Its last 60 characters, so the weight shows.
+    const cut = (text) => (text.length > 60 ? `\u2026${text.slice(text.length - 59)}` : text);
+    const message = [`Forge reads the number after a colon as how much a word counts, and it cannot read ${
+        many ? 'these' : 'this one'} as a number. Sent as ${many ? 'they are' : 'it is'}, Forge's paste fails and `
+        + 'nothing is sent.'];
+    message.push(problem.mendable
+        ? `Send can put the closest number in ${many ? 'their' : 'its'} place, in what it sends to ${tab}. `
+          + 'The image itself is not changed.'
+        : `Forge cannot read this image's text even with the closest number in ${many ? 'their' : 'its'} place, `
+          + 'so it cannot be sent.');
+    const answer = await ask({
+        title: many ? `Forge cannot read ${weights.length} weights in this image's prompts`
+            : 'Forge cannot read a weight in this image\'s prompt',
+        message,
+        // A weight of the negative prompt says so: the same bracket can be in both.
+        list: weights.map((w) => ({ text: cut(w.was), detail: [w.negative ? 'in the negative prompt' : '',
+                                                               problem.mendable ? `sent as ${cut(w.now)}` : '']
+            .filter(Boolean).join(', ') })),
+        // Don't send first: it takes focus, so Enter does not send.
+        buttons: [{ label: 'Don\'t send', value: 'skip', type: 'secondary' },
+                  ...(problem.mendable ? [{ label: many ? 'Send with these' : 'Send with this', value: 'send',
+                                            type: 'primary' }] : [])],
+    });
+    return answer?.value === 'send';
 }
 
 /** Why a send into img2img goes on with the checkpoint loaded (#299): said, never a stop. */
@@ -1947,16 +2001,19 @@ export async function sendGalleryImage({ img, model, version, useCheckpoint = nu
     const args = { img, model, version, into };
     // Asked to choose, nothing is fetched until the dialog's Send: no popup.
     if (!sending || (choose && !pick)) return sendGalleryImageTo({ ...args, pick, choose, sending });
-    const progress = showProgress('Fetching the image from Civitai\u2026');
+    // Held so a question about the prompt (#315) can close it and open it again.
+    const progress = { open: () => showProgress('Fetching the image from Civitai\u2026') };
+    progress.shown = progress.open();
     try {
-        await sendGalleryImageTo({ ...args, pick, choose, sending });
+        await sendGalleryImageTo({ ...args, pick, choose, sending, progress });
         await sendSettled;
     } finally {
-        progress.close();
+        progress.shown?.close();
     }
 }
 
-async function sendGalleryImageTo({ img, model, version, into = null, pick = null, choose = false, sending = null }) {
+async function sendGalleryImageTo({ img, model, version, into = null, pick = null, choose = false, sending = null,
+                                    progress = null }) {
     // Its Send is disabled; pressed regardless - the viewer's copy of a card
     // drawn before - it is said, and nothing is asked. Before anything reads
     // the image's data: an image with none threw on it here (#266).
@@ -1998,17 +2055,28 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
             await showImageResources(img, version?.id, { note, send, recheck: problem?.reason === 'not_listed' });
             return;
         }
-        if (problem && sending) {
-            showNotice(keptCheckpointNote(problem), { info: true });
-        } else if (problem?.own) {
+        // Into img2img a checkpoint problem is said, not a stop: said once the
+        // question below (#315) has let the send go on, never for one that did not.
+        const kept = problem && sending ? keptCheckpointNote(problem) : null;
+        if (!kept && problem?.own) {
             const note = checkpointNote(problem);
             console.log('[ModelManager] Not sent:', note);
             showNotice(note);
             return;
-        } else if (problem) {
+        } else if (!kept && problem) {
             await stopForCheckpoint(img, model, version, problem);
             return;
         }
+        // A weight Forge's paste cannot read (#315): asked before anything in
+        // Forge changes, the progress popup closed meanwhile.
+        let mend = false;
+        if (plan.prompt_problem) {
+            progress?.shown?.close();
+            mend = await weightQuestion(plan.prompt_problem, sending || plan.video === 'i2v' ? 'img2img' : 'txt2img');
+            if (!mend) return;
+            if (progress) progress.shown = progress.open();
+        }
+        if (kept) showNotice(kept, { info: true });
         if (plan.instead) showNotice(insteadNotice(plan.instead, plan.pick, plan), { info: true });
 
         // An image-to-video model starts from an image, which txt2img has
@@ -2044,7 +2112,7 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
         const resources = collectResourceChips(meta, files, galleryFile(model, version));
         const source = { kind: 'civitai', image: img.id, video, frames,
                          upscaler: tab === 'txt2img' ? plan.upscaler || null : null,
-                         denoise: tab === 'img2img' && !sending ? 1 : null };
+                         denoise: tab === 'img2img' && !sending ? 1 : null, ...(mend ? { mend: true } : {}) };
         if (pick) {
             // A pick (#377): the loader leaves the image's Hires fix and refiner out for another model's.
             const named = imageCheckpoint(img);

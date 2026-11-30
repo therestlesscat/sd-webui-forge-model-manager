@@ -10,7 +10,7 @@
 // selects the modules after the paste, which re-renders but never touches
 // them. What is checked here is that order, and what is selected.
 import {
-    ROOT, act, checker, forgeRefreshButtons, mountTab, sendLoaders, sharedModule, startTab, tick, withGalleryPages,
+    ROOT, act, checker, escape, forgeRefreshButtons, mountTab, sendLoaders, sharedModule, startTab, tick, withGalleryPages,
 } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
@@ -2860,5 +2860,167 @@ for (const usual of [{ name: 'Mine v1' }, null]) {
 check('17. a Civitai image sent with a pick, ticked: `usual: true` beside it, no values; unticked, none',
       usualSources.map((s) => [s?.use_checkpoint, s?.usual, 'steps' in (s || {})]),
       [['mine.safetensors [aa]', true, false], ['mine.safetensors [aa]', undefined, false]]);
+
+// ------------------------------------ a weight Forge's paste cannot read (#315)
+// The plan names it (send.prompt_problem, forge_modules_test.py): Send asks
+// before anything in Forge changes - no preset, no checkpoint, no paste - and
+// goes on only on Send with these, with `mend` in the paste's source.
+const PROBLEM = { weights: [{ was: '(stormy sky:.1.1)', now: '(stormy sky:1.1)', negative: false }], mendable: true,
+                  error: "could not convert string to float: '.1.1'" };
+const weightDialogs = [];
+const watchDialogs = new window.MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => {
+    if (n.matches?.('dialog.mm-question') && !n.matches('.mm-progress')) weightDialogs.push(n);
+    if (n.matches?.('dialog.mm-progress')) progressOpened.push(n);
+})));
+const progressOpened = [];
+watchDialogs.observe(document.body, { childList: true });
+const openWeightDialog = () => weightDialogs.find((d) => d.isConnected && d.open);
+const clickOn = (element) => element?.dispatchEvent(new window.Event('click', { bubbles: true }));
+const answers = {
+    skip: (d) => clickOn(d?.querySelector('[data-value="skip"]')),
+    escape: () => escape(),
+    beside: (d) => clickOn(d),
+    send: (d) => clickOn(d?.querySelector('[data-value="send"]')),
+};
+const asSeen = (d) => ({
+    title: d.querySelector('h3')?.textContent,
+    message: [...d.querySelectorAll('.mm-question-message')].map((m) => m.textContent),
+    rows: [...d.querySelectorAll('.mm-question-list li')].map((li) => li.textContent.replace(/\s+/g, ' ').trim()),
+    buttons: [...d.querySelectorAll('[data-answer]')].map((b) => b.textContent),
+    progressOpen: [...document.querySelectorAll('dialog.mm-progress')].some((p) => p.open),
+});
+async function sendRefused(answer, { problem = PROBLEM, into = null, extra = {} } = {}) {
+    plan = { ...listedNow, preset: 'flux', ...extra, prompt_problem: problem };
+    events.length = 0;
+    notices_().forEach((n) => n.remove());
+    const from = loaderAsked.length;
+    const dialogsFrom = weightDialogs.length;
+    const sending = sendGalleryImage({ img: IMAGE, model: MODEL, version: MODEL, ...(into ? { into } : {}) });
+    await waitFor('the question, or a notice', () => openWeightDialog() || notices_().length);
+    const shown = openWeightDialog();
+    const seen = shown ? { ...asSeen(shown), before: events.filter((e) => /^(preset|checkpoint|paste)/.test(e)) } : null;
+    if (shown) answers[answer](shown);
+    await sending;
+    await whenSendSettled();
+    return { seen, dialogs: weightDialogs.length - dialogsFrom,
+             after: events.filter((e) => /^(preset|checkpoint|paste)/.test(e)),
+             sources: loaderAsked.slice(from).filter((r) => r.source !== undefined).map((r) => r.source),
+             notices: notices_().map((n) => n.textContent) };
+}
+const refusedSkip = await sendRefused('skip');
+check('315. a weight Forge cannot read: asked before the preset, the checkpoint and the paste - none of them yet',
+      refusedSkip.seen?.before, []);
+check('    the question names it as written and its closest number, Don\'t send first',
+      [refusedSkip.seen?.title, refusedSkip.seen?.rows, refusedSkip.seen?.buttons],
+      ['Forge cannot read a weight in this image\'s prompt', ['(stormy sky:.1.1) sent as (stormy sky:1.1)'],
+       ['Don\'t send', 'Send with this']]);
+check('    and says what goes where: the paste fails as it is; the closest number, in what goes to txt2img',
+      refusedSkip.seen?.message,
+      ['Forge reads the number after a colon as how much a word counts, and it cannot read this one as a number. '
+       + 'Sent as it is, Forge\'s paste fails and nothing is sent.',
+       'Send can put the closest number in its place, in what it sends to txt2img. The image itself is not changed.']);
+check('    Don\'t send: nothing in Forge changes, nothing pasted', [refusedSkip.after, refusedSkip.sources], [[], []]);
+for (const how of ['escape', 'beside']) {
+    const refused = await sendRefused(how);
+    check(`    ${how === 'escape' ? 'Esc' : 'a click beside it'}: the same`, [refused.after, refused.sources], [[], []]);
+}
+const refusedSend = await sendRefused('send');
+check('    Send with these: the send goes on - the preset, the checkpoint, the paste - with mend in its source',
+      [refusedSend.after.some((e) => e.startsWith('preset')), refusedSend.after.includes('paste'),
+       refusedSend.sources.at(-1)?.mend], [true, true, true]);
+const notMendable = await sendRefused('skip', { problem: { ...PROBLEM, mendable: false } });
+check('    where the closest numbers would not help: no number offered, Don\'t send alone',
+      [notMendable.seen?.rows, notMendable.seen?.buttons, notMendable.seen?.message?.[1]],
+      [['(stormy sky:.1.1)'], ['Don\'t send'],
+       'Forge cannot read this image\'s text even with the closest number in its place, so it cannot be sent.']);
+const unnamed = await sendRefused('skip', { problem: { weights: [], mendable: false, error: 'could not convert string to float: \'..\'' } });
+check('    a refusal naming no weight: no question, the notice, nothing in Forge changed',
+      [unnamed.dialogs, unnamed.notices, unnamed.after],
+      [0, ['Not sent: Forge\'s paste cannot read this image\'s text (could not convert string to float: \'..\'). '
+           + 'Nothing in Forge was changed.'], []]);
+const intoPrompt315 = document.createElement('div');
+intoPrompt315.id = 'img2img_prompt';
+intoPrompt315.innerHTML = '<textarea></textarea>';
+document.body.append(intoPrompt315);
+const progressFrom = progressOpened.length;
+const into = await sendRefused('send', { into: { mode: 0 } });
+check('    into img2img: the same question, img2img named, the progress popup closed while it shows and opened again after',
+      [into.seen?.message?.[1]?.includes('in what it sends to img2img'), into.seen?.progressOpen,
+       progressOpened.length - progressFrom, into.sources.at(-1)?.mend], [true, false, 2, true]);
+const progressLeftOpen = [...document.querySelectorAll('dialog.mm-progress')].some((p) => p.open);
+// Into img2img its checkpoint gone: said only once the question has let the send go on.
+const GONE = 'The checkpoint is no longer on disk.';
+const keptSkip = await sendRefused('skip', { into: { mode: 0 }, extra: ownProblem('gone', 'C:/models/flux.safetensors') });
+const keptSend = await sendRefused('send', { into: { mode: 0 }, extra: ownProblem('gone', 'C:/models/flux.safetensors') });
+check('    into img2img, its checkpoint gone too: nothing said of it on Don\'t send; said after Send with these',
+      [keptSkip.notices.some((n) => n.includes(GONE)), keptSend.notices.some((n) => n.includes(GONE))], [false, true]);
+check('    and once that send has ended, no progress popup is left open', progressLeftOpen, false);
+intoPrompt315.remove();
+const several = await sendRefused('send', { problem: { weights: [PROBLEM.weights[0],
+    { was: '(blurry:.0.4)', now: '(blurry:0.4)', negative: true }], mendable: true, error: PROBLEM.error } });
+check('    two weights: both named, the negative prompt\'s saying so, and Send with these',
+      [several.seen?.title, several.seen?.rows, several.seen?.buttons.at(-1)],
+      ['Forge cannot read 2 weights in this image\'s prompts',
+       ['(stormy sky:.1.1) sent as (stormy sky:1.1)', '(blurry:.0.4) in the negative prompt, sent as (blurry:0.4)'],
+       'Send with these']);
+const LONG = '(a lighthouse on a cliff above the sea at dusk, painted in oils, waves:.1.6)';
+const long = await sendRefused('skip', { problem: { weights: [{ was: LONG, now: LONG.replace(':.1.6)', ':1.6)'),
+    negative: false }], mendable: true, error: PROBLEM.error } });
+check('    a long bracket: cut to its last 60 characters, … first, so the weight shows',
+      long.seen?.rows?.[0], `…${LONG.slice(-59)} sent as …${LONG.replace(':.1.6)', ':1.6)').slice(-59)}`);
+const i2v = await sendRefused('skip', { extra: { video: 'i2v' } });
+check('    an image-to-video model\'s image: the question names img2img, where it would go',
+      i2v.seen?.message?.[1]?.includes('in what it sends to img2img'), true);
+// Stopped for its checkpoint as well: the Resources dialog first, no question
+// yet; the question comes once, when the dialog's own Send is pressed.
+const bothFrom = weightDialogs.length;
+events.length = 0;
+plan = { ...notListed, prompt_problem: PROBLEM };
+// Not awaited: a question in the Resources dialog's way fails a check rather than holding the suite.
+const stopping = gallerySend();
+await waitFor('the Resources dialog, or a question', () => document.querySelector('.mm-resources-modal') || openWeightDialog());
+const earlyQuestion = openWeightDialog();
+if (earlyQuestion) answers.skip(earlyQuestion);
+await stopping;
+check('    with its checkpoint not listed too: the Resources dialog, and no question yet',
+      [Boolean(document.querySelector('.mm-resources-modal')), weightDialogs.length - bothFrom,
+       events.filter((e) => /^(checkpoint|paste)/.test(e))], [true, 0, []]);
+if (document.querySelector('.mm-resources-modal')) {
+    await tick('resources.chooseTick', false);
+    plan = { ...listedNow, prompt_problem: PROBLEM };
+    await waitFor('the dialog\'s Send', () => dialogSend() && !dialogSend().disabled);
+    const pressing = act('resources.sendAgain', {});
+    await waitFor('the question on the dialog\'s Send', () => openWeightDialog());
+    answers.skip(openWeightDialog());
+    await pressing;
+    await whenSendSettled();
+    check('    its Send pressed: the question, once; Don\'t send, and nothing pasted',
+          [weightDialogs.length - bothFrom, events.filter((e) => /^(checkpoint|paste)/.test(e))], [1, []]);
+    closeResources();
+} else {
+    check('    its Send pressed: the question, once - not reached, no Resources dialog opened', false, true);
+}
+// Send as…: the Resources dialog opens first, as it always does - not awaited,
+// so a question in its way fails a check rather than holding the suite.
+const chooseFrom = weightDialogs.length;
+plan = { ...listedNow, preset: 'flux', prompt_problem: PROBLEM };
+const choosing = sendGalleryImage({ img: IMAGE, model: MODEL, version: MODEL, choose: true });
+await waitFor('the Resources dialog, or a question', () => document.querySelector('.mm-resources-modal') || openWeightDialog());
+const chooseQuestion = openWeightDialog();
+if (chooseQuestion) answers.skip(chooseQuestion);
+await choosing;
+check('    Send as…: the Resources dialog opens, no question (guard)',
+      [Boolean(document.querySelector('.mm-resources-modal')), weightDialogs.length - chooseFrom], [true, 0]);
+closeResources();
+// A plan with no weight refused sends as before: no mend in its source (guard).
+plan = { ...listedNow };
+const plainFrom = loaderAsked.length;
+await sendGalleryImage({ img: IMAGE, model: MODEL, version: MODEL });
+await whenSendSettled();
+const plainSource = loaderAsked.slice(plainFrom).filter((r) => r.source !== undefined).at(-1)?.source;
+check('    a plan with nothing refused: sent with no mend in its source (guard)',
+      [Boolean(plainSource), 'mend' in (plainSource || {})], [true, false]);
+watchDialogs.disconnect();
+plan = { ...listedNow };
 
 done();

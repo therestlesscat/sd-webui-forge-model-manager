@@ -14,6 +14,12 @@ https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
 ## What's new
 
+**0.88 - A prompt weight Forge cannot read.** A weight such as `(sky:.1.1)` is one Forge cannot read as
+a number, and Send failed on it after it had already changed Forge's UI preset and checkpoint. Send now
+asks first: a dialog shows each such weight as written and the closest number for it, `(sky:1.1)`, and
+sends with those in their place only when you press **Send with these**. **Don't send** leaves Forge as
+it was, and the image's own data is never changed.
+
 **0.87 - Rate and hide Civitai's images.** In the Civitai Images tab, tick **Rate** to give an
 image the NSFW level you see in it, PG to XXX, or hide it with the eye after them. Your level becomes
 the image's own wherever it shows - the Civitai Images tab, a model's gallery in the Model Manager, a

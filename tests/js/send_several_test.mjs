@@ -115,4 +115,27 @@ check('several mode not started in this page: said, with what to do', notices(),
       ['Sent with Anime Mix v12. Queuing several checkpoints needs a reload of this page: the Queue was switched off '
        + 'and on in it.']);
 
+// --------------------------- a weight Forge's paste cannot read (#315)
+// The send asks first; Don't send has said why, and several mode is not
+// entered; Send with these sends, and several mode then holds them all.
+calls.provide('several.enter', enter);
+const question = () => [...document.querySelectorAll('dialog.mm-question')].find((d) => d.open && !d.matches('.mm-progress'));
+const answerWith = async (value) => {
+    await waitFor('the question', () => question());
+    question()?.querySelector(`[data-value="${value}"]`)?.dispatchEvent(new window.Event('click', { bubbles: true }));
+};
+plan = { success: true, preset: null, checkpoint: null, target: [], modules_missing: [],
+         prompt_problem: { weights: [{ was: '(sky:.1.1)', now: '(sky:1.1)', negative: false }], mendable: true,
+                           error: "could not convert string to float: '.1.1'" } };
+for (const [value, label, want] of [['skip', 'Don\'t send: nothing sent, and several mode is not entered', []],
+                                    ['send', 'Send with these: sent, and several mode holds them all', [{ names: NAMES, ...ENTERING }]]]) {
+    entered.length = 0;
+    clearNotices();
+    const loadedFrom = loaded.length;
+    const pressing = generation().pickSeveral(NAMES, 81, ENTERING);
+    await answerWith(value);
+    await pressing;
+    check(`315. ${label}`, [entered, loaded.slice(loadedFrom).length > 0], [want, value === 'send']);
+}
+
 done();

@@ -12,6 +12,7 @@ structure keeps its version and moves the build on, and is not listed here.
 
 Forge cannot read a prompt weight such as (sky:.1.1) as a number; read in the code, its paste fails after Send has already changed Forge's UI preset and checkpoint, and the image's settings never go in (#315). Send now finds such a weight before it touches Forge; from 0.88.1 it asks whether to send it as its closest number, (sky:1.1).
 
+- **0.88.1** (build 826) - Send asks before it touches Forge when an image's prompt has a weight Forge cannot read, such as (sky:.1.1) (#315): a dialog names each as written and its closest number, (sky:1.1). Send with these sends with those in their place, the image's own data unchanged; Don't send, Esc or a click beside it leave Forge as it was. Before, Forge's paste failed after the UI preset and checkpoint had changed. Where the closest numbers would not help, Don't send is the only choice; where Forge refuses the text and no weight can be named, a notice says so. Into img2img the same, and Queue several goes on only after Send with these.
 - **0.88.0** (build 825) - Groundwork for 0.88.1, nothing a user sees yet: Send's plan names a weight Forge cannot read in an image's prompt, such as (sky:.1.1), and its closest number, before Send changes anything in Forge (#315).
 
 ## 0.87 - Your rating of a Civitai image
