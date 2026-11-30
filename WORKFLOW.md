@@ -598,6 +598,7 @@ memory (9.4).
 - **6.11** Text put to the owner for a yes - a commit message, a comment, a changelog line - is quoted whole in the asking message, never handed over as a file or a tab alone.
 - **6.12** The message and the changelog line follow 5.4. An issue an outside user opened is named "refs #N", not "Fixes #N", and the ask says so.
 - **6.13** Files are never set aside or dropped with git commands that discard or set them aside (`stash`, `checkout -- <path>`, `reset --hard`): they are copied with `cp` into `tests/work/` and removed by name.
+- **6.14** A commit put ahead of one already prepared moves its build: `version.json`'s `build` and its changelog line are read again from `git rev-list --count HEAD`, plus one, after each commit made before it.
 
 ### Where these come from
 
@@ -681,6 +682,10 @@ memory (9.4).
 *Learned on the AGENTS.md split, 2026-11-26:*
 
 - **6.3 Every number printed first.** The split's last message gave "46,983" for AGENTS.md's size, never read; it was caught before the commit, and HEAD's was 47,186. The same message, committed as fec868b, said "twenty" rule lines and "fourteen smaller facts" got back what they had dropped; counted after, they were 19 and 13, and the message was reworded before any push.
+
+*Learned on #456, 2026-11-30:*
+
+- **6.14 A commit put ahead moves the build.** 0.88.5 was prepared as build 832, `git rev-list --count HEAD` plus one at the time. A one-line fix of the agents checker (badc59c) was then committed ahead of it, and 0.88.5 went in as the 833rd commit, its `version.json` and changelog line still saying 832; `version_test` passes on any number the two files share. It was found after the commit, and amended to 833 on the owner's "y" (0c4be6e), its tag moved, nothing pushed.
 
 ## 7. Build review
 

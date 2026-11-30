@@ -196,6 +196,10 @@ the latest press is dropped and asked again (`presses` in
 
 ### Proving a change
 
+- **The Civitai Browser closes its details by hiding them** (`display: none`,
+  `closeDetails`) and keeps their markup: a page suite's "details open"
+  reads the panel's display. #456's first helper looked for a version pill,
+  and passed both breaks that left the details open (its build review).
 - **A service one tab leaves out of `STARTS` passes every page suite.**
   `service_stop_test` switches the tabs off in a fixed order and sees only
   the last one's list: with `feedback.mjs` taken out of the Civitai Images

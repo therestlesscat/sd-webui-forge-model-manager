@@ -103,6 +103,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   id passed every suite, until one image's two differed (a build review).
   A fixture of Civitai's data takes each shape the real data has, read from
   a stored record, and two values only equal by chance are made to differ.
+  So with an order: #456's check of a version list beside a size filter
+  typed `version:7001,8001`, 8001 the one expected, and a break that put the
+  list's values before the size bound still bound 8001 into the `IN` and
+  passed; typed `8001,7001`, it failed.
 - **The checker compares values as JSON.** `check()` (`harness.mjs`) compares
   `JSON.stringify` of both, and a function becomes nothing: `check(label,
   globalThis.fetch, standIn)` passes whatever `fetch` is. #321's two such
@@ -157,6 +161,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   `TypeError`. It says also where a suite did not end with "All checks
   passed", and gives each the runner's own time: its 22 s cut short two
   suites that fail in 24 and 34 s, and they were reported as hangs.
+  And FastAPI's TestClient raises a route's own exception
+  (`raise_server_exceptions=True`): a break that made #456's lookup route
+  fail crashed `browser_api_test`, its FAIL lines lost. A check of a route's
+  failure asks through `TestClient(app, raise_server_exceptions=False)`.
 - **A break that fails nothing is a finding.** Of 0.58.3's breaks, two failed
   nothing: one removed a line that turned out redundant - the line went -
   and one hit a guard a second layer covers (the walk never hands a recorded
@@ -270,8 +278,13 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   the stand-in's. And it answers only what it is asked: `forge_preset_test`'s
   library stand-in returned every version whatever the page asked, so #205's
   break - the substitute left out of the lookup - failed 1 check; answering
-  the ids asked, it failed 7. And a Civitai stand-in answers each route as
-  Civitai does: #375's gave one payload to every route, so the metadata
+  the ids asked, it failed 7. And a guard against an answer the real
+  service does not give today is held only by a stand-in that gives it:
+  `models_of_versions` keeps only the versions asked, and with a stand-in
+  listing only those, as Civitai does, a break mapping every version listed
+  passed; listing one not asked, it failed (#456). And a Civitai stand-in
+  answers each route as Civitai does: #375's gave one payload to every
+  route, so the metadata
   sync's batch named files as the one-model answer does. The suite passed;
   on 7880 the note's Sync left the wrong id, because the batch names a file
   otherwise (`model_manager/civitai/AGENTS.md`). And it never hands the page
