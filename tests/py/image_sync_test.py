@@ -1569,6 +1569,41 @@ finally:
      forge_host.saved_modules, send_module.pick_kind) = was
     del sys.modules['modules.sd_models']
 
+# ------------------------------- a weight Forge's reader refuses (#315)
+# Forge's reader raises on a weight float() cannot read - (sky:.1.1) - in either
+# prompt. Such an image is stored all the same, its prompts as written, and
+# the run goes on to the next. The reader stood in refuses as Forge's does.
+import weight_reader                                     # noqa: E402
+import model_manager.forge_host as host                  # noqa: E402
+
+
+def refusing(text):
+    parsed = parse(text)
+    weight_reader.parse_prompt_attention(parsed.get('Prompt', ''))
+    weight_reader.parse_prompt_attention(parsed.get('Negative prompt', ''))
+    return parsed
+
+
+restore_reader = weight_reader.install(host)
+generations.parse_generation_parameters = refusing
+REFUSED = os.path.join(OUT, 'refused')
+first = save(REFUSED, '04000-model_x-1.png', infotext('a fox', 41), at=600)
+refused = save(REFUSED, '04001-model_x-2.png',
+               infotext('(sky:.1.1) a lighthouse', 42, extra=', Hires prompt: "(sky:.1.1) at dusk"'), at=700)
+after = save(REFUSED, '04002-model_x-3.png', infotext('a cat', 43), at=800)
+try:
+    ended = run([REFUSED]).state
+except Exception as e:                                   # noqa: BLE001
+    ended = 'raised %s' % type(e).__name__
+finally:
+    generations.parse_generation_parameters = parse
+    restore_reader()
+got = stored(refused) if images_at(REFUSED) and any(p == refused for p, _ in images_at(REFUSED)) else {}
+check('315. Sync images over a folder holding an image whose prompt Forge refuses: every image stored, the run done',
+      (ended, len(images_at(REFUSED))), ('done', 3))
+check('    its prompt and Hires prompt as written, its infotext as written',
+      (got.get('prompt'), (got.get('meta') or {}).get('Hires prompt'), (got.get('infotext') or '').split('\n')[0]),
+      ('(sky:.1.1) a lighthouse', '(sky:.1.1) at dusk', '(sky:.1.1) a lighthouse'))
 print('image_sync: %d failure(s)' % len(fails))
 for f in fails:
     print('FAIL ' + f)

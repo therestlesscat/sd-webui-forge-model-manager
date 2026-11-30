@@ -1556,5 +1556,52 @@ if has_fastapi:
     check('the same run rated outside the task: the header counts the whole level',
           [(outside.get('scope') or {}).get('count', 0) > 6, 'task' in (outside.get('scope') or {})], [True, False])
 
+# ------------------------------- a weight Forge's reader refuses (#315)
+# Forge's reader raises on a weight float() cannot read - (sky:.1.1) - in either
+# prompt. A generation made with one (on an engine that takes it, or with
+# Emphasis "None") is recorded all the same, its prompts and infotext as written.
+import weight_reader                                     # noqa: E402
+import model_manager.forge_host as host_315              # noqa: E402
+plain_parse = generations.parse_generation_parameters
+
+
+def refusing(text):
+    parsed = plain_parse(text)
+    weight_reader.parse_prompt_attention(parsed.get('Prompt', ''))
+    weight_reader.parse_prompt_attention(parsed.get('Negative prompt', ''))
+    return parsed
+
+
+def meta_of(*args):
+    try:
+        return generations.infotext_meta(*args)
+    except Exception as e:                               # noqa: BLE001
+        return 'raised %s' % type(e).__name__
+
+
+restore_reader = weight_reader.install(host_315)
+generations.parse_generation_parameters = refusing
+try:
+    made = generate(Processing(n_iter=1, batch_size=1), ['(sky:.1.1) a lighthouse'], [[]], extra_saves=False)
+    kept = db.get_generation(made)['images'][0] if made else {}
+    check('315. a generation whose prompt Forge refuses is recorded, its prompt and infotext as written',
+          [bool(made), (kept.get('meta') or {}).get('prompt'), (kept.get('infotext') or '').split('\n')[0]],
+          [True, '(sky:.1.1) a lighthouse', '(sky:.1.1) a lighthouse'])
+    TEXT = ('(sky:.1.1) a lighthouse,\n at dusk\nNegative prompt: (haze:.2.2) blurry\n'
+            'Steps: 30, Sampler: Euler, Seed: 1')
+    read = meta_of(TEXT)
+    check('    a text Forge refuses is read from its own lines, nothing in it changed: the prompt over its two lines, '
+          'the negative, the settings',
+          [read.get(k) for k in ('prompt', 'negativePrompt', 'steps', 'sampler', 'seed')] if isinstance(read, dict) else read,
+          ['(sky:.1.1) a lighthouse,\n at dusk', '(haze:.2.2) blurry', '30', 'Euler', '1'])
+    generations.parse_generation_parameters = lambda text: {**plain_parse(text), 'Prompt': plain_parse(text)['Prompt']
+                                                            .replace(', cinematic', '')}
+    check('    a text Forge reads is Forge\'s reading, as before - a saved style taken out (guard)',
+          (meta_of('a lighthouse, cinematic\nNegative prompt: blurry\nSteps: 30, Sampler: Euler, Seed: 1') or {})
+          .get('prompt'), 'a lighthouse')
+finally:
+    generations.parse_generation_parameters = plain_parse
+    restore_reader()
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

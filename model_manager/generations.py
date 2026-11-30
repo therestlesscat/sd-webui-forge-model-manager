@@ -66,6 +66,7 @@ from .db import database_state, get_models_db
 from .forge_host import (available, closest_checkpoint, current_job, forge_name,
                          infotext_settings, installed_modules, loaded_model, loaded_modules,
                          main_infotext, parse_generation_parameters)
+from .image_text import line_params
 from .nsfw import generated_level
 from .console import say
 from .remembered import Remembered
@@ -525,16 +526,47 @@ _META_NAMES = {"Prompt": "prompt", "Negative prompt": "negativePrompt", "Steps":
                "Sampler": "sampler", "CFG scale": "cfgScale", "Seed": "seed"}
 
 
+def read_as_written(infotext: str) -> Dict[str, Any]:
+    """
+    An infotext Forge's reader refuses - a prompt weight it cannot read as a
+    number, (sky:.1.1) (#315) - read straight from its own lines, nothing in
+    it changed: the prompt's lines up to the "Negative prompt:" line, the
+    negative prompt's from there, each as written, and the last line's
+    settings where Forge's pattern reads it as one (image_text.line_params).
+    Forge's reader's other work - a saved style taken out of the prompt,
+    spaces trimmed - is not done here.
+    """
+    lines = infotext.strip().split("\n")
+    params = line_params(infotext)
+    if params:
+        lines = lines[:-1]
+    prompt, negative = [], []
+    into = prompt
+    for line in lines:
+        if into is prompt and line.lstrip().startswith("Negative prompt:"):
+            into = negative
+            line = line.lstrip()[len("Negative prompt:"):].lstrip()
+        into.append(line)
+    return {"Prompt": "\n".join(prompt), "Negative prompt": "\n".join(negative), **params}
+
+
 def infotext_meta(infotext: Optional[str], width: Optional[int] = None,
                   height: Optional[int] = None) -> Dict[str, Any]:
     """
     An infotext as a Civitai image's meta: its prompt as `prompt`, its steps as
     `steps` and so on, the rest under the infotext's own names. Derived from
     the infotext, which is kept as written; this can be made again from it.
+    A text Forge's reader refuses for a weight it cannot read as a number is
+    read from its own lines instead (#315, read_as_written): an image is
+    stored whatever the case, and nothing of it is changed.
     """
     if not infotext:
         return {}
-    parsed = parse_generation_parameters(infotext)
+    try:
+        parsed = parse_generation_parameters(infotext)
+    except ValueError as e:
+        say(f"Forge's reader refused an image's text ({e}): its prompts are read as written")
+        parsed = read_as_written(infotext)
     meta = {}
     for key, value in parsed.items():
         meta[_META_NAMES.get(key, key)] = value
