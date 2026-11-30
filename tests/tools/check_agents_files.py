@@ -37,7 +37,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SKIP_DIRS = {'.git', '.claude', 'node_modules', '__pycache__'}
+SKIP_DIRS = {'.git', '.claude', '.agent-review', 'node_modules', '__pycache__'}
 SKIP_PATHS = {os.path.join('tests', 'work')}
 TEXT = ('.py', '.mjs', '.js', '.md', '.css', '.json', '.txt', '.yml', '.yaml', '.sh', '.html', '.bat')
 THIS = os.path.abspath(__file__)
