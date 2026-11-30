@@ -462,7 +462,7 @@ memory (9.4).
 - **5.6** Posted with `gh.exe issue comment <N> --repo therestlesscat/sd-webui-forge-model-manager --body-file <file>`. A doc tab posted as an issue is renamed "#N title". The posting account is confirmed as therestlesscat first.
 - **5.7** One commit at a time: built, `--all` run, its checks proven on the code before it, and committed on the owner's yes before the next is started.
 - **5.8** An approved check is never weakened or replaced in code; it changes only by going back with a question.
-- **5.9** A case of the same fault found while building is this issue's: a plan round and a commit, not a follow-up issue. A problem found along the way is said to be new (this work's, with its commit) or older: this work's is fixed here; an older one becomes its own issue unless the owner folds it in, or the fix removes it anyway.
+- **5.9** A case of the same fault found while building is this issue's: a plan round and a commit, not a follow-up issue. A problem found along the way is said to be new (this work's, with its commit) or older, dated by the commit whose diff made the behaviour, read - not by when a line first appears (`git log -S`): this work's is fixed here; an older one becomes its own issue unless the owner folds it in, or the fix removes it anyway.
 - **5.10** A round found while building - a review's fixes, a redesign - is planned as commits too.
 - **5.11** A change to the plan found while building goes in a second comment saying what changed, never an edit of the first. A second comment for build details is offered, not assumed.
 - **5.12** Told "I'm away, proceed": build, review and live-check on the ports named; a commit waits for the owner's review (step 8), so the work stops at the first prepared commit. Posting, filing and pushing wait. Every departure from the plan is listed at the end as a numbered question, never among the fixes.
@@ -578,6 +578,10 @@ memory (9.4).
 - **5.16 Public comments stay factual.** The draft summary for #214 opened "Thanks for the kind words, and for these suggestions."; the owner: "remove 'Thanks for the kind words, and for these suggestions.', change reset accordingly" (2026-10-11).
 
 - **5.17 Test steps the owner can run.** On #418 (2026-11-12), asked "what should i check in 7880", the agent described its own procedure and setup in prose; the owner opened the model with the drive already put back, saw no line ("what line"), then: "what are you saying?? give me clear instructions to test it, and what lora??". The numbered steps with commands that followed were what they could use. On #232 (2026-11-19) a step that said "tick Show unusable prompts" gave no reason, and the dropped Fill notice surfaced only through the owner's question.
+
+*Learned on #315, 2026-11-30:*
+
+- **5.9 A behaviour is dated by its diff.** #315's commit 4 (2026-11-30): its plan reviewer dated the false "Could not send generated image" error on a checkpoint stop to 0.58.1 at the latest; it was moved to 0.40.0 from `git log -S` on the error line, which came in with the Generations tab (6ff8909), when a missing checkpoint was only a notice and the send went on. The build review read f57ab90's diff, which adds the stop, and the posted plan needed a correction comment.
 
 ## 6. Prepare the commit
 

@@ -897,6 +897,13 @@ owner chose to leave the preset as it was.
   rebuilds WORKFLOW.md from 6476250 the same way and has no guard. Both are
   retired; WORKFLOW.md and AGENTS.md are edited directly (2026-11-26).
 
+**prove.36**
+
+- #315 commit 3's Sync images check on 7880 (2026-11-30) ticked only its
+  test folder; after it, `config.json` differed from its copy in that key
+  alone, a test folder the owner had ticked now unticked. The owner:
+  "leave".
+
 ### The code
 
 **code.1**

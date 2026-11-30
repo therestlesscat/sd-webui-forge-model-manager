@@ -147,6 +147,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   with no FAIL line. After a check whose failure would stall what follows,
   the suite puts the state back itself (the boxes ticked by hand), or ends
   with `done()` when it cannot (a window Esc closed).
+  A break of a step every earlier check goes through - #315's `sendImage`
+  not calling `sendInfotext` - stalls the suite's waits before the guard it
+  is meant for: past 60 s, no FAIL line, the guard never reached. It is
+  scoped to the guard's own press, by a flag the scratch copy of the suite
+  sets just before it; scoped so, it failed the guard alone (2026-11-30).
   And a break runner that lists FAIL lines alone reads a crash as nothing
   failing: #433's showed 0 for a break that had crashed its suite with a
   `TypeError`. It says also where a suite did not end with "All checks

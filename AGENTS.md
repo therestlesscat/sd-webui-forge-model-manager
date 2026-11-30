@@ -648,6 +648,12 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   every edit made since.** It records a checksum of what it last wrote,
   refuses to write when the file differs, and the outside edit is folded in
   first.
+- **prove.36** **Sync images saves its dialog's folder ticks at Start, and
+  only then** (`api/generations.py`, `model_manager_image_folders_off`): a
+  live check that ticks only its own folder leaves every other folder
+  unticked in `config.json` until a later Start; ticking them back and
+  pressing Cancel saves nothing. The ask names that write, or the check ends
+  with a Start over the folders as they were.
 
 ### The code
 

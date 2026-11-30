@@ -463,6 +463,17 @@ folder holds them all. #34's plan put its store in each WebUI's folder, all
 files in one, copying `queue-inputs` (a task's files are its install's); the
 owner had it moved (R6).
 
+**Nothing stored of an image differs from the image, its reading
+included** (#315). A fix its text needs - a weight Forge cannot read - is
+offered at Send (the weight question) and changes only what is pasted,
+never what is stored. #315's posted plan read such a text through a copy
+with each weight mended, then put each bracket back; its build review
+showed the put-back could store `(sky:.1.1)` in a negative prompt that never
+had it, or swap two brackets. The owner: "i thought we agreed to not to
+change source data in any way, this include derived data. we evaluate the
+issue and suggest fix on clicking send." What Forge's reader refuses is
+read verbatim instead, and only then.
+
 ## Two WebUIs: everything has to work in both
 
 - **No `blake3` package in the original Forge.** BLAKE3 is never read there
@@ -579,7 +590,14 @@ LoRAs from); anything that shows one says whose it is (a whole path).
   counted `Seed`, missed `seed` on all 70,097, and said the seed was not
   listed twice; its plan's first count took any `Hires` key for hires, and
   called hires 1,016 images whose size Forge had rounded down to a multiple
-  of 8.
+  of 8. Except a text Forge's reader refuses - a prompt weight it cannot
+  read as a number, `(sky:.1.1)` (#315, 0.88.2): it is read from its own
+  lines (`read_as_written`) - the prompt and negative prompt as written, the
+  last line's settings by `image_text.line_params` - renamed by
+  `_META_NAMES` as ever, but with no `Size-1` / `Size-2` and none of the
+  parser's defaults. On 7880 such a synced image's meta held `prompt`,
+  `negativePrompt`, `steps`, `sampler`, `Schedule type`, `cfgScale`, `seed`,
+  `Size` and `Model` alone (2026-11-30).
 
 ### The code
 
