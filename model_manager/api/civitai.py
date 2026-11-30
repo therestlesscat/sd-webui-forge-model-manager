@@ -7,6 +7,7 @@ downloading a file, tags, and the enum lists the filters are built from.
 Nothing here touches the local library except to mark what is already owned.
 """
 import json
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from ..civitai import (
     search_models_with_usable_prompts,
     size_range_check,
 )
+from ..civitai.client import tell
 from ..civitai.licensing import versions_on_site_only
 from .annotations import (annotate_image_levels, annotate_local_ownership, annotate_paid_access,
                           has_newer_version, held_model_ids, held_versions, ownership)
@@ -240,6 +242,21 @@ def _search(*, query, types, base_models, nsfw, sort, period, tag, checkpoint_ty
         hide_owned=hide_owned,
         hide_paid=hide_paid,
     )
+
+
+def _ids(text: str) -> List[int]:
+    """
+    Comma-separated ids, each once, in the order given; anything else in the
+    list is passed over - a digit that is not 0 to 9 ("²" passes isdigit and
+    int() refuses it), or more digits than any id has.
+    """
+    return list(dict.fromkeys(int(i.strip()) for i in (text or "").split(",")
+                              if re.fullmatch(r"[0-9]{1,18}", i.strip())))
+
+
+def _count(ids: List[int], what: str) -> str:
+    """"3 models", "1 version": how many, for what the route says while it waits."""
+    return f"{len(ids):,} {what}{'' if len(ids) == 1 else 's'}"
 
 
 def _annotate(models: List[Dict[str, Any]]) -> None:
@@ -554,6 +571,90 @@ def register(app: FastAPI):
         return {"success": True,
                 "models": {str(k): v for k, v in held["models"].items()},
                 "versions": {str(k): v for k, v in held["versions"].items()}}
+
+    # Beside the single lookup. Starlette tells the two apart by method: only
+    # a GET of /models/by-id would be read as a model id.
+    @app.post("/model-manager/civitai/models/by-id")
+    @gate("civitai_browser")
+    @streams_status
+    def civitai_models_by_id(models: str = Form(default=""), versions: str = Form(default="")):
+        """
+        The models a list of ids names, whole, for the Civitai Browser's
+        search box (#456): `models` and `versions`, comma-separated, in the
+        body - a list long enough would pass Neo's 64 KB limit on an address.
+
+        Which model holds each version is asked in one request a hundred
+        versions (`models_of_versions`); the models, named and found, through
+        the client's own batch and fallback (`get_models_or_gone`), so each
+        comes with every version. What a batch leaves out is asked alone, as
+        a single lookup is. No filter of the page is sent: a lookup names its
+        models outright.
+
+        Answers the models in order - those named by model:, then the
+        versions' models, each once - marked up as a search's; `opens`, for
+        each model reached through version:, the first version named of it;
+        `missing`, the ids Civitai answered 404 for; and `unasked`, those an
+        error kept from being asked.
+        """
+        model_ids = _ids(models)
+        version_ids = _ids(versions)
+        if not model_ids and not version_ids:
+            return {"success": False, "error": "No model or version id to look up."}
+        missing = {"models": [], "versions": []}
+        unasked = {"models": [], "versions": []}
+        try:
+            client = CivitaiClient.from_settings()
+            try:
+                holder: Dict[int, int] = {}
+                if version_ids:
+                    holder = client.models_of_versions(version_ids)
+                    left = [v for v in version_ids if v not in holder]
+                    if left:
+                        tell(f"Asking Civitai about {_count(left, 'version')} one at a time")
+                    for version_id in left:
+                        try:
+                            answer = client.get_model_version(version_id)
+                        except Exception as e:
+                            say(f"Version {version_id} could not be asked: {e}")
+                            unasked["versions"].append(version_id)
+                            continue
+                        if answer and answer.get("modelId"):
+                            holder[version_id] = int(answer["modelId"])
+                        else:
+                            missing["versions"].append(version_id)
+                wanted = list(dict.fromkeys(model_ids + [holder[v] for v in version_ids if v in holder]))
+                found: Dict[int, Dict[str, Any]] = {}
+                gone: set = set()
+                if wanted:
+                    tell(f"Fetching {_count(wanted, 'model')} from Civitai")
+                    # Without nsfw a second batch would bring back what Civitai
+                    # keeps out of its NSFW lists; what the batch leaves out is
+                    # asked alone instead, as typing its id would.
+                    found, gone = client.get_models_or_gone(wanted, ask_without_nsfw=False)
+            finally:
+                client.close()
+
+            # What was not found is said by the ids typed: a model reached
+            # through version: that Civitai has no record of, or could not be
+            # asked about, is said as that version, never a model id the
+            # person never typed.
+            missing["models"] = [m for m in model_ids if m in gone]
+            unasked["models"] = [m for m in model_ids if m not in found and m not in gone]
+            for version_id in version_ids:
+                if version_id in holder and holder[version_id] not in found:
+                    (missing if holder[version_id] in gone else unasked)["versions"].append(version_id)
+            for kind in (missing, unasked):
+                kind["versions"] = [v for v in version_ids if v in set(kind["versions"])]
+            shown = [found[m] for m in wanted if m in found]
+            opens: Dict[str, int] = {}
+            for version_id in version_ids:
+                if holder.get(version_id) in found:
+                    opens.setdefault(str(holder[version_id]), version_id)
+            _annotate(shown)
+            return {"success": True, "models": shown, "opens": opens,
+                    "missing": missing, "unasked": unasked}
+        except Exception as e:
+            return failed(e, "Civitai lookup by id error")
 
     @app.get("/model-manager/civitai/models/{model_id}")
     @gate("civitai_browser")

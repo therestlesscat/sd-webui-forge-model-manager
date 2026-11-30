@@ -26,6 +26,7 @@ from model_manager.civitai import (                      # noqa: E402
     CivitaiClient, CivitaiAPIError, CivitaiNotFoundError,
     CivitaiRateLimitError, TokenBucketRateLimiter,
 )
+from model_manager.civitai.client import telling          # noqa: E402
 
 fails = []
 def check(label, got, want=True):
@@ -205,6 +206,31 @@ check('spaces and all', parse_qs(query)['baseModels'], ['SD 1.5'])
 c = Stub([{'items': []}])
 c.search_models(types=['LORA'])
 check('and are left off when there are none', 'ids' in c.asked[0][1], False)
+
+# Which model holds each version (#456): modelVersionIds answers the models
+# holding them, each listing only the versions named. Asked with nsfw, or
+# NSFW-rated models are left out; with no sort or period, as a period of Day
+# emptied the answer (probed, 2026-11-30).
+c = Stub([{'items': [{'id': 9, 'modelVersions': [{'id': 91}, {'id': 92}, {'id': 93}]},
+                     {'id': 8, 'modelVersions': [{'id': 81}]}]}])
+held = c.models_of_versions([92, 81, 91, 77])
+check('modelVersionIds asked once, with nsfw and a page of 100, no sort or period',
+      (len(c.asked), c.asked[0][0], c.asked[0][1]),
+      (1, '/models', {'modelVersionIds': '92,81,91,77', 'limit': 100, 'nsfw': 'true'}))
+check('each version asked maps to the model answered with it, two of one model both; one left out, and one not asked, absent',
+      held, {91: 9, 92: 9, 81: 8})
+said = []
+c = Stub([{'items': []}] * 3)
+with telling(said.append):
+    c.models_of_versions(list(range(1, 251)))
+check('250 versions: three requests, of 100, 100 and 50',
+      [len(params['modelVersionIds'].split(',')) for _, params in c.asked], [100, 100, 50])
+check('each request said as it starts, numbered',
+      [s['text'] for s in said], ['Asking Civitai which models hold 250 versions (%d of 3)' % n for n in (1, 2, 3)])
+said = []
+with telling(said.append):
+    Stub([{'items': []}]).models_of_versions([7])
+check('one request: said without a number', [s['text'] for s in said], ['Asking Civitai which models hold 1 version'])
 
 c = Stub([{'items': [{'name': 'anime'}, {'name': 'realistic'}]}])
 check('tags answer', len(c.search_tags('an')), 2)

@@ -3,11 +3,11 @@ The request each route hands the gate every route passes.
 
 FastAPI hands a route one request, to the last parameter typed Request. The
 gate reads it there: from the route's own parameter where it has one - the
-two streaming routes do, through streams_status beneath the gate - else from
+three streaming routes do, through streams_status beneath the gate - else from
 one it adds and takes out again. A second would leave the first unfilled, and
-those two routes would fail on every call.
+those three routes would fail on every call.
 
-What is checked here: every one of the 101 routes hands its request to the
+What is checked here: every one of the 102 routes hands its request to the
 gate, the gate outermost; a route that asked for its request still gets it,
 one that did not is not handed it; a direct call, with no request, runs as a
 script's. The streaming routes' own answers, plain and streamed, are
@@ -23,7 +23,7 @@ request sent to a name it does not know - not localhost, an IP address or
 a name in the setting - is refused unless the browser sent Sec-Fetch-Site,
 over https, and the setting's names count, in Host and in Origin, the
 latter whatever the switch says; the
-listening address is read as the WebUI chooses it; and each of the 101 routes, called with such a request, refuses it before
+listening address is read as the WebUI chooses it; and each of the 102 routes, called with such a request, refuses it before
 any of its own code runs.
 """
 import asyncio
@@ -77,7 +77,7 @@ app = FastAPI()
 api.setup_api(app)
 routes = {(method, route.path): route for route in app.routes
           if isinstance(route, APIRoute) and route.path.startswith('/model-manager/') for method in route.methods}
-check('all 101 routes', len(routes), 101)
+check('all 102 routes', len(routes), 102)
 # The gate's own mark points at itself: a wrapper put outside it would
 # carry a copy pointing at the gate within.
 check('the gate is each route\'s outermost wrapper: what FastAPI calls is the gate itself',
@@ -85,9 +85,9 @@ check('the gate is each route\'s outermost wrapper: what FastAPI calls is the ga
 check('each route hands its request to the gate: FastAPI\'s one request parameter is the one the gate reads',
       sorted(key for key, route in routes.items()
              if route.dependant.request_param_name != getattr(route.endpoint, 'mm_request_parameter', 'none')), [])
-check('the two streaming routes are read through their own parameter, not a second',
+check('the three streaming routes are read through their own parameter, not a second',
       sorted(name for name in (str(getattr(route.endpoint, 'mm_request_parameter', None)) for route in routes.values())
-             if name != getattr(common, 'GATE_REQUEST', 'mm_gate_request')), ['mm_request', 'mm_request'])
+             if name != getattr(common, 'GATE_REQUEST', 'mm_gate_request')), ['mm_request', 'mm_request', 'mm_request'])
 
 # ------------------------------------------------ stand-ins, through the app
 seen = []
@@ -437,7 +437,7 @@ if ask({'sec-fetch-site': 'cross-site', 'origin': 'https://example.invalid'})[:2
             walked[key] = (answer.status_code, json.loads(answer.body).get('refused'))
         except Exception as e:
             walked[key] = ('ran', type(e).__name__)
-    check('each of the 101 routes, asked from another site with its tab on: refused before its own code',
+    check('each of the 102 routes, asked from another site with its tab on: refused before its own code',
           sorted(key for key, got in walked.items() if got != (403, 'https://example.invalid')), [])
 else:
     check('the stand-in refuses a request from another site, so the routes can be walked', False)

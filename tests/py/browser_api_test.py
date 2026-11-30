@@ -1572,5 +1572,198 @@ Stub.get_model_images = staticmethod(Gallery([dict(live(7), url=SHOW % (7, 97002
 check('440. an image hidden by its id, its address ending in the number of one you rated R: hidden, by its id',
       page_of(), ([], {'count': 1, 'shown': 0, 'hidden_nsfw': 0, 'hidden_mine': 1}))
 
+# -------------------------------------------------- a lookup by a list (#456)
+# The search box's model: and version: lists: which model holds each version
+# from one request a hundred versions, then the models, whole, through the
+# client's own batch and fallback - run as it is over this stand-in's answers.
+from model_manager.civitai.client import CivitaiClient   # noqa: E402
+from model_manager.civitai import CivitaiNotFoundError   # noqa: E402
+
+
+class ByIds:
+    """Civitai for the lookup by ids: who holds which version, the models, and what each request leaves out."""
+
+    holders = {}          # version id -> model id, as modelVersionIds answers
+    catalog = {}          # model id -> payload, as ids and /models/{id} answer
+    batch_drops = set()   # ids a batch leaves out (versions and models alike)
+    failing = set()       # ids whose request alone raises
+    calls = []
+
+    @classmethod
+    def from_settings(cls):
+        return cls()
+
+    def close(self):
+        pass
+
+    def models_of_versions(self, version_ids):
+        ByIds.calls.append(('models_of_versions', list(version_ids)))
+        return {v: ByIds.holders[v] for v in version_ids if v in ByIds.holders and v not in ByIds.batch_drops}
+
+    def get_model_version(self, version_id):
+        ByIds.calls.append(('get_model_version', version_id))
+        if version_id in ByIds.failing:
+            raise RuntimeError('Civitai did not answer')
+        return {'id': version_id, 'modelId': ByIds.holders[version_id]} if version_id in ByIds.holders else None
+
+    def get_models_by_ids(self, model_ids, nsfw=True):
+        ByIds.calls.append(('get_models_by_ids', list(model_ids), nsfw))
+        return {m: ByIds.catalog[m] for m in model_ids if m in ByIds.catalog and m not in ByIds.batch_drops}
+
+    def get_model(self, model_id):
+        ByIds.calls.append(('get_model', model_id))
+        if model_id in ByIds.failing:
+            raise RuntimeError('Civitai did not answer')
+        return ByIds.catalog.get(model_id)
+
+    get_models_or_gone = CivitaiClient.get_models_or_gone
+
+
+def by_ids(holders, catalog, drops=(), failing=()):
+    ByIds.holders, ByIds.catalog = dict(holders), dict(catalog)
+    ByIds.batch_drops, ByIds.failing, ByIds.calls = set(drops), set(failing), []
+
+
+# The route's own failure answered as the WebUI would, not raised in the suite.
+answering = TestClient(app, raise_server_exceptions=False)
+
+
+def lookup(**form):
+    """The route's status and answer; a failure's answer filled out, so a check fails rather than the suite."""
+    r = answering.post('/model-manager/civitai/models/by-id', data=form)
+    empty = {'models': [], 'versions': []}
+    try:
+        answer = r.json()
+    except ValueError:                  # a plain-text 500
+        answer = {}
+    return r.status_code, {'models': [], 'opens': {}, 'missing': empty, 'unasked': empty, **answer}
+
+
+def asked(name):
+    return [c[1:] for c in ByIds.calls if c[0] == name]
+
+
+def two_versions(model_id, first, second):
+    model = remote(model_id, first)
+    model['modelVersions'].append(dict(model['modelVersions'][0], id=second, name='v2'))
+    return model
+
+
+endpoints.CivitaiClient = ByIds
+CATALOG = {501: remote(501, 5011), 502: remote(502, 5021), 503: two_versions(503, 5031, 5032),
+           OWNED_MODEL: remote(OWNED_MODEL, OWNED_VERSION)}
+HOLDERS = {5011: 501, 5021: 502, 5031: 503, 5032: 503, OWNED_VERSION: OWNED_MODEL}
+
+by_ids(HOLDERS, CATALOG)
+status, body = lookup(models='502, 501')
+check('456. a model: list: the models, in the order typed', (status, [m['id'] for m in body['models']]), (200, [502, 501]))
+check('456. asked as one batch, with nsfw; no version asked', (asked('get_models_by_ids'), asked('models_of_versions')),
+      ([([502, 501], True)], []))
+check('456. nothing missing, nothing unasked, nothing to open on',
+      (body['missing'], body['unasked'], body['opens']),
+      ({'models': [], 'versions': []}, {'models': [], 'versions': []}, {}))
+
+by_ids(HOLDERS, CATALOG)
+body = lookup(versions='5021,5011')[1]
+check("456. a version: list: each version's model, in the order typed", [m['id'] for m in body['models']], [502, 501])
+check('456. which model holds each version asked once, then the models found in one batch',
+      (asked('models_of_versions'), asked('get_models_by_ids')), ([([5021, 5011],)], [([502, 501], True)]))
+check('456. each model opens on its version', body['opens'], {'502': 5021, '501': 5011})
+check('456. marked up as a search is: the held model owned',
+      [m.get('owned_locally') for m in lookup(versions=str(OWNED_VERSION))[1]['models']], [True])
+
+by_ids(HOLDERS, CATALOG)
+body = lookup(versions='5032,5031')[1]
+check('456. two versions of one model: one model, opened on the first named, every version listed',
+      ([m['id'] for m in body['models']], body['opens'], [len(m['modelVersions']) for m in body['models']]),
+      ([503], {'503': 5032}, [2]))
+
+by_ids(HOLDERS, CATALOG)
+body = lookup(models='503,501', versions='5021,5031')[1]
+check("456. model: and version: together: the named models first, then the versions' models, each once",
+      ([m['id'] for m in body['models']], body['opens']), ([503, 501, 502], {'502': 5021, '503': 5031}))
+
+by_ids(HOLDERS, CATALOG, drops={5021})
+body = lookup(versions='5011,5021')[1]
+check('456. a version the batch leaves out: asked alone, its model fetched',
+      (asked('get_model_version'), [m['id'] for m in body['models']], body['opens']),
+      ([(5021,)], [501, 502], {'501': 5011, '502': 5021}))
+
+by_ids(HOLDERS, CATALOG, drops={502})
+body = lookup(models='501,502')[1]
+check('456. a model the batch leaves out: fetched alone, and no second batch without nsfw',
+      ([m['id'] for m in body['models']], asked('get_models_by_ids'), asked('get_model')),
+      ([501, 502], [([501, 502], True)], [(502,)]))
+
+by_ids(HOLDERS, CATALOG)
+body = lookup(models='501,404', versions='5011,40404')[1]
+check('456. a 404 for a model and for a version: in missing, the rest answered',
+      ([m['id'] for m in body['models']], body['missing'], body['unasked']),
+      ([501], {'models': [404], 'versions': [40404]}, {'models': [], 'versions': []}))
+
+by_ids(HOLDERS, CATALOG, drops={502, 5031}, failing={502, 5031})
+body = lookup(models='501,502', versions='5031')[1]
+check('456. an error for an id asked alone: in unasked, not in missing; the rest answered',
+      ([m['id'] for m in body['models']], body['unasked'], body['missing']),
+      ([501], {'models': [502], 'versions': [5031]}, {'models': [], 'versions': []}))
+
+# A version whose model Civitai has no record of, or could not be asked
+# about: said as the version typed, never as a model id nobody typed.
+by_ids({**HOLDERS, 777: 9999}, CATALOG)
+body = lookup(versions='777,5011')[1]
+check("456. a version whose model is a 404: the version in missing, not its model; nothing opens on it",
+      ([m['id'] for m in body['models']], body['missing'], body['opens']),
+      ([501], {'models': [], 'versions': [777]}, {'501': 5011}))
+by_ids({**HOLDERS, 777: 9999}, {**CATALOG, 9999: remote(9999, 777)}, drops={9999}, failing={9999})
+body = lookup(versions='777')[1]
+check("456. a version whose model could not be asked: the version in unasked",
+      (body['models'], body['unasked'], body['missing']),
+      ([], {'models': [], 'versions': [777]}, {'models': [], 'versions': []}))
+
+by_ids(HOLDERS, CATALOG, drops={5021})
+lookup(versions='5021, 5021')
+check('456. an id typed twice is asked once', asked('get_model_version'), [(5021,)])
+
+by_ids(HOLDERS, CATALOG)
+status, body = lookup(models='\u00b2,501,' + '9' * 5000)
+check('456. a digit not 0 to 9, or an id of 5,000 digits: passed over, the rest answered',
+      (status, [m['id'] for m in body['models']]), (200, [501]))
+
+MANY = {600000 + i: remote(600000 + i, 700000 + i) for i in range(1000)}
+by_ids({700000 + i: 600000 + i for i in range(1000)}, MANY)
+status, body = lookup(versions=','.join(str(700000 + i) for i in range(1000)))
+check('456. 1,000 version ids, in the body: every model answered, none refused',
+      (status, body['success'], len(body['models']), body['unasked'], body['missing']),
+      (200, True, 1000, {'models': [], 'versions': []}, {'models': [], 'versions': []}))
+
+by_ids(HOLDERS, CATALOG)
+status, body = lookup()
+check('456. no id at all: refused with a sentence, nothing asked', (body['success'], bool(body['error']), ByIds.calls),
+      (False, True, []))
+
+# Asked for a stream, it says each step before the answer, the answer last.
+by_ids(HOLDERS, CATALOG)
+r = client.post('/model-manager/civitai/models/by-id', data={'versions': '5011'},
+                headers={'Accept': 'application/x-ndjson'})
+events = [json.loads(line) for line in r.text.splitlines() if line.strip()]
+check('456. streamed: each step said, then the answer, last',
+      ([e['type'] for e in events], [e.get('text') for e in events if e['type'] == 'status'],
+       events[-1].get('result', {}).get('opens')),
+      (['status', 'result'], ['Fetching 1 model from Civitai'], {'501': 5011}))
+by_ids(HOLDERS, CATALOG)
+r = client.post('/model-manager/civitai/models/by-id', data={'versions': '40404'},
+                headers={'Accept': 'application/x-ndjson'})
+events = [json.loads(line) for line in r.text.splitlines() if line.strip()]
+check('456. streamed: a version asked alone is said; no model to fetch, nothing said of fetching',
+      ([e.get('text') for e in events if e['type'] == 'status'], events[-1].get('result', {}).get('missing')),
+      (['Asking Civitai about 1 version one at a time'], {'models': [], 'versions': [40404]}))
+
+by_ids(HOLDERS, CATALOG)
+endpoints.CivitaiClient = Stub
+civitai(model=remote(12345, 123450))
+status, body = get('/model-manager/civitai/models/12345')
+check('456. /models/12345 still reaches the single lookup', (status, body['model']['id'], Stub.calls[0]),
+      (200, 12345, ('get_model', 12345)))
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

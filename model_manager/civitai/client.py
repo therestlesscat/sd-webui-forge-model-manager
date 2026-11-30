@@ -723,6 +723,38 @@ class CivitaiClient:
 
         return found
 
+    def models_of_versions(self, version_ids: List[int]) -> Dict[int, int]:
+        """
+        Which model holds each of these versions, a hundred versions a
+        request (#456).
+
+        /models with `modelVersionIds` answers the models holding them, each
+        listing only the versions named - so the answer is read for which
+        model holds which version, never kept as a model's payload. Asked with
+        `nsfw`, or Civitai leaves out every NSFW-rated model, and with no sort
+        or period: a period of Day emptied such a request (probed,
+        2026-11-30). A version the answer leaves out may still exist, as with
+        `ids` (#262): its caller asks it alone.
+
+        Returns:
+            Version id -> model id, for the versions answered.
+        """
+        found: Dict[int, int] = {}
+        unique = list(dict.fromkeys(int(v) for v in version_ids if v))
+        batches = range(0, len(unique), self.MODELS_BY_ID_BATCH)
+        for number, start in enumerate(batches, 1):
+            batch = unique[start:start + self.MODELS_BY_ID_BATCH]
+            tell(f"Asking Civitai which models hold {len(unique):,} version{'' if len(unique) == 1 else 's'}"
+                 + (f" ({number} of {len(batches)})" if len(batches) > 1 else ""))
+            data = self._request("GET", "/models", {"modelVersionIds": ",".join(str(v) for v in batch),
+                                                    "limit": self.MODELS_BY_ID_BATCH, "nsfw": "true"})
+            asked = set(batch)
+            for item in (data or {}).get("items", []) or []:
+                for version in item.get("modelVersions") or []:
+                    if item.get("id") and version.get("id") in asked:
+                        found[version["id"]] = item["id"]
+        return found
+
     def get_models_or_gone(self, model_ids: List[int], ask_without_nsfw: bool = True,
                            known_gone: Iterable[int] = (),
                            alone: Optional[List[int]] = None,
