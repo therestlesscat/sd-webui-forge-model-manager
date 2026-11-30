@@ -723,12 +723,12 @@ async function sendTile(index) {
 /** Send an image back to the tab it was made in - or, with `mode`, into that img2img mode (#299). */
 async function sendImage(tile, image, mode = null) {
     const generation = generationOf(tile, image);
-    if (!await sendInfotext({ infotext: image.infotext, mode: generation.mode, meta: image.meta,
-                              generationId: generation.id, imageId: image.id,
-                              into: mode === null ? null : { mode, width: image.width, height: image.height },
-                              choose: chooseCheckpoint }) && !chooseCheckpoint) {
-        console.error('[ModelManager] Could not send generated image', image.id);
-    }
+    // A send that does not go says why itself - a notice, a dialog, its own
+    // console line - or was the person's choice: nothing to add here (#315).
+    await sendInfotext({ infotext: image.infotext, mode: generation.mode, meta: image.meta,
+                         generationId: generation.id, imageId: image.id,
+                         into: mode === null ? null : { mode, width: image.width, height: image.height },
+                         choose: chooseCheckpoint });
 }
 
 /** The Resources dialog's Send line for an image of a tile (#377): Send's, with the list a box away. */

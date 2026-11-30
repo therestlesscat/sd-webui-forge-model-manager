@@ -838,4 +838,47 @@ check('    into img2img, its checkpoint missing too: nothing said of it on Don\'
       [false, true]);
 planAnswer = NO_PLAN;
 
+// ---------------- the tab's own Send: no error for a send that says why (#315)
+// A send that did not go has said why, or was the person's choice: the tab
+// adds no "Could not send generated image" error to a stop or Don't send.
+tiles = tilesBefore408;
+await act('generations.refresh');
+await waitFor('the tiles before', () => document.querySelectorAll('#gen_grid .gen-tile').length === tilesBefore408.length);
+const heldError = console.error;
+const errorsLogged = [];
+async function tabSend(plan, answer = null) {
+    planAnswer = plan;
+    errorsLogged.length = 0;
+    const from = loaderAsked.length;
+    console.error = (...args) => errorsLogged.push(args.join(' '));
+    try {
+        const sending = act('generations.send', { tile: 0 });
+        if (answer) {
+            await waitFor('the question', () => questions().length);
+            clickOn(questions()[0]?.querySelector(`[data-value="${answer}"]`));
+        } else {
+            await waitFor('the stop\'s dialog', () => dialog());
+        }
+        await sending;
+        await whenSendSettled();
+    } finally {
+        console.error = heldError;
+        // Any other error said meanwhile is still shown.
+        errorsLogged.filter((e) => !e.includes('Could not send generated image')).forEach((e) => console.error(e));
+        document.querySelectorAll('#mm_meta_modal').forEach((m) => { m.close?.(); m.remove(); });
+    }
+    return { falseError: errorsLogged.some((e) => e.includes('Could not send generated image')),
+             sources: loaderAsked.slice(from).filter((r) => r.source !== undefined).map((r) => r.source) };
+}
+const stopped = await tabSend({ ...NO_PLAN, checkpoint_missing: 'my_merge_v3',
+                                checkpoint_problem: { reason: 'missing', name: 'my_merge_v3' } });
+check('    the tab\'s Send stopped for its checkpoint: no "Could not send" error', stopped.falseError, false);
+const declined = await tabSend({ ...NO_PLAN, prompt_problem: REFUSED }, 'skip');
+check('    the tab\'s Send, Don\'t send: no "Could not send" error, nothing sent', [declined.falseError, declined.sources],
+      [false, []]);
+const mended = await tabSend({ ...NO_PLAN, prompt_problem: REFUSED }, 'send');
+check('    the tab\'s Send, Send with these: sent once, with mend (guard)',
+      [mended.sources.length, mended.sources[0]?.mend], [1, true]);
+planAnswer = NO_PLAN;
+
 done();
