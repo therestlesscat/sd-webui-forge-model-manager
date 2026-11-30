@@ -32,8 +32,8 @@ memory (9.4).
 6. **Prepare the commit** - `--all`, the version, the message, staged by path.
 7. **Build review** - a fresh agent for each commit reads it against the plan
    as posted.
-8. **The owner's review in localpr** - the owner types `/localpr:review`; every
-   comment answered.
+8. **The owner's review in agent-review** - the owner types
+   `/agent-review:review`; every comment answered.
    *Gate:* the owner's yes. Commit, tag when it carries a version, and back to
    5 for the next commit.
 9. **After the last commit** - push only when asked; before `/clear`, the
@@ -465,9 +465,9 @@ memory (9.4).
 - **5.9** A case of the same fault found while building is this issue's: a plan round and a commit, not a follow-up issue. A problem found along the way is said to be new (this work's, with its commit) or older: this work's is fixed here; an older one becomes its own issue unless the owner folds it in, or the fix removes it anyway.
 - **5.10** A round found while building - a review's fixes, a redesign - is planned as commits too.
 - **5.11** A change to the plan found while building goes in a second comment saying what changed, never an edit of the first. A second comment for build details is offered, not assumed.
-- **5.12** Told "I'm away, proceed": build, review and live-check on the ports named; a commit waits for the owner's localpr review, so the work stops at the first prepared commit. Posting, filing and pushing wait. Every departure from the plan is listed at the end as a numbered question, never among the fixes.
+- **5.12** Told "I'm away, proceed": build, review and live-check on the ports named; a commit waits for the owner's review (step 8), so the work stops at the first prepared commit. Posting, filing and pushing wait. Every departure from the plan is listed at the end as a numbered question, never among the fixes.
 - **5.13** Asked whether the found issues are finished, answer about the plan's agreed items first; a new finding comes after, as a question of its own.
-- **5.14** A live check the plan names runs before the localpr review; Playwright is asked each time (`AGENTS.md`).
+- **5.14** A live check the plan names runs before the owner's review (step 8); Playwright is asked each time (`AGENTS.md`).
 - **5.15** Each case a live check's report lists as not covered is run, said why it cannot be, or asked about, in the same report. A planned live check runs before the last commit is asked for.
 - **5.16** Public comments stay factual - what was done, where it is - with no thanks and no pleasantries.
 - **5.17** Steps for the owner's own check are numbered: the setup as commands to paste, or named as the agent's where it runs them, one action a step with what it shows, the models and files by name, then the teardown. A step that needs a workaround says why, and whether the owner chose it; the steps say when the state the check needs is gone.
@@ -685,8 +685,8 @@ memory (9.4).
 - **7.3** A new agent for each commit, never one resumed from the commit before.
 - **7.4** The reviewer runs breaks in a scratch copy as well as reading.
 - **7.5** What it finds is surveyed and fixed in the same commit; the commit is asked for with what it found and what it cost.
-- **7.6** One review round - its one or several agents (7.2) - per plan round and per commit. Its fixes are not sent back to a reviewer: what changed after the review, which no agent has read, is named in the ask, and the owner reads it there or in localpr.
-- **7.7** The owner may waive the build review of each commit for one fresh review of all of them at the end, which reads each commit against what it changed; its fixes are one more commit, reviewed in localpr like the rest.
+- **7.6** One review round - its one or several agents (7.2) - per plan round and per commit. Its fixes are not sent back to a reviewer: what changed after the review, which no agent has read, is named in the ask, and the owner reads it there or in their review (step 8).
+- **7.7** The owner may waive the build review of each commit for one fresh review of all of them at the end, which reads each commit against what it changed; its fixes are one more commit, reviewed in step 8 like the rest.
 - **7.8** An ask names each break by what it does, with the check that caught it. A label defined only in a break script or a reviewer's report (B4, C1) is never cited: neither is shown to the owner, and both sit in git-ignored `tests/work/`.
 
 ### Where these come from
@@ -739,12 +739,12 @@ memory (9.4).
 
 - **7.8 A break is named by what it does.** Commit 1's ask said its guards failed on "B4, B8, B9 and B11 in my runs; B1, B2 and B3 in the reviewer's" - two numberings, one from a break script (`tests/work/i402/breaks1.py`), one from the build review's report - and commit 2's progress lines cited C1 to C13 and G1 to G3. The owner: "what are you referring to as Gx and Cn? i am seeing these a lot and leaves me confused", then "but where are they defined, how am i to know what you are talking about?" The labels had been defined only in those files. The asks after named each break by what it did - "the Send line counts the stand-in as the image's own checkpoint" - with the check that caught it.
 
-## 8. The owner's review in localpr
+## 8. The owner's review in agent-review
 
-- **8.1** Once the change is prepared and its build review and any planned live check are done, the owner reviews it uncommitted in localpr, before the commit.
-- **8.2** Its `--check` is run first and read against `git diff --cached --shortstat`. Then the owner is asked to type `/localpr:review`: the skill cannot be loaded by the agent, and the page is never started for them.
-- **8.3** Each comment gets a reply on the page; a fix goes back through `--all`; the ask names what the review changed.
-- **8.4** A finished review with no comments is not the commit's yes; a page that stopped without Finish review is no review.
+- **8.1** Once the change is prepared and its build review and any planned live check are done, the owner reviews it uncommitted in agent-review, in Neovim, before the commit.
+- **8.2** The owner is asked to type `/agent-review:review`. The agent then runs `agent-review start`, gives the owner the `OPEN` line exactly as printed, and never runs it itself: a Neovim the owner cannot see would take the review. It waits with the `NEXT` command and `--timeout 3600`, in the background, one wait at a time.
+- **8.3** Each comment in a batch gets its reply as the batch file says; a fix goes back through `--all`; the ask names what the review changed.
+- **8.4** A finished review (`EVENT finish`) with no comments is not the commit's yes; a wait that ended with no event is no review.
 - **8.5** Committed only on the owner's yes, and tagged when it carries a version. The next commit goes back to building in step 5; the plan is posted once.
 
 ### Where these come from
@@ -762,6 +762,10 @@ memory (9.4).
   #333's first review did, opened after its commit (2026-11-13). Each
   comment gets a reply on the page; a fix goes back through `--all`, and the
   ask names what the review changed.
+
+*From the owner, 2026-11-28:*
+
+- **8 agent-review in place of localpr.** The owner, starting #361's builds: "note, we will be using /agent-review:review now on, no more localpr" (2026-11-28). It was typed for each of 0.87.1 to 0.87.6, six reviews, each finished with no comments and each followed by the ask for the commit's yes. The entries below are localpr's, kept as the history of 8.2 and 8.4.
 
 *From the agent's notes, brought here on 2026-11-26:*
 

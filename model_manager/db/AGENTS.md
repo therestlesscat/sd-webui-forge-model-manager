@@ -356,6 +356,16 @@ the lookup and the write leaves a row naming nothing.
   the table again for each part row: 3.8 s at the top level. `sk >= (SELECT
   sk ... ORDER BY sk DESC LIMIT 1 OFFSET 3)`, on an index on (u, sk): 1 ms
   (`_TableLevel.previews`).
+- **`x IN (SELECT key FROM a wide table)` can read the whole table first.**
+  The Civitai Browser's marks of stored images alone, written
+  `image_id IN (SELECT image_id FROM image_records)`, made a list of every
+  record before answering: 916 to 934 ms at 333,212 records for 100 or 400
+  ids, under 3.50.4 and 3.37.2 alike. At 20 ids SQLite took another plan
+  (0.010 ms), so a small check never shows it. `EXISTS (SELECT 1 FROM
+  image_records c WHERE c.image_id = t.image_id)` looks each one up by its
+  key: 0.04 to 0.20 ms, the same answers (#440, 0.87.5). A work check that
+  counts SQLite's steps with thousands more rows stored catches the slow
+  form (`image_ratings_test`).
 - **A facade call inside another's transaction commits it.** Each
   `ModelsDatabase` method opens a `_cursor` on the thread's one connection,
   and `_cursor` commits when it exits (`database.py`, `_cursor`). #232's

@@ -92,6 +92,17 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   file its version's number would pass whether the code read the file or the
   version. Each file now has an id of its own (`download_test`'s `F(v)`,
   100000 + the version). A side agent's note made it so.
+  So with two spellings of one thing. Civitai names an image two ways: a
+  version's showcase as `.../<key>/original=true/<its number>.jpeg`, with no
+  `id`, and its gallery record as `.../<key>/original=true/<key>.jpeg`.
+  Until 0.87.4 `cover_test` gave an image one address for both, and every
+  suite passed a cover rule that, compared whole, matched none of a test
+  library's 56 covers (27 by the key); the live check on 7880 found it
+  (#361). And 0.87.5's `browser_api_test` gave each image an id equal to the
+  number its address ends with: a break that read the address before the
+  id passed every suite, until one image's two differed (a build review).
+  A fixture of Civitai's data takes each shape the real data has, read from
+  a stored record, and two values only equal by chance are made to differ.
 - **The checker compares values as JSON.** `check()` (`harness.mjs`) compares
   `JSON.stringify` of both, and a function becomes nothing: `check(label,
   globalThis.fetch, standIn)` passes whatever `fetch` is. #321's two such
