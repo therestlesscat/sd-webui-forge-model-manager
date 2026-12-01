@@ -299,11 +299,13 @@ check('39. and drawn right after Send with a picked checkpoint\'s usual settings
 listed = lambda key: getattr(reg.by_key()[key], 'listed_in', ())
 check('40. every setting but the tabs\' switches is listed in some tab\'s view',
       [s.key for s in settings if s.group != 'tabs' and not getattr(s, 'listed_in', ())], [])
-check('41. Send reaches the tabs that send; the Queue its presets and Queue several; the Browser downloads',
+check('41. Send reaches the tabs that send - the Civitai Browser too, whose images are sent since #458; '
+      'the Queue its presets and Queue several; the Browser downloads',
       [listed(k) for k in ('model_manager_send_clip_skip', 'model_manager_modules_flux', 'model_manager_queue_several',
                            'model_manager_civitai_folder_template')],
-      [('generations', 'gallery', 'model_manager'), ('queue', 'generations', 'gallery', 'model_manager'),
-       ('queue', 'generations', 'gallery', 'model_manager'),
+      [('generations', 'gallery', 'model_manager', 'civitai_browser'),
+       ('queue', 'generations', 'gallery', 'model_manager', 'civitai_browser'),
+       ('queue', 'generations', 'gallery', 'model_manager', 'civitai_browser'),
        ('generations', 'gallery', 'model_manager', 'civitai_browser')])
 inputs = [reg.by_key()[k] for k in ('model_manager_generations_keep_inputs', 'model_manager_generations_inputs_dir')]
 check('42. img2img\'s kept inputs: listed where a generation is sent back, shown with the recorder\'s switch',

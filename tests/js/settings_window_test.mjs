@@ -993,8 +993,9 @@ check('45. from the Model Manager\'s: Choose the checkpoint at every Send too',
 check('46. from the Queue\'s: Queue several and the Flux.1 preset, and none of Send\'s own others',
       await shownFrom('queue', [...SEND_OWN, 'model_manager_modules_flux']),
       ['model_manager_queue_several', 'model_manager_modules_flux']);
-check('47. from the Civitai Browser\'s: none of Send\'s own settings, nor the presets',
-      await shownFrom('civitai_browser', [...SEND_OWN, ...presetKeys()]), []);
+// Its images are sent since #458: every setting tagged Send is in its view.
+check('47. from the Civitai Browser\'s: Send\'s own settings and the presets, as its images are sent too (#458)',
+      await shownFrom('civitai_browser', [...SEND_OWN, ...presetKeys()]), [...SEND_OWN, ...presetKeys()]);
 check('47b. and the presets were drawn for 47 to look at: the stand-in\'s five', presetKeys(),
       ['model_manager_modules_flux', 'model_manager_modules_lumina', 'model_manager_modules_zit',
        'model_manager_modules_wan', 'model_manager_modules_qwen']);

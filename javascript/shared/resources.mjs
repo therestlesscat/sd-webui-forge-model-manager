@@ -767,8 +767,12 @@ function sendStatus() {
         return gaveUp ? { text: why, again: true } : { text: 'Waiting for Forge to list the checkpoint…' };
     }
     // In the library, not there (#418): Check again from the start, hidden
-    // only while its own press asks.
-    if (isAway(reason)) return { text: why, again: !resourcesSend.checking };
+    // only while its own press asks. So for a Civitai Browser image whose
+    // fetch failed, or that waits for an API key (#458): the next press may
+    // go through. One Civitai no longer has, or gave no data for, is said alone.
+    if (isAway(reason) || ['image_failed', 'image_no_key'].includes(reason)) {
+        return { text: why, again: !resourcesSend.checking };
+    }
     if (reason === 'missing') {
         const stand = checkpoint && standIn(checkpoint);
         if (stand) return { text: standInSendText(stand) };
@@ -1313,6 +1317,9 @@ function usualHtml() {
     const from = answer.source === 'yours' ? `From ${Number(answer.uses)} of your generations with it.`
         : `From ${Number(answer.uses)} Civitai images that name it.`;
     const hires = answer.image?.hires ? ' Hires fix keeps the image\'s settings.' : '';
+    // A Civitai Browser image's own values, which Civitai could not give at this ask (#458).
+    const lost = answer.image_problem
+        ? `<div class="mm-usual-note mm-usual-image-problem">${escapeHtml(answer.image_problem.message)}</div>` : '';
     const tick = usualApplies(answer)
         ? `<label class="mm-usual-tick"><input type="checkbox" data-action="resources.usualTick"${
             line.usual ? ' checked' : ''}> Send with these instead of the image's</label>` : '';
@@ -1320,7 +1327,7 @@ function usualHtml() {
         + `<span class="mm-usual-head mm-usual-own">The image has</span>`
         // Beside the rows the name takes the whole row, and this heads the image's column under it.
         + `<span class="mm-usual-colhead mm-usual-own">The image has</span>${cells}</div>`
-        + `<div class="mm-usual-from">${escapeHtml(from + hires)}</div>${tick}`;
+        + `<div class="mm-usual-from">${escapeHtml(from + hires)}</div>${lost}${tick}`;
 }
 
 /**
@@ -1414,6 +1421,10 @@ async function recheckSend() {
         redrawSendBar();
     }
     const until = Date.now() + TIMING.sendRecheckMax;
+    // A Civitai Browser image's each ask is a fetch from Civitai (#458): fewer
+    // of them, and none that would start past the limit - at most four in 10 s.
+    const step = wanted.live ? TIMING.sendRecheckLive : TIMING.sendRecheck;
+    const late = () => Date.now() + (wanted.live ? step : 0) >= until;
     try {
         while (resourcesSend === wanted && document.querySelector('.mm-resources-modal')) {
             let reason = wanted.reason;
@@ -1425,8 +1436,10 @@ async function recheckSend() {
             if (resourcesSend !== wanted) return;
             const why = reason ? wanted.waits?.[reason] || wanted.waits?.missing || wanted.why : '';
             // A checkpoint not there is asked once a press (#418).
+            // A Civitai Browser image Civitai could not give (#458): no wait mends it.
+            const imageGone = String(reason || '').startsWith('image_');
             Object.assign(wanted, { reason, why, ready: !reason,
-                                    gaveUp: Boolean(reason) && (isAway(reason) || Date.now() >= until) });
+                                    gaveUp: Boolean(reason) && (isAway(reason) || imageGone || late()) });
             // Ready: Forge lists it now, and the list's answer names it the image's own (#377).
             if (!reason) {
                 askPickList({ again: true });
@@ -1435,7 +1448,7 @@ async function recheckSend() {
             }
             redrawSendBar();
             if (!reason || wanted.gaveUp) return;
-            await new Promise((resolve) => setTimeout(resolve, TIMING.sendRecheck));
+            await new Promise((resolve) => setTimeout(resolve, step));
         }
     } finally {
         wanted.checking = false;

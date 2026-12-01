@@ -1,0 +1,358 @@
+// Send for the Civitai Browser's images (#458), from the Resources dialog.
+//
+// The Browser's images are never stored: a Send of one names it `live`, and
+// the server fetches its record from Civitai for the plan and again for the
+// paste. The page sends the image's id and `live`, the gallery as its
+// Civitai version's base model alone - no library file - and nothing of the
+// image's data; shows the progress popup while a fetch runs; says a problem
+// Civitai gave, before Forge changes or after; and asks again less often for
+// a stopped Send, each ask a fetch. Both the plan and the loader stood in.
+import { act, answerQuestions, call, checker, browserGalleryAnswer, mountTab, press, sendLoaders, sharedModule,
+         startTab } from './harness.mjs';
+
+const { window, document } = mountTab('model_manager/ui/tab_civitai_browser.py');
+// A Browser image's re-check step and its limit, near the real 3 s in 10 s:
+// Windows wakes a 100 ms timer at about 109, so asks go out near 0, 110, 220
+// and 330, the fourth inside 340 - and without the cap a fifth would follow.
+window.mmTiming = { poll: 20, sendRecheck: 20, sendRecheckLive: 100, sendRecheckMax: 340, pasteMax: 50, frame: 5,
+                    notice: 60000 };
+const { check, waitFor, done } = checker();
+
+document.body.insertAdjacentHTML('afterbegin', `
+    <div id="tabs">
+        <button id="tab_txt2img-button">txt2img</button>
+        <button id="tab_img2img-button">img2img</button>
+        <button id="tab_civitai_browser_tab-button" class="selected" aria-selected="true">Civitai Browser</button>
+    </div>
+    <div id="txt2img_prompt"><textarea></textarea></div>
+    <div id="txt2img_neg_prompt"><textarea></textarea></div>
+    <div id="txt2img_tools"><button id="paste"></button></div>
+    <div id="img2img_prompt"><textarea></textarea></div>
+    <div id="img2img_tools"><button id="paste"></button></div>`);
+
+// ---------------------------------------------------------- the loader
+const GONE = 'Civitai no longer has this image, so it cannot be sent.';
+const FAILED = 'Could not fetch this image from Civitai (Request timed out). Press Send again to try once more.';
+let loaderMode = 'pasted';                // pasted, problem, no_paste
+let loaderDelay = 0;
+const loaderAsked = sendLoaders(document, {
+    sourceText: () => 'a lighthouse by the sea\nSteps: 20, Seed: 7',
+    delay: () => loaderDelay,
+    answer: () => (loaderMode === 'problem' ? { image_problem: { reason: 'gone', message: GONE }, error: GONE }
+        : loaderMode === 'no_paste' ? { no_paste: true, error: 'no paste' } : { pasted: true }),
+});
+
+// ---------------------------------------------------------- the server
+const GALLERY_VERSION = 70;
+const IMAGE = {
+    id: 1, url: 'https://example.invalid/1.jpeg', nsfwLevel: 1, browsingLevel: 1, mm_level: 1,
+    mm_level_from_prompt: false, width: 832, height: 1216,
+    meta: { prompt: 'a lighthouse by the sea', steps: 20, seed: 7,
+            civitaiResources: [{ type: 'Checkpoint', name: 'Base XL', modelVersionId: 4001, modelId: 400 }] },
+};
+const PICK = { name: 'pick_v1.safetensors [aa]', file: 'pick_v1.safetensors', family: 'xl', read: true, supported: true,
+               model: 'Pick', version: 'v1', base_model: 'SDXL 1.0' };
+const PLAN_OK = { success: true, kind: 'civitai', preset: null, checkpoint: null, target: [], modules_missing: [] };
+let planMode = 'ok';                      // ok, missing, unseen, problem, weight
+let imageReason = 'failed';               // the problem's reason, where planMode is problem
+let planHeld = null;
+let textMode = 'ok';
+const plans = [];
+const texts = [];
+const usualAsked = [];
+globalThis.fetch = async (url, init = {}) => {
+    const href = String(url);
+    const reply = (body) => ({ ok: true, json: async () => structuredClone(body) });
+    if (href.includes('/model-manager/ui-options')) {
+        return reply({ success: true, has_api_key: true, samplers: ['Euler'], schedulers: ['Automatic'],
+                       choose_checkpoint: false, usual_settings: true, family_names: { xl: 'SDXL' } });
+    }
+    if (href.includes('/model-manager/send/plan')) {
+        const params = Object.fromEntries(new URL(href, 'http://x').searchParams);
+        if (params.text) {
+            texts.push(params);
+            return reply(textMode === 'problem' ? { success: false, error: GONE, image_problem: { reason: 'gone', message: GONE } }
+                : { success: true, text: 'a lighthouse by the sea\nSteps: 20, Seed: 7', scheduler: 'Automatic', hires: false });
+        }
+        plans.push(params);
+        if (planHeld) await planHeld.promise;
+        if (planMode === 'problem') {
+            return reply({ success: true, kind: 'civitai', image_problem: { reason: imageReason, message: FAILED } });
+        }
+        if (planMode === 'weight') {
+            return reply({ ...PLAN_OK, prompt_problem: { weights: [{ was: '(sky:.1.1)', now: '(sky:1.1)', negative: false }],
+                                                         mendable: true, error: 'could not convert' } });
+        }
+        if (planMode === 'missing') {
+            return reply({ ...PLAN_OK, checkpoint_missing: 'Base XL', checkpoint_problem: { reason: 'missing', name: 'Base XL' } });
+        }
+        if (planMode === 'unseen') {
+            return reply({ ...PLAN_OK, checkpoint_problem: { reason: 'unseen', name: 'base_xl.safetensors',
+                                                             path: 'X:\\sd\\base_xl.safetensors' } });
+        }
+        return reply(PLAN_OK);
+    }
+    if (href.includes('/model-manager/send/checkpoints')) {
+        return reply({ success: true, checkpoints: [PICK], suggested: [], picked: null, loaded: null,
+                       same_base: { base_model: null, names: [] }, family: 'xl' });
+    }
+    if (href.includes('/model-manager/send/usual')) {
+        usualAsked.push(Object.fromEntries(new URL(href, 'http://x').searchParams));
+        return reply({ success: true, applies: false, kind: 'own' });
+    }
+    if (href.includes('/resolve-hashes')) return reply({ success: true, resolved: {}, deferred: [] });
+    if (href.includes('/missing-resources')) {
+        return reply({ success: true, versions: { 4001: { model_id: 400, base_model: 'SDXL 1.0' } } });
+    }
+    // The image's checkpoint, Base XL, held in the library: the dialog's Send unticked goes with it.
+    if (href.includes('/image-resources')) {
+        return reply({ success: true, hashes: {}, other_files: {}, names: {}, embeddings: [],
+                       versions: { 4001: { file_path: 'C:/models/Stable-diffusion/base_xl.safetensors',
+                                           file_name: 'base_xl.safetensors', model_type: 'Checkpoint' } } });
+    }
+    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE]));
+    if (href.includes('/model-manager/civitai/models')) {
+        return reply({ success: true, nextCursor: null, pageSize: 20,
+            models: [{ id: 7, name: 'Sea Spray', type: 'LORA', stats: {}, creator: {},
+                       modelVersions: [{ id: GALLERY_VERSION, baseModel: 'SDXL 1.0', images: [IMAGE], files: [] }] }] });
+    }
+    return reply({ success: true });
+};
+
+await startTab('civitaiBrowser');
+document.dispatchEvent(new window.Event('DOMContentLoaded'));
+
+const $ = (id) => document.getElementById(id);
+const card = () => document.querySelector('#cb_images .mm-image-card');
+const resourcesButton = () => Array.from(card()?.querySelectorAll('.mm-image-actions button') || [])
+    .find((b) => b.textContent.trim().startsWith('Resources'));
+const dialogs = () => Array.from(document.querySelectorAll('.mm-resources-modal'));
+const dialog = () => dialogs().at(-1);
+const dialogSend = () => dialog()?.querySelector('[data-action="resources.sendAgain"]');
+const line = () => (dialog()?.querySelector('.mm-res-send-status')?.textContent || '').replace(/\s+/g, ' ').trim();
+const notices = () => Array.from(document.querySelectorAll('.mm-notice')).map((n) => n.textContent.replace(/\s+/g, ' ').trim());
+const popup = () => document.querySelector('.mm-progress');
+const closeDialogs = () => document.querySelectorAll('dialog').forEach((d) => d.open && d.close());
+const setChoose = (on) => {
+    const box = dialog()?.querySelector('[data-action="resources.chooseTick"]');
+    if (!box) return;
+    box.checked = on;
+    box.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+// A press of what may not be drawn - the old code has no Send here: a check fails, not the suite.
+const tap = (element) => element && press(element);
+// The weight question (#315), answered Send with this: whether the popup showed while it asked.
+const popupAtQuestion = [];
+answerQuestions((question, words) => {
+    if (!words.includes('Forge cannot read')) return undefined;
+    popupAtQuestion.push(Boolean(popup()));
+    return 'send';
+});
+const popupOverStop = [];
+const hold = () => {
+    let release;
+    const promise = new Promise((resolve) => { release = resolve; });
+    planHeld = { promise, release };
+    return () => { planHeld = null; release(); };
+};
+// Send pressed in the dialog, the server answering the checkpoint stops it:
+// the stop's own dialog, its box unticked so its line says why.
+const stopped = async () => {
+    const before = dialogs().length;
+    tap(dialogSend());
+    await waitFor('the stop\'s dialog', () => dialogs().length > before
+        || dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked);
+    await waitFor('its list', () => dialog()?.querySelector('[data-action="resources.chooseTick"]'));
+    popupOverStop.push(Boolean(popup()));
+    setChoose(false);
+    await waitFor('its line', () => line());
+};
+const openResources = async () => {
+    closeDialogs();
+    tap(resourcesButton());
+    await waitFor('the dialog', () => dialog()?.querySelector('[data-action="resources.sendAgain"]'));
+};
+
+$('cb_status').textContent = '';
+act('civitaiBrowser.search');
+await waitFor('the grid', () => $('cb_status').textContent.startsWith('Showing'));
+await act('civitaiBrowser.openModel', { index: 0 });
+await waitFor('the gallery', () => resourcesButton());
+
+// -------------------- 13. a checkpoint picked: what the page sends, and no more
+await openResources();
+check('the Resources dialog has a Send line here (#458)', Boolean(dialogSend()), true);
+// Without one, every check below would wait out its time limit: the suite ends here.
+if (!dialogSend()) done();
+setChoose(true);
+await waitFor('the list', () => dialog()?.querySelector('.mm-pick-row'));
+const all = dialog().querySelector('[data-action="resources.pickTab"][data-family="all"]');
+if (all) press(all);
+const radio = Array.from(dialog().querySelectorAll('.mm-pick-row input')).find((i) => i.value === PICK.name);
+if (radio) {
+    radio.checked = true;
+    press(radio);
+}
+await waitFor('Send enabled for the pick', () => dialogSend() && !dialogSend().disabled);
+plans.length = 0;
+tap(dialogSend());
+await waitFor('the loader asked', () => loaderAsked.length === 1);
+const asked = plans.at(-1) || {};
+check('13. the plan asked for a Browser image: its id, live, the gallery\'s base model and the pick - no file, no data',
+      [asked.image, asked.live, asked.base_model, asked.use_checkpoint, 'file_path' in asked, 'meta' in asked,
+       'prompt' in asked],
+      ['1', 'true', 'SDXL 1.0', PICK.name, false, false, false]);
+const source = loaderAsked.at(-1)?.source || {};
+check('    and the loader\'s source: the image\'s id, live, the pick - nothing of the image\'s data',
+      [source.kind, source.image, source.live, source.use_checkpoint, 'meta' in source, 'prompt' in source],
+      ['civitai', 1, true, PICK.name, false, false]);
+check('    and the pick\'s usual settings asked for the same image, live: its own values are fetched too',
+      [usualAsked.at(-1)?.image, usualAsked.at(-1)?.live, usualAsked.at(-1)?.checkpoint], ['1', 'true', PICK.name]);
+// Nothing sent: every check below would wait out its time limit, so the suite ends here.
+if (!loaderAsked.length) done();
+
+// ------------------------- 14. the dialog's Send, unticked, the checkpoint held
+await openResources();
+setChoose(false);
+await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
+tap(dialogSend());
+await waitFor('the second loader ask', () => loaderAsked.length === 2);
+check('14. unticked, the image\'s checkpoint held: sent with it, live, no pick',
+      [loaderAsked.at(-1)?.source?.live, 'use_checkpoint' in (loaderAsked.at(-1)?.source || {})], [true, false]);
+
+// ------------------------------------------- 15. the popup while it is fetched
+await openResources();
+setChoose(false);
+await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
+let release = hold();
+tap(dialogSend());
+await waitFor('the plan asked', () => planHeld && plans.length >= 1);
+await waitFor('the popup', () => popup());
+check('15. the progress popup while the plan is fetched',
+      popup()?.textContent.includes('Fetching the image from Civitai'), true);
+loaderDelay = 150;
+release();
+await waitFor('the loader asked again', () => loaderAsked.length === 3);
+check('    and again while the paste\'s is', Boolean(popup()), true);
+await waitFor('the popup closed', () => !popup());
+check('    closed once the paste settled', Boolean(popup()), false);
+// The weight question (#315): asked with the popup closed, the popup back for the paste's fetch.
+planMode = 'weight';
+await openResources();
+setChoose(false);
+await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
+const loadsBeforeWeight = loaderAsked.length;
+tap(dialogSend());
+await waitFor('the question answered, the loader asked', () => loaderAsked.length > loadsBeforeWeight);
+const popupAtWeightPaste = Boolean(popup());
+await waitFor('the popup closed after the weight\'s paste', () => !popup());
+check('    the weight question asked with no popup over it, the popup back for the paste, closed after',
+      [popupAtQuestion, popupAtWeightPaste, Boolean(popup()), loaderAsked.at(-1)?.source?.mend],
+      [[false], true, false, true]);
+planMode = 'ok';
+loaderDelay = 0;
+
+// ----------------------------------- 16. a problem the plan says: nothing goes
+await openResources();
+setChoose(false);
+await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
+planMode = 'problem';
+const loaderBefore = loaderAsked.length;
+tap(dialogSend());
+await waitFor('the notice', () => notices().some((n) => n.includes(FAILED)));
+check('16. the plan answers a problem: its words said, nothing pasted, no other dialog opened',
+      [notices().some((n) => n.includes(FAILED)), loaderAsked.length - loaderBefore, Boolean(popup()), dialogs().length <= 1],
+      [true, 0, false, true]);
+// A stop's dialog - its checkpoint's drive away, which it asks about at each
+// Check again - then Civitai failing the image's fetch.
+planMode = 'unseen';
+await openResources();
+setChoose(false);
+await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
+await stopped();
+planMode = 'problem';
+const asksAtCheck = plans.length;
+await call('resources.checkAgain');
+await waitFor('the line says it', () => line().includes('Could not fetch this image from Civitai'));
+// No wait mends it: the timed re-check ends at the first answer, nothing more is fetched.
+await new Promise((resolve) => setTimeout(resolve, 300));
+check('    no popup over the stop\'s dialog', popupOverStop, [false]);
+check('    Check again in a stop\'s dialog: the line says it, asked once, Send waits, Check again offered again',
+      [line(), plans.length - asksAtCheck, dialogSend()?.disabled,
+       Boolean(dialog()?.querySelector('[data-action="resources.checkAgain"]'))],
+      ['Could not fetch this image from Civitai: press Check again.', 1, true, true]);
+// Each reason's words on the line, and Check again only where a press may
+// change the answer: a failed fetch, a key not set yet.
+for (const [reason, words, again] of [['gone', 'Civitai no longer has this image.', false],
+                                      ['no_key', 'Sending a Civitai Browser image needs your Civitai API key.', true],
+                                      ['no_data', 'Civitai gave no generation data for this image.', false]]) {
+    imageReason = reason;
+    await call('resources.checkAgain');
+    await waitFor(`the line for ${reason}`, () => line() === words);
+    check(`    ${reason}: the line says "${words}", Check again ${again ? 'offered' : 'not offered'}`,
+          [line(), Boolean(dialog()?.querySelector('[data-action="resources.checkAgain"]'))], [words, again]);
+}
+imageReason = 'failed';
+
+// -------------------- 17. a problem the paste says, after Forge has changed
+planMode = 'ok';
+loaderMode = 'problem';
+await openResources();
+setChoose(false);
+await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
+tap(dialogSend());
+const AFTER = `${GONE} Forge's UI preset and checkpoint were already switched for this image; nothing was pasted.`;
+await waitFor('the loader\'s notice', () => notices().some((n) => n.includes(AFTER)));
+check('17. the loader answers a problem: its words, and that Forge was already switched',
+      notices().some((n) => n.includes(AFTER)), true);
+loaderMode = 'no_paste';
+textMode = 'problem';
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+await openResources();
+setChoose(false);
+await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
+tap(dialogSend());
+await waitFor('the text route\'s notice', () => notices().some((n) => n.includes(AFTER)));
+check('    and where Forge\'s paste is not there, the text route\'s problem: the same',
+      [texts.at(-1)?.live, notices().some((n) => n.includes(AFTER))], ['true', true]);
+loaderMode = 'pasted';
+textMode = 'ok';
+
+// -------------------------------- 25. a stopped Send asks again less often
+planMode = 'missing';
+await openResources();
+setChoose(false);
+await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
+await stopped();
+const asksBefore = plans.length;
+await call('resources.checkAgain');
+await new Promise((resolve) => setTimeout(resolve, 600));
+const asks = plans.length - asksBefore;
+check('25. a stopped Browser Send asks again every 100 ms here, not 20, and none past its 340 ms: four asks at most',
+      [asks >= 3, asks <= 4], [true, true]);
+planMode = 'ok';
+
+// ------------------------- several checkpoints ticked, from a Browser image
+// The dialog's several press: sent with the first, live as any Browser Send.
+const browserLine = (await sharedModule('send.mjs')).gallerySendLine(
+    { img: IMAGE, model: null, version: { id: GALLERY_VERSION, base_model: 'SDXL 1.0' }, live: true });
+const plansBeforeSeveral = plans.length;
+const loadsBeforeSeveral = loaderAsked.length;
+browserLine?.pickSeveral([PICK.name, 'second_v1.safetensors [bb]'], null, {});
+await waitFor('the several press\'s paste', () => loaderAsked.length > loadsBeforeSeveral);
+check('    several checkpoints: the plan and the paste for the first, live',
+      [plans.slice(plansBeforeSeveral).at(-1)?.live, plans.slice(plansBeforeSeveral).at(-1)?.use_checkpoint,
+       loaderAsked.at(-1)?.source?.live, browserLine?.usualSource?.live], ['true', PICK.name, true, true]);
+
+// ---------------- 23. a stored gallery's Send line names nothing live (guard)
+// The Model Manager's and the Civitai Images tab's images are stored: their
+// line - what its usual settings and several checkpoints are asked with, its
+// own Send - goes as before, whatever a Browser line does.
+const { gallerySendLine } = await sharedModule('send.mjs');
+const storedLine = gallerySendLine({ img: IMAGE, model: { id: 1, base_model: 'SDXL 1.0', model_type: 'LORA' },
+                                    version: { id: GALLERY_VERSION, file_path: 'C:/models/Lora/sea_spray.safetensors',
+                                               base_model: 'SDXL 1.0', file_type: 'LORA' } });
+check('23. a stored gallery\'s Send line: no live in its usual settings\' source, nor on the line',
+      ['live' in (storedLine?.usualSource || {}), Boolean(storedLine?.live)], [false, false]);
+
+done();

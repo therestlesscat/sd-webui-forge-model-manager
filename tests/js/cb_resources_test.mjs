@@ -127,9 +127,13 @@ check('it opens the Model Manager\'s Resources dialog: the same list, the same r
       [true, [['Checkpoint', 'The Model Itself'], ['LoRA', 'Sea Spray'], ['VAE', 'VAE ft MSE']], false]);
 
 const download = panel().querySelector('[data-res-download="6001"] button');
-check('25. no Send line: the Civitai Browser has no Send (#377)',
-      [!!panel()?.querySelector('.mm-resources-send'), !!panel()?.querySelector('[data-action="resources.chooseTick"]')],
-      [false, false]);
+// Its images are sent since #458, the record fetched by the server: the
+// dialog has the Send line every gallery's has, its box unticked.
+const chooseBox = panel()?.querySelector('[data-action="resources.chooseTick"]');
+check('25. the Send line, as every gallery\'s: the box, unticked, and Send (#458)',
+      [!!panel()?.querySelector('.mm-resources-send'), !!chooseBox, chooseBox?.checked,
+       !!panel()?.querySelector('[data-action="resources.sendAgain"]')],
+      [true, true, false, true]);
 check('with a Download for each: the LoRA alone, into the library',
       [download?.dataset.action, download?.dataset.versionId, download?.dataset.modelId],
       ['resources.download', '6001', '600']);

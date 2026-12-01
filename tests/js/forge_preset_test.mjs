@@ -3151,4 +3151,10 @@ check('    a plan with nothing refused: sent with no mend in its source (guard)'
 watchDialogs.disconnect();
 plan = { ...listedNow };
 
+// Only a Civitai Browser image's Send is `live` (#458): the Model Manager's
+// asks its plan and hands its loader the source as before.
+check('458. the Model Manager\'s Sends: no live in a plan asked, nor in a source the loader was handed (guard)',
+      [planAsked.length > 0, planAsked.some((p) => p.has('live')),
+       loaderAsked.some((r) => r.source && 'live' in r.source)], [true, false, false]);
+
 done();

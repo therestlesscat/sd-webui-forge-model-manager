@@ -55,11 +55,11 @@ TAB_LABELS = {
 }
 SEND = "send"
 # The tabs whose images Send sends (#427): a setting tagged SEND is listed in
-# each one's view of the settings window. The Queue's Load to UI and the
-# Civitai Browser read none of Send's own settings. The window once matched
-# a view by tags, and SEND is no tab's id: 14 settings tagged it alone were
-# in no tab's view.
-SEND_TABS = ("generations", "gallery", "model_manager")
+# each one's view of the settings window - the Civitai Browser's since its
+# images are sent too (#458). The Queue's Load to UI reads none of Send's own
+# settings. The window once matched a view by tags, and SEND is no tab's id:
+# 14 settings tagged it alone were in no tab's view.
+SEND_TABS = ("generations", "gallery", "model_manager", "civitai_browser")
 TAG_LABELS = {**TAB_LABELS, SEND: "Send"}
 SHARED_HEADING = "Shared across tabs"
 

@@ -1010,7 +1010,8 @@
    "listed_in": [
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1035,7 +1036,8 @@
    "listed_in": [
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": [
@@ -1060,7 +1062,8 @@
    "listed_in": [
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1084,7 +1087,8 @@
    "listed_in": [
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [
     "gallery",
@@ -1113,7 +1117,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [
     "queue"
@@ -1140,7 +1145,8 @@
    "listed_in": [
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1194,7 +1200,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1219,7 +1226,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1244,7 +1252,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1269,7 +1278,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1294,7 +1304,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1319,7 +1330,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1344,7 +1356,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1369,7 +1382,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1394,7 +1408,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1419,7 +1434,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1444,7 +1460,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,
@@ -1469,7 +1486,8 @@
     "queue",
     "generations",
     "gallery",
-    "model_manager"
+    "model_manager",
+    "civitai_browser"
    ],
    "shown_with": [],
    "under": null,

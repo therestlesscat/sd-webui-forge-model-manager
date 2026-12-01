@@ -317,4 +317,16 @@ for (const pressed of [false, true]) {
 }
 usualSetting = true;
 
+// A Civitai Browser image's own values (#458), fetched from Civitai for the
+// view of one pick: where Civitai could not give them, the view says why in
+// their place, and the pick's usual settings still show.
+const LOST = 'Could not fetch this image from Civitai (Request timed out). Press Send again to try once more.';
+USUAL[REAL.name] = { ...USUAL[REAL.name], image: null, image_problem: { reason: 'failed', message: LOST } };
+await open();
+pick(REAL.name);
+await waitFor('real drawn', () => values().length);
+check('458. a Browser image Civitai could not give: the view says why, the pick\'s usual settings still there',
+      [blockText().includes(LOST), values().map(([k]) => k)], [true, ['sampler', 'schedule_type', 'steps', 'cfg']]);
+close();
+
 done();

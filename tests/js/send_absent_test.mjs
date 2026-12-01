@@ -123,5 +123,10 @@ drive = 'listed';
 await call('resources.checkAgain');
 await waitFor('Send ready', () => dialogSend() && !dialogSend().disabled);
 check('once Forge lists it, Send works', dialogSend()?.disabled, false);
+await call('resources.sendAgain');
+await waitFor('the paste', () => loaderAsked.length > 0);
+// Only a Civitai Browser image's Send is `live` (#458): a generation's, as before.
+check('458. your generations\' Send: no live in the source the loader was handed (guard)',
+      [loaderAsked.length > 0, loaderAsked.some((r) => r.source && 'live' in r.source)], [true, false]);
 
 done();

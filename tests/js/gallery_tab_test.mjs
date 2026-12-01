@@ -70,6 +70,7 @@ const LEVEL_COUNTS = { 1: 15, 2: 7, 4: 3, 8: 2, 16: 2 };
 const browses = [];
 const seeds = [];
 let seed = 123;
+const planHrefs = [];                    // every plan asked, for #458's guard
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const reply = (body) => ({ ok: true, status: 200, json: async () => body });
@@ -173,6 +174,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/ui-options')) {
         return reply({ success: true, samplers: [], schedulers: [], gallery_hide_nsfw: true });
     }
+    if (href.includes('/model-manager/send/plan')) planHrefs.push(href);
     // The image naming no checkpoint: the server's plan stops it for a pick (#455).
     if (href.includes('/model-manager/send/plan') && new URL(href, 'http://webui').searchParams.get('image') === '3') {
         return reply({ success: true, checkpoint: null, checkpoint_problem: { reason: 'not_named' } });
@@ -1244,6 +1246,9 @@ release();
 menuHeld = null;
 await new Promise((resolve) => setTimeout(resolve, 40));
 check('the tab switched off while it asks: no menu', menuEl(), null);
+// Only a Civitai Browser image's Send is `live` (#458): this tab's pastes as before.
+check('458. the Civitai Images tab\'s pastes: no live in a source the loader was handed (guard)',
+      [loads.some((r) => r.source), loads.some((r) => r.source && 'live' in r.source)], [true, false]);
 } catch (error) {
     check('the ⋯ menu: its button, what it asks, what it opens, what closes it', String(error), null);
 }
@@ -1252,5 +1257,10 @@ const source = readFileSync(`${ROOT}/javascript/tabs/gallery.mjs`, 'utf8');
 check('the tab loads no module of your generations\' - what both tabs use is shared/grouping.mjs',
       [/['"]generations\.mjs['"]/.test(source), /tabs\/generations/.test(source), /['"]grouping\.mjs['"]/.test(source)],
       [false, false, true]);
+
+// Only a Civitai Browser image's Send is `live` (#458): this tab's images are
+// stored, its Sends as before.
+check('458. the Civitai Images tab\'s Sends: no live in a plan asked (guard)',
+      [planHrefs.length > 0, planHrefs.some((h) => new URL(h, 'http://webui').searchParams.has('live'))], [true, false]);
 
 done();

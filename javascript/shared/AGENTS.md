@@ -60,7 +60,8 @@ the sync's module, and the Queue alone asked for the sync's progress
 ### The page
 
 **The Resources dialog's Send line offers your checkpoints** (#377), handed
-by Send to every dialog but the Civitai Browser's: a box, Choose the
+by Send to every dialog - the Civitai Browser's too since #458, its image
+fetched by the server for each request (`live`): a box, Choose the
 checkpoint to send with - ticked in every stop, by the tabs' box and Send
 as…; opened with the Resources button, as the image's checkpoint row says
 Installed or not, no plan asked - over a list of what Forge lists, asked of
@@ -125,9 +126,11 @@ empties its stand-in's progress answer never makes the list forget one -
 #402's check waited for that in vain, and `downloads().dismiss(fileId)`
 did it.
 
-**A gallery's Send sets up its own model first** (#134). The gallery's file
-is the primary: a checkpoint is loaded, a VAE or text encoder takes its kind's
-place (`pick(own=)`), an upscaler becomes Hires fix's, a LoRA or embedding a
+**A gallery's Send sets up its own model first** (#134) - but the Civitai
+Browser's (#458), whose version the library usually lacks: it hands Send
+the version's id and base model alone, no file, and the image's own data
+decides. The gallery's file is the primary: a checkpoint is loaded, a VAE
+or text encoder takes its kind's place (`pick(own=)`), an upscaler becomes Hires fix's, a LoRA or embedding a
 chip. The rest is picked as before, never over it. The image's checkpoint is
 the one thing Send cannot go without: one the library lacks, or this WebUI
 cannot load, stops the send and opens the image's Resources, where one of

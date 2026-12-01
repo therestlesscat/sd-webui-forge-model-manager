@@ -17,8 +17,8 @@ const shared = (name) => import(new URL(`../shared/${name}${new URL(import.meta.
 // here only keeps it from being reported twice.
 const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_options.mjs', 'notes.mjs',
     'filters.mjs', 'gallery.mjs', 'grid.mjs', 'media.mjs', 'nsfw.mjs', 'chips.mjs', 'downloads.mjs',
-    'image_card.mjs', 'resources.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs', 'notices.mjs',
-    'dialog.mjs', 'tick_list.mjs'];
+    'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs',
+    'notices.mjs', 'dialog.mjs', 'tick_list.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const {
@@ -58,6 +58,8 @@ const { renderImageCard: sharedImageCard, showImageMeta } = await shared('image_
 const {
     showImageResources, resourceButtonLabel: resourcesLabel, learnResourceHashes,
 } = await shared('resources.mjs');
+// Send for the gallery's images (#458): their record fetched by the server.
+const { gallerySendLine } = await shared('send.mjs');
 
 // The notice of a newer version beside the header's: it draws itself.
 await shared('update_notice.mjs');
@@ -75,7 +77,7 @@ await shared('settings.mjs');
 // What this tab uses that has work of its own - a listener, a request: the
 // loading module starts each once for the page, before this tab (#182, #183).
 export const STARTS = ['core.mjs', 'calls.mjs', 'ui_options.mjs', 'notes.mjs', 'media.mjs', 'downloads.mjs',
-    'image_card.mjs', 'resources.mjs', 'update_notice.mjs', 'feedback.mjs', 'settings.mjs'];
+    'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'settings.mjs'];
 
 // What this tab does once started, declared where it belongs below and done by
 // start(scope) through the scope (shared/loading.mjs, #183): nothing runs as
@@ -1676,6 +1678,17 @@ work.listen(document, 'click', (event) => {
 /** The version this gallery shows: its own images do not list it. */
 const galleryVersionId = () => getSelectedVersion()?.id ?? null;
 
+/**
+ * The gallery as Send takes it (#458): the Civitai version's id and base
+ * model alone. The Browser holds no library file for it, so nothing of the
+ * gallery's own is set up - its file, type and model are the Model
+ * Manager's to hand - and the image's own data decides.
+ */
+function sendGallery() {
+    const version = getSelectedVersion();
+    return version ? { id: version.id, base_model: version.baseModel || null } : null;
+}
+
 /** What an image's Resources button says, or '' for none. */
 function resourceButtonLabel(img) {
     const meta = img.meta || {};
@@ -1696,7 +1709,11 @@ work.listen(window, 'mm-resource-hashes', updateResourceButtons);
 
 function showResources(index) {
     const img = imageGallery.images[index];
-    if (img) showImageResources(img, galleryVersionId());
+    // With Send's line, as every gallery's (#458): its image never stored, `live`.
+    if (img) {
+        showImageResources(img, galleryVersionId(),
+                           { send: gallerySendLine({ img, model: null, version: sendGallery(), live: true }) });
+    }
 }
 
 // Start download. The list and its panel are shared with the Model
