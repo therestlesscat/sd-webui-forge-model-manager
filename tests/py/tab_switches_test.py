@@ -2,7 +2,7 @@
 Which tabs are on, decided in one place (model_manager/tabs.py, #181): a tab
 switched off has its routes refuse and its startup work left out.
 
-What is checked here: every route naming its area - all 102 held to the table
+What is checked here: every route naming its area - all 103 held to the table
 below, which is the spec; with every tab off, every route but ui-options
 refusing, in the shape every failure answers; an off tab's routes refused
 through the app; the shared areas, on while any of their tabs is; the
@@ -115,6 +115,7 @@ SPEC = {
     ('GET', '/model-manager/civitai/models/stream'): 'civitai_browser',
     ('GET', '/model-manager/civitai/models/random'): 'civitai_browser',
     ('POST', '/model-manager/civitai/models/random/forget'): 'civitai_browser',
+    ('GET', '/model-manager/civitai/prices'): 'civitai_browser',
     ('GET', '/model-manager/civitai/owned'): 'civitai_browser',
     ('POST', '/model-manager/civitai/models/by-id'): 'civitai_browser',
     ('GET', '/model-manager/civitai/usage'): 'downloads',
@@ -218,7 +219,7 @@ SPEC = {
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
 }
-check('the spec holds 102 routes', len(SPEC), 102)
+check('the spec holds 103 routes', len(SPEC), 103)
 
 app = FastAPI()
 api.setup_api(app)

@@ -6,11 +6,13 @@ downloading a file, tags, and the enum lists the filters are built from.
 
 Nothing here touches the local library except to mark what is already owned.
 """
+import hashlib
 import json
 import re
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 from fastapi import FastAPI, Form
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -47,6 +49,7 @@ CIVITAI_IMAGES_PER_REQUEST = 100
 from .prompts import PROMPT_CHECK_WORKERS, inspect_models
 from .common import card_size, failed, gate, streams_status
 from ..console import say, say_failure
+from ..remembered import Remembered
 
 # Cached Civitai enums (model types, base models). They change only when
 # Civitai ships a new base model, and the browser asks for them on every tab
@@ -304,6 +307,103 @@ def _annotate(models: List[Dict[str, Any]]) -> None:
     annotate_local_ownership(get_models_db(), models)
     annotate_paid_access(models)
     annotate_image_levels(models)
+
+
+# Each version's price under Only (#437), as the website's route answered it:
+# version id -> (answer, when asked), at most PRICES_MOST, for PRICE_TTL
+# seconds, for the key they were asked with (hashed): a new key starts anew,
+# as ownership.py keeps the versions an account bought. Not known is never
+# kept - the next ask tries again.
+PRICE_TTL = 300.0
+PRICES_MOST = 2000
+_prices: Dict[str, Any] = {"key": None, "answers": Remembered(PRICES_MOST)}
+_prices_lock = threading.Lock()
+
+
+def _past(when: Optional[str], now: datetime) -> bool:
+    """Whether an ISO time Civitai gave - "2026-10-11T12:46:06.261Z" - is before now; unreadable is not."""
+    if not isinstance(when, str) or not when:
+        return False
+    try:
+        moment = datetime.fromisoformat(when.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment < now
+
+
+def _price_of(access: Optional[Dict[str, Any]], now: datetime) -> Dict[str, Any]:
+    """
+    One version's price as the page draws it, from the website's paidAccess:
+    {"paid": False} once it is no longer paid - no paidAccess, or Early
+    Access whose end has passed, which the route still answers with its old
+    terms while the public API calls it free (2026-11-30) - else its download
+    price now, a sale's list price, percent and end, the generation terms,
+    blue Buzz, and when Early Access ends. A sale whose end has passed is
+    no sale, for the same reason.
+    """
+    if not isinstance(access, dict) or _past(access.get("endsAt"), now):
+        return {"paid": False}
+
+    def price(terms):
+        value = ((terms or {}).get("download") or {}).get("price")
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    terms = access.get("terms") or {}
+    generation = terms.get("generation") if isinstance(terms.get("generation"), dict) else None
+    sale = access.get("sale") if isinstance(access.get("sale"), dict) else None
+    if sale and _past(sale.get("endsAt"), now):
+        sale = None
+    answer = {
+        "paid": True,
+        "price": price(terms),
+        "ends_at": access.get("endsAt") or None,
+        "generation": None if generation is None else {
+            "free": bool(generation.get("free")),
+            "price": generation.get("price"),
+            "tries": generation.get("trialLimit"),
+        },
+        "blue_buzz": bool(terms.get("acceptsBlueBuzz")),
+        "list_price": None,
+        "sale_percent": None,
+        "sale_ends_at": None,
+    }
+    if sale:
+        listed = price(sale.get("listTerms"))
+        if listed is not None and listed != answer["price"]:
+            answer["list_price"] = listed
+        if sale.get("discountType") == "Percent":
+            answer["sale_percent"] = sale.get("discountAmount")
+        answer["sale_ends_at"] = sale.get("endsAt") or None
+    return answer
+
+
+def version_prices(client, version_ids: List[int],
+                   now: Callable[[], float] = time.monotonic) -> Optional[Dict[int, Dict[str, Any]]]:
+    """
+    {version id: price} for those Civitai answered, each kept PRICE_TTL
+    seconds; None without an API key, when nothing is asked.
+    """
+    if not getattr(client, "api_key", None):
+        return None
+    key = hashlib.sha256(client.api_key.encode("utf-8")).hexdigest()
+    with _prices_lock:
+        if _prices["key"] != key:
+            _prices.update(key=key, answers=Remembered(PRICES_MOST))
+        answers = _prices["answers"]
+    ids = list(dict.fromkeys(int(v) for v in version_ids))
+    # Read once each: another request may drop one between asking and reading.
+    known = {i: answers.get(i) for i in ids}
+    stale = [i for i, entry in known.items() if entry is None or now() - entry[1] > PRICE_TTL]
+    if stale:
+        found = client.get_version_access(stale)
+        wall = datetime.now(timezone.utc)
+        for i in stale:
+            known[i] = None
+            if i in found:
+                known[i] = answers[i] = (_price_of(found[i], wall), now())
+    return {i: entry[0] for i, entry in known.items() if entry is not None}
 
 
 def register(app: FastAPI):
@@ -596,6 +696,29 @@ def register(app: FastAPI):
             return {"success": True, "versions": {str(k): v for k, v in answer.items()}}
         except Exception as e:
             return failed(e, "Civitai usage lookup error")
+
+    @app.get("/model-manager/civitai/prices")
+    @gate("civitai_browser")
+    def civitai_prices(versions: str = ""):
+        """
+        The prices of these versions - comma-separated ids - under Only
+        (#437), from the website's own route, which the public API's answers
+        lack: `prices` keyed by id, each `{"paid": false}` once no longer paid
+        or a price (`_price_of`); a version not answered is left out: not
+        known. `no_key` when there is no API key, and nothing was asked.
+        """
+        ids = [int(v) for v in versions.split(",") if v.strip().isascii() and v.strip().isdigit()]
+        try:
+            client = CivitaiClient.from_settings()
+            try:
+                answer = version_prices(client, ids) if ids else {}
+            finally:
+                client.close()
+            if answer is None:
+                return {"success": True, "no_key": True, "prices": {}}
+            return {"success": True, "no_key": False, "prices": {str(k): v for k, v in answer.items()}}
+        except Exception as e:
+            return failed(e, "Civitai price lookup error")
 
     @app.get("/model-manager/civitai/owned")
     @gate("civitai_browser")

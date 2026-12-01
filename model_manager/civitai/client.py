@@ -198,6 +198,12 @@ class CivitaiClient:
     # one token per request whatever the batch holds, so the difference
     # between 20 and 30 is a third off every gallery refresh.
     GENERATION_DATA_BATCH = 30
+    # A version as the website shows it: its paidAccess carries the terms -
+    # the download price, the generation terms, a sale - which the public
+    # API leaves out, key or none (#437). 30 a request: the cap measured on
+    # GENERATION_DATA_PROC, assumed here, not measured.
+    VERSION_PROC = "modelVersion.getById"
+    VERSION_BATCH = 30
     # Civitai's bulk lookup by hash takes at most this many (its own limit).
     VERSIONS_BY_HASH_BATCH = 100
 
@@ -978,6 +984,47 @@ class CivitaiClient:
                     results[chunk[index]] = gen_data
 
         return results
+
+    def get_version_access(self, version_ids: List[int]) -> Dict[int, Optional[Dict[str, Any]]]:
+        """
+        Each version's `paidAccess` as the website's own route answers it
+        (VERSION_PROC), VERSION_BATCH versions a request: the terms - the
+        download price, the generation terms, whether blue Buzz is taken - and
+        a sale, which the public API never gives (#437). The route refuses
+        without a key ("Please use the public API instead"): {} without one.
+
+        Returns:
+            {version id: paidAccess, None where the version has none}. A
+            version whose entry failed, or whose request did, is absent: not
+            known, as get_generation_data leaves out a failed batch's images.
+        """
+        if not self.api_key:
+            return {}
+        ids = list(dict.fromkeys(int(v) for v in version_ids if v))
+        found: Dict[int, Optional[Dict[str, Any]]] = {}
+        for start in range(0, len(ids), self.VERSION_BATCH):
+            chunk = ids[start:start + self.VERSION_BATCH]
+            procedures = ",".join([self.VERSION_PROC] * len(chunk))
+            payload = {str(i): {"json": {"id": version_id}} for i, version_id in enumerate(chunk)}
+            url = f"{self.TRPC_BASE_URL}{procedures}?batch=1&input={quote(json.dumps(payload))}"
+            try:
+                data = self._request("GET", "", absolute_url=url)
+            except CivitaiAPIError as e:
+                say(f"Prices of {len(chunk)} versions could not be read: {e}")
+                continue
+            # A tRPC batch answers a list, in the order it was asked.
+            if not isinstance(data, list):
+                say("Unexpected answer to the prices' request")
+                continue
+            # An entry that failed holds an error and no version: not known.
+            for index, entry in enumerate(data[:len(chunk)]):
+                if not isinstance(entry, dict):
+                    continue
+                version = ((entry.get("result") or {}).get("data") or {}).get("json")
+                if isinstance(version, dict):
+                    access = version.get("paidAccess")
+                    found[chunk[index]] = access if isinstance(access, dict) else None
+        return found
 
     def close(self):
         """Close the session."""

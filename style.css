@@ -3695,6 +3695,37 @@ body.mm-modal-open {
     top: 36px;
 }
 
+/* On a card the library holds, the price badge (#437) gives the Owned badge
+   at the top right its room - 8px each side and between, Owned's 16px of
+   padding and its word, about 2.9em in the badges' one size - and wraps on
+   a narrow card rather than run under it. Below the
+   On-site only badge it sits under Owned, and keeps the card's width. */
+#civitai_browser_app .model-card.owned .cb-paid-badge,
+.mm-settings-card-row .model-card.owned .cb-paid-badge {
+    max-width: calc(100% - 40px - 2.9em);
+}
+
+#civitai_browser_app .model-card.owned .cb-onsite-badge ~ .cb-paid-badge,
+.mm-settings-card-row .model-card.owned .cb-onsite-badge ~ .cb-paid-badge {
+    max-width: none;
+}
+
+/* A sale's list price, struck through after the price now (#437): the
+   badge's or the Access cell's own colour, which Gradio's rule for every
+   element in an HTML block would otherwise take - on the badge a little
+   fainter; the cell's amber is faint enough on a light panel. */
+#civitai_browser_app .cb-paid-badge .cb-list-price,
+.mm-settings-card-row .cb-paid-badge .cb-list-price,
+#civitai_browser_app .cb-paid-cell .cb-list-price {
+    color: inherit;
+    font-weight: 400;
+}
+
+#civitai_browser_app .cb-paid-badge .cb-list-price,
+.mm-settings-card-row .cb-paid-badge .cb-list-price {
+    opacity: 0.75;
+}
+
 /* Its pill: a slate border, the pill's own text colour, in either mode -
    but the picked one keeps the picked pill's border. */
 .mm-version-pill.onsite:not(.active) {

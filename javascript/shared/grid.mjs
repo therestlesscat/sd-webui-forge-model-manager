@@ -195,10 +195,12 @@ const CARD_NAME_LENGTH = 30;
  *     back to; none, or an empty src, shows the placeholder.
  * @param {string[]} [card.classes] - added to model-card: owned, nsfw-x, ...
  * @param {Object<string, string|number>} [card.data] - data- attributes.
- * @param {{cls: string, text: string, title?: string, action?: string, data?: object}[]} [card.overlays] -
+ * @param {{cls: string, text?: string, html?: string, title?: string, action?: string, data?: object}[]} [card.overlays] -
  *     on the image: Owned, No Civitai Data, the bookmark star. One with an
  *     action is a button, whose click is its own, not the card's; `data` is
- *     what the action reads.
+ *     what the action reads. `html`, on one without an action, is markup its
+ *     caller escaped: the Civitai Browser's price, a sale's list price
+ *     struck through (#437).
  * @param {{cls: string, text: string, title?: string}[]} [card.badges] -
  *     under the name: type, base model, versions.
  * @param {({text: string, title?: string}|{html: string})[]} [card.stats] -
@@ -231,7 +233,7 @@ export function renderModelCard({ index, action, name, media, classes = [], data
                 ${image}
                 ${overlays.map((o) => (o.action
                     ? `<button type="button" class="${escapeHtml(o.cls)}"${title(o)} data-action="${escapeHtml(o.action)}"${dataAttributes(o.data)}>${escapeHtml(o.text)}</button>`
-                    : `<div class="${escapeHtml(o.cls)}"${title(o)}>${escapeHtml(o.text)}</div>`)).join('')}${tick ? `
+                    : `<div class="${escapeHtml(o.cls)}"${title(o)}>${o.html !== undefined ? o.html : escapeHtml(o.text)}</div>`)).join('')}${tick ? `
                 <label class="mm-select-tick" title="Select"><input type="checkbox" data-card-pick="${Number(index)}"${
                     tick.checked ? ' checked' : ''}></label>` : ''}
             </div>

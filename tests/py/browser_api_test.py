@@ -1807,5 +1807,126 @@ status, body = get('/model-manager/civitai/models/12345')
 check('456. /models/12345 still reaches the single lookup', (status, body['model']['id'], Stub.calls[0]),
       (200, 12345, ('get_model', 12345)))
 
+# --------------------------------------------------- the prices under Only (#437)
+class Priced(Stub):
+    """Civitai's website route for a version's terms, as get_version_access answers it."""
+
+    api_key = 'key-one'
+    access = {}
+    fails = False
+    asked = []
+
+    def get_version_access(self, ids):
+        Priced.asked.append(list(ids))
+        if Priced.fails:
+            return {}
+        return {i: Priced.access[i] for i in ids if i in Priced.access}
+
+
+endpoints.CivitaiClient = Priced
+endpoints._prices.update(key=None)
+LATER = '2099-12-16T02:42:06.804Z'
+Priced.access = {
+    71: {'endsAt': None, 'timeframeDays': None, 'sale': None,
+         'terms': {'download': {'price': 7000}, 'generation': {'free': True}}},
+    72: {'endsAt': LATER, 'timeframeDays': 15, 'sale': None,
+         'terms': {'download': {'price': 200}, 'generation': {'trialLimit': 1}, 'acceptsBlueBuzz': True}},
+    73: {'endsAt': None, 'timeframeDays': None,
+         'terms': {'download': {'price': 600}, 'generation': {'price': 100, 'trialLimit': 3}},
+         'sale': {'listTerms': {'download': {'price': 800}}, 'buyerTerms': {'download': {'price': 600}},
+                  'endsAt': '2099-12-20T00:00:00.000Z', 'discountType': 'Percent', 'discountAmount': 25}},
+    74: None,
+    75: {'endsAt': '2026-10-11T12:46:06.261Z', 'timeframeDays': 3, 'sale': None,
+         'terms': {'download': {'price': 500}, 'generation': {'price': 100, 'trialLimit': 10}}},
+    76: {'endsAt': None, 'timeframeDays': None, 'sale': None,
+         'terms': {'generation': {'price': 50, 'trialLimit': 1}, 'acceptsBlueBuzz': True}},
+}
+Priced.asked = []
+status, body = get('/model-manager/civitai/prices', versions='71,72,73,74,75,76,77')
+check('437. prices: asked once for the versions named', (status, body['success'], body['no_key'], Priced.asked),
+      (200, True, False, [[71, 72, 73, 74, 75, 76, 77]]))
+prices = body['prices']
+check('437. a Paid version: its download price now, generation free',
+      prices.get('71'), {'paid': True, 'price': 7000, 'ends_at': None,
+                         'generation': {'free': True, 'price': None, 'tries': None}, 'blue_buzz': False,
+                         'list_price': None, 'sale_percent': None, 'sale_ends_at': None})
+check('437. Early Access: its price, its end, a free try alone, blue Buzz taken',
+      prices.get('72'), {'paid': True, 'price': 200, 'ends_at': LATER,
+                         'generation': {'free': False, 'price': None, 'tries': 1}, 'blue_buzz': True,
+                         'list_price': None, 'sale_percent': None, 'sale_ends_at': None})
+check('437. on sale: the price now, the list price, the percent and the end',
+      [prices.get('73', {}).get(k) for k in ('price', 'list_price', 'sale_percent', 'sale_ends_at', 'generation')],
+      [600, 800, 25, '2099-12-20T00:00:00.000Z', {'free': False, 'price': 100, 'tries': 3}])
+check('437. no paidAccess: no longer paid', prices.get('74'), {'paid': False})
+check('437. Early Access whose end has passed, its old terms still answered: no longer paid',
+      prices.get('75'), {'paid': False})
+check('437. no download price in the answer: answered, without a price',
+      [prices.get('76', {}).get('paid'), prices.get('76', {}).get('price'), prices.get('76', {}).get('generation')],
+      [True, None, {'free': False, 'price': 50, 'tries': 1}])
+check('437. a version not answered is left out: not known', '77' in prices, False)
+
+Priced.asked = []
+status, body = get('/model-manager/civitai/prices', versions='71,77')
+check('437. asked again within 5 minutes: only the one not known is asked again',
+      (Priced.asked, sorted(body['prices'])), ([[77]], ['71']))
+
+Priced.api_key = 'key-two'
+Priced.asked = []
+status, body = get('/model-manager/civitai/prices', versions='71')
+check('437. after the key changes, asked again', Priced.asked, [[71]])
+
+Priced.fails = True
+Priced.api_key = 'key-three'
+Priced.asked = []
+status, body = get('/model-manager/civitai/prices', versions='71,72')
+check('437. the request fails: none known, the answer still a success', (body['success'], body['prices']), (True, {}))
+Priced.fails = False
+Priced.asked = []
+status, body = get('/model-manager/civitai/prices', versions='71,72')
+check('437. and nothing kept from it: asked again', (Priced.asked, sorted(body['prices'])), ([[71, 72]], ['71', '72']))
+
+# The memory's clock and its bound, through the function the route calls.
+from datetime import datetime as _dt, timezone as _tz   # noqa: E402
+Priced.api_key = 'key-four'
+Priced.asked = []
+endpoints.version_prices(Priced(), [71], now=lambda: 1000.0)
+endpoints.version_prices(Priced(), [71], now=lambda: 1000.0 + endpoints.PRICE_TTL - 1)
+endpoints.version_prices(Priced(), [71], now=lambda: 1000.0 + endpoints.PRICE_TTL + 1)
+check('437. kept 5 minutes: asked, not asked again a second before, asked again a second after',
+      Priced.asked, [[71], [71]])
+saved_access = Priced.access
+Priced.access = {i: saved_access[71] for i in range(1, endpoints.PRICES_MOST + 2)}
+Priced.api_key = 'key-five'
+endpoints.version_prices(Priced(), list(range(1, endpoints.PRICES_MOST + 2)), now=lambda: 1.0)
+Priced.asked = []
+endpoints.version_prices(Priced(), [1, endpoints.PRICES_MOST + 1], now=lambda: 2.0)
+check('437. at most 2,000 kept: the first of 2,001 forgotten, the last kept', Priced.asked, [[1]])
+Priced.access = saved_access
+
+wall = _dt(2026, 1, 1, 10, 30, tzinfo=_tz.utc)
+check('437. a sale whose list price is the price now: no list price struck',
+      endpoints._price_of({'endsAt': None, 'terms': {'download': {'price': 600}},
+                           'sale': {'listTerms': {'download': {'price': 600}}, 'endsAt': '2099-01-01T00:00:00Z',
+                                    'discountType': 'Percent', 'discountAmount': 0}}, wall)['list_price'], None)
+check('437. a sale whose end has passed: no sale, the price now alone',
+      [endpoints._price_of({'endsAt': None, 'terms': {'download': {'price': 600}},
+                            'sale': {'listTerms': {'download': {'price': 800}}, 'endsAt': '2025-12-31T00:00:00Z',
+                                     'discountType': 'Percent', 'discountAmount': 25}}, wall).get(k)
+       for k in ('price', 'list_price', 'sale_percent', 'sale_ends_at')], [600, None, None, None])
+check('437. an end that cannot be read has not passed', endpoints._past('soon', wall), False)
+check('437. an end with no zone is read as UTC: 10:00 is before 10:30, after 9:30',
+      [endpoints._past('2026-01-01T10:00:00', wall),
+       endpoints._past('2026-01-01T10:00:00', _dt(2026, 1, 1, 9, 30, tzinfo=_tz.utc))], [True, False])
+status, body = get('/model-manager/civitai/prices', versions='71,\u00b2')
+check('437. a digit that is not 0-9 in the list: left out, not a failure', (status, body.get('success')), (200, True))
+
+Priced.api_key = None
+Priced.asked = []
+status, body = get('/model-manager/civitai/prices', versions='71')
+check('437. no API key: nothing asked, and it says so', (body['no_key'], body['prices'], Priced.asked),
+      (True, {}, []))
+Priced.api_key = 'key-one'
+endpoints.CivitaiClient = Stub
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

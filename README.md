@@ -495,7 +495,10 @@ Search Civitai and download directly into the right model folder.
   to keep only those with a newer version for it
 - **Paid and Early Access**: **Hide** leaves out the models whose card shows a version that
   costs Buzz, the page filled from the rest; **Only** keeps just the models with such a
-  version, the one the card shows or an older one
+  version, the one the card shows or an older one. Under Only a card stands for its
+  model's newest paid version, and with a Civitai API key its badge says the price -
+  "Paid · 7,000 Buzz", a sale's list price struck through - and a model opened from it
+  shows the price of the version picked
 - Image gallery read live from Civitai, a page at a time, with Load More
 - **Downloads**, shared with the Model Manager: as many at a time as the settings say -
   two unless changed - with progress, speed and time left; a waiting one started now,
