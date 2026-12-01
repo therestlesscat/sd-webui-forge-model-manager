@@ -470,6 +470,60 @@ check('no turn in the queue: Civitai was not asked, and the rate is said', said,
       'Civitai was not asked: this request waited 2 minutes for a turn. '
       'Civitai is asked at most 6 times a second here.')
 
+
+# A client's own wait for its turn (#458): a Civitai Browser image's Send
+# waits only what its deadline leaves, where every other request waits two
+# minutes. The queue is asked with that wait, and the request is not made.
+class CountedNoTurn(NoTurn):
+    def __init__(self):
+        self.asked = []
+
+    def acquire(self, timeout=None):
+        self.asked.append(timeout)
+        return False
+
+
+client = CivitaiClient()
+client.rate_limiter = CountedNoTurn()
+client.turn_timeout = 3.5
+sent = []
+client.session.request = lambda method, url, **kw: sent.append(url) or Answer(200, {})
+try:
+    client.get_model_images(1, limit=1)
+    said = None
+except CivitaiRateLimitError as e:
+    said = str(e)
+check('458. a client\'s own wait for its turn: the queue asked with it, nothing sent, the wait said',
+      (client.rate_limiter.asked, sent, said),
+      ([3.5], [], 'Civitai was not asked: this request waited 3.5 s for a turn. '
+                  'Civitai is asked at most 6 times a second here.'))
+client = CivitaiClient()
+client.rate_limiter = CountedNoTurn()
+try:
+    client.get_model_images(1, limit=1)
+except CivitaiRateLimitError:
+    pass
+check('    a client that sets none waits two minutes, as before (guard)', client.rate_limiter.asked, [120.0])
+
+# One image by its id (#458): the item whose id is the one asked, or None for
+# an empty page, a page of another image, or a 404.
+for label, answer, want in (('the image asked', Answer(200, {'items': [{'id': 7, 'width': 512}]}), {'id': 7, 'width': 512}),
+                            ('an empty page', Answer(200, {'items': [], 'metadata': {}}), None),
+                            ('a page holding another image', Answer(200, {'items': [{'id': 8}]}), None),
+                            ('a 404', Answer(404, {}), None)):
+    client = CivitaiClient()
+    client.rate_limiter = TokenBucketRateLimiter(1000.0, 100)
+    asked_with = []
+    client.session.request = lambda method, url, params=None, answer=answer, **kw: (
+        asked_with.append(params) or answer)
+    got = None
+    try:
+        got = client.get_image(7)
+    except Exception as e:                               # noqa: BLE001 - a check fails, not the suite
+        got = 'raised %s' % type(e).__name__
+    check('458. get_image, %s' % label, got, want)
+check('    asked by its id, every level with it', asked_with, [{'imageId': 7, 'nsfw': 'X'}])
+
 # ------------------------------------------------------------- tried patiently
 # A sync tries again, at its end, what Civitai failed on: six retries, waiting
 # 2, 4, 8, 8, 8 and 8 seconds - here in thousandths, the same steps.

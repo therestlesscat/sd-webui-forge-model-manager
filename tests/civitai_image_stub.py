@@ -1,0 +1,103 @@
+"""
+Civitai's two answers for one image, stood in for a suite (#458): the public
+images route asked with `imageId`, and the generation-data route asked per
+id - each answered as Civitai answers it (`tests/AGENTS.md`, "Proving a
+change": a stand-in answers each route as Civitai does): an id it does not know is an
+empty page, not an error, and an id the generation route cannot answer is an
+error entry in its batch, the others answered.
+
+The client's own methods run over them: only `_request` and `close` are the
+stand-in's, so `get_image`, `get_generation_data` and `once` are
+CivitaiClient's, and what a fetch set on its client - the time limit, the
+tries, the wait on a 429 - is recorded with each call.
+
+    stand = civitai_image_stub.install()
+    stand.images[7] = {'id': 7, 'width': 512, ...}
+    stand.data[7] = {'meta': {...}, 'resources': [...]}
+    ... stand.calls, stand.restore()
+"""
+import json
+import time
+from urllib.parse import unquote
+
+from model_manager.civitai import client as client_module
+
+
+class Stand(object):
+    """What the stood-in Civitai holds, how it fails, and what it was asked."""
+
+    def __init__(self):
+        self.images = {}            # id -> the images route's item
+        self.data = {}              # id -> the generation route's `json` for it
+        self.key = 'a key'          # the API key the settings hold; None for none
+        self.fail = {}              # 'image' or 'generation' -> an exception the route raises
+        self.calls = []             # (route, what was asked, the client's settings at the call)
+        self.delay = {}             # 'image' or 'generation' -> seconds the route takes
+        self.clients = []
+        self._real = None
+
+    def clear(self):
+        self.images.clear()
+        self.data.clear()
+        self.fail.clear()
+        self.delay.clear()
+        self.calls.clear()
+        self.clients.clear()
+        self.key = 'a key'
+
+    def asked(self, route=None):
+        """The calls made, or those of one route."""
+        return [c for c in self.calls if route is None or c[0] == route]
+
+    def restore(self):
+        if self._real is not None:
+            client_module.CivitaiClient.from_settings = self._real
+            self._real = None
+
+
+class StoodInClient(client_module.CivitaiClient):
+    """CivitaiClient with its requests answered by a Stand."""
+
+    def __init__(self, stand):
+        # No super().__init__: no session, no rate limiter - nothing goes out.
+        self.stand = stand
+        self.api_key = stand.key
+        self.wait_on_rate_limit = True
+        self.turn_timeout = 120.0
+        self.closed = False
+        stand.clients.append(self)
+
+    def _settings(self):
+        return {'tries': len(self._backoff_steps()) + 1, 'timeout': self.REQUEST_TIMEOUT,
+                'wait_on_rate_limit': self.wait_on_rate_limit, 'turn_timeout': self.turn_timeout}
+
+    def _request(self, method, endpoint, params=None, absolute_url=None, json_body=None):
+        if absolute_url and absolute_url.startswith(self.TRPC_BASE_URL):
+            asked = json.loads(unquote(absolute_url.split('input=', 1)[1]))
+            ids = [asked[str(n)]['json']['id'] for n in range(len(asked))]
+            self.stand.calls.append(('generation', ids, self._settings()))
+            time.sleep(self.stand.delay.get('generation', 0))
+            if self.stand.fail.get('generation'):
+                raise self.stand.fail['generation']
+            return [{'result': {'data': {'json': self.stand.data[i]}}} if i in self.stand.data
+                    else {'error': {'json': {'message': 'Not found'}}} for i in ids]
+        if endpoint == '/images':
+            self.stand.calls.append(('image', dict(params or {}), self._settings()))
+            time.sleep(self.stand.delay.get('image', 0))
+            if self.stand.fail.get('image'):
+                raise self.stand.fail['image']
+            image_id = int((params or {}).get('imageId') or 0)
+            return {'items': [self.stand.images[image_id]] if image_id in self.stand.images else [],
+                    'metadata': {}}
+        raise AssertionError('not stood in: %s %s' % (endpoint, absolute_url))
+
+    def close(self):
+        self.closed = True
+
+
+def install():
+    """Every CivitaiClient.from_settings() a stood-in client of one Stand, until restore()."""
+    stand = Stand()
+    stand._real = client_module.CivitaiClient.__dict__['from_settings']
+    client_module.CivitaiClient.from_settings = classmethod(lambda cls: StoodInClient(stand))
+    return stand

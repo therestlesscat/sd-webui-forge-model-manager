@@ -809,6 +809,53 @@ check('    the text route sends it mended when asked, and as stored when not',
       [texts[True].get('text', '').split('\n')[0], texts[False].get('text', '').split('\n')[0]],
       ['a lighthouse, (stormy sky:1.1)', 'a lighthouse, (stormy sky:.1.1)'])
 check('    and answers no prompts of its own', 'prompts' in texts[True], False)
+
+# ------------------------------------ a Civitai Browser image, fetched (#458)
+# Never stored: its Send names it `live`, and the plan and the text are built
+# from its record fetched from Civitai for each request, once - two requests -
+# never the database. Civitai stood in (civitai_image_stub): 990010 holds the
+# record stored above as 990004, so each answer can be held to the stored
+# one's; 990004 is held there with other data, which a stored Send must not
+# read; 990011 Civitai does not have.
+import civitai_image_stub                                # noqa: E402
+stand = civitai_image_stub.install()
+stored_990004 = db.filled_records([990004])[0]
+live_item = {k: v for k, v in stored_990004.items() if k != 'meta'}
+stand.images[990010] = {**live_item, 'id': 990010, 'meta': None}
+stand.data[990010] = {'meta': {k: v for k, v in stored_990004['meta'].items()}}
+stand.images[990004] = {**live_item, 'meta': None}
+stand.data[990004] = {'meta': {'prompt': 'another prompt at Civitai', 'steps': 50}}
+live_plan = client.get('/model-manager/send/plan',
+                       params={'kind': 'civitai', 'image': 990010, 'live': 'true', **asked}).json()
+check('458. a Browser image\'s plan: the stored copy\'s, its weight question (#315) included',
+      live_plan, refused_plan)
+check('    Civitai asked once for the request - the image, then its data - the weight check included',
+      [c[0] for c in stand.calls], ['image', 'generation'])
+stand.calls.clear()
+live_text = client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990010, 'text': 1,
+                                                           'live': 'true', 'usual': 'true',
+                                                           'use_checkpoint': 'flux.safetensors [abcd1234]'}).json()
+stored_text = client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990004, 'text': 1,
+                                                             'usual': 'true',
+                                                             'use_checkpoint': 'flux.safetensors [abcd1234]'}).json()
+check('    its text for Forge\'s paste button: the stored copy\'s', live_text, stored_text)
+check('    Civitai asked once for it, a pick\'s usual settings asking nothing more',
+      [c[0] for c in stand.calls], ['image', 'generation'])
+stand.calls.clear()
+check('    a stored image\'s Send reads the database, though Civitai holds other data for its id (guard)',
+      (client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990004, **asked}).json(),
+       stand.calls), (refused_plan, []))
+gone_words = 'Civitai no longer has this image, so it cannot be sent.'
+check('    one Civitai no longer has: the plan answers why, and nothing else',
+      client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990011, 'live': 'true',
+                                                     **asked}).json(),
+      {'success': True, 'kind': 'civitai', 'image_problem': {'reason': 'gone', 'message': gone_words}})
+gone_text = client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990011, 'text': 1,
+                                                           'live': 'true'})
+check('    and the text route says it, for the page to say',
+      (gone_text.status_code, gone_text.json()),
+      (200, {'success': False, 'error': gone_words, 'image_problem': {'reason': 'gone', 'message': gone_words}}))
+stand.restore()
 restore_reader()
 
 # The library's checkpoint the image names is looked up once a plan: the

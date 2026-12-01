@@ -73,7 +73,7 @@ def register(app: FastAPI):
                   denoise: Optional[float] = None,
                   video: str = "", frames: int = 0, prompt: Optional[str] = None,
                   negative_prompt: Optional[str] = None, renames: str = "", into: int = 0, usual: str = "",
-                  whole: str = "", mend: str = "", gallery_file: str = ""):
+                  whole: str = "", mend: str = "", gallery_file: str = "", live: str = ""):
         """
         How to set Forge up before a Send, for any source (#302): see
         send.plan(). `kind` is civitai - the image's id, the gallery's
@@ -82,7 +82,9 @@ def register(app: FastAPI):
         in the Resources dialog (#377), with `image_model`. A generation's
         answers while the Generations tab is on, a task's while the Queue
         is, as their own routes did. A plain `def`: it reads file headers,
-        and may ask Civitai once.
+        and may ask Civitai once - and, for a Civitai Browser image (`live`,
+        `true` or `1`), fetches its record from Civitai for this request,
+        two requests, its problem answered as `image_problem` (#458).
 
         With `text`, a Civitai image's or a generation's settings instead -
         the infotext, its scheduler, whether it had Hires fix (send.settings)
@@ -114,7 +116,7 @@ def register(app: FastAPI):
                 "negative_prompt": negative_prompt, "generation": generation, "renames": pairs,
                 "use_checkpoint": use_checkpoint, "image_model": image_model, "version_ids": version_ids,
                 "hashes": hashes, "usual": usual in ("true", "1"), "mend": mend in ("true", "1"),
-                "gallery_file": gallery_file}
+                "gallery_file": gallery_file, "live": live in ("true", "1")}
             found = settings(get_models_db(), source, bool(into), chosen(get_models_db(), source))
             if found is not None:
                 found.pop("prompts", None)
@@ -125,6 +127,10 @@ def register(app: FastAPI):
             if found is None:
                 return JSONResponse({"success": False, "error": "The image is not in the library" if kind == "civitai"
                                      else f"No generation #{generation}"}, status_code=404)
+            if found.get("image_problem"):
+                # A Civitai Browser image Civitai could not give (#458): its words, for the page to say.
+                return JSONResponse({"success": False, "error": found["image_problem"]["message"],
+                                     "image_problem": found["image_problem"]})
             return JSONResponse({"success": True, **found})
         try:
             found = plan(get_models_db(), {"kind": kind, "image": image, "file_path": file_path,
@@ -132,7 +138,8 @@ def register(app: FastAPI):
                                            "hashes": hashes, "model_name": model_name,
                                            "generation": generation, "task": task,
                                            "use_checkpoint": use_checkpoint, "image_model": image_model,
-                                           "into": bool(into), "whole": whole in ("true", "1")})
+                                           "into": bool(into), "whole": whole in ("true", "1"),
+                                           "live": live in ("true", "1")})
         except ValueError as e:
             return JSONResponse({"success": False, "error": str(e)}, status_code=400)
         if found is None:
@@ -165,12 +172,14 @@ def register(app: FastAPI):
     @gate("send")
     def send_usual(checkpoint: str, kind: str = "civitai", image: int = 0, version_ids: str = "",
                    hashes: str = "", image_model: int = 0, generation: int = 0, whole: int = 0,
-                   gallery_file: str = ""):
+                   gallery_file: str = "", live: str = ""):
         """
         What a checkpoint picked in the Resources dialog is usually run with
         (#378): usual_settings.usual(). `checkpoint` is Forge's name for the
         pick; the source as send/plan takes it. Reads the library, and no
-        Civitai. The files of the image's own checkpoint may be read: each
+        Civitai - but for a Civitai Browser image (`live`), whose record is
+        fetched for the image's own values, its problem as `image_problem`
+        (#458). The files of the image's own checkpoint may be read: each
         whose header was not read at its modified time now is read and
         stored, as a scan reads it (send_plan.local_checkpoint).
         """
@@ -184,7 +193,7 @@ def register(app: FastAPI):
             return JSONResponse({"success": True, **usual(get_models_db(), checkpoint, {
                 "kind": kind, "image": image, "version_ids": version_ids, "hashes": hashes,
                 "image_model": image_model, "generation": generation, "whole": bool(whole),
-                "gallery_file": gallery_file})})
+                "gallery_file": gallery_file, "live": live in ("true", "1")})})
         except Exception as e:
             say_failure(f"Send usual settings error: {e}")
             return JSONResponse({"success": False, "error": str(e)}, status_code=500)

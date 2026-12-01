@@ -1,0 +1,191 @@
+"""
+A Civitai Browser image's record, fetched for a Send (#458): the Browser's
+images are never stored, so a Send of one (`live`) asks Civitai for it by id
+- the images route, then the generation-data route - once for the request,
+with one try, a short time limit and no wait on a 429, and keeps nothing.
+What it answers is the record a stored copy would be; where Civitai cannot
+give one, why: gone, no API key, no data, or failed.
+
+Civitai is stood in (civitai_image_stub): the client's own get_image,
+get_generation_data and once() run over its answers. Each check fails on
+code without the fetch.
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TESTS = os.path.dirname(HERE)
+ROOT = os.path.dirname(TESTS)
+for _p in (ROOT, TESTS):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import webui_stub                                        # noqa: E402
+
+webui_stub.install()
+
+import civitai_image_stub                                # noqa: E402
+from model_manager import comfy_graph, send              # noqa: E402
+from model_manager.civitai.client import (CivitaiAPIError, CivitaiAuthError,  # noqa: E402
+                                          CivitaiNotFoundError, CivitaiRateLimitError)
+
+fails = []
+
+
+def check(label, got, want=True):
+    if got != want:
+        fails.append('%s\n   got  %r\n   want %r' % (label, got, want))
+
+
+def attempt(fn):
+    """What fn gives, or the error it raised - so a check fails, not the suite."""
+    try:
+        return fn()
+    except Exception as e:                               # noqa: BLE001
+        return 'raised %s: %s' % (type(e).__name__, e)
+
+
+fetch = getattr(send, 'fetch_civitai_image', None)
+record_of = getattr(send, 'image_record', None)
+stand = civitai_image_stub.install()
+
+# The images route's item, as Civitai answers one (the stored records'
+# fields, `meta` null), and its generation data as the tRPC route gives it.
+IMAGE = {'id': 7101, 'url': 'https://image.civitai.com/x/7101.jpeg', 'hash': 'U00', 'width': 832, 'height': 1216,
+         'nsfwLevel': 'None', 'browsingLevel': 1, 'nsfw': False, 'type': 'image', 'baseModel': 'SDXL 1.0',
+         'createdAt': '2026-11-30T10:00:00.000Z', 'postId': 55, 'username': 'someone', 'modelVersionIds': [4001],
+         'stats': {}, 'thumbnail': None, 'meta': None}
+DATA = {'type': 'image', 'onSite': False, 'meta': {'prompt': 'a lighthouse at dusk', 'negativePrompt': 'blurry',
+                                                     'steps': 24, 'sampler': 'Euler a', 'cfgScale': 6, 'seed': 42},
+        'resources': [{'modelId': 300, 'modelName': 'Base XL', 'modelType': 'Checkpoint', 'versionId': 4001,
+                       'versionName': 'v1'},
+                      {'modelId': 301, 'modelName': 'Sea Spray', 'modelType': 'LORA', 'versionId': 4002,
+                       'versionName': 'v2', 'strength': 0.8}]}
+
+
+def serve(image=IMAGE, data=DATA):
+    stand.clear()
+    if image is not None:
+        stand.images[image['id']] = dict(image)
+    if data is not None:
+        stand.data[(image or IMAGE)['id']] = data
+
+
+# --------------------------------------------- 1. the record, one fetch
+serve()
+got = attempt(lambda: fetch(7101))
+record, problem = got if isinstance(got, tuple) else (got, 'not fetched')
+want_meta = {**DATA['meta'], 'civitaiResources': [
+    {'type': 'Checkpoint', 'name': 'Base XL', 'modelId': 300, 'modelVersionId': 4001, 'modelVersionName': 'v1'},
+    {'type': 'LORA', 'name': 'Sea Spray', 'modelId': 301, 'modelVersionId': 4002, 'modelVersionName': 'v2',
+     'weight': 0.8}]}
+check('1. one image fetched: the images route\'s item, its generation data applied as a page\'s is',
+      (problem, record), (None, {**IMAGE, 'meta': want_meta}))
+check('   two requests: the image by id, with every level asked, then its generation data',
+      [(route, asked) for route, asked, _ in stand.calls], [('image', {'imageId': 7101, 'nsfw': 'X'}),
+                                                              ('generation', [7101])])
+check('   each tried once, 7 s at most, a 429 not waited out',
+      [{k: v for k, v in settings.items() if k != 'turn_timeout'} for _, _, settings in stand.calls],
+      [{'tries': 1, 'timeout': 7.0, 'wait_on_rate_limit': False}] * 2)
+check('   the whole fetch within 18 s: each waits for its turn what is left, less 7 s for itself and each after it',
+      [round(settings.get('turn_timeout', 0), 1) for _, _, settings in stand.calls], [4.0, 11.0])
+serve()
+stand.delay['image'] = 0.5
+attempt(lambda: fetch(7101))
+check('   a slow first answer leaves the second request\'s turn less',
+      [round(settings.get('turn_timeout', 0), 1) for _, _, settings in stand.calls], [4.0, 10.5])
+check('   its client closed after', [c.closed for c in stand.clients], [True])
+check('   the stood-in data not changed by the fetch', stand.images[7101]['meta'], None)
+
+# ------------------------------------------------ 2. what Civitai cannot give
+def problem_of():
+    """The fetch's problem, or what it gave instead - a check fails on it, the suite goes on."""
+    out = attempt(lambda: fetch(7101))
+    return out[1] if isinstance(out, tuple) else out
+
+
+def reason_of(problem):
+    return problem.get('reason') if isinstance(problem, dict) else problem
+
+
+serve(image=None)
+check('2. an id Civitai does not know (an empty page): gone, and its data not asked',
+      (problem_of(), [c[0] for c in stand.calls]),
+      ({'reason': 'gone', 'message': 'Civitai no longer has this image, so it cannot be sent.'}, ['image']))
+serve()
+stand.fail['image'] = CivitaiNotFoundError('Not found: /images')
+check('   a 404 from the images route: gone too', reason_of(problem_of()), 'gone')
+serve()
+stand.key = None
+check('   no API key: no_key, and Civitai asked nothing',
+      (problem_of(), stand.calls),
+      ({'reason': 'no_key', 'message': 'Sending a Civitai Browser image needs your Civitai API key: Civitai '
+                                       'gives an image\'s generation data only with one.'}, []))
+serve(data=None)
+check('   the generation route answering an error for the id: no_data',
+      problem_of(), {'reason': 'no_data',
+                     'message': 'Civitai gave no generation data for this image, so there is nothing to send.'})
+serve(data={'meta': {}, 'resources': DATA['resources']})
+check('   data with an empty meta, resources alone: no_data', reason_of(problem_of()), 'no_data')
+serve(data={'meta': {'steps': 30, 'seed': 9}})
+out = attempt(lambda: fetch(7101))
+check('   data with no prompt but other fields: a record, sent as its card allows',
+      (out[1], (out[0] or {}).get('meta')) if isinstance(out, tuple) else out, (None, {'steps': 30, 'seed': 9}))
+for label, where, error, words in (
+        ('limited (a 429 raised, not waited out)', 'generation',
+         CivitaiRateLimitError('Civitai is limiting requests. Civitai gave no wait time; tried 1 time.'),
+         'Could not fetch this image from Civitai (Civitai is limiting requests. Civitai gave no wait time; '
+         'tried 1 time). Press Send again to try once more.'),
+        ('the key refused', 'generation', CivitaiAuthError(401), None),
+        ('timing out', 'image', CivitaiAPIError('Request timed out'),
+         'Could not fetch this image from Civitai (Request timed out). Press Send again to try once more.'),
+        ('any other failure of the images route', 'image', RuntimeError('boom'),
+         'Could not fetch this image from Civitai (boom). Press Send again to try once more.')):
+    serve()
+    stand.fail[where] = error
+    got = problem_of()
+    said = got.get('message') if isinstance(got, dict) else None
+    check('   a request %s: failed, with its error' % label,
+          (reason_of(got), said if words else bool(said)), ('failed', words or True))
+    check('     and its client closed', all(c.closed for c in stand.clients), True)
+
+# -------------------------------------- 9. filled from its graph, as stored ones
+comfy_graph.set_switch_reader(None)
+node = lambda kind, **inputs: {'class_type': kind, 'inputs': inputs}  # noqa: E731
+GRAPH = {'5': node('EmptyLatentImage', width=512, height=768, batch_size=1),
+         '4': node('CheckpointLoaderSimple', ckpt_name='SD\\graph_ck.safetensors'),
+         '6': node('CLIPTextEncode', text='a fox at dusk', clip=['4', 1]),
+         '7': node('CLIPTextEncode', text='blurry', clip=['4', 1]),
+         '3': node('KSampler', seed=7, steps=25, cfg=6.5, sampler_name='euler', scheduler='karras', denoise=1.0,
+                   model=['4', 0], positive=['6', 0], negative=['7', 0], latent_image=['5', 0]),
+         '8': node('VAEDecode', samples=['3', 0], vae=['4', 2]),
+         '9': node('SaveImage', images=['8', 0])}
+serve(data={'meta': {'comfy': {'prompt': GRAPH}, 'steps': 20}})
+got = attempt(lambda: record_of(None, {'kind': 'civitai', 'image': 7101, 'live': True}))
+filled = got[0] if isinstance(got, tuple) and isinstance(got[0], dict) else {'meta': {'prompt': got}}
+check('9. a fetched image whose prompt is only in its ComfyUI graph: filled as a stored one is, Civitai\'s steps kept',
+      {k: ((filled or {}).get('meta') or {}).get(k) for k in ('prompt', 'steps', 'sampler')},
+      {'prompt': 'a fox at dusk', 'steps': 20, 'sampler': 'euler'})
+check('   the same as filled_records fills the record',
+      (filled or {}).get('meta'), comfy_graph.fill({'comfy': {'prompt': GRAPH}, 'steps': 20}))
+
+# ------------------------------------------- the reader's other branches
+stored_db = type('Db', (), {'filled_records': lambda self, ids: [{'id': i, 'meta': {'prompt': 'stored'}} for i in ids]})()
+serve()
+check('a stored image (no live): the database\'s record, Civitai asked nothing',
+      (attempt(lambda: record_of(stored_db, {'kind': 'civitai', 'image': 7101})), stand.calls),
+      (({'id': 7101, 'meta': {'prompt': 'stored'}}, None), []))
+handed = {'id': 7101, 'meta': {'prompt': 'handed'}}
+check('a record handed in - read earlier in the same request - taken as it is, Civitai asked nothing',
+      (attempt(lambda: record_of(stored_db, {'kind': 'civitai', 'image': 7101, 'live': True}, handed)), stand.calls),
+      ((handed, None), []))
+check('a `record` inside the source is never read: the source is what the page sent',
+      (attempt(lambda: record_of(None, {'kind': 'civitai', 'image': 7101, 'live': True,
+                                        'record': {'meta': {'prompt': 'from the page'}}})[0]['meta']['prompt']),
+       len(stand.asked('image'))), ('a lighthouse at dusk', 1))
+for flag, live in ((True, True), ('true', True), ('1', True), (1, True), (False, False), ('', False), (None, False)):
+    check('live read as %r: %s' % (flag, live), attempt(lambda: send.is_live({'live': flag})), live)
+
+stand.restore()
+print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
+sys.exit(1 if fails else 0)

@@ -515,5 +515,58 @@ check('14. a same pick - the image\'s file under another model - ticked: nothing
       getattr(us, 'chosen', lambda *a: 'missing')(db, {**OTHER_MODEL, 'use_checkpoint': 'ck_d', 'usual': True}), None)
 send._source_pick_kind = real_kind
 
+# ------------------------------------ a Civitai Browser image, fetched (#458)
+# Its record is fetched from Civitai for send/usual's view of one pick, the
+# one place the image's own values are shown; the usual settings a Send or
+# several checkpoints apply (chosen) read none, and fetch nothing. Civitai
+# stood in (civitai_image_stub), holding image 7001 with its steps changed, so
+# a value read from the database shows.
+import civitai_image_stub                                # noqa: E402
+
+
+def attempt(fn):
+    """What fn gives, or the error it raised - so a check fails, not the suite."""
+    try:
+        return fn()
+    except Exception as e:                               # noqa: BLE001
+        return 'raised %s: %s' % (type(e).__name__, e)
+
+
+stand = civitai_image_stub.install()
+stored_7001 = db.filled_records([7001])[0]
+stand.images[7001] = {**{k: v for k, v in stored_7001.items() if k != 'meta'}, 'meta': None}
+stand.data[7001] = {'meta': {**stored_7001['meta'], 'steps': 33}}
+LIVE = {**OTHER_MODEL, 'hashes': '', 'generation': 0, 'whole': False, 'live': True}
+live_answer = attempt(lambda: us.usual(db, 'ck_d', LIVE)) or {}
+stored_answer = us.usual(db, 'ck_d', {**LIVE, 'live': False})
+check('458. send/usual for a Browser image: the image\'s own read from its record fetched from Civitai',
+      [(a.get('image') or {}).get('steps') if isinstance(a, dict) else a for a in (live_answer, stored_answer)],
+      [33, 28])
+check('    the rest as for a stored copy', {k: v for k, v in live_answer.items() if k != 'image'}
+      if isinstance(live_answer, dict) else live_answer, {k: v for k, v in stored_answer.items() if k != 'image'})
+check('    Civitai asked once', [c[0] for c in stand.calls], ['image', 'generation'])
+stand.calls.clear()
+routed_live = client.get('/model-manager/send/usual', params={**params, 'live': 'true'}).json()
+check('    the route takes `live` as the page writes it, and asks Civitai once',
+      ((routed_live.get('image') or {}).get('steps'), [c[0] for c in stand.calls]), (33, ['image', 'generation']))
+stand.calls.clear()
+ticked = {**LIVE, 'use_checkpoint': 'ck_d', 'usual': True}
+check('    the usual settings a Send applies: as for a stored copy, and Civitai asked nothing',
+      (attempt(lambda: us.chosen(db, ticked)), stand.calls), (us.chosen(db, {**ticked, 'live': False}), []))
+stand.calls.clear()
+live_texts = [client.get('/model-manager/send/plan', params={**text_params, 'live': 'true', **extra}).json()
+              for extra in ({'usual': 'true'}, {})]
+check('    its text with a pick whose usual settings apply, ticked: the usual ones in it; unticked, the fetched image\'s',
+      [picked(line_of(r), 'Steps') for r in live_texts], [['Steps: 24'], ['Steps: 33']])
+check('    Civitai asked once for each, the usual settings asking nothing more',
+      [c[0] for c in stand.calls], ['image', 'generation'] * 2)
+del stand.images[7001]
+gone_answer = attempt(lambda: us.usual(db, 'ck_d', LIVE)) or {}
+check('    one Civitai no longer has: no own values, the problem said, the pick\'s settings still given',
+      [gone_answer.get('image'), (gone_answer.get('image_problem') or {}).get('reason'),
+       gone_answer.get('settings') == stored_answer.get('settings')] if isinstance(gone_answer, dict) else gone_answer,
+      [None, 'gone', True])
+stand.restore()
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

@@ -7,7 +7,9 @@ One plan for every source (`plan`), asked of one route
 `/forge-modules` for a Civitai image, `/generations/{id}/send-plan`,
 `/queue/tasks/{id}/send-plan` - until #302. What the tab's loader then sets
 is decided here too (`settings`): a Civitai image's infotext, built from its
-stored record; a generation's own, the chips' renames applied, or its kept
+stored record - or, for a Civitai Browser image, which is never stored, from
+its record fetched from Civitai for the request (`image_record`, #458); a
+generation's own, the chips' renames applied, or its kept
 press replayed; and the schedule type and Hires fix, in the paste's event.
 And an image card's sampler and schedule type (`stamp_readings`).
 
@@ -35,7 +37,9 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         civitai     `image` (its id), the gallery's `file_path` and
                     `base_model`, the checkpoint the page read of it -
                     `version_ids`, `hashes`, `model_name` - and a pick:
-                    `use_checkpoint`, with `image_model`
+                    `use_checkpoint`, with `image_model`; `live` for a
+                    Civitai Browser image, fetched from Civitai (#458): one
+                    Civitai could not give answers `image_problem` alone
         generation  `generation`, and a pick: `use_checkpoint`, `image_model`;
                     `image`, `whole` and `into` as the loader is handed them
         task        `task`
@@ -54,7 +58,10 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     kind = source.get("kind")
     image_model = int(source.get("image_model") or 0) or None
     if kind == "civitai":
-        record = next(iter(db.filled_records([int(source.get("image") or 0)])), None)
+        # A Civitai Browser image is fetched for this request, once (#458).
+        record, problem = image_record(db, source)
+        if problem:
+            return {"kind": kind, "image_problem": problem}
         if record is None:
             return None
         answer = civitai_plan(db, source.get("file_path") or "", source.get("base_model") or "",
@@ -69,7 +76,9 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         # A weight Forge's paste would refuse, asked before anything in Forge
         # changes (#315): of the text the loader builds, none of the page's
         # extras touching a weight.
-        problem = prompt_problem(civitai_settings(db, {"image": source.get("image")}))
+        # The record read above, not read again: a Browser image's is fetched.
+        problem = prompt_problem(civitai_settings(db, {"image": source.get("image"), "live": source.get("live")},
+                                                  record=record))
         if problem:
             answer["prompt_problem"] = problem
     elif kind == "generation":
@@ -88,6 +97,120 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     else:
         raise ValueError(f"No source of kind {kind!r}")
     return None if answer is None else {"kind": kind, **answer}
+
+
+# ------------------------------------- a Civitai Browser image, fetched (#458)
+# The Browser's images are never stored: a Send of one names it `live`, and
+# each request that needs its record asks Civitai for it - once, kept by
+# nothing. One try each, no wait on a 429, and the whole fetch within one
+# deadline, about 18 s - a request's limit is on each wait for its answer,
+# not on the whole answer: the page waits 20 s at most for the loader's
+# answer (TIMING.loadTask), and a failure is said, for the person to press
+# again.
+# Each request waits for its turn with the rate limiter as long as the
+# deadline leaves room for it and the requests after it: a sync asking
+# Civitai at the same time takes the turns first as often as not.
+LIVE_DEADLINE = 18.0
+LIVE_TIMEOUT = 7.0
+LIVE_PROBLEMS = {
+    "gone": "Civitai no longer has this image, so it cannot be sent.",
+    "no_key": ("Sending a Civitai Browser image needs your Civitai API key: Civitai gives an image's "
+               "generation data only with one."),
+    "no_data": "Civitai gave no generation data for this image, so there is nothing to send.",
+    "failed": "Could not fetch this image from Civitai ({error}). Press Send again to try once more.",
+}
+
+
+def is_live(source: Dict[str, Any]) -> bool:
+    """Whether a source is a Civitai Browser image's: `live` as JSON or as a query's text."""
+    return source.get("live") in (True, 1, "1", "true")
+
+
+def image_problem(reason: str, error: Any = None) -> Dict[str, str]:
+    """Why a Browser image's record could not be had, and the words the page says."""
+    text = str(error or "no answer").rstrip(".")
+    return {"reason": reason, "message": LIVE_PROBLEMS[reason].format(error=text)}
+
+
+def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
+    """
+    A Civitai image's record from Civitai, as a stored one is made: the image
+    by id, then its generation data applied (`apply_generation_data`). Read
+    through the generation data's own errors: `enrich_images_with_generation_data`
+    swallows them, and a refused key or a 429 would read as no data.
+
+    Returns:
+        (record, None), or (None, problem): `gone`, `no_key` (asked nothing),
+        `no_data` (its `meta` empty once applied, what the page's Send reads),
+        `failed`.
+    """
+    import time
+    from .civitai.client import CivitaiClient
+    from .civitai.prompt_filter import apply_generation_data
+    started = time.monotonic()
+
+    def turn_wait(requests_left: int) -> float:
+        # What the deadline leaves for this request's turn, keeping each
+        # request's own limit for it and those after it.
+        return max(0.0, LIVE_DEADLINE - (time.monotonic() - started) - requests_left * LIVE_TIMEOUT)
+
+    client = CivitaiClient.from_settings()
+    try:
+        if not client.api_key:
+            return None, image_problem("no_key")
+        client.wait_on_rate_limit = False
+        client.REQUEST_TIMEOUT = LIVE_TIMEOUT
+        with client.once():
+            try:
+                client.turn_timeout = turn_wait(2)
+                image = client.get_image(image_id)
+            except Exception as e:
+                return None, image_problem("failed", e)
+            if image is None:
+                return None, image_problem("gone")
+            errors: Dict[int, Exception] = {}
+            try:
+                client.turn_timeout = turn_wait(1)
+                data = client.get_generation_data([image_id], errors=errors)
+            except Exception as e:
+                return None, image_problem("failed", e)
+        if errors:
+            return None, image_problem("failed", next(iter(errors.values())))
+        record = dict(image)
+        try:
+            # An answer of another shape than Civitai's would raise here.
+            apply_generation_data([record], data)
+        except Exception as e:
+            return None, image_problem("failed", e)
+        if not record.get("meta"):
+            return None, image_problem("no_data")
+        return record, None
+    finally:
+        client.close()
+
+
+def image_record(db, source: Dict[str, Any], record: Optional[Dict[str, Any]] = None
+                 ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
+    """
+    A Civitai image's record for Send, filled from its ComfyUI graph: the
+    one handed in - this function's answer earlier in the same request -
+    else, for a `live` source, fetched now and filled as `filled_records`
+    fills a stored one, never the database; else the stored one, as ever. A
+    record is only ever an argument: a source is what the page sent.
+
+    Returns:
+        (record or None, problem or None).
+    """
+    if record is not None:
+        return record, None
+    if not is_live(source):
+        return next(iter(db.filled_records([int(source.get("image") or 0)])), None), None
+    fetched, problem = fetch_civitai_image(int(source.get("image") or 0))
+    if problem:
+        return None, problem
+    from .comfy_graph import fill
+    meta = fetched.get("meta")
+    return ({**fetched, "meta": fill(meta)} if isinstance(meta, dict) else fetched), None
 
 
 # ------------------------------------------------- a Civitai image's plan
@@ -1444,7 +1567,8 @@ def forge_upscalers() -> List[str]:
         return []
 
 
-def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]] = None,
+                     record: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
     What the loader sets a tab with for a Civitai image's source (#302): the
     infotext Forge's paste reads, and what the page set after the paste and
@@ -1457,9 +1581,13 @@ def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]]
     `negative_prompt` where the chips renamed a LoRA tag, and `mend` where the
     person chose to send a weight Forge cannot read as its closest number
     (#315). `usual`: the pick's usual settings, ticked
-    (usual_settings.chosen). None for no such image.
+    (usual_settings.chosen). `record`: the image's, as image_record() gave
+    it earlier in the same request. None for no such image; for a Civitai
+    Browser image Civitai could not give, {"image_problem": ...} (#458).
     """
-    record = next(iter(db.filled_records([int(source.get("image") or 0)])), None)
+    record, problem = image_record(db, source, record)
+    if problem:
+        return {"image_problem": problem}
     if record is None:
         return None
     samplers, schedulers = forge_lists()
@@ -1761,12 +1889,14 @@ def settings(db, source: Dict[str, Any], into: bool = False,
     """
     The loader's settings for a source: a Civitai image's or a generation's.
     `usual`: the pick's usual settings, where the person ticked them - its
-    callers ask usual_settings.chosen(), which reads Send's own rules.
+    callers ask usual_settings.chosen(), which reads Send's own rules. A
+    Civitai Browser image Civitai could not give answers {"image_problem"}
+    alone (#458).
     """
     source = without_renames(source)
     found = generation_settings(db, source, into, usual) if source.get("kind") == "generation" \
         else civitai_settings(db, source, usual)
-    if found is not None:
+    if found is not None and not found.get("image_problem"):
         found["other_model"] = _other_model(db, source)
     return found
 

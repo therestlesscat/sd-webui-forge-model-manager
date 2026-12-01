@@ -243,6 +243,29 @@ values, answer = asked(source={'kind': 'civitai', 'image': 99})
 check('an image the library has no record of: said, nothing pasted', [answer.get('error'), answer.get('pasted')],
       ['The image is not in the library', None])
 
+# A Civitai Browser image's source (#458): `live`, its record fetched from
+# Civitai for this press - once, the pick's usual settings asking nothing
+# more - and never taken from the source, which is what the page sent.
+# Civitai stood in (civitai_image_stub).
+import civitai_image_stub                                # noqa: E402
+stand = civitai_image_stub.install()
+stand.images[71] = {'id': 71, 'width': 96, 'height': 64, 'type': 'image', 'meta': None}
+stand.data[71] = {'meta': {'prompt': 'a fetched castle', 'steps': 20, 'Size': '96x64'}}
+pasted.clear()
+values, answer = asked(source={'kind': 'civitai', 'image': 71, 'live': True, 'usual': True,
+                               'use_checkpoint': 'pick.safetensors', 'record': {'meta': {'prompt': 'from the page'}}})
+check('458. a Browser image\'s source: its text built from its record fetched from Civitai, and pasted',
+      [(pasted or [''])[-1].split('\n')[0], answer.get('pasted')], ['a fetched castle', True])
+check('    Civitai asked once - the image, then its data - the usual settings asking nothing more, '
+      'the source\'s record never read', [c[0] for c in stand.calls], ['image', 'generation'])
+stand.calls.clear()
+values, answer = asked(source={'kind': 'civitai', 'image': 72, 'live': True})
+gone_words = 'Civitai no longer has this image, so it cannot be sent.'
+check('    one Civitai no longer has: its words, the problem handed back, nothing set or pasted',
+      [answer.get('error'), (answer.get('image_problem') or {}).get('reason'), answer.get('pasted'),
+       bool(values) and all(v == SKIP for v in values)], [gone_words, 'gone', None, True])
+stand.restore()
+
 # ------------------------------------------------- a generation's source (#302)
 # A generation's Send hands the loader the generation as its source: the
 # server replays its kept press (#7) - into img2img only an img2img one's - or

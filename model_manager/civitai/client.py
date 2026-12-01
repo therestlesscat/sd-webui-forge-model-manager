@@ -225,7 +225,7 @@ class CivitaiClient:
     PATIENT_STEPS = (1, 2, 4, 4, 4, 4)
 
     # Request timeout
-    REQUEST_TIMEOUT = 30  # seconds
+    REQUEST_TIMEOUT: float = 30  # seconds
 
     def __init__(
         self,
@@ -246,6 +246,10 @@ class CivitaiClient:
         # it would rather stop the page, which it can resume, than sit out
         # minutes of Retry-After with the stream showing nothing.
         self.wait_on_rate_limit = True
+        # How long a request waits for the rate limiter's turn before it is
+        # not made at all. A Send of a Civitai Browser image lowers it, as the
+        # page waits for its answer (#458).
+        self.turn_timeout = 120.0
         # This thread's waits between tries, while patiently() holds them.
         self._local = threading.local()
         self.session = requests.Session()
@@ -289,9 +293,26 @@ class CivitaiClient:
         finally:
             local.steps = before
 
+    @contextlib.contextmanager
+    def once(self) -> Iterator["CivitaiClient"]:
+        """
+        Requests made inside it, on this thread, are tried once: no retry, and
+        a 429 raised as it comes, if `wait_on_rate_limit` is off. For a page
+        waiting on the answer - a Civitai Browser image's Send (#458) - which
+        says a failure and lets the person press again.
+        """
+        local = self.__dict__.setdefault("_local", threading.local())
+        before = getattr(local, "steps", None)
+        local.steps = ()
+        try:
+            yield self
+        finally:
+            local.steps = before
+
     def _backoff_steps(self) -> Tuple[float, ...]:
-        """The waits between this thread's tries, in RETRY_BACKOFF_BASE."""
-        return getattr(getattr(self, "_local", None), "steps", None) or self.BACKOFF_STEPS
+        """The waits between this thread's tries, in RETRY_BACKOFF_BASE: none inside once()."""
+        steps = getattr(getattr(self, "_local", None), "steps", None)
+        return self.BACKOFF_STEPS if steps is None else steps
 
     def _request(
         self,
@@ -350,9 +371,11 @@ class CivitaiClient:
             if turn >= 1.0:
                 tell(f"Waiting for a turn: Civitai is asked at most "
                      f"{self.rate_limiter.tokens_per_second:g} times a second", turn)
-            if not self.rate_limiter.acquire(timeout=120.0):
+            waits = getattr(self, "turn_timeout", 120.0)
+            if not self.rate_limiter.acquire(timeout=waits):
+                waited = "2 minutes" if waits == 120.0 else f"{waits:g} s"
                 raise CivitaiRateLimitError(
-                    "Civitai was not asked: this request waited 2 minutes for a turn. Civitai is asked at most "
+                    f"Civitai was not asked: this request waited {waited} for a turn. Civitai is asked at most "
                     f"{self.rate_limiter.tokens_per_second:g} times a second here.")
 
             try:
@@ -901,6 +924,24 @@ class CivitaiClient:
             "images": items,
             "next_cursor": next_cursor
         }
+
+    def get_image(self, image_id: int) -> Optional[Dict[str, Any]]:
+        """
+        One image by its id, as a page of a version's images gives each:
+        its size, base model, type, level and address, `meta` null (#458).
+
+        Returns:
+            The image, or None where Civitai has no such image: it answers
+            an empty page for an id it does not know, and a 404 is read so
+            too, as get_model_images reads one.
+        """
+        tell("Asking Civitai for the image...")
+        try:
+            data = self._request("GET", "/images", {"imageId": int(image_id), "nsfw": "X"})
+        except CivitaiNotFoundError:
+            return None
+        items = (data.get("items") or []) if isinstance(data, dict) else []
+        return next((item for item in items if isinstance(item, dict) and item.get("id") == int(image_id)), None)
 
     def get_generation_data(self, image_ids: List[int], workers: int = 1,
                             errors: Optional[Dict[int, Exception]] = None

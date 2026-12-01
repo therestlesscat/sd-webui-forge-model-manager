@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.91 - Send from the Civitai Browser
+
+*1 December 2026*
+
+An image in the Civitai Browser can be sent to txt2img, with its own checkpoint or one of yours, as the Model Manager's images can: try a model's examples before downloading it (#458). The Browser's images are never stored, so the image's data is fetched from Civitai when you press Send, and nothing is kept.
+
+- **0.91.0** (build 849) - Send can be planned and pasted for an image of the Civitai Browser, which is never stored: the server asks Civitai for the image by its id, with its generation data, each time a Send needs it, and keeps nothing (#458). Where Civitai no longer has the image, there is no API key, it gives no generation data or it fails, the server answers which, with the words to say. Nothing in the Browser sends yet.
+
 ## 0.90 - Versions newest first
 
 *1 December 2026*

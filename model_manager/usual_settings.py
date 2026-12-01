@@ -103,11 +103,14 @@ def _source_groups(db, picked: str) -> Tuple[Optional[str], List[Dict[str, Any]]
     return None, [], 0
 
 
-def _image_own(db, source: Dict[str, Any], samplers: List[Any], schedulers: List[Any]) -> Dict[str, Any]:
+def _image_own(db, source: Dict[str, Any], samplers: List[Any], schedulers: List[Any],
+               record: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     The image's own settings, read from the source's own record or text by
     the same readings as the rows (`image_params_row`, `generation_params_row`),
-    and whether it had Hires fix, whose own settings stay the image's.
+    and whether it had Hires fix, whose own settings stay the image's. A
+    Civitai image's record is `record`, read by send.image_record earlier
+    in the same request, else read by it here.
     """
     from .db.params_table import generation_params_row, image_params_row, record_meta
     from .send import had_hires
@@ -120,7 +123,10 @@ def _image_own(db, source: Dict[str, Any], samplers: List[Any], schedulers: List
         text = (generation.get("infotext") if source.get("whole") else None) or image.get("infotext")
         row = generation_params_row(text, None if text else meta)
     else:
-        record = next(iter(db.filled_records([int(source.get("image") or 0)])), None) or {}
+        if record is None:
+            from .send import image_record
+            record = image_record(db, source)[0]
+        record = record or {}
         meta = record_meta(record) if isinstance(record.get("meta") or {}, dict) else {}
         row = image_params_row(record)
     row = _named(row or {}, samplers, schedulers)
@@ -141,7 +147,7 @@ def chosen(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not source.get("usual") or not source.get("use_checkpoint"):
         return None
     try:
-        answer = usual(db, source["use_checkpoint"], source)
+        answer = usual(db, source["use_checkpoint"], source, own=False)
     except Exception as e:
         # The Send goes with the image's settings, and says what went.
         from .console import say_failure
@@ -161,10 +167,13 @@ def applied(answer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return found or None
 
 
-def usual(db, checkpoint: str, source: Dict[str, Any]) -> Dict[str, Any]:
+def usual(db, checkpoint: str, source: Dict[str, Any], own: bool = True) -> Dict[str, Any]:
     """
     What the checkpoint Forge lists as `checkpoint` is usually run with, for
-    an image sent with it: `source` as Send takes it (`send/plan`).
+    an image sent with it: `source` as Send takes it (`send/plan`). `own`:
+    whether to read the image's own values too, which only the dialog's view
+    of one pick shows - chosen() and the several-checkpoints press keep the
+    settings alone, and so do not fetch a Civitai Browser image (#458).
 
         applies   whether the pick is not as made (pick_kind's `file`,
                   `version` or `model`): for `own` and `same` - and a pick
@@ -178,7 +187,9 @@ def usual(db, checkpoint: str, source: Dict[str, Any]) -> Dict[str, Any]:
                   none recorded
         extra     "distilled", "shift", or None: what the pick's preset
                   takes beside CFG in this WebUI (forge_host.extra_cfg)
-        image     the image's own values, and `hires`
+        image     the image's own values, and `hires`; None without `own`,
+                  or where a Civitai Browser image could not be fetched -
+                  `image_problem` then says why (send.image_problem)
     """
     from .forge_host import extra_cfg
     from .send import _picked, _source_pick_kind, forge_lists
@@ -214,5 +225,14 @@ def usual(db, checkpoint: str, source: Dict[str, Any]) -> Dict[str, Any]:
         rows.append({"key": key, "value": value, "count": best["count"] if best else 0,
                      "of": best["of"] if best else 0, "thin": not best or best["of"] < MIN_USES,
                      "missing": _missing(key, value, samplers, schedulers)})
-    return {"applies": True, "kind": kind, "source": found, "uses": uses, "settings": rows,
-            "extra": extra if column in keys else None, "image": _image_own(db, source, samplers, schedulers)}
+    answer = {"applies": True, "kind": kind, "source": found, "uses": uses, "settings": rows,
+              "extra": extra if column in keys else None, "image": None}
+    if not own:
+        return answer
+    record, problem = (None, None)
+    if source.get("kind") != "generation":
+        from .send import image_record
+        record, problem = image_record(db, source)
+    if problem:
+        return {**answer, "image_problem": problem}
+    return {**answer, "image": _image_own(db, source, samplers, schedulers, record)}

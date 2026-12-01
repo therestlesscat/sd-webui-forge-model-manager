@@ -318,7 +318,8 @@ def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], ag
 
         def ask(db_, asking, asked=asked):
             try:
-                answer = usual(db_, asking["use_checkpoint"], asking)
+                # The settings alone: the image's own are the dialog's (#458).
+                answer = usual(db_, asking["use_checkpoint"], asking, own=False)
             except Exception as e:
                 # As chosen() does: the press runs it with your settings.
                 from ..console import say_failure

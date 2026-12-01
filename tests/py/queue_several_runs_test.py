@@ -119,11 +119,13 @@ USUAL = {'photo.safetensors': {'steps': 30, 'cfg': 5}, 'anime.safetensors': {'st
          'changed.safetensors': {'steps': 18}, 'lacking.safetensors': {'sampler': 'Some Sampler'},
          'ghost.safetensors': {'steps': 16}}
 usual_asked = []
+own_asked = []                                         # whether each ask wanted the image's own values (#458)
 
 
-def usual(db_, checkpoint, source):
+def usual(db_, checkpoint, source, own=True):
     """usual_settings.usual's answer: as made for the image's own, none for a generation gone, else rows."""
     usual_asked.append(checkpoint)
+    own_asked.append(own)
     if checkpoint == 'broken.safetensors':
         raise RuntimeError('the settings rows could not be read')
     if source.get('gone'):
@@ -342,6 +344,24 @@ check('#407: one that is not text: compared with Forge\'s selected checkpoint',
       {'name': 'anime.safetensors', 'state': 'read'})
 check('the route writes nothing: no commit by another connection, every file row\'s family and read time as before',
       (data_version(), files_rows()), (before_version, before_rows))
+# A Civitai Browser image's source (#458): the column and the press keep the
+# usual settings alone, so neither asks for the image's own values - which,
+# for a Browser image, would fetch it from Civitai at each name.
+own_asked.clear()
+LIVE_IMAGE = {**IMAGE, 'live': True}
+NAMES3 = ['photo.safetensors', 'anime.safetensors', 'flux.safetensors']
+live_window = preview(NAMES3, {'image': LIVE_IMAGE})
+live_rows = press(NAMES3, {'image': LIVE_IMAGE})
+check('458. several checkpoints for a Browser image: the column and the press ask the usual settings alone, '
+      'never the image\'s own', (own_asked, len(own_asked) >= len(NAMES3)), ([False] * len(own_asked), True))
+stored_window = preview(NAMES3, {'image': IMAGE})
+stored_rows = press(NAMES3, {'image': IMAGE})
+check('    and run as for a stored image (guard)',
+      ([(run(live_window, n)['how'], run(live_window, n)['usual']) for n in NAMES3],
+       [(r['settings'] or {}).get('usual') for r in live_rows] if isinstance(live_rows, list) else live_rows),
+      ([(run(stored_window, n)['how'], run(stored_window, n)['usual']) for n in NAMES3],
+       [(r['settings'] or {}).get('usual') for r in stored_rows] if isinstance(stored_rows, list) else stored_rows))
+
 check('a body that is not an object is taken as no names, as the press takes it',
       client.post(URL, json=['photo.safetensors']).json().get('runs'), {})
 

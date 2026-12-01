@@ -877,7 +877,8 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                 request = {**request, "task": request["source"].get("task")}
                 request.pop("source")
             # A Civitai image's Send, or a generation's (#302): its text is
-            # built here - a Civitai image's from its stored record, a
+            # built here - a Civitai image's from its stored record, or one
+            # fetched from Civitai for a Browser image (#458), a
             # generation's its own with the chips' renames - and pasted, and
             # what the page set after the paste, the schedule type and Hires
             # fix off, in the same event. A generation's kept press (#7) is
@@ -892,6 +893,12 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                 if found is None:
                     raise replay.TaskError(f"No generation #{generation_id}" if generation_id is not None
                                            else "The image is not in the library")
+                # A Civitai Browser image Civitai could not give at this press
+                # (#458): said, nothing set - the page has already set the preset.
+                if found.get("image_problem"):
+                    answer.update({"image_problem": found["image_problem"],
+                                   "error": found["image_problem"]["message"]})
+                    return [*([gr.update()] * count), *rest, json.dumps(answer)]
                 # Each ADetailer detector under this WebUI's name for it
                 # (#328), before either paste - ours, or the page's press of
                 # Forge's own - reads the text.

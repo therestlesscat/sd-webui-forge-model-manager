@@ -663,14 +663,14 @@ real_usual = None
 try:
     import model_manager.usual_settings as us
     real_usual = us.usual
-    us.usual = lambda db_, name, source: {'applies': False, 'kind': 'own'}
+    us.usual = lambda db_, name, source, own=True: {'applies': False, 'kind': 'own'}
 except ImportError:
     pass
 chosen = getattr(us, 'chosen', lambda *a: 'missing') if real_usual else (lambda *a: 'missing')
 check('14. usual with no pick, an as-made pick, or a row thin or missing: none of it applied',
       [chosen(None, {'usual': True}), chosen(None, {'usual': True, 'use_checkpoint': 'x'})], [None, None])
 if real_usual:
-    us.usual = lambda db_, name, source: {'applies': True, 'settings': [
+    us.usual = lambda db_, name, source, own=True: {'applies': True, 'settings': [
         {'key': 'sampler', 'value': 'Euler', 'thin': False, 'missing': False},
         {'key': 'schedule_type', 'value': 'Karras', 'thin': True, 'missing': False},
         {'key': 'steps', 'value': 30, 'thin': False, 'missing': False},
@@ -680,11 +680,11 @@ check('    only what 5 or more uses record and this WebUI lists',
       chosen(None, {'usual': True, 'use_checkpoint': 'x'}), {'sampler': 'Euler', 'steps': 30, 'distilled_cfg': 3.5})
 check('    without the tick, nothing asked', chosen(None, {'use_checkpoint': 'x'}), None)
 if real_usual:
-    us.usual = lambda db_, name, source: {'applies': True, 'settings': [
+    us.usual = lambda db_, name, source, own=True: {'applies': True, 'settings': [
         {'key': 'sampler', 'value': 'Gone sampler', 'thin': False, 'missing': True}]}
 check('    a value this WebUI lacks: none', chosen(None, {'usual': True, 'use_checkpoint': 'x'}), None)
 if real_usual:
-    us.usual = lambda db_, name, source: 1 / 0
+    us.usual = lambda db_, name, source, own=True: 1 / 0
 check('    their read failing: none, the Send going with the image\'s',
       attempt(lambda: chosen(None, {'usual': True, 'use_checkpoint': 'x'})), None)
 if real_usual:
