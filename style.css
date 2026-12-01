@@ -913,9 +913,14 @@ body.mm-modal-open {
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
-.model-card.selected {
-    border-color: var(--primary-500, #3b82f6);
-    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.3);
+/* The theme's secondary colour, not the accent: Owned cards draw the accent
+   border (#461). A selected Owned card is named in the grid and in the
+   settings window's preview, as each Owned rule outweighs one class. */
+.model-card.selected,
+#civitai_browser_app .model-card.owned.selected,
+.mm-settings-card-row .model-card.owned.selected {
+    border-color: var(--secondary-500, #3b82f6);
+    box-shadow: 0 0 0 2px var(--secondary-500, #3b82f6);
 }
 
 .model-card.no-civitai {
@@ -5452,11 +5457,15 @@ textarea.mm-settings-input {
    It never wraps - the script asks for only as many as fit, and anything
    that would not is cut off rather than starting a second row. The cards are
    a picture, not buttons: their clicks would open a model in the tab. */
+/* Cut at its edges, but a selected card's ring, 2px outside the card, shows
+   whole (#461). Padding would leave the room drawPreview() counts from
+   clientWidth 4px short of the cards. */
 .mm-settings-card-row {
     display: flex;
     flex-wrap: nowrap;
     gap: 15px;
-    overflow: hidden;
+    overflow: clip;
+    overflow-clip-margin: 2px;
     margin-top: 8px;
     pointer-events: none;
 }

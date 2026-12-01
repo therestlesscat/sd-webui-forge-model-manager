@@ -145,5 +145,37 @@ check('and round their radios',
 chip = [body for sel, body in RULES if sel == '.mm-rate > button.mm-rate-chip[type="button"]']
 check('a rating chip says its own margin, above Gradio\'s', [('margin: 0',) in [body] for body in chip], [True])
 
+# ------------------------------------------- the selected card against Owned (#461)
+# An Owned card's border is the accent (--primary-500), and so was the selected
+# card's: an Owned card that was selected looked like any other. The selected
+# card takes the theme's secondary colour, border and ring, in every tab, and
+# outweighs both Owned rules - the grid's and the settings window's preview's.
+SELECTED = {'.model-card.selected', '#civitai_browser_app .model-card.owned.selected',
+            '.mm-settings-card-row .model-card.owned.selected'}
+parts = lambda sel: {s.strip() for s in sel.split(',')}
+check('one rule draws the selected card, Owned or not, in the grid and the preview',
+      len([sel for sel, body in RULES if SELECTED <= parts(sel)]), 1)
+# Read from the Owned rules themselves, so one made heavier - a tighter
+# selector, an !important - is met by the selected rule too.
+owned = [(p, b) for sel, body in RULES for p in parts(sel) if p.endswith('.model-card.owned')
+         for b in [dict(d.split(':', 1) for d in body)] if 'border-color' in b]
+check('an Owned card has a border rule', len(owned) > 0, True)
+check('the selected rule names each Owned rule\'s card, selected',
+      [p for p, b in owned if not any(SELECTED <= parts(sel) and p + '.selected' in parts(sel) for sel, body in RULES)], [])
+check('and no Owned border says !important', [p for p, b in owned if '!important' in b['border-color']], [])
+selected = [dict(d.split(':', 1) for d in body) for sel, body in RULES if '.model-card.selected' in parts(sel)]
+check('the selected card has one rule', len(selected), 1)
+for rule in selected:
+    border = rule.get('border-color', '')
+    check('its border is the secondary colour, not the Owned cards\' accent',
+          ('--secondary-500' in border, '--primary-500' in border), (True, False))
+    check('and so is its ring', '--secondary-500' in rule.get('box-shadow', ''), True)
+# The settings window's preview row cuts what passes its edges; the ring, 2px
+# outside the card, is let through.
+row = [dict(d.split(':', 1) for d in body) for sel, body in RULES if '.mm-settings-card-row' in parts(sel)
+       and 'overflow' in dict(d.split(':', 1) for d in body)]
+check('the preview row lets a selected card\'s ring show',
+      [(r['overflow'].strip(), r.get('overflow-clip-margin', '').strip()) for r in row], [('clip', '2px')])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)
