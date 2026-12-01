@@ -12,6 +12,7 @@ const { window, document } = mountTab('model_manager/ui/tab_civitai_browser.py')
 const { check, waitFor, done } = checker();
 
 const searched = [];
+let holdModels = null;      // a promise a search's answer waits for (#437)
 globalThis.fetch = async (url) => {
     const href = String(url);
     const params = new URL(href, 'http://webui').searchParams;
@@ -22,6 +23,7 @@ globalThis.fetch = async (url) => {
     }
     if (href.includes('/model-manager/civitai/models')) {
         searched.push(params.get('tag'));
+        if (holdModels) await holdModels;
         return { ok: true, json: async () => ({ success: true, models: [], nextCursor: null }) };
     }
     return { ok: true, json: async () => ({ success: true }) };
@@ -124,6 +126,39 @@ check('text typed and never chosen still filters the search', await search(), 'd
 check('and is shown as a chip once it does', [$('cb_tag_chip_name').textContent, chipShown()],
       ['dogs', true]);
 $('cb_tag_chip_remove').dispatchEvent(new window.Event('click', { bubbles: true }));
+
+// ------------------------------------------------- Enter in the search box (#437)
+// Enter does what Search does first: a tag typed and never chosen becomes
+// a chip too, as well as filtering the search.
+type('birds');
+{
+    const before = searched.length;
+    $('cb_status').textContent = '';
+    $('cb_search').dispatchEvent(Object.assign(new window.Event('keypress', { bubbles: true }), { key: 'Enter' }));
+    await waitFor('the search by Enter', () => searched.length > before && $('cb_status').textContent.startsWith('Showing'));
+    check('437. a tag typed, then Enter in the search box: the tag sent, and shown as a chip',
+          [searched[searched.length - 1], $('cb_tag_chip_name').textContent, chipShown()], ['birds', 'birds', true]);
+}
+$('cb_tag_chip_remove').dispatchEvent(new window.Event('click', { bubbles: true }));
+
+// A search still loading: a press then changes nothing, a tag typed included.
+{
+    let releaseModels;
+    holdModels = new Promise((resolve) => { releaseModels = resolve; });
+    const before = searched.length;
+    $('cb_status').textContent = '';
+    act('civitaiBrowser.search');
+    await waitFor('a search to start loading', () => searched.length > before);
+    type('trees');
+    act('civitaiBrowser.search');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    check('437. a tag typed while a search loads, Search pressed: no chip, the text as typed, nothing searched',
+          [chipShown(), input.value, searched.length - before], [false, 'trees', 1]);
+    holdModels = null;
+    releaseModels();
+    await waitFor('the held search to end', () => $('cb_status').textContent.startsWith('Showing'));
+    input.value = '';
+}
 
 // ------------------------------------------------- Esc: suggestions, then the model
 // One Esc closes one thing (#127). The box's own listener emptied the list

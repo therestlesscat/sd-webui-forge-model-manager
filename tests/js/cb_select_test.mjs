@@ -41,6 +41,7 @@ OLDER_PAID.modelVersions.push({ id: 661, name: 'v1', images: [], paid_access: PA
 const paidModel = (id) => { const m = model(id); m.modelVersions[0].paid_access = PAID; return m; };
 const ONLY_PAGES = [[OLDER_PAID, paidModel(67), paidModel(68)], [paidModel(61), paidModel(62), paidModel(63)]];
 let holdById = null;        // a promise the lookup by a list's answer waits for
+let holdPage = null;        // a promise a page's answer waits for (#437)
 const posted = [];          // each download asked for: model, version, file
 const labels = [];          // and the name and size the row shows until its turn
 let answers = {};           // version id -> the server's answer, when not "queued"
@@ -103,6 +104,7 @@ globalThis.fetch = async (url, init = {}) => {
     const single = href.match(/\/civitai\/models\/(\d+)/);
     if (single) return reply({ success: true, model: structuredClone([...PAGES.flat(), TWO].find((m) => m.id === Number(single[1]))) });
     if (href.includes('/model-manager/civitai/models')) {
+        if (holdPage) await holdPage;
         const cursor = new URL(href, 'http://webui').searchParams.get('cursor') || 'c0';
         const n = Number(cursor.slice(1));
         return reply({ success: true, pageSize: 3, nextCursor: n < 2 ? `c${n + 1}` : null,
@@ -378,5 +380,76 @@ await act('civitaiBrowser.downloadSelected');
 check('437. under Only, model 66 ticked on page 1 downloads its older paid version from page 2',
       posted, [{ model: 66, version: 661, file: 6612 }]);
 $('cb_paid_show').checked = true;
+
+// ------------------------------------- Enter in the search box (#437)
+// Enter does what the Search button does first: the ticks, the page strip,
+// the draws. And a search pressed while a page is loading changes nothing.
+const enter = () => $('cb_search').dispatchEvent(Object.assign(new window.Event('keypress', { bubbles: true }), { key: 'Enter' }));
+const pagesOffered = () => Array.from(document.querySelectorAll('#cb_grid .mm-page-num[data-page]')).map((b) => b.dataset.page);
+progress = [];
+await waitFor('the downloads list to empty for Enter', () => !document.getElementById('cb_download_list')?.children.length);
+posted.length = 0;
+$('cb_search').value = 'loras';
+act('civitaiBrowser.search');
+await onPage(1);
+act('civitaiBrowser.nextPage');
+await onPage(2);
+act('civitaiBrowser.nextPage');
+await onPage(3);
+click(0);
+check('437. before Enter: page 3, one card ticked, the strip offering three pages', [count(), pagesOffered()],
+      ['1 model selected', ['1', '2', '3']]);
+$('cb_search').value = 'other loras';
+enter();
+await onPage(1);
+check('437. new words and Enter: no ticks, and the strip starts over', [count(), pagesOffered()],
+      ['0 models selected', ['1', '2']]);
+
+click(0);
+$('cb_search').value = 'model:4';
+enter();
+await waitFor('the lookup by Enter', () => cards().length === 1 && cards()[0].textContent.includes('Model 4'));
+check('437. a card ticked, then Enter on model:4: no ticks', count(), '0 models selected');
+
+// After a draw: Enter's search forgets the draws, so a tick made on its page
+// is not carried into the next draw under the same filters.
+draws = [[model(42), model(43), model(44)]];
+tick('civitaiBrowser.feelingLucky', true);
+act('civitaiBrowser.search');
+await waitFor('a draw', () => cards().length === 3 && cards()[0].textContent.includes('Model 42'));
+tick('civitaiBrowser.feelingLucky', false);
+$('cb_search').value = '';
+enter();
+await onPage(1);
+click(0);
+draws = [[model(45), model(46), model(47)]];
+tick('civitaiBrowser.feelingLucky', true);
+act('civitaiBrowser.search');
+await waitFor('the next draw', () => cards().length === 3 && cards()[0].textContent.includes('Model 45'));
+check('437. a tick on Enter\'s page, then a draw under the same filters: no ticks', count(), '0 models selected');
+tick('civitaiBrowser.feelingLucky', false);
+
+// A search pressed while a page is loading searches nothing, and keeps the
+// ticks and the strip.
+$('cb_search').value = 'loras';
+act('civitaiBrowser.search');
+await onPage(1);
+click(0);
+let releasePage;
+holdPage = new Promise((resolve) => { releasePage = resolve; });
+act('civitaiBrowser.nextPage');
+await new Promise((resolve) => setTimeout(resolve, 30));
+$('cb_search').value = 'cats';
+act('civitaiBrowser.search');
+holdPage = null;
+releasePage();
+await onPage(2);
+check('437. Search pressed while page 2 loads: page 2 lands, the tick kept', count(), '1 model selected');
+act('civitaiBrowser.nextPage');
+await onPage(3);
+document.querySelector('#cb_grid .mm-page-num[data-page="2"]')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await onPage(2);
+check('437. and the strip keeps the cursors of the pages before: its "2", pressed from page 3, goes there', status().includes('(page 2)'), true);
+$('cb_search').value = '';
 
 done();

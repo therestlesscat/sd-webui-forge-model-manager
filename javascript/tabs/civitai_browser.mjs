@@ -2402,7 +2402,9 @@ function init() {
     const searchInput = document.getElementById('cb_search');
     if (searchInput) {
         searchInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') searchModels(1);
+            // The Search button's own steps (#437): the ticks, the page strip,
+            // a typed tag, the saved search and the draws, as a press does.
+            if (e.key === 'Enter') search();
         });
     }
 
@@ -2602,8 +2604,8 @@ function search() {
     savedSearchDone = true;          // the reader's own search: the saved one stands aside
     initTagInput();
     loadEnums();
-    commitTypedTag();
     if (feelingLucky()) {
+        commitTypedTag();
         // A draw is lucky mode's next page (#223): the ticks stay, unless its
         // filters differ from the draws they were made in - a Search's
         // included, so none carries over from one to the other.
@@ -2618,6 +2620,12 @@ function search() {
         drawModels();
         return;
     }
+    // A search, a page or a lookup still loading: searchModels would search
+    // nothing, so the press changes nothing either - the ticks and the page
+    // strip's cursors stay (#437). After the draw branch: a Draw over a
+    // lookup by a list still goes (#456).
+    if (isLoading) return;
+    commitTypedTag();
     clearPicks();                    // every search starts with no ticks
     drawnUnder = null;
     gridDraw = 0;
