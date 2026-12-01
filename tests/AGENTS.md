@@ -110,7 +110,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   So with an order: #456's check of a version list beside a size filter
   typed `version:7001,8001`, 8001 the one expected, and a break that put the
   list's values before the size bound still bound 8001 into the `IN` and
-  passed; typed `8001,7001`, it failed.
+  passed; typed `8001,7001`, it failed. And a version list stored without
+  `index` is stored newest first (`_civitai_order`): #463's check that
+  `other_versions` follows dates passed on the old code until each fixture
+  version had its `index` (2026-12-01).
 - **The checker compares values as JSON.** `check()` (`harness.mjs`) compares
   `JSON.stringify` of both, and a function becomes nothing: `check(label,
   globalThis.fetch, standIn)` passes whatever `fetch` is. #321's two such

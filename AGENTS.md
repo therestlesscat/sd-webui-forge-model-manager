@@ -219,7 +219,10 @@ Where they differ, and what the extension does about it - on the server in
 - **two.1** **Python 3.10 in the original Forge.** Nothing newer than 3.10
   syntax or library. Check with that install's `system\python\python.exe`,
   compiling each file's source with `compile(open(p).read(), p, 'exec')`, not
-  `py_compile`.
+  `py_compile`. `datetime.fromisoformat` in 3.10 refuses `Z`, a zone
+  without its colon (`+0200`) and a fraction of a second of other than 3 or
+  6 digits, each of which Neo's 3.13 reads: a date read with it is put in
+  one shape first (`version_order._iso`).
 - **two.2** **SQLite 3.37.2 in the original Forge**, 3.50.4 in Neo's venv. An SQL
   feature is checked against the older: `WITH ... AS MATERIALIZED` needs 3.35,
   and 3.37.2 ignores the hint on a CTE it can flatten
@@ -232,6 +235,13 @@ Where they differ, and what the extension does about it - on the server in
   An error in a release note's condition empties the tab's whole notes
   answer, so #232's condition matches the stored text with `instr`
   (2026-11-19).
+  `julianday` is not exact in 3.37.2: it read 327 of 16,000 three-digit
+  fractions of a second off (`…01.001Z` as `.000`), and past 3 digits 3.50.4
+  rounds where 3.37.2 cuts (`.0009`): a moment compared to the millisecond
+  is read to the whole second, the milliseconds added as a whole number
+  (`newer_versions._order_key_sql`). And 3.37.2's parser runs out of stack
+  ("parser stack overflow") on a deeply nested expression 3.50.4 parses:
+  each step a subquery of its own.
 - **two.3** **PIL 9.5.0 in the original Forge**, 12.3.0 in Neo's venv. Under 9.5, a
   value set in `Image.Exif().get_ifd(0x8769)` is not written out by
   `tobytes()`: `image_sync_test`'s JPEG fixture comes out with no text there

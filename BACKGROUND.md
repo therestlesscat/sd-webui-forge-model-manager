@@ -199,6 +199,23 @@ sections. Nothing loads this file: a rule's number leads here.
   every file - each file's source with `compile(open(p).read(), p, 'exec')`:
   `py_compile` with `cfile='NUL'` raised on all 16 files of #34, the fault
   the command's, not the code's.
+- **`fromisoformat`** (#463, 2026-12-01): `…T10:00:00Z`, `…+0200`,
+  `….12+00:00` and `….1234567+00:00` each raised `ValueError` under 3.10.6
+  and were read under 3.13.15 (a probe under both installs' Python): a
+  version undated in one WebUI would sort apart in the other. The first fix
+  handled only `Z` and long fractions; a build review found the `+0000` and
+  short-fraction cases.
+
+**two.2**
+
+- **`julianday` and the parser** (#463, 2026-12-01): the Newer Version
+  filter's date rule, first written as one expression of nested CASE and
+  substr, raised `OperationalError: parser stack overflow` under 3.37.2 and
+  passed under 3.50.4; rewritten as nested subqueries, it passed both. Its
+  build review then found that a list of `…:01.000Z` and `…:01.001Z`, the
+  first held, read the second as not newer under 3.37.2 alone. A probe of
+  16,000 timestamps (seconds 0 to 15, every millisecond) read 327 off under
+  3.37.2 and 0 under 3.50.4.
 
 **two.4**
 
