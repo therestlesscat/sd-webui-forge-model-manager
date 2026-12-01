@@ -1,14 +1,18 @@
 """
-Whether a model has a version newer than any the library holds (#218).
+A model's versions as a card shows them, both tabs alike: in which order,
+and whether one is newer than any the library holds (#218).
 
-Newer means listed before every held version, in Civitai's order - the order
-a card's shown version, the details panel's "newest" and Download selected
-all take. Published dates are not asked: versions share a date to the
-millisecond, or have none. The rule reads a version's place in its list,
-not its `index`: a stored list is kept in Civitai's order, by `index` where
-it has one and newest first where it does not (`_civitai_order`), and a
-search answers in Civitai's order - so a list merged from sidecars reads as
-one Civitai gave.
+Newest first (#463, `version_order.newest_first`) is by published date,
+not Civitai's order: a creator can list the oldest first, or move one to the
+front. The pills of both tabs are drawn in it, and the Civitai Browser's card
+is its first version - drawn, opened, downloaded, and judged by Hide paid and
+the search's filters.
+
+Newer means listed before every held version, in Civitai's order. The rule
+reads a version's place in its list, not its `index`: a stored list is kept
+in Civitai's order, by `index` where it has one and newest first where it
+does not (`_civitai_order`), and a search answers in Civitai's order - so a
+list merged from sidecars reads as one Civitai gave.
 
 The rule lives here twice, as `nsfw.py` keeps a level and its SQL: in Python
 for the cards' badge, in SQL for the Model Manager's Newer Version filter.

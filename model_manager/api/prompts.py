@@ -21,6 +21,7 @@ from ..civitai import (
     generation_ids_needing_lookup,
 )
 from ..civitai.prompt_filter import RATE_LIMITED
+from ..version_order import newest_first
 from ..prompt_rules import usable
 from ..nsfw import SFW_MAX, image_level
 from ..remembered import Remembered
@@ -88,6 +89,8 @@ def inspect_models(client, models: List[Dict[str, Any]], *, want_prompts: bool,
 
     A model with no images fails both: the SFW check, since nothing shows it
     does not generate NSFW, and the prompt check, which needs prompts to reuse.
+    The images are the card's version's: the newest published (#463,
+    `newest_first`), not Civitai's first.
 
     Returns:
         One verdict per model, in order: None to keep it, why it was left out
@@ -100,7 +103,7 @@ def inspect_models(client, models: List[Dict[str, Any]], *, want_prompts: bool,
 
     for position, model in enumerate(models):
         versions = model.get("modelVersions") or []
-        version_id = versions[0].get("id") if versions else None
+        version_id = newest_first(versions)[0].get("id") if versions else None
         if not version_id:
             # No version, no images: nothing shows it is safe, or has prompts
             verdicts[position] = "nsfw" if want_sfw else "prompt"

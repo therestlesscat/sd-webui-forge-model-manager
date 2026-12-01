@@ -310,5 +310,14 @@ try:
 finally:
     client_module.time.sleep = real_sleep
 
+# The images judged are the card's version's: the newest published (#463),
+# not Civitai's first - here an older version listed first, with an X image.
+prompts.forget_sfw_verdicts()
+civitai = Civitai({71: [img(1), img(8)], 72: [img(1), img(2)]})
+reordered = {'id': 7, 'modelVersions': [{'id': 71, 'publishedAt': '2025-01-01T10:00:00.000Z'},
+                                        {'id': 72, 'publishedAt': '2026-01-01T10:00:00.000Z'}]}
+check('463. the newest published version\'s images are judged, not Civitai\'s first',
+      (inspect_model(civitai, reordered, want_prompts=False, want_sfw=True), civitai.images_asked), (None, [72]))
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

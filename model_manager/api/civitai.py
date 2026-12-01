@@ -34,8 +34,10 @@ from ..civitai import (
 )
 from ..civitai.client import tell
 from ..civitai.licensing import versions_on_site_only
+from ..version_order import newest_first
 from .annotations import (annotate_image_levels, annotate_local_ownership, annotate_paid_access,
-                          has_newer_version, held_model_ids, held_versions, ownership)
+                          annotate_version_order, has_newer_version, held_model_ids, held_versions,
+                          ownership)
 from ..nsfw import image_id, stamp_levels
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
@@ -78,12 +80,12 @@ PAID_MODES = ("hide", "only")
 
 def _paid_shown(model) -> bool:
     """
-    Whether the version a card shows - Civitai's first - is paid or Early
-    Access (#385), read as the card's own badge reads it. No date is
-    compared: neither does the badge.
+    Whether the version a card shows - the newest published (#463,
+    `newest_first`), not Civitai's first - is paid or Early Access (#385),
+    read as the card's own badge reads it.
     """
     versions = model.get("modelVersions") or []
-    return bool(versions) and paid_access_info(versions[0]) is not None
+    return bool(versions) and paid_access_info(newest_first(versions)[0]) is not None
 
 
 def _paid_any(model) -> bool:
@@ -316,7 +318,8 @@ def _count(ids: List[int], what: str) -> str:
 
 def _annotate(models: List[Dict[str, Any]]) -> None:
     """What a card shows besides Civitai's own: whether the library holds it,
-    what is paid, each image's level."""
+    what is paid, each image's level, and its versions' order."""
+    annotate_version_order(models)
     annotate_local_ownership(get_models_db(), models)
     annotate_paid_access(models)
     annotate_image_levels(models)

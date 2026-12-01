@@ -107,7 +107,8 @@ check('each part saying what it does, and what Hide and Only cost',
        + 'to 5 searches of 100 models to fill a page, and with a Civitai API key it asks Civitai once more for each '
        + 'model it keeps that has a paid older version, to mark the versions you bought.',
        'Keeps only models with a version that costs Buzz, for good (Paid) or until a date (Early Access), and fills '
-       + 'the page with them. A card shows its model\'s newest such version, and, with a Civitai API key set, its price '
+       + 'the page with them. A card shows its model\'s first such version in the order Civitai lists them, and, with '
+       + 'a Civitai API key set, its price '
        + 'once the page is in. A version you bought counts too. Normally it takes up to 5 searches to fill a page; '
        + 'with an API key it asks Civitai once more for each model it keeps, to mark the versions you bought, once for '
        + 'the page\'s prices, and once for a model\'s other prices when you open it. Paid models are rare in some '

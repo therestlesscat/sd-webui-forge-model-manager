@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.90 - Versions newest first
+
+*1 December 2026*
+
+A model's versions are sorted by the date each was published, newest first, in the Model Manager and the Civitai Browser alike, where they followed the order the model's creator arranged them in on Civitai: usually newest first, but not always. In the Civitai Browser the newest is the card's version, the one it shows, opens on and downloads (#463).
+
+- **0.90.0** (build 845) - The version pills in a model's details are sorted by published date, newest first, in both tabs (#463). In the Civitai Browser a card's version is the newest published: its image, base model and badges, the version its details open on - a `model:` lookup's too, and a `version:` lookup's whose version Civitai no longer lists - and the one Download selected queues; and Hide paid, the size range and Only Show Models with SFW images or with usable prompts judge that version. Under Only a card still stands for its first paid version in Civitai's order, while the filters judge the newest, and a version a lookup names is still the one opened; Only's tooltip says "its first such version in the order Civitai lists them", where it said "newest". A press on a Civitai Browser pill no longer changes which of the Model Manager's pills is marked.
+
 ## 0.89 - Paid and Early Access models alone
 
 *30 November 2026*

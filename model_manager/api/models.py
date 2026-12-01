@@ -26,6 +26,7 @@ from ..download_service import template_folders
 from .. import resources
 from ..console import say
 from .. import newer_versions
+from ..version_order import newest_first
 
 
 def mark_newer_versions(db, models) -> None:
@@ -464,8 +465,9 @@ def register(app: FastAPI):
         Returns:
             versions: the local files, newest version first, each with its
                 version's data and `send_uses`: whether Send uses that file.
-            civitai_versions: Civitai's, in Civitai's order, each with `local`
-                and `paid_access`; empty when none are known.
+            civitai_versions: Civitai's, newest published first (#463: the
+                pills' order), each with `local` and `paid_access`; empty
+                when none are known.
             versions_synced_at: when Civitai itself last listed them; null
                 when it was not asked - or not answering - and the list came
                 from elsewhere, or there is none.
@@ -501,7 +503,7 @@ def register(app: FastAPI):
             civitai_versions = [
                 {**v, "local": v["id"] in local_ids, "paid_access": paid_access_info(v),
                  "on_site_only": on_site_only(words.get(v["id"]))}
-                for v in listed or []
+                for v in newest_first(listed)
             ]
             # A paid one the key's account bought can be downloaded.
             from ..civitai.ownership import mark_owned

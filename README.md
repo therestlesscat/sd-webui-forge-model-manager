@@ -14,6 +14,12 @@ https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
 ## What's new
 
+**0.90 - Versions newest first.** A model's versions are sorted by the date each was published, newest
+first, in both tabs: they followed the order the model's creator arranged them in on Civitai, which is not
+always newest first. In the Civitai Browser a card stands for its newest version - the picture and base
+model it shows, the version it opens on and the one Download selected takes - and the search's filters,
+Hide paid among them, judge that version. Under Only, a card still stands for its paid version.
+
 **0.89 - Paid and Early Access models alone.** In the Civitai Browser, the box that hid paid and Early Access
 models is a switch: **Show**, **Hide** and **Only**. Only keeps the models with a version that costs Buzz, for
 good or until a date - the one the card shows or an older one - and fills the page with them, so what is paid

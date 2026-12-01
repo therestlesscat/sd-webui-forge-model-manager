@@ -2000,5 +2000,81 @@ check('437. no API key: nothing asked, and it says so', (body['no_key'], body['p
 Priced.api_key = 'key-one'
 endpoints.CivitaiClient = Stub
 
+# ---------------------------------------- versions newest published first (#463)
+# A card's version is the newest published, not Civitai's first: a creator
+# can list the oldest first. Every route stamps the order; modelVersions keeps
+# Civitai's, which Only's paid version is read from.
+def dated_model(model_id, *versions):
+    """A model whose versions, in Civitai's order, are (id, publishedAt, extra)."""
+    model = remote(model_id, versions[0][0])
+    model['modelVersions'] = [dict(remote(model_id, vid, **extra)['modelVersions'][0], publishedAt=at)
+                              for vid, at, extra in versions]
+    return model
+
+
+def out_of_order(model_id, **newest_extra):
+    """Listed oldest first, the newest in the middle."""
+    return dated_model(model_id, (model_id + 1, '2025-01-01T10:00:00.000Z', {}),
+                       (model_id + 2, '2026-03-01T10:00:00.000Z', newest_extra),
+                       (model_id + 3, '2025-09-01T10:00:00.000Z', {}))
+
+
+def order_of(model):
+    return model.get('mm_version_order'), [v['id'] for v in model['modelVersions']]
+
+
+STAMPED = ([90462, 90463, 90461], [90461, 90462, 90463])
+
+civitai(models={'items': [out_of_order(90460)], 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', limit=10)
+check('463. a search page: each model stamped newest first, modelVersions left in Civitai\'s order',
+      [order_of(m) for m in body.get('models') or []], [STAMPED])
+
+civitai(models={'items': [out_of_order(90460)], 'nextCursor': None})
+with client.stream('GET', '/model-manager/civitai/models/stream',
+                   params={'limit': 10, 'require_prompt': 'false'}) as response:
+    lines = [json.loads(line) for line in response.iter_lines() if line.strip()]
+check('463. the stream: the same',
+      [order_of(line['model']) for line in lines if line['type'] == 'model'], [STAMPED])
+
+civitai(model=out_of_order(90460))
+status, body = get('/model-manager/civitai/models/90460')
+check('463. one model: the same', order_of(body.get('model') or {'modelVersions': []}), STAMPED)
+
+def drawn_out_of_order(civitai_client, filters, page_size, leave_out=None):
+    yield 'done', {'models': [out_of_order(90460)], 'asked': 1, 'requests': 1, 'listed': False,
+                   'matches': 1, 'rate_limited': False, 'stopped': False}
+endpoints.iter_random_models = drawn_out_of_order
+civitai()
+with client.stream('GET', '/model-manager/civitai/models/random', params={'limit': 5}) as response:
+    lines = [json.loads(line) for line in response.iter_lines() if line.strip()]
+check('463. a random draw: the same',
+      [order_of(m) for line in lines if line['type'] == 'done' for m in line['models']], [STAMPED])
+endpoints.iter_random_models = real_draw
+
+endpoints.CivitaiClient = ByIds
+by_ids({}, {90460: out_of_order(90460)})
+status, body = lookup(models='90460')
+check('463. a lookup by ids: the same', [order_of(m) for m in body['models']], [STAMPED])
+endpoints.CivitaiClient = Stub
+
+check('463. a model with no versions is stamped with none', order_of(
+    (lambda m: (endpoints._annotate([m]), m)[1])({'id': 90470, 'modelVersions': []})), ([], []))
+
+# Hide paid judges the card's version (#385): the newest, wherever Civitai
+# lists it. Here one whose newest is paid behind a free first, and one whose
+# newest is free behind a paid first.
+NEWEST_PAID = out_of_order(90480, paidAccess={'permanent': True})
+NEWEST_FREE = dated_model(90490, (90491, '2025-01-01T10:00:00.000Z', {'paidAccess': {'permanent': True}}),
+                          (90492, '2026-03-01T10:00:00.000Z', {}))
+civitai(models={'items': [NEWEST_PAID, NEWEST_FREE], 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', paid='hide', limit=10)
+check('463. Hide paid passes over a model whose newest version is paid, and keeps one whose newest is free',
+      ([m['id'] for m in body.get('models') or []], (body.get('filterStats') or {}).get('paid')), ([90490], 1))
+civitai(models={'items': [NEWEST_PAID, NEWEST_FREE], 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', paid='only', limit=10)
+check('463. Only keeps both, as before: a paid version anywhere',
+      [m['id'] for m in body.get('models') or []], [90480, 90490])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

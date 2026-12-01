@@ -215,5 +215,22 @@ if FastAPI:
     check('12. a model nothing is known about has no versions, and no error',
           (none.get('success'), none.get('civitai_versions')), (True, []))
 
+    # The pills' order (#463): newest published first, whatever order the
+    # creator listed them in on Civitai - here the oldest first, and one
+    # moved to the middle. The stored list keeps Civitai's.
+    forget_list()
+    class Reordered(Civitai):
+        def get_model(self, model_id):
+            return {'id': model_id, 'name': 'Now', 'modelVersions': [
+                version(lv['id'], index=0, published='2025-01-01T10:00:00.000Z'),
+                version(880001, index=1, published='2026-06-01T10:00:00.000Z'),
+                version(880002, index=2, published='2025-06-01T10:00:00.000Z')]}
+    models_api.CivitaiClient = Reordered
+    answer = client.get('/model-manager/models/versions', params={'model_id': lv['model_id']}).json()
+    check('13. Civitai\'s versions come newest published first, the local one marked where it falls',
+          [(v['id'], v['local']) for v in answer.get('civitai_versions') or []],
+          [(880001, False), (880002, False), (lv['id'], True)])
+    check('    the stored list keeps Civitai\'s order', ids(lv['model_id']), [lv['id'], 880001, 880002])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

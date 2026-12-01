@@ -10,10 +10,23 @@ from typing import Any, Dict, List, Set
 from ..civitai import paid_access_info
 from ..model_dirs import held_here, ignored_because
 from .. import newer_versions
+from ..version_order import newest_first
 from ..db import get_models_db
 from ..nsfw import image_id, mark_of, stamp_levels
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
+
+
+def annotate_version_order(models: List[Dict[str, Any]]):
+    """
+    Stamp each model with `mm_version_order`: its versions' ids, newest
+    published first (#463) - the pills' order, and its first the card's
+    version. `modelVersions` stays in Civitai's order: the Only search's
+    paid version is the first paid one in it (#437).
+    """
+    for model in models:
+        model["mm_version_order"] = [version.get("id") for version in newest_first(model.get("modelVersions"))
+                                     if isinstance(version, dict)]
 
 
 def annotate_paid_access(models: List[Dict[str, Any]]):

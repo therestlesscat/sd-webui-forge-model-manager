@@ -60,6 +60,20 @@ check('no versions has no size', primary_file_size_kb({'id': 1}), None)
 check('nor a version with no files', primary_file_size_kb(model(1, [])), None)
 check('nor a file with no size', primary_file_size_kb(model(1, [(None, True)])), None)
 
+# The card's version is the newest published (#463), not Civitai's first: a
+# creator can list the oldest first.
+def dated(model_id, *versions):
+    """A model whose versions, in Civitai's order, are (files, publishedAt)."""
+    m = model(model_id, *[files for files, _ in versions])
+    for version, (_, at) in zip(m['modelVersions'], versions):
+        version['publishedAt'] = at
+    return m
+
+
+check('463. the size is the newest published version\'s, not Civitai\'s first',
+      primary_file_size_kb(dated(1, ([(9.0, True)], '2025-01-01T10:00:00.000Z'),
+                                 ([(2.0, True)], '2026-01-01T10:00:00.000Z'))), gb(2.0))
+
 # ------------------------------------------------------------------ the range
 check('no bounds is no filter at all', size_range_check(0, 0), None)
 check('and neither is nothing', size_range_check(None, None), None)

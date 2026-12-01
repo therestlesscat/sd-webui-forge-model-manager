@@ -718,7 +718,7 @@ async function showModelById(modelId, versionId = null) {
         renderGrid();
         askOnSite(cardVersions());
         // Versions get deleted on Civitai; the model is still worth showing.
-        const versionIndex = versionId === null ? 0
+        const versionIndex = versionId === null ? firstIndex(data.model)
             : (data.model.modelVersions || []).findIndex(v => v.id === versionId);
         // The version it opened on is the card's too: Download selected
         // took the newest (#456).
@@ -726,7 +726,7 @@ async function showModelById(modelId, versionId = null) {
         updateStatus(versionIndex >= 0
             ? `Showing model ${modelId}`
             : `Version ${versionId} is no longer on Civitai; showing the newest`);
-        openModel(0, Math.max(0, versionIndex));
+        openModel(0, versionIndex >= 0 ? versionIndex : firstIndex(data.model));
     } catch (e) {
         console.error('[CivitaiBrowser] Targeted lookup failed:', e);
         updateStatus(`Could not load model ${modelId}: ${e.message}`);
@@ -764,9 +764,9 @@ function namedIds({ models = [], versions = [] }) {
 }
 
 /**
- * Under Only: the model's newest Paid or Early Access version - the first
- * such in Civitai's order, as the server's annotation marks them, the same
- * paid_access_info its Only asks - set on the model as its card's.
+ * Under Only: the model's first Paid or Early Access version in Civitai's
+ * order, as the server's annotation marks them, the same paid_access_info
+ * its Only asks - set on the model as its card's.
  */
 function markPaidCard(model) {
     const version = (model?.modelVersions || []).find((v) => isPaid(v));
@@ -780,27 +780,55 @@ function paidCardIndex(model) {
 }
 
 /**
+ * The model's versions as places in modelVersions, newest published first
+ * (#463): the order the server stamped (mm_version_order, newest_first), any
+ * version it does not name after the rest, in Civitai's order. Without a
+ * stamp - a server not restarted since the update - Civitai's order.
+ */
+function versionOrder(model) {
+    const versions = model?.modelVersions || [];
+    const places = (Array.isArray(model?.mm_version_order) ? model.mm_version_order : [])
+        .map((id) => versions.findIndex((v) => v.id === id)).filter((place) => place >= 0);
+    return [...new Set(places), ...versions.map((_, place) => place).filter((place) => !places.includes(place))];
+}
+
+/** The model's first version: the newest published (#463), or 0 with no version or no stamp. */
+function firstIndex(model) {
+    return versionOrder(model)[0] ?? 0;
+}
+
+/**
  * The version a card opens on: the paid one an Only search set it on, else
- * the one its lookup named, else its first. -1: named, and no longer listed.
+ * the one its lookup named, else its first - the newest published
+ * (firstIndex). -1: named, and no longer listed.
  */
 function namedVersionIndex(model) {
     const paid = paidCardIndex(model);
     if (paid >= 0) return paid;
     const versionId = opensOn.get(model?.id);
-    return versionId === undefined ? 0 : (model.modelVersions || []).findIndex((v) => v.id === versionId);
+    return versionId === undefined ? firstIndex(model)
+        : (model.modelVersions || []).findIndex((v) => v.id === versionId);
 }
 
-/** The version a card stands for: the paid one under Only, the one its lookup named, where Civitai still lists it, else its first. */
+/** namedVersionIndex, a version named and no longer listed taken as the first: the newest. */
+function openIndex(model) {
+    const index = namedVersionIndex(model);
+    return index >= 0 ? index : firstIndex(model);
+}
+
+/** The version a card stands for: the paid one under Only, the one its lookup named, where Civitai still lists it, else its first - the newest published (firstIndex). */
 function cardVersion(model) {
-    return (model?.modelVersions || [])[Math.max(0, namedVersionIndex(model))];
+    return (model?.modelVersions || [])[openIndex(model)];
 }
 
 /**
  * The version a card draws: under Only the paid one it stands for, else its
- * first - a version: list's card draws its first and opens on the one named.
+ * first, the newest published (firstIndex) - a version: list's card draws
+ * that and opens on the one named.
  */
 function drawnVersion(model) {
-    return (model?.modelVersions || [])[Math.max(0, paidCardIndex(model))];
+    const paid = paidCardIndex(model);
+    return (model?.modelVersions || [])[paid >= 0 ? paid : firstIndex(model)];
 }
 
 /** A lookup that failed: no cards from before, whose versions it has already forgotten, as a single lookup's failure. */
@@ -855,7 +883,7 @@ async function showModelsByIds(models, versions) {
             if (index < 0) {
                 said.push(`Version ${opensOn.get(model.id)} is no longer among model ${model.id}'s versions on Civitai; showing the newest.`);
             }
-            openModel(0, Math.max(0, index));
+            openModel(0, index >= 0 ? index : firstIndex(model));
         } else {
             closeDetails();
         }
@@ -1016,9 +1044,10 @@ function renderGrid() {
 
 /**
  * A Civitai search result as a card: what renderModelCard() is to show - the
- * version it draws (drawnVersion: the first, or under Only the paid one).
- * Its image is that version's, per cardImage() and so per Include NSFW
- * models, else the first version's, as a card shows when it has none.
+ * version it draws (drawnVersion: the newest published, or under Only the
+ * paid one). Its image is that version's, per cardImage() and so per Include
+ * NSFW models, else Civitai's first version's, as a card shows when it has
+ * none.
  */
 function renderCard(model, index) {
     const version = drawnVersion(model);
@@ -1085,9 +1114,9 @@ function chosenFileIndex(version) {
     return primaryFileIndex(version);
 }
 
-/** A card pressed: its details, on the version its lookup named, else its first. */
+/** A card pressed: its details, on the version its lookup named, else its first - the newest published. */
 function openCard(index) {
-    return openModel(index, Math.max(0, namedVersionIndex(currentModels[index])));
+    return openModel(index, openIndex(currentModels[index]));
 }
 
 // Open model detail
@@ -1148,12 +1177,14 @@ function getSelectedVersion() {
     return selectedModel?.modelVersions?.[selectedVersionIndex];
 }
 
-// Render version selector pills (like Model Manager)
+// Render version selector pills (like Model Manager), newest published
+// first (#463); each keeps its place in modelVersions as its index.
 function renderVersionSelector() {
     const versions = selectedModel?.modelVersions || [];
     if (versions.length <= 1) return '';
 
-    const pills = versions.map((version, index) => {
+    const pills = versionOrder(selectedModel).map((index) => {
+        const version = versions[index];
         const activeClass = index === selectedVersionIndex ? 'active' : '';
         const ownedClass = version.owned_locally ? 'owned' : '';
         const paidClass = isPaid(version) ? 'paid' : '';
@@ -1367,9 +1398,10 @@ function selectVersion(versionIndex) {
     selectedVersionIndex = versionIndex;
     selectedFileIndex = null;  // a different version has different files
 
-    // Update pills UI
-    document.querySelectorAll('.mm-version-pill').forEach((pill, idx) => {
-        pill.classList.toggle('active', idx === selectedVersionIndex);
+    // Update pills UI: this tab's alone, each by its place in modelVersions -
+    // drawn newest first, a pill's place on the page is not its index (#463).
+    document.querySelectorAll('#cb_details .mm-version-pill').forEach((pill) => {
+        pill.classList.toggle('active', Number(pill.dataset.index) === selectedVersionIndex);
     });
 
     // Update version-specific info

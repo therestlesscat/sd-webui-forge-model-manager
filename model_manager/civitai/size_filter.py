@@ -11,6 +11,8 @@ shows, and the file a download fetches unless another is picked.
 """
 from typing import Any, Callable, Dict, Optional
 
+from ..version_order import newest_first
+
 # Civitai's sizeKB is in KiB, and the browser displays sizes in GiB
 # (formatFileSize divides by 1024^3), so a filter of "2 GB" means what the
 # cards say is 2 GB.
@@ -19,18 +21,19 @@ KB_PER_GB = 1024 * 1024
 
 def primary_file_size_kb(model: Dict[str, Any]) -> Optional[float]:
     """
-    Size of the latest version's primary file, in KiB, or None if unknown.
+    Size of the card's version's primary file, in KiB, or None if unknown.
 
-    Civitai lists versions newest first, so the latest is modelVersions[0].
-    The primary file is the one Civitai marks primary, else the first - the
-    rule download_service.pick_file_index and primaryFileIndex() in the
-    browser apply when nothing has been picked.
+    The card's version is the newest published (#463, `newest_first`), not
+    Civitai's first: a creator can list the oldest first. The primary file
+    is the one Civitai marks primary, else the first - the rule
+    download_service.pick_file_index and primaryFileIndex() in the browser
+    apply when nothing has been picked.
     """
     versions = model.get("modelVersions") or []
     if not versions:
         return None
 
-    files = versions[0].get("files") or []
+    files = newest_first(versions)[0].get("files") or []
     if not files:
         return None
 
