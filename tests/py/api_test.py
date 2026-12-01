@@ -1103,6 +1103,20 @@ try:
     check('asked again, answered from what was learned: the hash remembered, the name kept',
           (_Missing.asked, body.get('versions', {}).get('7001', {}).get('file_stem'), body.get('hashes')),
           ([], 'sharp_eyes', {'abcdef0123': 7001}))
+    # What a Download takes in a gone version's place is the newest published
+    # (#463), not Civitai's first nor its last: here its creator lists the
+    # oldest first, and the newest in the middle.
+    _Missing.models[706] = {'id': 706, 'name': 'Oldest First', 'type': 'LORA', 'modelVersions': [
+        {'id': 7061, 'name': 'old', 'publishedAt': '2025-01-01T10:00:00.000Z',
+         'files': _files('oldest_first_old.safetensors')},
+        {'id': 7062, 'name': 'new', 'publishedAt': '2026-01-01T10:00:00.000Z',
+         'files': _files('oldest_first_new.safetensors')},
+        {'id': 7063, 'name': 'mid', 'publishedAt': '2025-06-01T10:00:00.000Z',
+         'files': _files('oldest_first_mid.safetensors')}]}
+    code, body = post('/model-manager/missing-resources', versions=json.dumps([{'version_id': 7069, 'model_id': 706}]))
+    check('463. a version gone from a model listed oldest first: the newest published is the one a Download takes',
+          (body.get('versions', {}).get('7069') or {}).get('newest'),
+          {'version_id': 7062, 'version_name': 'new', 'file_stem': 'oldest_first_new'})
     # The newest held here stands in before any press (#402): by the press's
     # own rule - a library file of it on disk, in a folder this WebUI loads -
     # looked up at each answer, never kept with Civitai's.

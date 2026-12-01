@@ -1094,8 +1094,10 @@ def register(app: FastAPI):
 
             substituted = False
             if not version_data and newer_if_gone and model_data.get("modelVersions"):
-                # Civitai lists a model's versions newest first.
-                version_data = model_data["modelVersions"][0]
+                # The model's newest published (#463), as the Resources
+                # dialog said before the press (resources.py, `newest`) -
+                # not Civitai's first: a creator can list the oldest first.
+                version_data = newest_first(model_data["modelVersions"])[0]
                 substituted = True
 
             if not version_data:

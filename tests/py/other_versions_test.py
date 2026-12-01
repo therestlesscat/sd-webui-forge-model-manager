@@ -83,6 +83,13 @@ db.store_civitai_versions(MODEL, [{'id': V1, 'name': 'v1'}, {'id': V2, 'name': '
 check('Civitai\'s order, not the library\'s', ids(other_versions(db, IMAGE_VERSION, MODEL)), [V1, V2])
 db.store_civitai_versions(MODEL, [{'id': IMAGE_VERSION, 'name': 'v3'}, {'id': V1, 'name': 'v1'}], from_civitai=True)
 check('a version Civitai no longer lists comes last', ids(other_versions(db, IMAGE_VERSION, MODEL)), [V1, V2])
+# Newest published first (#463), where Civitai lists the older first - by
+# its index, as Civitai answers: a list without one is stored newest first.
+db.store_civitai_versions(MODEL, [{'id': V1, 'name': 'v1', 'index': 0, 'publishedAt': '2025-01-01T10:00:00.000Z'},
+                                  {'id': V2, 'name': 'v2', 'index': 1, 'publishedAt': '2026-01-01T10:00:00.000Z'}],
+                          from_civitai=True)
+check('463. newest published first, not Civitai\'s order', ids(other_versions(db, IMAGE_VERSION, MODEL)), [V2, V1])
+db.store_civitai_versions(MODEL, [{'id': IMAGE_VERSION, 'name': 'v3'}, {'id': V1, 'name': 'v1'}], from_civitai=True)
 
 raw.execute("UPDATE versions SET base_model = 'SD 1.5' WHERE id = ?", (V1,))
 raw.commit()

@@ -25,6 +25,7 @@ from .file_identity import LORA_FAMILY, NAMED_IN_PROMPTS
 from .hashing import names_this_file
 from .model_dirs import embedding_folders, folder_of, lora_folders
 from .remembered import Remembered
+from .version_order import newest_first
 from .console import say
 
 # What a missing resource's file will be called once downloaded, by version
@@ -254,8 +255,9 @@ def other_versions(db, version_id: int, model_id: int) -> List[Dict[str, Any]]:
     The versions of the image's checkpoint's model the library holds here,
     other than the image's own (#278): a stopped Send can go with one of
     them, picked in the Resources dialog. Any base model - each says its own,
-    since one model can hold an SD 1.5 and an SDXL version. Newest first, by
-    Civitai's order as last synced; a version Civitai no longer lists, last.
+    since one model can hold an SD 1.5 and an SDXL version. Newest published
+    first (#463), from the list as last synced; a version Civitai no longer
+    lists, last.
 
     Returns:
         [{version_id, version_name, base_model, file_name}], one per version:
@@ -263,7 +265,7 @@ def other_versions(db, version_id: int, model_id: int) -> List[Dict[str, Any]]:
     """
     from .model_dirs import held_here
     listed, _ = db.get_civitai_versions(int(model_id))
-    place = {v.get("id"): n for n, v in enumerate(listed or [])}
+    place = {v.get("id"): n for n, v in enumerate(newest_first(listed))}
     found: Dict[int, Dict[str, Any]] = {}
     for row in db.get_versions_for_model(int(model_id)):
         held = row.get("id")
@@ -513,11 +515,12 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
             model_type = (version.get("model") or {}).get("type")
             model_name = (version.get("model") or {}).get("name")
         if version is None:
-            # What a Download fetches in its place - the model's newest,
-            # Civitai's first - said before the press (#205, #372), from the
-            # payload in hand.
+            # What a Download fetches in its place - the model's newest
+            # published (#463), not Civitai's first - said before the press
+            # (#205, #372), from the payload in hand; newer_if_gone
+            # (api/civitai.py) takes the same.
             newest = None
-            for listed in (model.get("modelVersions") or [])[:1]:
+            for listed in newest_first(model.get("modelVersions"))[:1]:
                 listed_files = listed.get("files") or []
                 picked = listed_files[pick_file_index(listed_files)] if listed_files else {}
                 newest = {"version_id": listed.get("id"), "version_name": listed.get("name"),

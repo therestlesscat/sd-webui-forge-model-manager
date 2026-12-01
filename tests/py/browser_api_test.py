@@ -2099,5 +2099,13 @@ check('463. Hide models in my library keeps the one with versions published afte
 check('463. its New version badge names them, newest first',
       [v.get('id') for v in ((body.get('models') or [{}])[0]).get('newer_versions') or []], [990032, 990031])
 
+# A version gone from its model, Download pressed with newer_if_gone (#463):
+# the newest published is downloaded, as the Resources dialog said, not
+# Civitai's first - here the oldest, listed first.
+civitai(model=out_of_order(90500))
+status, body = post('/model-manager/civitai/download', version_id=90509, model_id=90500, newer_if_gone='true')
+check('463. a version gone from its model: the newest published is downloaded instead, not Civitai\'s first',
+      (downloads.queued[-1][:2], body.get('version_id'), body.get('substituted')), ((90502, 90502), 90502, True))
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)
