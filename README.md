@@ -14,6 +14,11 @@ https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
 ## What's new
 
+**0.89 - Paid and Early Access models alone.** In the Civitai Browser, the box that hid paid and Early Access
+models is a switch: **Show**, **Hide** and **Only**. Only keeps the models with a version that costs Buzz, for
+good or until a date - the one the card shows or an older one - and fills the page with them, so what is paid
+can be looked through on its own. A search you saved with the box ticked opens on Hide.
+
 **0.88 - A prompt weight Forge cannot read.** A weight such as `(sky:.1.1)` is one Forge cannot read as
 a number, and Send failed on it after it had already changed Forge's UI preset and checkpoint. Send now
 asks first: a dialog shows each such weight as written and the closest number for it, `(sky:1.1)`, and
@@ -343,9 +348,9 @@ Models you already have are marked **Owned**, with a jump to them in the Model M
 Four checks Civitai cannot make are done here: **Only Show Models with SFW images** leaves out models
 whose first example images include anything NSFW, **Only with usable prompts** keeps
 only models whose images have a prompt worth reusing, **Hide models in my library** leaves
-out the ones marked Owned but for those with a newer version, and **Hide paid and Early
-Access models** leaves out those whose card shows a version that costs Buzz. Results stream
-in as they are found.
+out the ones marked Owned but for those with a newer version, and the **Paid and Early
+Access** switch shows every model, hides those whose card shows a version that costs Buzz,
+or keeps only the models with such a version. Results stream in as they are found.
 Save Search keeps the search, and runs it the first time the tab is opened.
 
 ![Civitai Browser search results](docs/images/cb-search.png)
@@ -488,8 +493,9 @@ Search Civitai and download directly into the right model folder.
 - **Hide models in my library**: leave out the models marked Owned, the page filled from
   the rest; one Civitai has a newer version of stays, marked New version - pick a Base Model
   to keep only those with a newer version for it
-- **Hide paid and Early Access models**: leave out the models whose card shows a version
-  that costs Buzz, the page filled from the rest
+- **Paid and Early Access**: **Hide** leaves out the models whose card shows a version that
+  costs Buzz, the page filled from the rest; **Only** keeps just the models with such a
+  version, the one the card shows or an older one
 - Image gallery read live from Civitai, a page at a time, with Load More
 - **Downloads**, shared with the Model Manager: as many at a time as the settings say -
   two unless changed - with progress, speed and time left; a waiting one started now,

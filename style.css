@@ -223,6 +223,7 @@ body.mm-modal-open {
 .filter-group .cb-multiselect-display,
 .filter-group .mm-checkbox-label,
 .filter-group .cb-checkbox-label,
+.filter-group .filter-seg > .mm-settings-seg,
 .filter-group .cb-tag-selected {
     box-sizing: border-box;
     height: 36px;
@@ -3721,8 +3722,42 @@ body.mm-modal-open {
 }
 
 .filter-disabled select,
-.filter-disabled input {
+.filter-disabled input,
+.filter-disabled .mm-settings-seg-option > span {
     cursor: not-allowed;
+}
+
+/* A segmented switch in a filter group, its name beside it - the Civitai
+   Browser's paid switch (#437). The switch takes the shared 36px box of a
+   filter group's controls above, and its parts fill that box: the box's
+   padding would sit inside the switch, beside its first and last part. */
+.filter-seg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.filter-group .filter-seg-name {
+    font-size: 0.9em;
+    color: var(--body-text-color, #fff);
+}
+
+.filter-group .filter-seg > .mm-settings-seg {
+    display: inline-flex;
+    padding: 0;
+}
+
+.filter-seg .mm-settings-seg-option > span {
+    display: flex;
+    align-items: center;
+    height: 100%;
+}
+
+/* Set aside, the switch is greyed once, as a whole: each part is set aside
+   too, for its own tooltip, and a second opacity inside the first would
+   multiply them, the parts at 0.2 beside the boxes' 0.45. */
+.filter-seg.filter-disabled .filter-disabled {
+    opacity: 1;
 }
 
 /* Pagination */

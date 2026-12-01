@@ -97,7 +97,8 @@ check('isPaid true for both',
 sandbox.feelingLucky = lift('feelingLucky');       // which asks whether a draw is on
 sandbox.sfwOnlyEnabled = lift('sfwOnlyEnabled');   // and the SFW box through this
 sandbox.hideOwnedEnabled = lift('hideOwnedEnabled'); // and Hide models in my library through this (#217)
-sandbox.hidePaidEnabled = lift('hidePaidEnabled');   // and Hide paid and Early Access models (#385)
+sandbox.pressedPaid = lift('pressedPaid');           // and the paid switch's part (#437)
+sandbox.paidMode = lift('paidMode');                 // which it sends, '' for Show
 sandbox.typeValues = lift('typeValues');
 const tick = (...types) => {
     sandbox.typeList = { values: () => types, everything: () => types.length === 0 };
@@ -141,6 +142,32 @@ delete els.cb_checkpoint_type;
 f = getFilters();
 check('missing control is safe', f.checkpoint_type === '');
 els.cb_checkpoint_type = makeSelect('Merge', group);
+
+// The paid switch (#437), read from each radio by its id: this stand-in
+// document has getElementById alone.
+check('no switch on the page: nothing sent for it', f.paid === '', JSON.stringify(f));
+els.cb_paid_show = { checked: false };
+els.cb_paid_hide = { checked: false };
+els.cb_paid_only = { checked: true };
+f = getFilters();
+check('Only pressed: sent as only, and no Hide box', f.paid === 'only' && !('hide_paid' in f), JSON.stringify(f));
+els.cb_paid_only.checked = false;
+els.cb_paid_hide.checked = true;
+check('Hide pressed: sent as hide', getFilters().paid === 'hide');
+els.cb_paid_hide.checked = false;
+els.cb_paid_show.checked = true;
+check('Show pressed: nothing sent for it', getFilters().paid === '');
+
+// A saved search's part (#437): `paid` first, a part the switch lacks is Show;
+// one saved before the switch by its Hide box; one saved before #385, nothing.
+const savedPaidPart = lift('savedPaidPart');
+check('a saved search opens on its part, Only beside an old Hide box, Show for a part unknown',
+      JSON.stringify([savedPaidPart({ paid: 'only' }), savedPaidPart({ paid: 'only', hide_paid: true }),
+                      savedPaidPart({ paid: 'hide' }), savedPaidPart({ paid: 'all' }), savedPaidPart({ paid: 'show' })])
+      === JSON.stringify(['only', 'only', 'hide', 'show', 'show']));
+check('one saved with the Hide box opens on Hide or Show; one saved before it leaves the switch',
+      JSON.stringify([savedPaidPart({ hide_paid: true }), savedPaidPart({ hide_paid: false }), savedPaidPart({})])
+      === JSON.stringify(['hide', 'show', null]));
 
 // --- syncCheckpointTypeEnabled ----------------------------------------------
 // Shared with the Model Manager (shared/filters.mjs), loaded above with the rest.

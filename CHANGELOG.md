@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.89 - Paid and Early Access models alone
+
+*30 November 2026*
+
+The Civitai Browser's box that hid paid and Early Access models is a switch: Show, Hide and Only. Only keeps the models with a version that costs Buzz, for good or until a date - the one the card shows or an older one - so what is paid can be looked through on its own (#437).
+
+- **0.89.0** (build 837) - The Civitai Browser's "Hide paid and Early Access models" box is a switch, Show, Hide and Only (#437). Only keeps every model with a Paid or Early Access version, the one its card shows or an older one, fills the page with them, and its status line counts the free models it passed over. A search saved with the box ticked opens on Hide; I'm feeling lucky sets the switch aside, as it did the box.
+
 ## 0.88 - A prompt weight Forge cannot read
 
 *30 November 2026*

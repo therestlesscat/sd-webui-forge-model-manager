@@ -98,9 +98,23 @@ def create_civitai_browser_ui():
                                 <label class="cb-checkbox-label" id="cb_hide_owned_label" title="Leaves out the models you have a file of in this WebUI's folders, the ones marked Owned, and fills the page from the rest - except one Civitai has a newer version of, which stays, marked New version. Pick a Base Model to keep only those with a newer version for it. Owned means your library here, not a paid version bought on Civitai. Free: no extra requests, though a search that is mostly owned may need more searches to fill a page.">
                                     <input type="checkbox" id="cb_hide_owned"> Hide models in my library
                                 </label>
-                                <label class="cb-checkbox-label" id="cb_hide_paid_label" title="Leaves out models whose card shows a version that costs Buzz, for good (Paid) or until a date (Early Access), and fills the page from the rest. A version you bought is left out too: untick the box to see it. Free: no extra requests, though a search of a creator who posts many paid models may need more searches to fill a page.">
-                                    <input type="checkbox" id="cb_hide_paid"> Hide paid and Early Access models
-                                </label>
+                                <!-- The paid switch (#385, #437): Show, Hide, Only, the
+                                     galleries' segmented control. Each part has its own
+                                     tooltip, as the pointer shows the part's, not the holder's. -->
+                                <div class="filter-seg" id="cb_paid_switch">
+                                    <span class="filter-seg-name">Paid and Early Access</span>
+                                    <div class="mm-settings-seg" role="radiogroup" aria-label="Paid and Early Access models">
+                                        <label class="mm-settings-seg-option" id="cb_paid_show_label" title="Shows every model, paid or not, as Civitai lists them.">
+                                            <input type="radio" name="cb_paid" id="cb_paid_show" value="show" checked><span>Show</span>
+                                        </label>
+                                        <label class="mm-settings-seg-option" id="cb_paid_hide_label" title="Leaves out models whose card shows a version that costs Buzz, for good (Paid) or until a date (Early Access), and fills the page from the rest. A version you bought is left out too: press Show to see it. It takes up to 5 searches of 100 models to fill a page, and with a Civitai API key it asks Civitai once more for each model it keeps that has a paid older version, to mark the versions you bought.">
+                                            <input type="radio" name="cb_paid" id="cb_paid_hide" value="hide"><span>Hide</span>
+                                        </label>
+                                        <label class="mm-settings-seg-option" id="cb_paid_only_label" title="Keeps only models with a version that costs Buzz, for good (Paid) or until a date (Early Access) - the one the card shows or an older one - and fills the page with them. A version you bought counts too. It takes up to 5 searches of 100 models to fill a page, and with a Civitai API key it asks Civitai once more for each model it keeps, to mark the versions you bought. Paid models are rare in some searches - about 2 in 100 LoRAs sorted by Highest Rated - so a page can come back short: press Next to keep looking.">
+                                            <input type="radio" name="cb_paid" id="cb_paid_only" value="only"><span>Only</span>
+                                        </label>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                         <div class="filter-group-bordered">

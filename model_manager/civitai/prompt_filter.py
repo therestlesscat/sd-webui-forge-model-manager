@@ -165,10 +165,11 @@ def iter_models_with_usable_prompts(
     version of (#386). Asked of every path that asks why a model is passed
     over, so the free pass, the costly checks and the counts all agree.
 
-    `paid` says whether a model is to be passed over as paid or Early Access,
-    for "Hide paid and Early Access models" (#385). Free like `accept`, it is
-    asked after `leave_out` and before `accept`, and a model it names is
-    counted as `paid`, never as `rejected`.
+    `paid` says whether a model is to be passed over for the paid switch:
+    under Hide one whose shown version is paid or Early Access (#385), under
+    Only one with no paid version (#437). Free like `accept`, it is asked
+    after `leave_out` and before `accept`, and a model it names is counted as
+    `paid` - under Only, the free models passed over - never as `rejected`.
 
     If Civitai rate-limits a search or a check (CivitaiRateLimitError), the
     page stops there with `rate_limited` set, and the token points at the
@@ -186,7 +187,7 @@ def iter_models_with_usable_prompts(
         batch_size: Models to pull from Civitai per search call.
         accept: Free check run before the prompt check; False drops the model.
         leave_out: Ids of models to pass over before any other check.
-        paid: True for a model to pass over as paid, asked after leave_out.
+        paid: True for a model to pass over for the paid switch, asked after leave_out.
         keep_held: True for a model leave_out names that is to stay.
         max_searches: Maximum search calls before giving up on filling the page.
         inspect: Costly check returning None to keep, or a reason to drop.

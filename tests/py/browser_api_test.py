@@ -588,6 +588,48 @@ check('unticked, with the Hide box on, every paid model stays',
 check('and the status line is told the box was off, nothing passed over as paid',
       ((body.get('filterStats') or {}).get('paidFilter'), (body.get('filterStats') or {}).get('paid')), (False, 0))
 
+# ------------------------------------------------ The paid switch: Show, Hide, Only (#437)
+# The box became a switch. `paid=hide` is the box; `paid=only` keeps the models
+# with any paid or Early Access version, the shown one or an older one, and
+# passes over the rest, counted under `paid`. A page loaded before the switch
+# still sends `hide_paid`, which `paid` outranks.
+def search_ids(**params):
+    civitai(models={'items': PRICED, 'nextCursor': None})
+    status, body = get('/model-manager/civitai/models', limit=10, **params)
+    stats = body.get('filterStats') or {}
+    return [m['id'] for m in body.get('models') or []], stats.get('paid'), stats.get('paidFilter')
+
+
+check('Only keeps every model with a paid version, the older-paid one too, and counts the free one passed over',
+      search_ids(paid='only'), ([90150, 90160, 90170, 90180], 1, True))
+check('Hide by its new name does what the box did',
+      search_ids(paid='hide'), ([90140, 90180], 3, True))
+check('the switch outranks the old box: Only wins over hide_paid',
+      search_ids(paid='only', hide_paid='true'), ([90150, 90160, 90170, 90180], 1, True))
+check('a part the switch does not have is Show, whatever the old box says',
+      search_ids(paid='all', hide_paid='true')[0], [90140, 90150, 90160, 90170, 90180])
+
+civitai(models={'items': PRICED, 'nextCursor': None})
+with client.stream('GET', '/model-manager/civitai/models/stream',
+                   params={'limit': 10, 'paid': 'only', 'require_prompt': 'false'}) as response:
+    lines = [json.loads(line) for line in response.iter_lines() if line.strip()]
+check('the stream keeps the same models under Only',
+      [line['model']['id'] for line in lines if line['type'] == 'model'], [90150, 90160, 90170, 90180])
+check('and its progress counts the free one it passed over',
+      [line.get('paid') for line in lines if line['type'] == 'progress'][-1:], [1])
+
+# A model with no versions is free; with a Base Model picked Civitai lists only
+# the versions on it, so a model whose paid version is on another base model
+# comes back with its free ones alone, and Only passes it over.
+NO_VERSIONS = {'id': 90190, 'name': 'Remote 90190', 'type': 'Checkpoint', 'modelVersions': []}
+OTHER_BASE = remote(90200, 90201)
+civitai(models={'items': [NO_VERSIONS, OTHER_BASE, PRICED[1]], 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', limit=10, paid='only', base_models='Illustrious')
+check('Only passes over a model with no versions, and one whose listed versions are all free',
+      ([m['id'] for m in body.get('models') or []], (body.get('filterStats') or {}).get('paid')), ([90150], 2))
+check('and asked Civitai for that base model alone',
+      [c[1] for c in Stub.calls if c[0] == 'search_models'][-1].get('base_models'), ['Illustrious'])
+
 # ------------------------------------------------- Only Show Models with SFW images
 # Each candidate's first images are looked at; one above PG-13 rules it out.
 from model_manager.api import prompts as prompt_checks          # noqa: E402
