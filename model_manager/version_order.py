@@ -37,10 +37,12 @@ def _iso(value: str) -> str:
 
 def _published(version: Any) -> Optional[datetime]:
     """
-    A version's `publishedAt` as a moment in UTC, or None: no date, or one
-    that cannot be read. Read, not compared as text: "2026-02-01" would sort
-    before "2026-02-01T00:00:00.000Z", and "...:00Z" after "...:00.000Z" of
-    the same second. A date, or a time without a zone, is taken as UTC.
+    A version's `publishedAt` as a moment in UTC, to the millisecond, or
+    None: no date, or one that cannot be read. Read, not compared as text:
+    "2026-02-01" would sort before "2026-02-01T00:00:00.000Z", and "...:00Z"
+    after "...:00.000Z" of the same second. A date, or a time without a zone,
+    is taken as UTC. To the millisecond, as SQLite's `julianday` reads it:
+    the New version filter's SQL (`newer_versions.NEWER_SQL`) orders by it.
     """
     value = version.get("publishedAt") if isinstance(version, dict) else None
     if not isinstance(value, str) or not value.strip():
@@ -49,6 +51,7 @@ def _published(version: Any) -> Optional[datetime]:
         moment = datetime.fromisoformat(_iso(value))
     except ValueError:
         return None
+    moment = moment.replace(microsecond=moment.microsecond // 1000 * 1000)
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 

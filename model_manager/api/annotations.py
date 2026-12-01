@@ -122,8 +122,8 @@ def held_versions(db) -> Dict[int, Set[int]]:
 
 def has_newer_version(model: Dict[str, Any], held_ids: Set[int]) -> bool:
     """
-    Whether Civitai lists a version of this model before every one the
-    library holds: the New version badge's rule (`newer_versions`, #218),
+    Whether a version of this model was published after every one the
+    library holds: the New version badge's rule (`newer_versions`, #218, #463),
     asked of the search's own version list before the page is filled.
     `held_ids` is every version held, whatever model its row names, as the
     badge counts one held by its id (`ownership`): a version Civitai moved
@@ -136,9 +136,9 @@ def annotate_local_ownership(db, models: List[Dict[str, Any]]):
     """
     Mark which of these models, versions and files the library holds, in
     place - and which models it lists, for "Show in MM". See ownership().
-    An owned model also gets the versions Civitai lists before every one it
-    holds here (`newer_versions`, #218), from its own `modelVersions`: a
-    search answers every version, in Civitai's order.
+    An owned model also gets the versions published after every one it
+    holds here (`newer_versions`, #218, #463), from its own `modelVersions`:
+    a search answers every version.
 
     Args:
         db: Models database.

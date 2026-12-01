@@ -2,10 +2,11 @@
 A model with a newer version than any the library holds (#218).
 
 One rule, in two forms: Python for the cards' badge, SQL for the Model
-Manager's Newer Version filter. Newer means listed before every held version,
-in Civitai's order - a place in the list, so a list with an `index` and one
-merged from sidecars without read alike. Each case is put to both forms, and
-both must say the same.
+Manager's Newer Version filter. Newer means sorted before every held version,
+newest published first (#463): a later date, or the same and listed earlier -
+a place in the list, so a list with an `index` and one merged from sidecars
+without read alike. Each case is put to both forms, and both must say the
+same.
 """
 import json
 import os
@@ -45,6 +46,11 @@ def listed(*ids, index=True):
             for n, i in enumerate(ids)]
 
 
+def at(*pairs):
+    """A version list in Civitai's order: (id, publishedAt) each, None for none."""
+    return [dict({'id': i, 'name': 'v%d' % i}, **({'publishedAt': d} if d is not None else {})) for i, d in pairs]
+
+
 CASES = [
     # (what, the list, held version ids, the ids newer)
     ('one held, two listed before it', listed(30, 20, 10), {10}, [30, 20]),
@@ -54,6 +60,37 @@ CASES = [
     ('the held one gone from the list', listed(30, 20), {99}, []),
     ('a list with no index, newest first', listed(30, 20, 10, index=False), {20}, [30]),
     ('an empty list', [], {10}, []),
+] + [
+    # By date (#463): each version (id, publishedAt), in Civitai's order.
+    ('listed oldest first, the newest held: none newer',
+     at((10, '2025-01-01T10:00:00.000Z'), (20, '2025-06-01T10:00:00.000Z'), (30, '2026-01-01T10:00:00.000Z')), {30}, []),
+    ('listed oldest first, the oldest held: the later ones, newest first',
+     at((10, '2025-01-01T10:00:00.000Z'), (20, '2025-06-01T10:00:00.000Z'), (30, '2026-01-01T10:00:00.000Z')), {10},
+     [30, 20]),
+    ('one moved to the front, an older one held',
+     at((20, '2025-06-01T10:00:00.000Z'), (30, '2026-01-01T10:00:00.000Z'), (10, '2025-01-01T10:00:00.000Z')), {20}, [30]),
+    ('the same date: the one listed earlier is newer',
+     at((40, '2026-01-01T10:00:00.000Z'), (50, '2026-01-01T10:00:00.000Z')), {50}, [40]),
+    ('the same date: the one listed later is not',
+     at((40, '2026-01-01T10:00:00.000Z'), (50, '2026-01-01T10:00:00.000Z')), {40}, []),
+    ('an undated one held: a dated one listed after it is newer',
+     at((60, None), (70, '2025-01-01T10:00:00.000Z')), {60}, [70]),
+    ('a dated one held: an undated one listed before it is not',
+     at((80, None), (90, '2025-01-01T10:00:00.000Z')), {90}, []),
+    ('a zone without its colon is read: 12:00+0200 is after 09:00Z',
+     at((14, '2026-02-01T09:00:00Z'), (15, '2026-02-01T12:00:00+0200')), {14}, [15]),
+    ('a date alone, and spaces round one, are read',
+     at((16, '2025-12-31T23:00:00.000Z'), (17, ' 2026-01-01 ')), {16}, [17]),
+    ('one millisecond apart: the later is newer',
+     at((23, '2024-05-12T00:59:01.000Z'), (24, '2024-05-12T00:59:01.001Z')), {23}, [24]),
+    ('two held, one between them: none newer than the newer held',
+     at((25, '2025-01-01T10:00:00.000Z'), (26, '2025-06-01T10:00:00.000Z'), (27, '2026-01-01T10:00:00.000Z')),
+     {25, 27}, []),
+    ('within one millisecond is the same moment: the place decides',
+     at((18, '2026-02-01T10:00:00.0001Z'), (19, '2026-02-01T10:00:00.0009Z')), {18}, []),
+    ('a date that is not text is no date',
+     [{'id': 21, 'name': 'v21', 'publishedAt': 2461072.5}, {'id': 22, 'name': 'v22', 'publishedAt': '2025-01-01'}],
+     {22}, []),
 ]
 
 for what, versions, held, want in CASES:

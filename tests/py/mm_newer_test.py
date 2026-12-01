@@ -69,6 +69,18 @@ db.store_civitai_versions(A, [version(990001, 'v3', index=0, earlyAccessDeadline
 db.store_civitai_versions(B, [version(held_b, 'v2', index=0), version(990003, 'v1', index=1)], from_civitai=True)
 db.store_version_lookups([{'id': 990002, 'usageControl': 'Generation'}])
 
+# By date (#463), two lists their creators arranged oldest first. Model C
+# holds its newest, listed last: nothing is newer, though two are listed
+# before it. Model D holds its oldest, listed first: the other two are newer.
+C, D = facts['lora_ids'][0], facts['lora_ids'][1]
+held_c, held_d = held_of(C)[0], held_of(D)[0]
+db.store_civitai_versions(C, [version(990011, 'v1', index=0, publishedAt='2025-01-01T10:00:00.000Z'),
+                              version(990012, 'v2', index=1, publishedAt='2025-06-01T10:00:00.000Z'),
+                              version(held_c, 'v3', index=2, publishedAt='2026-01-01T10:00:00.000Z')], from_civitai=True)
+db.store_civitai_versions(D, [version(held_d, 'v1', index=0, publishedAt='2025-01-01T10:00:00.000Z'),
+                              version(990021, 'v2', index=1, publishedAt='2025-06-01T10:00:00.000Z'),
+                              version(990022, 'v3', index=2, publishedAt='2026-01-01T10:00:00.000Z')], from_civitai=True)
+
 
 def cards(**params):
     r = client.get('/model-manager/models', params=dict(page_size=100, **params))
@@ -99,6 +111,12 @@ check('and counts them so', newer_total, len(newer))
 check('every card it lists has a newer version, by the badge\'s own rule',
       all(m.get('newer_versions') for m in newer.values()), True)
 check('anything else for it is no filter', cards(newer_version='')[1], total)
+
+c, d = shown.get(C, {}), shown.get(D, {})
+check('463. listed oldest first, its newest held: no newer version, on the card or under the filter',
+      (c.get('newer_versions'), C in newer), ([], False))
+check('463. listed oldest first, its oldest held: the two after it, newest first, on the card and under the filter',
+      ([v.get('id') for v in d.get('newer_versions') or []], D in newer), ([990022, 990021], True))
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

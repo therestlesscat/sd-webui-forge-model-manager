@@ -2076,5 +2076,28 @@ status, body = get('/model-manager/civitai/models', paid='only', limit=10)
 check('463. Only keeps both, as before: a paid version anywhere',
       [m['id'] for m in body.get('models') or []], [90480, 90490])
 
+# The New version badge and Hide models in my library by date (#463), on two
+# models you have whose creators listed their versions oldest first: one
+# holds its oldest, listed first - the two after it are newer, and it stays
+# under the box; the other holds its newest, listed last - nothing is newer,
+# and it is hidden.
+def dated_listing(model_id, version_ids):
+    model = listing(model_id, version_ids)
+    for version, at in zip(model['modelVersions'], ('2025-01-01T10:00:00.000Z', '2025-06-01T10:00:00.000Z',
+                                                     '2026-01-01T10:00:00.000Z')):
+        version['publishedAt'] = at
+    return model
+
+
+# The two held models of the #386 checks, by their ids: HELD names a file by now.
+HELD_MODELS = sorted(library)[:2]
+civitai(models={'items': [dated_listing(HELD_MODELS[1], [H1, 990031, 990032]),
+                          dated_listing(HELD_MODELS[0], [990041, 990042, H0])], 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', hide_owned='true', limit=10)
+check('463. Hide models in my library keeps the one with versions published after the one held, '
+      'and hides the one whose held version is its newest', [m['id'] for m in body.get('models') or []], [HELD_MODELS[1]])
+check('463. its New version badge names them, newest first',
+      [v.get('id') for v in ((body.get('models') or [{}])[0]).get('newer_versions') or []], [990032, 990031])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

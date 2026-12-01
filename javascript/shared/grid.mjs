@@ -17,7 +17,8 @@ const NEWER_NAMED = 5;
 
 /**
  * A card's New version badge (#218), both tabs alike: what the server says
- * Civitai lists before every version held (`newer_versions`), newest first.
+ * was published after every version held (`newer_versions`, #463), newest
+ * first.
  * The tooltip names each with its base model and what keeps it from a plain
  * download; `onSite(id)` answers for a version the server could not say of
  * (the Civitai Browser's own marks), and `versions_synced_at`, where the

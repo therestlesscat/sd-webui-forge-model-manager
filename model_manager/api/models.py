@@ -31,8 +31,8 @@ from ..version_order import newest_first
 
 def mark_newer_versions(db, models) -> None:
     """
-    Each card's `newer_versions` (#218): what Civitai lists before every
-    version the library holds of its model, from the stored list - asked of
+    Each card's `newer_versions` (#218, #463): the versions published after
+    every one the library holds of its model, from the stored list - asked of
     the page's models alone, two reads for the page - and when Civitai last
     gave that list (`versions_synced_at`). Whether each allows downloads is
     what the last sync's lookup by hash said; nothing is asked of Civitai.
