@@ -803,4 +803,6 @@ choice is made, and how to write one.
   asked for first.** That is the owner's rule. Start every run under a time
   limit (`timeout 60`), and if it would need more, ask before running it.
   After a run that was stopped, look for what it left running and stop only
-  that. A break runner counts as a run.
+  that. A break runner counts as a run, and so does a run of the old code:
+  each wait a fix answers runs to its end there, and a suite can pass the
+  minute - asked for first, as any run.

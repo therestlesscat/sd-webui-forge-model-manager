@@ -1087,4 +1087,7 @@ first.** That is the owner's rule. Start every run under a time limit
 (`timeout 60`), and if it would need more, ask before running it. After a run
 that was stopped, look for what it left running and stop only that. A break
 runner counts as a run: #232's ran 6 breaks against 2 suites, 12 runs under a
-590 s limit, unasked (2026-11-19).
+590 s limit, unasked (2026-11-19). So does a run of the old code: #437's
+`cb_price_test`, run on 0.89.1 to prove its checks fail there, took 67 s -
+16 FAIL lines and 14 waits run to their end - under a 200 s limit, unasked
+(2026-11-30); on the new code it takes a few seconds.

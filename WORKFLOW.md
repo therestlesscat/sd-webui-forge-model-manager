@@ -587,6 +587,10 @@ memory (9.4).
 
 - **5.9 A behaviour is dated by its diff.** #315's commit 4 (2026-11-30): its plan reviewer dated the false "Could not send generated image" error on a checkpoint stop to 0.58.1 at the latest; it was moved to 0.40.0 from `git log -S` on the error line, which came in with the Generations tab (6ff8909), when a missing checkpoint was only a notice and the send went on. The build review read f57ab90's diff, which adds the stop, and the posted plan needed a correction comment.
 
+*Learned on #437, 2026-11-30:*
+
+- **5.8 A planned check built as another.** Commit 2's (0.89.1) plan checked a card under Only with Show pressed while the page streams; the check built pressed Show after the stream had ended. The build review's break - each card marked by the switch as it arrived, not by the search's part - passed it, as did one marking the cards of a `version:` lookup or a draw, whose guard's fixture had no paid version to mark. Rebuilt as planned - the stream held before its card, Show pressed, then released - and the fixture given a paid older version, each failed its break.
+
 ## 6. Prepare the commit
 
 - **6.1** `--all` passed, in its own call, its last line read before the commit, never chained to it.
@@ -792,6 +796,10 @@ memory (9.4).
 *Learned on #455, 2026-11-30:*
 
 - **8.6 One part of a change, reviewed alone.** Deciding the fold, the owner: "to decide, can you stage only changes of fold so i can review it?" The fold's lines sat inside #455's own (its changelog line's last sentence, a helper beside #455's), so HEAD plus the fold alone could not be staged. `agent-review start --base` on a base holding #455 without the fold showed all 14 files (merge-base 31187b3); the side worktree showed the fold's 7 files, +70 −12.
+
+*Learned on #437, 2026-11-30 and 2026-12-01:*
+
+- **8.2 The session started before the owner's command.** Twice in #437 - for commit 2 (0.89.1) and commit 4 (0.89.3), each prepared and the owner waiting - `agent-review start` was run before the owner had typed `/agent-review:review`; each time the ask said so with the `OPEN` line, and no Neovim had opened it. Commits 3 and 5 were started on the owner's command, as 8.2 says.
 
 ## 9. After the last commit
 
