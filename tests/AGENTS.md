@@ -47,7 +47,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   query never scans the images table" - passed on the old code too: the old
   query read every image through an index, so the plan looked innocent. What
   told them apart was work: SQLite's virtual machine steps before and after
-  adding images the page does not show.
+  adding images the page does not show. And each check fails on its own:
+  #461's border and ring checks ran inside a loop over the rule they read,
+  which the old stylesheet did not have, so on the old code only the rule's
+  own check failed and theirs never ran. Each now reads the rule both
+  stylesheets have (2026-12-01).
 - **Make sure the old code is what ran.** In WSL's zsh a swap failed without a
   word - `noclobber` refused `git show HEAD:<file> > <file>`, and an
   interactive `cp` waited for an answer that never came - and the "old code"
@@ -187,6 +191,14 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   break: #453's "not picked to begin with" passed a build that picked the
   file first, as its example files were not on disk and the list never
   picks one that is not there (#418). Made on disk, it failed (2026-11-27).
+- **A check that one rule wins reads the rule it must win against.** #461's
+  checks named the selected card's three selectors and read its colours,
+  and passed three breaks that made the Owned rule win instead: `!important`
+  on its border, its grid selector one class heavier, and one id heavier
+  (the build review's breaks). The check now reads every rule that gives
+  `.model-card.owned` a border and requires each of its selectors, with
+  `.selected`, in the selected rule; each break fails it. A separate later
+  rule naming the selected Owned card still passes (2026-12-01).
 - **A failure report the console cannot print hides the failure.** A check
   expecting the settings' ⚙ failed on HEAD, and printing it crashed the
   suite on Windows' console (cp1252) before any FAIL line; `download_test`

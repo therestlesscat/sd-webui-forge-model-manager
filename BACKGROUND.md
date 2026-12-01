@@ -384,6 +384,13 @@ over the whole cell, "Failed" with its Download button gave 3 lines and
 "Retry" 2; per element, each was 1, and a changelog draft was nearly
 written from the 3.
 
+On #461 (2026-12-01) the probe read the selected card's new solid 2px ring
+in the Civitai Browser grid, the Model Manager and the settings window's
+card preview, in both modes. The build review read from the CSS that the
+preview row (`overflow: hidden`, no padding) cut it, and a screenshot
+showed the ring on the card's right side only. The row now clips with a
+2px margin (`overflow-clip-margin`).
+
 ## Conventions
 
 **conv.2**

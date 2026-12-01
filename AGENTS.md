@@ -377,7 +377,10 @@ does not yet look at `gen-` rules.
   page's font as the page computes it: the dialog's controls compute Arial at
   13.6 px, inside a 16 px dialog, where a 9em cell is 144 px. A line count
   from a Range's rects is taken per element: over a cell holding a button,
-  the button's box and its text give two tops.
+  the button's box and its text give two tops. And a mark drawn outside its
+  box - a ring, a shadow, an outline - is seen in a screenshot of each
+  container it is drawn in: `getComputedStyle` reports it whole where a
+  parent's `overflow` cuts it off.
 
 ## Conventions
 
