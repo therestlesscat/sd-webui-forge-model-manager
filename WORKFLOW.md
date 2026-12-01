@@ -127,7 +127,7 @@ memory (9.4).
 - **2.20** A new plan for an issue that already has a plan doc is a new root tab in that doc, after the old root and linked from its byline.
 - **2.21** A waived plan doc moves the plan into the chat, written as the doc would hold it. It waives nothing else: choices asked, a fresh review, an explicit yes, a build review against it.
 - **2.22** A bug fix's plan proposes a live check on 7880, before and after: the failure seen with the old code, gone with the new. A plan that would skip it asks that as a question, with a recommendation. Downloads or other writes only as the owner names them; a live check can make its own case where the live data has none.
-- **2.23** Every suggestion of a new issue - a plan question, a reply, a finding - says how complex folding it in would be, in the first draft. A follow-up that is researched and cheap is offered for folding, with its cost (2.14), rather than filed.
+- **2.23** Every suggestion of a new issue - a plan question, a reply, a finding - says how complex folding it in would be, in the first draft. A follow-up that is researched and cheap is offered for folding, with its cost (2.14), rather than filed. A fold is offered by everything it changes - what is shown, what is sent, what is offered - traced through the value it changes, not only the text it was found by; one built wider than offered goes back before building goes on (4.5).
 - **2.24** Before offering readings of a rule, trace how the value it reads is built, from the code and the data, and have a fresh agent derive the readings from the code, not from yours.
 
 ### Where these come from
@@ -340,6 +340,10 @@ memory (9.4).
 *From the owner, on this file's plan, 2026-11-26:*
 
 - **2.5 A plan doc in Claude Code and in Codex.** Of "A plan is a Claude Doc", the owner, on this file's own plan: "specify, Claude Doc for Claude, ChatGPT Pages for Codex", and of its other rules: "make this stick throughout the doc" (2026-11-26). #439's 0.83.0 was planned and built in Codex, its plan in ChatGPT Pages (2026-11-24).
+
+*Learned on #455, 2026-11-30:*
+
+- **2.23 A fold offered as a notice fix changed what Send pastes.** #455's build review found a pick of a checkpoint gallery's own file in the Resources dialog told as another model's. Its fold was offered as "about 2 to 3 lines in `send.py`, plus one server check of about 20 lines"; the owner: "1 y 2 fold". Built, it made that pick the image's own in place of `pick_kind`'s answer, which three things read: the notice, what the paste keeps (Hires fix's checkpoint, the refiner, the VAE and text encoders) and the usual settings offered - 7 files, +70 −12. A side agent said so once it was staged, and the owner kept it. The live check then showed the old notice for that pick was "another file of the version", true for that image: the fold silences it, and the true "another version" and "another model" too. Asked whether to narrow it to images naming no checkpoint, the owner: "keep".
 
 ## 3. Plan review
 
@@ -587,7 +591,7 @@ memory (9.4).
 
 - **6.1** `--all` passed, in its own call, its last line read before the commit, never chained to it.
 - **6.2** The version bumped where a user can see the change or a bug is fixed.
-- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff: every number in it - a size, a count of what changed - is printed by a command in the same turn, before it is written. It and the changelog line state only what was seen happen, not what was read in the code, and a count of what a review found is its reports' count.
+- **6.3** The message says what was wrong and what it now does, its numbers read from the staged diff: every number in it - a size, a count of what changed - is printed by a command in the same turn, before it is written. It and the changelog line state only what was seen happen, not what was read in the code, and a count of what a review found is its reports' count. A claim about the checks - that each fails on the old code, that each was broken - is read against the runs' logs, check by check.
 - **6.4** The size read from `git diff --cached --shortstat` at the ask; over about 600 lines, the ask says so and why.
 - **6.5** A move or rename that changes nothing is a commit of its own.
 - **6.6** Staged by naming its paths, never `git add -A`; `git status -s` read before the ask.
@@ -687,6 +691,10 @@ memory (9.4).
 
 - **6.14 A commit put ahead moves the build.** 0.88.5 was prepared as build 832, `git rev-list --count HEAD` plus one at the time. A one-line fix of the agents checker (badc59c) was then committed ahead of it, and 0.88.5 went in as the 833rd commit, its `version.json` and changelog line still saying 832; `version_test` passes on any number the two files share. It was found after the commit, and amended to 833 on the owner's "y" (0c4be6e), its tag moved, nothing pushed.
 
+*Learned on #455, 2026-11-30:*
+
+- **6.3 A claim about the checks, read against the logs.** 0.88.6's message said each new check and guard "was broken once in a scratch copy … and its check failed", and that five changed checks went "from disabled to enabled". A side agent found, after the commit, that the guard added last - an image with no data in a LoRA's gallery - had never been broken, that the fold's own checks were proven only by failing on the old code, and that two of the five changed otherwise. Rerun, the committed suites on the old code gave 25 FAIL lines, every new check, and the missing break failed its guard. The message was amended before any push (5ca1f58 to 448a203) and the tag moved. Its changelog line had said the old code called the fold's pick "another model's", read in the code; the live check showed "another file of the version", and the line was reworded before the commit.
+
 ## 7. Build review
 
 - **7.1** Once `--all` passes, with the commit prepared (step 6), a fresh agent reads the staged diff - version, changelog and message included - against the plan as posted (the Final tab and any later comment on its issue), never the conversation: what the plan calls unchanged, what it names as a check, a rule it keeps. A waived doc's fix is read against the plan as agreed in chat.
@@ -755,6 +763,7 @@ memory (9.4).
 - **8.3** Each comment in a batch gets its reply as the batch file says; a fix goes back through `--all`; the ask names what the review changed.
 - **8.4** A finished review (`EVENT finish`) with no comments is not the commit's yes; a wait that ended with no event is no review.
 - **8.5** Committed only on the owner's yes, and tagged when it carries a version. The next commit goes back to building in step 5; the plan is posted once.
+- **8.6** To show the owner one part of a prepared change alone, the rest goes in a commit on no branch (`git commit-tree`, from a separate index file), checked out as a side `git worktree` with the full files copied over it, and the review starts there. `start --base <ref>` diffs from the merge-base of that ref and HEAD, so a base made on top of HEAD shows the whole change. The worktree is removed after; HEAD and the index are not touched.
 
 ### Where these come from
 
@@ -779,6 +788,10 @@ memory (9.4).
 *From the agent's notes, brought here on 2026-11-26:*
 
 - **8.2, 8.4 The owner types the review; a finished review is not the yes.** The owner, 2026-11-13, after installing the plugin: "after you are done with a commit, before you make the commit, i want to do a localpr review, only after i'm done with review, you can make the commit". The first launch (#333) came after the commit, on `--base HEAD~1`, as the tree was already clean. The skill is `disable-model-invocation: true` (2026-11-17): the agent runs `localpr.py . --check`, compares its counts with `git diff --cached --shortstat` (or `HEAD`), and asks the owner to type `/localpr:review`. On #439 (2026-11-24) 0.83.1's page was started unasked; nobody had it open, and it stopped after 5 minutes (21:33 to 21:38); the owner typed `/localpr:review` two minutes later. A finished review with 0 comments is not the commit's yes: asked, the owner said "y". A page that stops without Finish review is no review; a commit already made is reviewed with `--base HEAD~1`.
+
+*Learned on #455, 2026-11-30:*
+
+- **8.6 One part of a change, reviewed alone.** Deciding the fold, the owner: "to decide, can you stage only changes of fold so i can review it?" The fold's lines sat inside #455's own (its changelog line's last sentence, a helper beside #455's), so HEAD plus the fold alone could not be staged. `agent-review start --base` on a base holding #455 without the fold showed all 14 files (merge-base 31187b3); the side worktree showed the fold's 7 files, +70 −12.
 
 ## 9. After the last commit
 
