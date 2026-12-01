@@ -734,6 +734,78 @@ finally:
 
 Stub.get_model_images = _scripted_images
 
+# ------------------------- Fill each page under Only (#437)
+# "Fill each page with models when keeping only paid ones": under Only, no
+# bound on searches - the whole loop's - and a 429 stops the page, as the SFW
+# check's; the limit on checks stays the checks'. Hide, Show and the SFW
+# setting keep theirs.
+def paid_limits(**kw):
+    base = dict(require_prompt=False, sfw_only=False, nsfw=False, size_check=None, limit=20, min_usable=1,
+                fill_page=False, paid='only', paid_fill_page=True)
+    base.update(kw)
+    quiet = Quiet()
+    try:
+        _, o = _filter_options(quiet, **base)
+    except TypeError as e:            # the code before #437's setting takes no such argument
+        return repr(e)
+    return o['max_checks'], o['max_searches'], quiet.wait_on_rate_limit
+
+
+check('437. Only, the setting off: 5 searches, a 429 waited out, as before',
+      paid_limits(paid_fill_page=False), (80, MAX_FILTER_SEARCHES, True))
+check('437. Only, the setting on: no bound on searches, and a 429 stops the page', paid_limits(), (80, None, False))
+check('437. on, with usable prompts beside Only: the checks keep their bound, the searches none',
+      paid_limits(require_prompt=True), (80, None, False))
+check('437. on, with SFW images beside Only, its own setting off: the same', paid_limits(sfw_only=True), (80, None, False))
+check('437. on, with a size range beside Only: no bound for it either',
+      paid_limits(size_check=size_range_check(0, 1)), (80, None, False))
+check('437. on, with the library\'s models left out beside Only: no bound for that either',
+      paid_limits(leave_out={1}), (80, None, False))
+check('437. on, under Hide with a size range: 5 searches, as before',
+      paid_limits(paid='hide', size_check=size_range_check(0, 1)), (80, MAX_FILTER_SEARCHES, True))
+check('437. on, under Show with a size range: 5 searches, as before',
+      paid_limits(paid='', size_check=size_range_check(0, 1)), (80, MAX_FILTER_SEARCHES, True))
+check('437. the SFW setting on and this off, SFW images on: the SFW setting\'s limits, as before',
+      paid_limits(sfw_only=True, fill_page=True, paid='', paid_fill_page=False), (None, None, False))
+
+
+class OnePaidASearch(Stub):
+    """Nine searches, each with one paid model among free ones, a cursor to the next."""
+
+    searched = 0
+
+    def search_models(self, **kwargs):
+        OnePaidASearch.searched += 1
+        n = int(str(kwargs.get('cursor') or 'p0')[1:])
+        paid = {'id': 95000 + n, 'name': 'Paid %d' % n, 'type': 'LORA', 'stats': {}, 'creator': {},
+                'modelVersions': [{'id': 950000 + n, 'files': [], 'images': [], 'paidAccess': {'permanent': True}}]}
+        free = [{'id': 96000 + n * 10 + i, 'name': 'Free', 'type': 'LORA', 'stats': {}, 'creator': {},
+                 'modelVersions': [{'id': 960000 + n * 10 + i, 'files': [], 'images': []}]} for i in range(3)]
+        return {'items': free + [paid], 'metadata': {'nextCursor': 'p%d' % (n + 1) if n < 8 else None},
+                'nextCursor': 'p%d' % (n + 1) if n < 8 else None}
+
+
+def paid_page(fill):
+    opts.model_manager_civitai_paid_fill_page = fill
+    endpoints.CivitaiClient = OnePaidASearch
+    OnePaidASearch.searched = 0
+    try:
+        with client.stream('GET', '/model-manager/civitai/models/stream',
+                           params={'limit': 7, 'paid': 'only', 'require_prompt': 'false'}) as response:
+            lines = [json.loads(line) for line in response.iter_lines() if line.strip()]
+    finally:
+        opts.model_manager_civitai_paid_fill_page = False
+        endpoints.CivitaiClient = Stub
+    done_line = [line for line in lines if line['type'] == 'done']
+    return ([line['model']['id'] for line in lines if line['type'] == 'model'], OnePaidASearch.searched,
+            (done_line[0].get('filterStats') or {}).get('budgetReached') if done_line else 'no done line')
+
+
+check('437. the stream, setting on: the page of 7 full after 7 searches, not the 9 Civitai has',
+      paid_page(True), ([95000 + n for n in range(7)], 7, False))
+check('437. the stream, setting off: 5 searches, 5 models, the page short', paid_page(False),
+      ([95000 + n for n in range(5)], 5, True))
+
 # ------------------------- filling the pages of a search with NSFW (#424)
 # For a search with words, Civitai picks a page's worth of matches and leaves
 # some out after, so a page that includes NSFW models comes back short. With

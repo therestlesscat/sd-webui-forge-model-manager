@@ -87,6 +87,11 @@ check('the window\'s headings: one tab, its own; several, shared',
 
 # ----------------------------------------------------------- the naming rules
 check('every name keeps the rules', [p for s in settings for p in reg.naming_problems(s)], [])
+_paid = reg.by_key().get('model_manager_civitai_paid_fill_page')
+check('437. Fill each page under Only: in What is hidden beside the two other fills, its names, off, not recommended',
+      _paid and (_paid.group, _paid.name, _paid.page_name, DEFAULTS.get(_paid.key), _paid.badges, _paid.tags),
+      ('hidden', 'Fill each page with models when keeping only paid ones',
+       'Fill each page with models when keeping only paid ones', False, ('not_recommended',), ('civitai_browser',)))
 base = reg.by_key()['model_manager_page_size']
 BREAKS = {
     'a prefix': replace(base, name='Model Manager: models per page'),

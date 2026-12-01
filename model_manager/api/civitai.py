@@ -60,11 +60,12 @@ _enums_lock = threading.Lock()
 ENUMS_TTL_SECONDS = 6 * 60 * 60
 
 # A filtered page is filled from as many searches as it takes, up to this
-# many. Only the free checks can need them - the size filter, hiding the
-# library's models (#217) and the paid switch (#385, #437): a narrow range, a
-# search the library or a paid creator mostly fills, or one where paid models
-# are rare and only those are kept, is bounded by the search calls, not the
-# checks. So is the fill of a
+# many - with no bound under a Fill each page setting: the SFW one with the
+# SFW check, the paid one under Only (#437). Only the free checks can need
+# them - the size filter, hiding the library's models (#217) and the paid
+# switch (#385, #437): a narrow range, a search the library or a paid
+# creator mostly fills, or one where paid models are rare and only those are
+# kept, is bounded by the search calls, not the checks. So is the fill of a
 # search that includes NSFW models (#424), which checks nothing.
 MAX_FILTER_SEARCHES = 5
 # Civitai's largest search page. The free checks ask for the most they can
@@ -120,7 +121,8 @@ def _passed_over_as_paid(paid: str) -> Optional[Callable[[Dict[str, Any]], bool]
 
 
 def _filter_options(client, *, require_prompt, sfw_only, nsfw, size_check,
-                    limit, min_usable, fill_page=False, leave_out=(), keep_held=None, paid=""):
+                    limit, min_usable, fill_page=False, leave_out=(), keep_held=None, paid="",
+                    paid_fill_page=False):
     """
     The filter loop's arguments for the filters asked for.
 
@@ -133,10 +135,15 @@ def _filter_options(client, *, require_prompt, sfw_only, nsfw, size_check,
     the most requests of anything here, and a page it cuts short can be
     resumed.
 
-    `fill_page` is the "Fill every page" setting. It lifts the per-page limits
-    on checks and searches while the SFW check is on, so a page runs until it
-    is full or Civitai has no more to give. The 429 stop above still applies,
-    and is then the only thing that ends a page early.
+    `fill_page` is "Fill each page with models when hiding NSFW models". It
+    lifts the per-page limits on checks and searches while the SFW check is
+    on, so a page runs until it is full or Civitai has no more to give. The
+    429 stop above still applies, and is then the only thing that ends a page
+    early. `paid_fill_page` is "Fill each page with models when keeping only
+    paid ones" (#437): under Only it lifts the limit on searches - the whole
+    loop's, so the size range and the library's models beside it go as far -
+    and stops a page on a 429 as the SFW check does, where the client would
+    wait each one out. The limit on checks stays the checks' own.
 
     `leave_out` is the ids of the models the library holds, with "Hide models
     in my library" ticked (#217): free like the size filter, and asked first.
@@ -150,7 +157,8 @@ def _filter_options(client, *, require_prompt, sfw_only, nsfw, size_check,
     """
     sfw = bool(sfw_only and not nsfw)
     costly = require_prompt or sfw
-    if costly:
+    paid_unbounded = paid == "only" and bool(paid_fill_page)
+    if costly or paid_unbounded:
         client.wait_on_rate_limit = False
 
     inspect_many = (
@@ -166,7 +174,7 @@ def _filter_options(client, *, require_prompt, sfw_only, nsfw, size_check,
         batch_size=max(limit * 2, 20) if costly else SIZE_FILTER_BATCH,
         workers=PROMPT_CHECK_WORKERS,
         accept=size_check,
-        max_searches=None if unbounded else MAX_FILTER_SEARCHES,
+        max_searches=None if unbounded or paid_unbounded else MAX_FILTER_SEARCHES,
         leave_out=leave_out,
         keep_held=keep_held,
         paid=_passed_over_as_paid(paid),
@@ -174,8 +182,13 @@ def _filter_options(client, *, require_prompt, sfw_only, nsfw, size_check,
 
 
 def _fill_page_setting() -> bool:
-    """Whether "Fill every page with Only Show Models with SFW images" is on."""
+    """Whether "Fill each page with models when hiding NSFW models" is on."""
     return bool(setting('model_manager_civitai_sfw_fill_page'))
+
+
+def _paid_fill_page_setting() -> bool:
+    """Whether "Fill each page with models when keeping only paid ones" is on (#437)."""
+    return bool(setting('model_manager_civitai_paid_fill_page'))
 
 
 def _nsfw_fill_page_setting() -> bool:
@@ -257,7 +270,7 @@ class _Search:
                                min_usable=self.min_usable, fill_page=_fill_page_setting(),
                                leave_out=set(held),
                                keep_held=(lambda model: has_newer_version(model, every_held)) if held else None,
-                               paid=self.paid)
+                               paid=self.paid, paid_fill_page=_paid_fill_page_setting())
 
     def stats(self, summary, *, require_prompt: bool, sfw: bool):
         """What a filtered page passed over - _filter_stats()."""
