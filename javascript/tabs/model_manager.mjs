@@ -3000,13 +3000,12 @@ async function deleteGeneration(id) {
 let galleryWidth = null;
 
 // A Civitai image's card, as both tabs draw it (shared/image_card.mjs): this
-// tab's Send - disabled for an image it cannot send from this gallery - Show
-// All and Resources, and the version its gallery is of.
+// tab's Send - disabled for an image Civitai gave no data - Show All and
+// Resources, and the version its gallery is of.
 const IMAGE_ACTIONS = { send: 'modelManager.sendImage', sendAs: 'modelManager.sendImageAs',
                         showAll: 'modelManager.showImageMeta', resources: 'modelManager.showResources' };
 function renderImageCard(img, index) {
-    const model = openModel;
-    const sendBlocked = cannotSend(img, model, model ? sentFile(shownVersion(model)) : null);
+    const sendBlocked = cannotSend(img);
     return sharedImageCard(img, index, { width: galleryWidth, exclude: currentVersionId, actions: IMAGE_ACTIONS,
                                          sendBlocked, asUploaded: asUploaded().gallery });
 }

@@ -828,19 +828,16 @@ export function galleryIsCheckpoint(model, version) {
 }
 
 /**
- * Why an image cannot be sent from a gallery, or '': from any gallery but a
- * checkpoint's, Send needs the checkpoint the image was made with, and an
- * image that names none - no Model, no model hash, no checkpoint among its
- * resources - gives it nothing to load (#134). Its Send is drawn disabled.
- * An image Civitai gave no generation data has nothing to send from any
- * gallery: a checkpoint's let it through, and its send threw (#266).
+ * Why a Civitai image cannot be sent, or '': one Civitai gave no generation
+ * data has nothing to send from any gallery - a checkpoint's let it through,
+ * and its send threw (#266). Its Send is drawn disabled. One that names no
+ * checkpoint is sent (#455): the server's plan stops it for a pick
+ * (`not_named`), as for one of your generations (#408) - it was disabled
+ * from 0.47.1, Send as… and Choose checkpoint with it.
  */
-export function cannotSend(img, model, version) {
+export function cannotSend(img) {
     if (!img?.meta || !Object.keys(img.meta).length) return 'Civitai gave this image no generation data: nothing to send.';
-    if (galleryIsCheckpoint(model, version)) return '';
-    const named = imageCheckpoint(img);
-    if (named.versionIds.length || named.hashes.length || named.name) return '';
-    return 'This image does not say which checkpoint it was made with, which Send needs.';
+    return '';
 }
 
 // An image a sync brought with no generation text (#233), and no prompt
@@ -946,6 +943,21 @@ function imageCheckpoint(img) {
     if (meta['Model hash']) hashes.push(meta['Model hash']);
     return { versionIds, hashes: [...new Set(hashes)], name: meta.Model || '' };
 }
+
+/**
+ * The checkpoint gallery a pick is made in, for the server to tell a pick of
+ * its own file - the image's own there (#455) - or nothing.
+ */
+const galleryFileOf = (model, version) => (galleryIsCheckpoint(model, version) && version?.file_path
+    ? { gallery_file: version.file_path } : {});
+
+/**
+ * Whether imageCheckpoint found anything, read as the server reads what it is
+ * sent (`named_ids`, send_plan.py): a version id that is a number, a hash or a
+ * name that is more than spaces. The server's `not_named` is decided so (#455).
+ */
+const namesCheckpoint = (named) => Boolean(named.versionIds.some((id) => /^\d+$/.test(String(id).trim()))
+    || named.hashes.some((hash) => String(hash).trim()) || String(named.name).trim());
 
 /**
  * How to set Forge up for a Civitai image, from the one route for every
@@ -1405,7 +1417,8 @@ export function usualNotice(usual, applied) {
  * files selected, and `missing`, the kinds Forge lists none of: with one
  * missing, the files selected are named, or none.
  */
-function insteadNotice(file, kind, { preset, target = [], missing = [], same_name: sameName = false } = {}) {
+function insteadNotice(file, kind, { preset, target = [], missing = [], same_name: sameName = false,
+                                     named = true } = {}) {
     // The image's own file, held under another Civitai model (#304): the same bytes.
     if (kind === 'same') return `Sent with ${file}: the checkpoint this image was made with, held in your library under another Civitai model.`;
     if (kind === 'model') {
@@ -1422,6 +1435,11 @@ function insteadNotice(file, kind, { preset, target = [], missing = [], same_nam
         } else if ((missing || []).length) {
             modules = `Of its family's VAE and text encoders, ${listNames(selected)} ${selected.length > 1 ? 'are' : 'is'} `
                       + 'selected. Hires fix uses the same checkpoint and modules';
+        }
+        // An image that names no checkpoint (#455): which model it was made with is not known either.
+        if (!named) {
+            return `Sent with ${file}. This image names no checkpoint, so it may not come out as made. ${modules}, `
+                   + 'and the refiner is off.';
         }
         // Of the name the image gives its checkpoint, its model not known (#453): not said to be another's.
         const what = sameName ? 'a checkpoint of the name this image gives its own, though not its file: it may not '
@@ -1533,6 +1551,8 @@ function civitaiSendLine({ img, model, version, into = null }, { opened, problem
     const named = imageCheckpoint(img);
     return {
         opened, goesOn,
+        // Whether the image names a checkpoint at all (#455): the dialog says so where it names none.
+        named: namesCheckpoint(named),
         ready: opened === 'resources' ? undefined : !problem,
         // A checkpoint's gallery sends its own file: the image's row is not the one.
         galleryOwn: galleryIsCheckpoint(model, version) && !problem,
@@ -1554,7 +1574,7 @@ function civitaiSendLine({ img, model, version, into = null }, { opened, problem
             () => sendGalleryImage({ img, model, version, into, useCheckpoint: names[0], imageModel }), names, entering),
         // What send/usual is asked with for a pick (#378): the image, as send/plan takes it.
         usualSource: { kind: 'civitai', image: img.id, version_ids: named.versionIds.join(','),
-                       hashes: named.hashes.join(',') },
+                       hashes: named.hashes.join(','), ...galleryFileOf(model, version) },
         button: sendButtonLabel(into),
         // Where it goes: several checkpoints are ticked only for txt2img (#400).
         tab: into ? 'img2img' : 'txt2img',
@@ -1629,11 +1649,11 @@ async function sendThenSeveral(send, names, { source = null, labels = null, list
 
 /**
  * The Send line a Resources button's dialog draws (#377), for a Civitai
- * image in a gallery - or null where its Send is disabled: Send as… and the
- * line go with Send.
+ * image in a gallery - or null where its Send is disabled, for an image
+ * Civitai gave no data: Send as… and the line go with Send.
  */
 export function gallerySendLine({ img, model, version }) {
-    if (cannotSend(img, model, version)) return null;
+    if (cannotSend(img)) return null;
     return civitaiSendLine({ img, model, version }, { opened: 'resources' });
 }
 
@@ -2014,10 +2034,11 @@ export async function sendGalleryImage({ img, model, version, useCheckpoint = nu
 
 async function sendGalleryImageTo({ img, model, version, into = null, pick = null, choose = false, sending = null,
                                     progress = null }) {
-    // Its Send is disabled; pressed regardless - the viewer's copy of a card
-    // drawn before - it is said, and nothing is asked. Before anything reads
-    // the image's data: an image with none threw on it here (#266).
-    const blocked = sending ? '' : cannotSend(img, model, version);
+    // An image Civitai gave no data has its Send disabled; pressed regardless
+    // - the viewer's copy of a card drawn before - it is said, and nothing is
+    // asked. Before anything reads the image's data: one with none threw on
+    // it here (#266).
+    const blocked = sending ? '' : cannotSend(img);
     if (blocked) {
         showNotice(blocked);
         return;
@@ -2077,7 +2098,11 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
             if (progress) progress.shown = progress.open();
         }
         if (kept) showNotice(kept, { info: true });
-        if (plan.instead) showNotice(insteadNotice(plan.instead, plan.pick, plan), { info: true });
+        if (plan.instead) {
+            // A checkpoint's gallery's pick keeps its notice: the gallery's file is the one it stands for.
+            const named = namesCheckpoint(imageCheckpoint(img)) || galleryIsCheckpoint(model, version);
+            showNotice(insteadNotice(plan.instead, plan.pick, { ...plan, named }), { info: true });
+        }
 
         // An image-to-video model starts from an image, which txt2img has
         // no way to give it - it failed in the sampler - so it goes to
@@ -2118,7 +2143,7 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
             const named = imageCheckpoint(img);
             Object.assign(source, { use_checkpoint: pick.checkpoint, image_model: pick.imageModel || null,
                                     version_ids: named.versionIds.join(','), hashes: named.hashes.join(','),
-                                    ...(pick.usual ? { usual: true } : {}) });
+                                    ...galleryFileOf(model, version), ...(pick.usual ? { usual: true } : {}) });
         }
         if (resources.renames.length) {
             const rename = (text) => resources.renames

@@ -549,7 +549,32 @@ check('one the library lacks: missing, by its name',
 body = sent_from(lora_path, version_ids=str(db.get_version(own_vae)['id']))
 check('what it names as a checkpoint is not one: said so',
       body.get('checkpoint_problem'), {'reason': 'not_checkpoint'})
-check('and an image that names none: nothing to say yet', sent_from(lora_path).get('checkpoint_problem'), None)
+# An image that names none (#455): a stop for a pick, as one of your
+# generations' (#408). It answered nothing, and a press that got past the
+# page's disabled Send went out on whatever Forge had loaded. Decided before
+# any lookup, so a lookup's failure cannot answer nothing again.
+check('455. and an image that names none: a stop for a pick, nothing to load',
+      (sent_from(lora_path).get('checkpoint'), sent_from(lora_path).get('checkpoint_problem')),
+      (None, {'reason': 'not_named'}))
+check('     a name of spaces alone, or a version id that is no number, names none either',
+      sent_from(lora_path, model_name='  ', version_ids='abc').get('checkpoint_problem'), {'reason': 'not_named'})
+looked_up = sp.image_checkpoint
+
+
+def lookup_fails(*args, **kwargs):
+    raise RuntimeError('the lookup failed')
+
+
+sp.image_checkpoint = lookup_fails
+try:
+    names_none = sent_from(lora_path)
+    names_one = sent_from(lora_path, model_name='a_checkpoint_i_lack')
+finally:
+    sp.image_checkpoint = looked_up
+check('     its lookup failing: still a stop for a pick, never nothing to say',
+      (names_none.get('checkpoint'), names_none.get('checkpoint_problem')), (None, {'reason': 'not_named'}))
+check('     one that names a checkpoint, its lookup failing: nothing to say, as before (guard)',
+      (names_one.get('checkpoint'), names_one.get('checkpoint_problem')), (None, None))
 
 # An upscaler's gallery: that upscaler, as Hires fix's, by the name Forge
 # lists it under (forge_host.upscaler_name); one it does not list is said.
@@ -827,6 +852,17 @@ body = forge_modules({**flux_image, 'use_checkpoint': 'flux.safetensors [abcd123
 check('8. the same pick, the page knowing no model for the image\'s checkpoint: another model\'s, modules dropped',
       (body['pick'], body['other_model'], body['target']),
       ('model', True, ['clip_l.safetensors', 't5xxl_fp16.safetensors', 'ae.safetensors']))
+body = forge_modules({'file_path': lora_path, 'use_checkpoint': 'flux.safetensors [abcd1234]'})
+check('455. an image that names no checkpoint, sent with a pick: the pick, no stop, another model\'s (guard)',
+      (body.get('checkpoint'), body.get('checkpoint_problem'), body.get('pick'), body.get('other_model')),
+      ('flux.safetensors [abcd1234]', None, 'model', True))
+# A pick of the checkpoint gallery's own file (#455): the image's own there, as
+# that gallery's Send loads it - pick_kind went by what the image names alone,
+# and called it another model's.
+body = forge_modules({'file_path': xl_path, 'use_checkpoint': 'sdxl.safetensors [5678]'})
+check('455. a pick of a checkpoint gallery\'s own file: the image\'s own there, nothing said instead',
+      (body.get('checkpoint'), body.get('instead'), body.get('pick'), body.get('other_model')),
+      ('sdxl.safetensors [5678]', None, None, False))
 body = forge_modules({'file_path': xl_path, 'use_checkpoint': 'flux.safetensors [abcd1234]'})
 check('10. a pick in a checkpoint\'s gallery takes the gallery file\'s place',
       (body['checkpoint'], body['preset'], body['checkpoint_problem']), ('flux.safetensors [abcd1234]', 'flux', None))

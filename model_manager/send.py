@@ -12,10 +12,9 @@ press replayed; and the schedule type and Hires fix, in the paste's event.
 And an image card's sampler and schedule type (`stamp_readings`).
 
 What the page still reads of a Civitai image itself, it sends with the
-source: the checkpoint the image names (`imageCheckpoint` in send.mjs), which
-also decides whether its Send button is drawn at all; and the chips'
-renames. The VAEs it names are read here (`named_modules`), from the
-image's stored record.
+source: the checkpoint the image names (`imageCheckpoint` in send.mjs); and
+the chips' renames. The VAEs it names are read here (`named_modules`), from
+the image's stored record.
 """
 import json
 import os
@@ -133,7 +132,12 @@ def _image_checkpoint(db, file_path: str, version_ids: str, hashes: str, model_n
     """
     from .forge_host import checkpoint_name
     from .model_dirs import loads_here
-    from .send_plan import image_checkpoint
+    from .send_plan import image_checkpoint, named_ids
+    # Naming nothing (#455), a stop for a pick, decided before any lookup: a
+    # lookup that failed answered nothing, and the image went out with
+    # whatever checkpoint Forge had loaded.
+    if not any(named_ids(version_ids.split(","), hashes.split(","))) and not model_name.strip():
+        return {"checkpoint_problem": {"reason": "not_named"}}
     try:
         found = image_checkpoint(db, file_path, version_ids.split(","), hashes.split(","), model_name, local=local,
                                  names=names)
@@ -235,6 +239,16 @@ def pick_kind(db, path: str, version_ids: List[Any], hashes: List[str],
     if model and row.get("model_id") and int(row["model_id"]) == int(model):
         return "version"
     return "model"
+
+
+def _gallery_own(db, picked: str, gallery_file: str) -> bool:
+    """
+    Whether a pick is the file of the checkpoint gallery it was made in: the
+    one that gallery's Send loads, and so the image's own there (#455).
+    pick_kind() goes by what the image names, and called it another model's.
+    """
+    return bool(gallery_file) and _same_path(picked, gallery_file) \
+        and (db.get_version(gallery_file) or {}).get("file_type") == "Checkpoint"
 
 
 def _picked(db, use_checkpoint: str) -> Optional[str]:
@@ -455,7 +469,9 @@ def civitai_plan(db, file_path: str = "", base_model: str = "", version_ids: str
         yet, {reason: unseen | gone, name, path} for one in this WebUI's
         folders not on disk - its drive or folder away, or deleted (#418) -
         {reason: unsupported, name, base_model} for one of a family no UI
-        preset runs, {reason: not_checkpoint} - and the page sends nothing.
+        preset runs, {reason: not_checkpoint}, {reason: not_named} for an
+        image that names no checkpoint at all (#455) - and the page sends
+        nothing.
         From a checkpoint's, the same two for its own file (#323), the
         problem marked `own` - {reason: unseen | gone} for a file not on
         disk. From a
@@ -481,8 +497,9 @@ def civitai_plan(db, file_path: str = "", base_model: str = "", version_ids: str
     picked = _picked(db, use_checkpoint) if use_checkpoint else None
     kind = None
     if picked:
-        kind = pick_kind(db, picked, version_ids.split(","), hashes.split(","), image_model,
-                         (local() or {}).get("file_path") or "")
+        kind = "own" if _gallery_own(db, picked, file_path) \
+            else pick_kind(db, picked, version_ids.split(","), hashes.split(","), image_model,
+                           (local() or {}).get("file_path") or "")
     try:
         if picked:
             found = picked_model(db, picked)
@@ -1759,8 +1776,10 @@ def _source_pick_kind(db, source: Dict[str, Any]) -> Optional[str]:
     What the checkpoint a source is sent with is to its image (pick_kind's
     `own`, `same`, `file`, `version` or `model`), told by the pick as the plan
     told it, from what the page sends with the source: `use_checkpoint`,
-    `image_model`, and a Civitai image's `version_ids` and `hashes`. None for
-    no pick, a pick Forge no longer lists, or no such generation.
+    `image_model`, and a Civitai image's `version_ids` and `hashes` - and
+    `gallery_file`, the checkpoint gallery it was sent from, whose own file is
+    the image's own there (_gallery_own). None for no pick, a pick Forge no
+    longer lists, or no such generation.
     """
     picked = _picked(db, source.get("use_checkpoint") or "") if source.get("use_checkpoint") else None
     if not picked:
@@ -1769,6 +1788,8 @@ def _source_pick_kind(db, source: Dict[str, Any]) -> Optional[str]:
     if source.get("kind") == "generation":
         generation = db.get_generation(int(source.get("generation") or 0))
         return generation_pick_kind(db, generation, picked, image_model) if generation else None
+    if _gallery_own(db, picked, str(source.get("gallery_file") or "")):
+        return "own"
     from .send_plan import local_checkpoint, named_ids
     version_ids = str(source.get("version_ids") or "").split(",")
     hashes = str(source.get("hashes") or "").split(",")

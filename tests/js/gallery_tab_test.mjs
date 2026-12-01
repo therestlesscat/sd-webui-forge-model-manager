@@ -5,8 +5,9 @@
 // grid starts again from its top; New seed asks for another. Group by gathers
 // a model's images into a tile, which opens onto them, with Back to where the
 // groups were. The grid scrolls for more. The NSFW switch starts as the
-// galleries' setting says. An image that names no checkpoint cannot be sent,
-// and says why; Show model opens its version in the Model Manager. Group by
+// galleries' setting says. An image that names no checkpoint is sent too: the
+// server's plan stops it for a pick (#455); Show model opens its version in
+// the Model Manager. Group by
 // goes two deep, "then by" another grouping, and the search asks the server
 // for the images whose prompts hold its words (#283). An image's ⋯ lists its
 // checkpoints and LoRAs, asked of the server when pressed (#298). Rate draws
@@ -172,6 +173,10 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/ui-options')) {
         return reply({ success: true, samplers: [], schedulers: [], gallery_hide_nsfw: true });
     }
+    // The image naming no checkpoint: the server's plan stops it for a pick (#455).
+    if (href.includes('/model-manager/send/plan') && new URL(href, 'http://webui').searchParams.get('image') === '3') {
+        return reply({ success: true, checkpoint: null, checkpoint_problem: { reason: 'not_named' } });
+    }
     return reply({ success: true });
 };
 
@@ -225,8 +230,8 @@ check('a closed banner is not drawn: its display gives way to hidden',
 // ------------------------------------------------------------- Send
 const sendOf = (index) => tileEls()[index]?.querySelector('[data-action="gallery.send"]');
 check('an image that names its checkpoint can be sent', sendOf(0)?.disabled, false);
-check('one that names none cannot, and says why',
-      [sendOf(2)?.disabled, /checkpoint/.test(sendOf(2)?.getAttribute('title') || '')], [true, true]);
+check('455. one that names none can too: the server\'s plan stops it for a pick, where it was disabled',
+      [sendOf(2)?.disabled, sendOf(2)?.getAttribute('title')], [false, 'Send to txt2img']);
 
 // ------------------------------------------------------------- Show model
 act('gallery.showModel', { tile: 0 });
@@ -1067,9 +1072,9 @@ check('an image the server says has no Show items: Show All, Resources and its f
 loaded = loads.length;
 sendItem('Send to Inpaint').dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the send of an image naming no checkpoint', () => canvasLoads(loaded).length);
-check('an image naming no checkpoint - Send cannot send it - goes into Inpaint all the same',
+check('an image naming no checkpoint goes into Inpaint, as its Send sends it (#455)',
       [sendOf(2)?.disabled, settingsLoads(loaded).map(({ tab, into }) => [tab, into?.mode]),
-       canvasLoads(loaded).map((r) => r.canvas)], [true, [['img2img', 2]], [2]]);
+       canvasLoads(loaded).map((r) => r.canvas)], [false, [['img2img', 2]], [2]]);
 await waitFor('that send to end', () => !document.querySelector('.mm-progress'));
 
 // A fetch that fails is said: the canvas button's answer.
@@ -1078,9 +1083,13 @@ document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
 act('gallery.menu', { tile: 2 });
 await waitFor('the menu, for a failing send', () => menuEl());
 sendItem('Send to img2img').dispatchEvent(new window.Event('click', { bubbles: true }));
-await waitFor('the notice', () => document.querySelector('.mm-notice'));
+// Among the notices, beside the one saying this image names no checkpoint (#455,
+// checked in forge_preset_test).
+const fetchFailed = () => [...document.querySelectorAll('.mm-notice')].some((n) =>
+    /picture could not be put in: Could not fetch the image from Civitai: 404 Not Found/.test(n.textContent));
+await waitFor('the notice', () => fetchFailed());
 check('a fetch that fails: said, the settings in but the picture not, and the popup closed',
-      [/picture could not be put in: Could not fetch the image from Civitai: 404 Not Found/.test(document.querySelector('.mm-notice')?.textContent || ''),
+      [fetchFailed(),
        (await waitFor('the popup gone', () => !document.querySelector('.mm-progress')), !document.querySelector('.mm-progress'))],
       [true, true]);
 canvasAnswer = () => ({ source: true });
@@ -1140,6 +1149,27 @@ check('27. the viewer\'s Send opens it too, the image\'s own picked; nothing sen
        dialog().querySelector('.mm-pick-row input')?.checked, loads.length - loaded], [true, true, 0]);
 closeDialog();
 (await sharedModule('viewer.mjs')).closeViewer();
+// An image that names no checkpoint (#455): its Send, the tile's and the
+// viewer's, opens the dialog too - where both were disabled, ticked or not -
+// with the server's words at its top.
+const NOT_NAMED = 'This image names no checkpoint: pick one of yours to send it with.';
+const dialogNote = () => dialog()?.querySelector('.mm-banner')?.textContent.replace(/^\s*!\s*/, '').trim();
+loaded = loads.length;
+act('gallery.send', { tile: 2 });
+await waitFor('the dialog, for an image naming no checkpoint', () => dialog()?.querySelector('.mm-pick-row'), 20);
+check('455. ticked, the Send of an image naming no checkpoint opens it, saying so; nothing sent yet',
+      [dialogNote(), dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked, loads.length - loaded],
+      [NOT_NAMED, true, 0]);
+closeDialog();
+act('gallery.view', { tile: 2 });
+await waitFor('the viewer, on that image', () => document.querySelector('[data-gal-send]'), 20);
+check('455. the viewer\'s Send to txt2img for it: enabled', document.querySelector('[data-gal-send]')?.disabled, false);
+(await sharedModule('viewer.mjs')).closeViewer();
+// The grid drawn again with the box ticked: the tile's Send is still enabled.
+const browsedTicked = browses.length;
+act('gallery.refresh');
+await waitFor('the grid drawn again, ticked', () => browses.length > browsedTicked && tileEls().length === 5 && sendOf(2), 20);
+check('455. ticked, the grid drawn again: that image\'s Send enabled', sendOf(2)?.disabled, false);
 await tick('gallery.chooseCheckpoint', false);
 check('    unticked, kept nowhere either', localStorage.getItem('mm_gallery_choose_checkpoint'), null);
 loaded = loads.length;
@@ -1147,6 +1177,18 @@ act('gallery.send', { tile: 0 });
 await waitFor('the send, unticked', () => loads.length > loaded);
 check('    and a tile\'s Send sends as before: no dialog', [!!dialog(), loads.slice(loaded).map(({ tab }) => tab)],
       [false, ['txt2img']]);
+loaded = loads.length;
+act('gallery.send', { tile: 2 });
+await waitFor('the stop, for an image naming no checkpoint', () => dialog()?.querySelector('.mm-pick-row'), 20);
+check('455. unticked, it stops for a pick: the dialog, the server\'s words, its box ticked, nothing sent',
+      [dialogNote(), dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked, loads.length - loaded],
+      [NOT_NAMED, true, 0]);
+closeDialog();
+act('gallery.view', { tile: 2 });
+await waitFor('the viewer, unticked', () => document.querySelector('[data-gal-send]'), 20);
+check('455. unticked, the viewer\'s Send to txt2img for it: enabled too',
+      document.querySelector('[data-gal-send]')?.disabled, false);
+(await sharedModule('viewer.mjs')).closeViewer();
 globalThis.fetch = fetchBeforeChoose;
 
 // A video gets ⋯ too (#362): Show All and Resources, and no sends into

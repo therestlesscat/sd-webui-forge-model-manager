@@ -491,6 +491,24 @@ lineless = client.get('/model-manager/send/plan', params={'kind': 'generation', 
                                                           'use_checkpoint': 'ck_d', 'image_model': 999, 'usual': 'true'}).json()
 check('    a generation with no settings line, through the text route: its text, nothing named as applied',
       [lineless.get('text'), 'usual' in lineless], ['a prompt alone\nSteps: 20', False])
+# A pick of the checkpoint gallery's own file (#455), from what the page sends
+# with it: the image's own there, as that gallery's Send loads it. pick_kind
+# went by what the image names alone, and called it another model's.
+OWN_GALLERY = {**OTHER_MODEL, 'gallery_file': D}
+check('455. a pick of the checkpoint gallery\'s own file: the image\'s own there - not another model\'s, nothing usual',
+      [send._source_pick_kind(db, {**OWN_GALLERY, 'use_checkpoint': 'ck_d'}),
+       send._other_model(db, {**OWN_GALLERY, 'use_checkpoint': 'ck_d'}),
+       us.usual(db, 'ck_d', {**OWN_GALLERY, 'hashes': '', 'generation': 0, 'whole': False}).get('applies')],
+      ['own', False, False])
+check('     another pick in that gallery, and that file from a gallery that is no checkpoint\'s: as before (guard)',
+      [send._source_pick_kind(db, {**OWN_GALLERY, 'use_checkpoint': 'ck_b'}),
+       send._source_pick_kind(db, {**OTHER_MODEL, 'gallery_file': 'C:/models/Lora/style.safetensors',
+                                   'use_checkpoint': 'ck_d'})],
+      ['model', 'model'])
+check('     both routes take it: send/usual\'s kind, and the text route\'s other model',
+      [client.get('/model-manager/send/usual', params={**params, 'gallery_file': D}).json().get('kind'),
+       client.get('/model-manager/send/plan', params={**text_params, 'gallery_file': D}).json().get('other_model')],
+      ['own', False])
 real_kind = send._source_pick_kind
 send._source_pick_kind = lambda db_, source: 'same'
 check('14. a same pick - the image\'s file under another model - ticked: nothing applied',

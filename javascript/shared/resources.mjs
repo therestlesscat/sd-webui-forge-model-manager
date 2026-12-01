@@ -727,6 +727,8 @@ function sendLineStatus() {
     if (line.opened === 'resources' && !line.check) {
         if (line.ready === undefined) return { text: '' };
         if (line.ready) return { text: 'Sends with the image\'s own checkpoint.' };
+        // An image that names no checkpoint (#455): nothing is missing from the library.
+        if (line.named === false) return { text: 'This image names no checkpoint: pick one of yours.' };
         // In the library, not there (#418): said so, as its row says it.
         const away = resourcesRows.filter((r) => isCheckpoint(r.type)).map(rowAway).find(Boolean);
         if (away) {

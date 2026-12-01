@@ -73,7 +73,7 @@ def register(app: FastAPI):
                   denoise: Optional[float] = None,
                   video: str = "", frames: int = 0, prompt: Optional[str] = None,
                   negative_prompt: Optional[str] = None, renames: str = "", into: int = 0, usual: str = "",
-                  whole: str = "", mend: str = ""):
+                  whole: str = "", mend: str = "", gallery_file: str = ""):
         """
         How to set Forge up before a Send, for any source (#302): see
         send.plan(). `kind` is civitai - the image's id, the gallery's
@@ -91,7 +91,8 @@ def register(app: FastAPI):
         `negative_prompt` for an image, `renames` (JSON) for a generation,
         `usual` for the pick's usual settings, ticked (#378): `true`, as the
         page writes a source's flag (fetchSendText); `mend` where the person
-        chose to send a weight Forge cannot read as its closest number (#315).
+        chose to send a weight Forge cannot read as its closest number (#315);
+        `gallery_file`, the checkpoint gallery a pick was made in (#455).
         A generation's plan takes `image`, `whole` and `into` as its loader
         is handed them, to build the same text (send.plan).
         """
@@ -112,7 +113,8 @@ def register(app: FastAPI):
                 "video": video == "true", "frames": frames or None, "prompt": prompt,
                 "negative_prompt": negative_prompt, "generation": generation, "renames": pairs,
                 "use_checkpoint": use_checkpoint, "image_model": image_model, "version_ids": version_ids,
-                "hashes": hashes, "usual": usual in ("true", "1"), "mend": mend in ("true", "1")}
+                "hashes": hashes, "usual": usual in ("true", "1"), "mend": mend in ("true", "1"),
+                "gallery_file": gallery_file}
             found = settings(get_models_db(), source, bool(into), chosen(get_models_db(), source))
             if found is not None:
                 found.pop("prompts", None)
@@ -162,7 +164,8 @@ def register(app: FastAPI):
     @app.get("/model-manager/send/usual")
     @gate("send")
     def send_usual(checkpoint: str, kind: str = "civitai", image: int = 0, version_ids: str = "",
-                   hashes: str = "", image_model: int = 0, generation: int = 0, whole: int = 0):
+                   hashes: str = "", image_model: int = 0, generation: int = 0, whole: int = 0,
+                   gallery_file: str = ""):
         """
         What a checkpoint picked in the Resources dialog is usually run with
         (#378): usual_settings.usual(). `checkpoint` is Forge's name for the
@@ -180,7 +183,8 @@ def register(app: FastAPI):
         try:
             return JSONResponse({"success": True, **usual(get_models_db(), checkpoint, {
                 "kind": kind, "image": image, "version_ids": version_ids, "hashes": hashes,
-                "image_model": image_model, "generation": generation, "whole": bool(whole)})})
+                "image_model": image_model, "generation": generation, "whole": bool(whole),
+                "gallery_file": gallery_file})})
         except Exception as e:
             say_failure(f"Send usual settings error: {e}")
             return JSONResponse({"success": False, "error": str(e)}, status_code=500)

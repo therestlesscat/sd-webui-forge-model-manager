@@ -10,7 +10,8 @@
 // selects the modules after the paste, which re-renders but never touches
 // them. What is checked here is that order, and what is selected.
 import {
-    ROOT, act, checker, escape, forgeRefreshButtons, mountTab, sendLoaders, sharedModule, startTab, tick, withGalleryPages,
+    ROOT, act, checker, escape, forgeRefreshButtons, mountTab, press, sendLoaders, sharedModule, startTab, tick,
+    withGalleryPages,
 } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
@@ -1771,8 +1772,10 @@ document.getElementById('txt2img_lora_extra_refresh_internal')?.remove();
 plan = { ...listedNow };
 
 // An image that names no checkpoint - no Model, no model hash, no checkpoint
-// among its resources - cannot be sent from a gallery that is not a
-// checkpoint's: its Send is disabled, saying why, before anything is asked.
+// among its resources - from a gallery that is not a checkpoint's (#455):
+// its Send and Send as… are enabled, and the server's plan stops it for a
+// pick (`not_named`), as one of your generations' (#408). Both were disabled
+// until 0.88.6, saying the image did not say which checkpoint Send needs.
 const named = IMAGE.meta;
 IMAGE.meta = { prompt: 'a lighthouse at dusk', steps: 20, sampler: 'Euler', cfgScale: 3.5, seed: 1,
                civitaiResources: [{ type: 'lora', modelVersionId: 5 }] };
@@ -1782,12 +1785,134 @@ const sendButton = async () => {
     return document.querySelector('#mm_images .mm-send-btn');
 };
 let button = await sendButton();
-check('a LoRA\'s gallery, an image naming no checkpoint: Send disabled, saying why',
-      [button.disabled, button.getAttribute('title')],
-      [true, 'This image does not say which checkpoint it was made with, which Send needs.']);
-plan = { success: true, preset: 'flux', manage_modules: true, select: [], target: [], missing: [] };
+const sendAsButton = () => document.querySelector('#mm_images .mm-send-as-btn');
+check('455. a LoRA\'s gallery, an image naming no checkpoint: Send and Send as… enabled, no word of a checkpoint',
+      [button.disabled, button.getAttribute('title'), sendAsButton()?.disabled, sendAsButton()?.getAttribute('title')],
+      [false, null, false, 'Pick the checkpoint to send with']);
+const NOT_NAMED = 'This image names no checkpoint: pick one of yours to send it with.';
+const chooseBox = () => document.querySelector('.mm-resources-modal [data-action="resources.chooseTick"]');
+// Unticked by hand, where a dialog is there: on a page that drew none, its checks fail, not the suite.
+const untick = () => {
+    const box = chooseBox();
+    if (!box) return;
+    box.checked = false;
+    press(box);
+};
+plan = { success: true, preset: 'flux', manage_modules: true, select: [], target: [], missing: [],
+         checkpoint: null, checkpoint_problem: { reason: 'not_named' } };
 await send();
-check('and pressed anyway, nothing is asked or sent', [planAsked.length, events.includes('paste')], [0, false]);
+check('455. pressed, the plan asked, which answers not_named: nothing set or pasted, the dialog says why, '
+      + 'its box ticked, its Send waiting for a pick',
+      [planAsked.length > 0, events.filter((e) => /^(preset|checkpoint|paste|module)/.test(e)), resourcesNote(),
+       chooseBox()?.checked, dialogSend()?.disabled],
+      [true, [], NOT_NAMED, true, true]);
+// A pick in that dialog, from the list of your checkpoints: sent with it, the
+// notice saying the image names none - not that the pick is another model's.
+closeResources();
+const fetchBeforePick = globalThis.fetch;
+const MINE = { name: 'mine.safetensors [aa]', file: 'mine.safetensors', family: 'flux', read: true, supported: true,
+               model: 'Mine', version: 'v1', base_model: 'Flux.1 D' };
+globalThis.fetch = async (url, init) => (String(url).includes('/model-manager/send/checkpoints')
+    ? { ok: true, status: 200, json: async () => ({ success: true, checkpoints: [MINE], picked: null, loaded: null,
+        suggested: [], same_base: { base_model: null, names: [] }, family: 'flux' }) }
+    : fetchBeforePick(url, init));
+await send();
+await waitFor('the list of your checkpoints', () => document.querySelector('.mm-resources-modal .mm-pick-row input'), 20);
+const mineRow = document.querySelector('.mm-resources-modal .mm-pick-row input');
+if (mineRow) {
+    mineRow.checked = true;
+    press(mineRow);
+}
+plan = { ...plan, checkpoint: 'mine.safetensors [aa]', checkpoint_problem: null, instead: 'mine.safetensors',
+         pick: 'model', other_model: true };
+notices_().forEach((n) => n.remove());
+events.length = 0;
+if (dialogSend()) await act('resources.sendAgain', {});
+await whenSendSettled();
+check('455. picked and sent: with the pick, and the notice says the image names no checkpoint',
+      [events.filter((e) => /^(checkpoint|paste)/.test(e)),
+       notices_().map((n) => n.textContent).find((t) => t.startsWith('Sent with'))],
+      [['checkpoint:mine.safetensors [aa]', 'paste'],
+       'Sent with mine.safetensors. This image names no checkpoint, so it may not come out as made. The VAE and '
+       + 'text encoders are its own family\'s, Hires fix uses the same checkpoint and modules, and the refiner is off.']);
+notices_().forEach((n) => n.remove());
+// The same pick in a checkpoint's gallery keeps its notice: the gallery's file
+// is the one a pick stands for there, and that gallery is not #455's.
+MODEL.model_type = 'Checkpoint';
+await sendInto({ img: IMAGE, model: MODEL, version: MODEL, useCheckpoint: 'mine.safetensors [aa]' });
+await whenSendSettled();
+check('455. the same pick in a checkpoint\'s gallery: its notice as before (guard)',
+      (notices_().map((n) => n.textContent).find((t) => t.startsWith('Sent with')) || '')
+          .startsWith('Sent with mine.safetensors, a checkpoint of another model than this image\'s'), true);
+// The gallery's file goes with a pick made there, for the server to tell a
+// pick of it - the image's own there - and with what send/usual is asked.
+check('455. a pick in a checkpoint\'s gallery: its file sent with the source, and with send/usual\'s',
+      [sourceAsked()?.gallery_file, gallerySendLine({ img: IMAGE, model: MODEL, version: MODEL })?.usualSource?.gallery_file],
+      [MODEL.file_path, MODEL.file_path]);
+MODEL.model_type = 'LORA';
+check('     in a LoRA\'s gallery, none (guard)',
+      ['gallery_file' in (gallerySendLine({ img: IMAGE, model: MODEL, version: MODEL })?.usualSource || {})], [false]);
+notices_().forEach((n) => n.remove());
+// Send as… opens the dialog on the list, whatever the plan says.
+plan = { ...plan, checkpoint: null, checkpoint_problem: { reason: 'not_named' } };
+delete plan.instead;
+events.length = 0;
+await act('modelManager.sendImageAs', { index: 0 });
+await waitFor('the dialog, from Send as…', () => document.querySelector('.mm-resources-modal .mm-pick-row'), 20);
+check('455. Send as…: the dialog on the list, the same words at its top, nothing sent',
+      [resourcesNote(), chooseBox()?.checked, events.includes('paste')], [NOT_NAMED, true, false]);
+closeResources();
+// Its Resources button - drawn, as the image names a LoRA besides the
+// gallery's own version: the dialog's Send line, its box ticked as the
+// image's checkpoint row is not Installed; unticked, it says the image names
+// none, not that its checkpoint is missing from the library.
+press(document.querySelector('#mm_images [data-action="modelManager.showResources"]'));
+await waitFor('the box set', () => chooseBox()?.checked, 20);
+const sendStatus = () => document.querySelector('.mm-resources-modal .mm-res-send-status')?.textContent;
+untick();
+check('455. its Resources button: the Send line, ticked; unticked, the line says the image names no checkpoint',
+      [dialogSend()?.disabled, sendStatus()], [true, 'This image names no checkpoint: pick one of yours.']);
+closeResources();
+// A Model of spaces alone names none, as the server reads it (named_ids): the same words.
+const metaNamingNone = IMAGE.meta;
+IMAGE.meta = { ...metaNamingNone, Model: '  ' };
+await sendButton();
+press(document.querySelector('#mm_images [data-action="modelManager.showResources"]'));
+await waitFor('the box set, a Model of spaces', () => chooseBox()?.checked, 20);
+untick();
+check('455. a Model of spaces alone: the same words, not "not in your library"', sendStatus(),
+      'This image names no checkpoint: pick one of yours.');
+closeResources();
+IMAGE.meta = metaNamingNone;
+await sendButton();
+// Into img2img, from ⋯: sent with the checkpoint loaded, as for any other
+// checkpoint problem there, now said - a guard of the page's half: the
+// server's answer, `not_named`, is forge_modules_test's.
+const nnPrompt = document.createElement('div');
+nnPrompt.id = 'img2img_prompt';
+nnPrompt.innerHTML = '<textarea></textarea>';
+document.body.append(nnPrompt);
+const nnInto = loaderAsked.length;
+notices_().forEach((n) => n.remove());
+events.length = 0;
+await sendInto({ img: IMAGE, model: MODEL, version: MODEL, into: { mode: 0 } });
+await whenSendSettled();
+check('455. ⋯ into img2img: the picture sent, the checkpoint loaded kept, and said',
+      [events.filter((e) => e.startsWith('checkpoint')), loaderAsked.slice(nnInto).some((r) => r.canvas === 0),
+       notices_().map((n) => n.textContent)[0]],
+      [[], true, 'This image names no checkpoint. The picture is sent with the checkpoint loaded.']);
+notices_().forEach((n) => n.remove());
+events.length = 0;
+const nnChose = loaderAsked.length;
+await sendInto({ img: IMAGE, model: MODEL, version: MODEL, into: { mode: 0 }, choose: true });
+await waitFor('the dialog, into img2img', () => document.querySelector('.mm-resources-modal .mm-pick-row'), 20);
+untick();
+check('455. ⋯ into img2img with Choose checkpoint ticked: the dialog says why; unticked, its Send goes on with the one loaded',
+      [resourcesNote(), dialogSend()?.disabled, sendStatus(), loaderAsked.length - nnChose],
+      [NOT_NAMED, false, 'Sends with the checkpoint loaded now.', 0]);
+closeResources();
+nnPrompt.remove();
+globalThis.fetch = fetchBeforePick;
 MODEL.model_type = 'Checkpoint';
 button = await sendButton();
 check('a checkpoint\'s gallery sends it, its checkpoint the gallery\'s',
@@ -1814,6 +1939,9 @@ try {
 check('and sent from elsewhere anyway: no throw, the reason said, nothing asked',
       [thrown, document.querySelector('.mm-notice')?.textContent, planAsked.length], [null, NO_DATA, 0]);
 MODEL.model_type = 'LORA';
+button = await sendButton();
+check('and in a LoRA\'s gallery the same: Send disabled, saying why (#455 left this rule alone)',
+      [button.disabled, button.getAttribute('title')], [true, NO_DATA]);
 IMAGE.meta = { ...IMAGE.meta, 'Model hash': 'aaaa111122' };
 button = await sendButton();
 check('an image naming its checkpoint by hash alone can be sent', button.disabled, false);

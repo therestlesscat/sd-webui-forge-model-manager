@@ -132,11 +132,14 @@ chip. The rest is picked as before, never over it. The image's checkpoint is
 the one thing Send cannot go without: one the library lacks, or this WebUI
 cannot load, stops the send and opens the image's Resources, where one of
 yours can be picked, and whose own Send, its box unticked, works once the
-server says the image's can be loaded (`checkpoint_problem`). A Civitai image
-that names no checkpoint has Send disabled outside a checkpoint's gallery
-(`cannotSend`); one of your generations that names none stops all the same,
-and its dialog's Send waits for a pick, never for the server (`not_named`,
-#408).
+server says the image's can be loaded (`checkpoint_problem`). Any image that
+names no checkpoint - a Civitai one outside a checkpoint's gallery, or one of
+your generations - stops all the same, and its dialog's Send into txt2img
+waits for a pick, never for the server (`not_named`, #408, #455). A Civitai
+one had Send and Send as… disabled until 0.88.6, Choose checkpoint ticked or
+not (`cannotSend`): the server's
+plan answered no problem for it, and a press that got through went out on
+whatever Forge had loaded; it answers `not_named` now, before any lookup.
 Before, a LoRA's or VAE's gallery left Forge on whatever it had loaded.
 Opened by a stop, the dialog shows its list, and its Send waits for a pick
 whatever the server answers (`sendAgainButton`: `line.choosing ?

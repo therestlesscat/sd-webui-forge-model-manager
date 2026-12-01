@@ -512,7 +512,7 @@ function tileHtml(tile, index) {
         // (#299) but for a video, and its models.
         media += `<button type="button" class="gen-menu-btn" title="More"
                           data-action="gallery.menu" data-tile="${index}">⋯</button>`;
-        const blocked = cannotSend(image, tile.model, tile.version);
+        const blocked = cannotSend(image);
         actions = `<div class="gen-actions">
                 <button type="button" class="mm-btn primary mm-btn-small" data-action="gallery.send" data-tile="${index}"
                         ${blocked ? `disabled title="${escapeHtml(blocked)}"` : 'title="Send to txt2img"'}>Send</button>
@@ -1026,7 +1026,7 @@ const viewerSource = {
         if (!place) return '';
         // A group's image is sent as its own: its model and version come with the tile it opens onto.
         const tile = place.tile.kind === 'image' ? place.tile : null;
-        const blocked = tile ? cannotSend(place.image, tile.model, tile.version) : 'Open the group to send its images';
+        const blocked = tile ? cannotSend(place.image) : 'Open the group to send its images';
         // What a Civitai image's card offers in the other tabs' viewers, in its order (#267).
         const image = place.image;
         const resources = resourceButtonLabel(image, tile?.version?.id);
