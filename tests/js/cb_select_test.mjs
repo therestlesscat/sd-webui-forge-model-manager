@@ -25,11 +25,21 @@ const model = (id, extra = {}) => ({
 const PAGES = [[model(1, { owned_locally: true }), model(2), model(3)], [model(4), model(5), model(6)],
                [model(7), model(8), model(9)]];
 
-// Model 55: its newest version 550, and an older one, 551.
+// Model 55: its newest version 550, and an older one, 551, on another base
+// model, and Paid: a lookup or a draw that stood its card on its paid version,
+// as only a search under Only does (#437), would draw and download 551.
 const TWO = model(55);
-TWO.modelVersions.push({ id: 551, name: 'v1', images: [], paid_access: null,
+TWO.modelVersions[0].baseModel = 'SDXL 1.0';
+TWO.modelVersions.push({ id: 551, name: 'v1', images: [], paid_access: { permanent: true }, baseModel: 'Pony',
                          files: [{ id: 5511, name: 'm55_old_fp32.safetensors' },
                                  { id: 5512, name: 'm55_old.safetensors', primary: true, sizeKB: 512 }] });
+const PAID = { permanent: true };
+const OLDER_PAID = model(66);
+OLDER_PAID.modelVersions.push({ id: 661, name: 'v1', images: [], paid_access: PAID,
+                                files: [{ id: 6611, name: 'm66_old_fp32.safetensors' },
+                                        { id: 6612, name: 'm66_old.safetensors', primary: true, sizeKB: 512 }] });
+const paidModel = (id) => { const m = model(id); m.modelVersions[0].paid_access = PAID; return m; };
+const ONLY_PAGES = [[OLDER_PAID, paidModel(67), paidModel(68)], [paidModel(61), paidModel(62), paidModel(63)]];
 let holdById = null;        // a promise the lookup by a list's answer waits for
 const posted = [];          // each download asked for: model, version, file
 const labels = [];          // and the name and size the row shows until its turn
@@ -75,6 +85,20 @@ globalThis.fetch = async (url, init = {}) => {
         return reply({ success: true, models: versions.map((v) => structuredClone(v === 551 ? TWO : model(v / 10))),
                        opens: Object.fromEntries(versions.map((v) => [String(v === 551 ? 55 : v / 10), v])),
                        missing: { models: [], versions: [] }, unasked: { models: [], versions: [] } });
+    }
+    // A search under Only (#437) streams: two pages of three, model 66's
+    // first version free and its older one, 661, Paid.
+    if (href.includes('/civitai/models/stream')) {
+        const cursor = new URL(href, 'http://webui').searchParams.get('cursor') || 'o0';
+        const n = Number(cursor.slice(1));
+        const lines = [{ type: 'meta', pageSize: 3 },
+                       ...structuredClone(ONLY_PAGES[n]).map((m) => ({ type: 'model', model: m })),
+                       { type: 'done', nextCursor: n < 1 ? `o${n + 1}` : null, filterStats: null }]
+            .map((line) => new TextEncoder().encode(JSON.stringify(line) + '\n'));
+        return { ok: true, status: 200, body: { getReader: () => ({
+            read: async () => (lines.length ? { done: false, value: lines.shift() } : { done: true }),
+            cancel: async () => {},
+        }) } };
     }
     const single = href.match(/\/civitai\/models\/(\d+)/);
     if (single) return reply({ success: true, model: structuredClone([...PAGES.flat(), TWO].find((m) => m.id === Number(single[1]))) });
@@ -287,6 +311,8 @@ posted.length = 0;
 $('cb_search').value = 'version:551, 410';
 act('civitaiBrowser.search');
 await waitFor('the lookup by a list', () => status() === 'Showing 2 models.');
+check('437. a version: list\'s card draws its first version, as before Only stood a card on another',
+      cards()[0].querySelector('.base-model')?.textContent, 'SDXL 1.0');
 act('civitaiBrowser.selectAll');
 await act('civitaiBrowser.downloadSelected');
 check('456. on a version: list\'s page, Download selected asks for each version named, not each newest', posted,
@@ -332,5 +358,25 @@ await act('civitaiBrowser.downloadSelected');
 check('456. and the drawn model 55 downloads its newest version, not the one the dropped lookup named',
       posted, [{ model: 55, version: 550, file: 552 }]);
 tick('civitaiBrowser.feelingLucky', false);
+
+// ------------------------------------- under Only, a card's paid version (#437)
+// A card whose first version is free stands for its older paid one: ticked on
+// page 1, Download selected pressed on page 2 asks for that version.
+progress = [];
+await waitFor('the downloads list to empty for Only', () => !document.getElementById('cb_download_list')?.children.length);
+posted.length = 0;
+$('cb_search').value = '';
+$('cb_paid_only').checked = true;
+act('civitaiBrowser.search');
+await onPage(1);
+click(0);
+check('437. a card ticked, Download selected says it takes each ticked card\'s version', $('cb_select_bar')?.querySelector('[data-action="civitaiBrowser.downloadSelected"]')?.title,
+      'Download each ticked card\'s version');
+act('civitaiBrowser.nextPage');
+await onPage(2);
+await act('civitaiBrowser.downloadSelected');
+check('437. under Only, model 66 ticked on page 1 downloads its older paid version from page 2',
+      posted, [{ model: 66, version: 661, file: 6612 }]);
+$('cb_paid_show').checked = true;
 
 done();

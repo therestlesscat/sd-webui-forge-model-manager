@@ -107,9 +107,14 @@ let lastPicked = -1;           // the card last ticked on this page, for shift-c
 let batch = null;              // Download selected while it runs: { stop }
 // A lookup by id (#456): for each card reached through a version, that
 // version - what opening the card, View and Download selected take, where
-// any other card takes its first. Forgotten at the next search, draw or
-// lookup.
+// any other card takes its first, or under Only its paid one (PAID_CARD).
+// Forgotten at the next search, draw or lookup.
 let opensOn = new Map();       // model id -> version id
+// Under Only (#437) a card stands for its model's newest Paid or Early Access
+// version, whole - its first, or an older one where its first is free: kept
+// on the model itself, as PAID_CARD, by the search that drew it - not in opensOn, which every search,
+// page and draw empties, while a tick holds its model across pages.
+const PAID_CARD = 'mm_paid_card';
 // Which draw or lookup by a list the page started last (#456): a lookup, a
 // minute or more without a key, cannot be stopped, and a Draw pressed
 // meanwhile is the newer - the lookup's answer, and what it says while it
@@ -470,6 +475,7 @@ async function searchModelsStreaming(page, cursor) {
     activeStream = controller;
 
     const filters = getFilters();
+    const onlyPaid = searchPaid === 'only';
     const params = new URLSearchParams();
     Object.entries({ ...filters, cursor: cursor })
         .forEach(([k, v]) => {
@@ -506,6 +512,7 @@ async function searchModelsStreaming(page, cursor) {
                 }
                 pageSize = evt.pageSize || pageSize;
             } else if (evt.type === 'model') {
+                if (onlyPaid) markPaidCard(evt.model);
                 currentModels.push(evt.model);
                 renderGrid();
                 updateStatus(`Found ${currentModels.length} of ${pageSize}...`);
@@ -755,15 +762,44 @@ function namedIds({ models = [], versions = [] }) {
     return [part('model', models), part('version', versions)].filter(Boolean).join(' or ');
 }
 
-/** The version a card opens on: the one its lookup named, else its first. -1: named, and no longer listed. */
+/**
+ * Under Only: the model's newest Paid or Early Access version - the first
+ * such in Civitai's order, as the server's annotation marks them, the same
+ * paid_access_info its Only asks - set on the model as its card's.
+ */
+function markPaidCard(model) {
+    const version = (model?.modelVersions || []).find((v) => isPaid(v));
+    if (version) model[PAID_CARD] = version.id;
+}
+
+/** The index of the version an Only search set its card on, or -1. */
+function paidCardIndex(model) {
+    const versionId = model?.[PAID_CARD];
+    return versionId === undefined ? -1 : (model.modelVersions || []).findIndex((v) => v.id === versionId);
+}
+
+/**
+ * The version a card opens on: the paid one an Only search set it on, else
+ * the one its lookup named, else its first. -1: named, and no longer listed.
+ */
 function namedVersionIndex(model) {
+    const paid = paidCardIndex(model);
+    if (paid >= 0) return paid;
     const versionId = opensOn.get(model?.id);
     return versionId === undefined ? 0 : (model.modelVersions || []).findIndex((v) => v.id === versionId);
 }
 
-/** The version a card stands for: the one its lookup named, where Civitai still lists it, else its first. */
+/** The version a card stands for: the paid one under Only, the one its lookup named, where Civitai still lists it, else its first. */
 function cardVersion(model) {
     return (model?.modelVersions || [])[Math.max(0, namedVersionIndex(model))];
+}
+
+/**
+ * The version a card draws: under Only the paid one it stands for, else its
+ * first - a version: list's card draws its first and opens on the one named.
+ */
+function drawnVersion(model) {
+    return (model?.modelVersions || [])[Math.max(0, paidCardIndex(model))];
 }
 
 /** A lookup that failed: no cards from before, whose versions it has already forgotten, as a single lookup's failure. */
@@ -978,12 +1014,14 @@ function renderGrid() {
 }
 
 /**
- * A Civitai search result as a card: what renderModelCard() is to show. Its
- * image is the first version's, per cardImage() and so per Include NSFW models.
+ * A Civitai search result as a card: what renderModelCard() is to show - the
+ * version it draws (drawnVersion: the first, or under Only the paid one).
+ * Its image is that version's, per cardImage() and so per Include NSFW
+ * models, else the first version's, as a card shows when it has none.
  */
 function renderCard(model, index) {
-    const firstVersion = model.modelVersions?.[0];
-    const image = cardImage(firstVersion);
+    const version = drawnVersion(model);
+    const image = cardImage(version) || cardImage(model.modelVersions?.[0]);
     const src = image?.url ? cardMediaUrl(image.url, image.type, cardSize.width, image.width, asUploaded().cards) : '';
     return renderModelCard({
         index,
@@ -1001,11 +1039,11 @@ function renderCard(model, index) {
                 title: ignoredTag(model.ignored_because).why,
             }] : []),
             // Civitai allows the version it shows only for generating on its site (#229).
-            ...(onSiteOnly(firstVersion) ? [{ cls: 'cb-onsite-badge', title: ON_SITE_ONLY, text: 'On-site only' }] : []),
+            ...(onSiteOnly(version) ? [{ cls: 'cb-onsite-badge', title: ON_SITE_ONLY, text: 'On-site only' }] : []),
             // Buzz paywall on the version this card is previewing
-            ...(isPaid(firstVersion) ? [{
-                cls: 'cb-paid-badge', title: paidAccessLabel(firstVersion),
-                text: firstVersion.paid_access.permanent ? 'Paid' : 'Early Access',
+            ...(isPaid(version) ? [{
+                cls: 'cb-paid-badge', title: paidAccessLabel(version),
+                text: version.paid_access.permanent ? 'Paid' : 'Early Access',
             }] : []),
             // Selecting, a click on the card ticks it: View opens it (#280).
             ...(selecting ? [{
@@ -1015,7 +1053,7 @@ function renderCard(model, index) {
         ],
         badges: [
             { cls: 'type-badge', text: model.type || 'Unknown', title: model.type || 'Unknown' },
-            ...(firstVersion?.baseModel ? [{ cls: 'base-model', text: firstVersion.baseModel, title: firstVersion.baseModel }] : []),
+            ...(version?.baseModel ? [{ cls: 'base-model', text: version.baseModel, title: version.baseModel }] : []),
             // Civitai lists a version newer than any held here (#218); on-site
             // only as this page's own marks asked it.
             ...newerVersionsBadge(model, (id) => onSiteOnly((model.modelVersions || []).find((v) => v.id === id))),
@@ -1712,7 +1750,7 @@ const versionSha256 = (version) => {
     const sha = (file) => file?.hashes?.SHA256;
     return sha(files[primaryFileIndex(version)]) || files.map(sha).find(Boolean) || null;
 };
-const cardVersions = () => currentModels.map((model) => model?.modelVersions?.[0]).filter(Boolean);
+const cardVersions = () => currentModels.map((model) => drawnVersion(model)).filter(Boolean);
 
 async function askOnSite(versions) {
     if (!onSiteMarks().on) return;
@@ -1767,7 +1805,7 @@ function selectBarHtml() {
         ? `<button type="button" class="mm-btn danger" data-action="civitaiBrowser.stopSelected"
                    ${batch.stop ? 'disabled title="Stopping after the model being asked for"' : 'title="Stop after the model being asked for: the rest stay ticked"'}>${batch.stop ? 'Stopping...' : 'Stop'}</button>`
         : `<button type="button" class="mm-btn primary" data-action="civitaiBrowser.downloadSelected"
-                   ${count ? 'title="Download each ticked model\'s newest version"' : 'disabled title="Tick models first"'}>Download selected</button>`;
+                   ${count ? 'title="Download each ticked card\'s version"' : 'disabled title="Tick models first"'}>Download selected</button>`;
     return `<span class="mm-select-count">${plural(count, 'model')} selected</span>
         <button type="button" class="mm-btn secondary" data-action="civitaiBrowser.selectAll">Select all on this page</button>
         <button type="button" class="mm-btn secondary" data-action="civitaiBrowser.selectClear"

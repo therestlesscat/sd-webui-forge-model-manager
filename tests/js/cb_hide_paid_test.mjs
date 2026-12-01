@@ -5,7 +5,9 @@
 //
 // Hide leaves out every model whose card shows a paid or Early Access
 // version; Only keeps the models with one, the shown version or an older one,
-// and passes over the free. Both are free checks that may need several
+// and passes over the free. Under Only a card stands for its model's newest
+// paid version, whole: image, base model, badge, the version it opens on and
+// the one its On-site only mark is asked of. Both are free checks that may need several
 // searches, so a search under either streams. The status line and the running
 // line count what was passed over, in the words of the part the search started
 // with. A draw sets the switch aside (cb_lucky_test.mjs); a search saved
@@ -31,9 +33,15 @@ let streamLines = [];
 let held = null;
 const asked = [];
 const saves = [];
+const onSiteAsks = [];      // each version an On-site only mark was asked of
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const reply = (body) => ({ ok: true, json: async () => body });
+    if (href.includes('/ui-options')) return reply({ success: true, civitai_on_site_marks: true });
+    if (href.includes('/civitai/usage')) {
+        onSiteAsks.push(...new URL(href, 'http://webui').searchParams.get('versions').split(',').map((p) => p.split(':')[0]));
+        return reply({ success: true, versions: {} });
+    }
     if (href.includes('/model-manager/saved-search')) {
         if (init.method === 'POST') {
             saves.push(JSON.parse(init.body));
@@ -98,9 +106,9 @@ check('each part saying what it does, and what Hide and Only cost',
        + 'and fills the page from the rest. A version you bought is left out too: press Show to see it. It takes up '
        + 'to 5 searches of 100 models to fill a page, and with a Civitai API key it asks Civitai once more for each '
        + 'model it keeps that has a paid older version, to mark the versions you bought.',
-       'Keeps only models with a version that costs Buzz, for good (Paid) or until a date (Early Access) - the one the '
-       + 'card shows or an older one - and fills the page with them. A version you bought counts too. It takes up to '
-       + '5 searches of 100 models to fill a page, and with a Civitai API key it asks Civitai once more for each model '
+       'Keeps only models with a version that costs Buzz, for good (Paid) or until a date (Early Access), and fills '
+       + 'the page with them. A card shows its model\'s newest such version. A version you bought counts too. It '
+       + 'takes up to 5 searches of 100 models to fill a page, and with a Civitai API key it asks Civitai once more for each model '
        + 'it keeps, to mark the versions you bought. Paid models are rare in some searches - about 2 in 100 LoRAs '
        + 'sorted by Highest Rated - so a page can come back short: press Next to keep looking.']);
 // A page without the switch has failed the checks above; the rest would only crash on it.
@@ -175,6 +183,71 @@ check('its running line counts the free models it passed over',
 streamLines = [summary({ ...NONE, paid: 1, paidFilter: true })];
 await search();
 check('and the end line, one model as one', status(), 'Showing 0 models (page 1) - skipped 1 free model');
+
+// ----------------------------------- a card under Only: its paid version
+const sha = (n) => n.toString(16).toUpperCase().padStart(64, '0');
+const IMAGE = (key, level) => ({ url: `https://image.civitai.com/x/${key}/original=true/${key}.jpeg`, type: 'image',
+                                 width: 512, mm_level: level });
+const VERSION = (id, baseModel, images, paid) => ({
+    id, name: `v${id}`, baseModel, images, paid_access: paid ? { permanent: true } : null,
+    files: [{ id: id * 10, name: `f${id}.safetensors`, primary: true, sizeKB: 1024, hashes: { SHA256: sha(id) } }] });
+// Model 7: its first version free; 72, Paid, its newest paid one; 73 an older paid one.
+const OLDER_PAID = (paidLevel = 1) => ({ id: 7, name: 'M7', type: 'LORA', stats: {}, creator: {},
+    modelVersions: [VERSION(71, 'SDXL 1.0', [IMAGE('free71', 1)], false),
+                    VERSION(72, 'Pony', [IMAGE('paid72', paidLevel)], true),
+                    VERSION(73, 'Illustrious', [IMAGE('paid73', 1)], true)] });
+const card = () => $('cb_grid').querySelector('.model-card');
+const drawn = () => {
+    const src = card()?.querySelector('img')?.getAttribute('src') || '';
+    return [['free71', 'paid72', 'paid73'].find((key) => src.includes(key)) || src,
+            card()?.querySelector('.base-model')?.textContent, card()?.querySelector('.cb-paid-badge')?.textContent || ''];
+};
+const oneCard = (model) => [{ type: 'meta', pageSize: 20 }, { type: 'model', model }, summary({ ...NONE, paid: 0, paidFilter: true })];
+
+press('only');
+streamLines = oneCard(OLDER_PAID());
+onSiteAsks.length = 0;
+await search();
+check('under Only, a card whose first version is free shows its newest paid version: image, base model, badge',
+      drawn(), ['paid72', 'Pony', 'Paid']);
+check('its On-site only mark asked of that version, not the first', onSiteAsks, ['72']);
+card()?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the details to open', () => document.querySelector('.mm-version-pill.active'));
+check('pressed, it opens on that version', document.querySelector('.mm-version-pill.active')?.textContent.trim(), 'v72 ⬥');
+
+// The search sets a card's version as it streams in: Show pressed while the
+// page fills, before its card has come, changes none, nor once the grid is
+// drawn again, here by Select.
+let releaseCards;
+held = new Promise((resolve) => { releaseCards = resolve; });
+streamLines = oneCard(OLDER_PAID());
+asked.length = 0;
+$('cb_status').textContent = '';
+$('cb_search_btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the Only stream to open', () => asked.length === 1);
+await new Promise((resolve) => setTimeout(resolve, 30));
+press('show');
+releaseCards();
+held = null;
+await waitFor('the held Only search to finish', () => status().startsWith('Showing'));
+$('cb_select').checked = true;
+$('cb_select').dispatchEvent(new window.Event('change', { bubbles: true }));
+await new Promise((resolve) => setTimeout(resolve, 30));
+check('Show pressed while Only fills, the card coming after: it stands for its paid version, drawn again too',
+      drawn(), ['paid72', 'Pony', 'Paid']);
+$('cb_select').checked = false;
+$('cb_select').dispatchEvent(new window.Event('change', { bubbles: true }));
+
+press('only');
+streamLines = oneCard(OLDER_PAID(16));
+await search();
+check('its paid version with no image the NSFW box allows: the first version\'s image, the rest the paid version\'s',
+      drawn(), ['free71', 'Pony', 'Paid']);
+
+press('hide');
+streamLines = oneCard(OLDER_PAID());
+await search();
+check('under Hide, the same model\'s card is its first version, as before', drawn(), ['free71', 'SDXL 1.0', '']);
 
 // ------------------------------------------------- what it says while it looks
 async function firstWords() {
