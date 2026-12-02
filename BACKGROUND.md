@@ -643,6 +643,15 @@ showed the ring on the card's right side only. The row now clips with a
 - **Synthetic data takes the real data's shape: read it first, read-only.**
   #231's made-up library had one distinct prompt per 13 images, the live one
   one per 3; with the real mix, search went from 43 ms to 164.
+- **#438, 2026-12-01.** The plan, and the changelog line first written,
+  said a tall video's still was cut at the bottom and a wide one left a
+  band: read from a probe of two made-up stills, 720×1280 and 1280×720. On
+  7880 the eight real video tiles went both ways - of the one-column tiles,
+  three left a 21 px band and one was cut by 34 px; of the wider ones,
+  three were cut by 28 to 35 px and one left a 6 px band - the still's own
+  shape against the tile's box deciding. A side agent's note caught it; the
+  changelog was reworded before the commit, the posted plan corrected in a
+  second comment.
 
 **prove.15**
 

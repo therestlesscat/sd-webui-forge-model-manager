@@ -99,7 +99,11 @@ is close to a browser and not one:
   suite presses what the page draws - `act(name, data)`, `tick(name, on)`,
   `choose(name, value)`, `press(element)` in `harness.mjs` - which dispatches a
   real click or change to the page's one listener (`shared/calls.mjs`) and
-  gives back what the action answered. What linkedom never showed is a stop
+  gives back what the action answered. It clicks the nearest element with a
+  `data-action`, not the one given (`harness.mjs:122`): a check that a press
+  starting on a child - a mark over a picture - reaches its parent's action
+  dispatches the click on the child itself. #438's planned checks would
+  have clicked the tile, and passed whatever the mark did. What linkedom never showed is a stop
   in markup: `onclick="event.stopPropagation()"` on the metadata window kept
   Copy JSON's click from its listener for three releases. Headless Edge
   showed it ("Probes").
