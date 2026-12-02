@@ -1089,6 +1089,119 @@ for _ in range(2):
 check('found by part of its bytes alone under another version: left where it is, not asked again',
       (row_of(PARTIAL).get('id'), by_hash_asked(client)), (97701, []))
 
+# A file id its version's list says it is not: what an earlier move left on
+# it, another version's file and its details. Emptied, the six of them, where
+# its own bytes are none of its version's listed files, each with a SHA-256.
+SIX = ('civitai_file_id', 'civitai_file_type', 'fp', 'size', 'format', 'civitai_primary')
+
+
+def held_another(path, file_id):
+    """The row as a move left it: another version's file id and its details."""
+    with db._cursor() as cursor:
+        cursor.execute("UPDATE files SET civitai_file_id = ?, civitai_file_type = 'Model', fp = 'fp16', "
+                       "size = 'pruned', format = 'SafeTensor', civitai_primary = 1 WHERE file_path = ?",
+                       (file_id, path))
+
+
+file_fields = lambda path: tuple(row_of(path).get(c) for c in SIX)
+HELD = (998877, 'Model', 'fp16', 'pruned', 'SafeTensor', 1)
+EMPTY = (None,) * 6
+
+forget_answers()
+STALE, stale = placed('stale_id.safetensors', 98100, 98101)
+held_another(STALE, 998877)
+NAMED, named = placed('f981021.safetensors', 98100, 98102)
+held_another(NAMED, 981021)
+s_list = model_of(98100, listing(98101, 98100, (981011, OTHER)), listing(98102, 98100, (981021, OTHER)))
+sync_mod.LOOKED_UP[stale.sha256.lower()] = 98101
+sync_mod.LOOKED_UP[named.sha256.lower()] = 98102
+sync, client = service(models={98100: s_list})
+sync.sync_metadata(model_paths=[STALE, NAMED])
+check('its own bytes none of its version\'s files, Civitai naming that version: its six file fields emptied',
+      (row_of(STALE).get('id'), file_fields(STALE)), (98101, EMPTY))
+check('a listed file of its name, its bytes another\'s: emptied all the same',
+      (row_of(NAMED).get('id'), file_fields(NAMED)), (98102, EMPTY))
+
+# Asked about by hash, Civitai naming its own version: emptied as it is written.
+forget_answers()
+ASKED, asked = placed('stale_asked.safetensors', 98200, 98201)
+held_another(ASKED, 998877)
+a_version = listing(98201, 98200, (982011, OTHER))
+sync, client = service(models={98200: model_of(98200, a_version)}, by_hash={asked.sha256: a_version},
+                       model=model_of(98200, a_version))
+sync.sync_metadata(model_paths=[ASKED])
+check('asked about by hash, Civitai naming its own version: its six file fields emptied',
+      (by_hash_asked(client), row_of(ASKED).get('id'), file_fields(ASKED)), ([asked.sha256], 98201, EMPTY))
+
+# Nothing to compare by, or hashes not the file's own: kept.
+forget_answers()
+PART_LIST, part_list = placed('partly_hashed.safetensors', 98300, 98301)
+held_another(PART_LIST, 998877)
+p_version = listing(98301, 98300, (983011, None), (983012, OTHER))
+sync, client = service(by_hash={part_list.sha256: p_version}, model=model_of(98300, p_version))
+sync.sync_model(PART_LIST, force=True)
+check('a listed file without a SHA-256: the file fields kept', file_fields(PART_LIST), HELD)
+
+forget_answers()
+BARE, bare_hashes = placed('bare_list.safetensors', 98400, 98401)
+held_another(BARE, 998877)
+UNTRUSTED, _ = placed('untrusted_held.safetensors', 98500, 98501, mark=False)
+held_another(UNTRUSTED, 998877)
+sync_mod.LOOKED_UP[bare_hashes.sha256.lower()] = 98401
+sync, client = service(models={98400: model_of(98400, listing(98401, 98400, (984011, None))),
+                               98500: model_of(98500, listing(98501, 98500, (985011, OTHER)))})
+sync.sync_metadata(model_paths=[BARE, UNTRUSTED])
+check('a list without hashes, and hashes not the file\'s own: the file fields kept',
+      (file_fields(BARE), file_fields(UNTRUSTED)), (HELD, HELD))
+
+# Civitai knowing none of its hashes (its not-found mark), its version listing others: emptied too.
+forget_answers()
+UNKNOWN_HERE, _ = placed('stale_not_found.safetensors', 98600, 98601, not_found=True)
+held_another(UNKNOWN_HERE, 998877)
+sync, client = service(models={98600: model_of(98600, listing(98601, 98600, (986011, OTHER)))})
+sync.sync_metadata(model_paths=[UNKNOWN_HERE])
+check('Civitai knowing none of its hashes, its version listing others\': its six file fields emptied',
+      (by_hash_asked(client), file_fields(UNKNOWN_HERE)), ([], EMPTY))
+
+# The full sync, the lookup naming a version its model does not list, holding others' bytes: emptied.
+forget_answers()
+GONE_LIST, gone_list = placed('stale_unlisted.safetensors', 98700, 98701)
+held_another(GONE_LIST, 998877)
+g_version = listing(98701, 98700, (987011, OTHER))
+sync, client = service(by_hash={gone_list.sha256: g_version},
+                       model=model_of(98700, listing(98702, 98700, (987021, OTHER))))
+sync.sync_model(GONE_LIST, force=True)
+check('the full sync, its version not in its model\'s list and holding others\' bytes: emptied',
+      (row_of(GONE_LIST).get('id'), file_fields(GONE_LIST)), (98701, EMPTY))
+
+# Kept: a version listing no files, and a file changed since its hashes were read.
+forget_answers()
+NO_FILES, _ = placed('no_files_listed.safetensors', 98800, 98801)
+held_another(NO_FILES, 998877)
+nf_version = listing(98801, 98800)
+sync, client = service(by_hash={_.sha256: nf_version}, model=model_of(98800, nf_version))
+sync.sync_model(NO_FILES, force=True)
+CHANGED_HELD, changed_held = placed('changed_held.safetensors', 98900, 98901)
+held_another(CHANGED_HELD, 998877)
+io.open(CHANGED_HELD, 'ab').write(b' and more')
+sync_mod.LOOKED_UP[changed_held.sha256.lower()] = 98901
+sync, client = service(models={98900: model_of(98900, listing(98901, 98900, (989011, OTHER)))})
+sync._sync_files = lambda paths, **kw: None
+sync.sync_metadata(model_paths=[CHANGED_HELD])
+check('a version listing no files, and a file changed since its hashes were read: the file fields kept',
+      (file_fields(NO_FILES), file_fields(CHANGED_HELD)), (HELD, HELD))
+
+# Found by part of its bytes alone - a modified copy, its CRC32 a listed file's: that file's id kept.
+forget_answers()
+COPY, _ = placed('modified_copy.safetensors', 99000, 99001)
+copy_all = ModelHasher.calculate_all(COPY)
+c_version = listing(99001, 99000, (990011, OTHER))
+c_version['files'][0]['hashes']['CRC32'] = copy_all.crc32.upper()
+sync, client = service(by_hash={copy_all.crc32: c_version}, model=model_of(99000, c_version))
+sync.sync_model(COPY, force=True)
+check('found by part of its bytes alone, a listed file\'s CRC32: that file\'s id kept',
+      (row_of(COPY).get('id'), row_of(COPY).get('civitai_file_id')), (99001, 990011))
+
 # A model of two files: one listed by its bytes, one on a dropped version.
 forget_answers()
 LISTED_A, a_hashes = placed('two_files_a.safetensors', 96800, 96801)

@@ -58,5 +58,36 @@ with db._cursor() as cursor:
         check('%s: each written elsewhere says by what' % table,
               [name for name, what in elsewhere.items() if not what], [])
 
+# What Civitai's list says of the file: kept when a write says nothing, and
+# emptied, the six and nothing else, where it says the file's own bytes are
+# none of its version's listed files (#460).
+from model_manager.payload_rows import FILE_FIELDS        # noqa: E402
+
+six = getattr(models_ops, 'CIVITAI_FILE_COLUMNS', ())
+rules = {column.name: column.update for column in models_ops.FILE_COLUMNS}
+check('files: the six of Civitai\'s list, each kept when the write says nothing',
+      (tuple(six), [rules.get(name) is models_ops.keep for name in six]), (FILE_FIELDS, [True] * 6))
+PATH = os.path.join(WORK, 'unlisted.safetensors')
+held = {'file_path': PATH, 'file_name': 'unlisted.safetensors', 'id': 4242, 'model_id': 42,
+        'file_size': 7, 'file_hashes': {'SHA256': 'AA' * 32}, 'hashes_checked': 'mark',
+        'civitai_file_id': 4243, 'civitai_file_type': 'Model', 'fp': 'fp16', 'size': 'pruned',
+        'format': 'SafeTensor', 'civitai_primary': True}
+db.upsert_version(held)
+OTHER_PATH = os.path.join(WORK, 'beside.safetensors')
+db.upsert_version(dict(held, file_path=OTHER_PATH, file_name='beside.safetensors'))
+db.upsert_version(dict(held, civitai_file_id=None, civitai_file_type=None, fp=None, size=None,
+                       format=None, civitai_primary=None))
+after = db.get_version(PATH) or {}
+check('a write saying nothing of them keeps them', after.get('civitai_file_id'), 4243)
+db.upsert_version(dict(held, civitai_file_id=None, file_unlisted=True))
+after = db.get_version(PATH) or {}
+check('a write saying the file is none of its version\'s: the six emptied, the rest kept',
+      ([after.get(name) for name in FILE_FIELDS], after.get('id'), after.get('file_hashes'),
+       after.get('hashes_checked'), after.get('file_size')),
+      ([None] * 6, 4242, held['file_hashes'], 'mark', 7))
+check('and another file\'s row keeps its own',
+      [(db.get_version(OTHER_PATH) or {}).get(name) for name in FILE_FIELDS],
+      [4243, 'Model', 'fp16', 'pruned', 'SafeTensor', 1])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

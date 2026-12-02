@@ -65,8 +65,11 @@ def _covers(images: Optional[List[Dict[str, Any]]], complete: bool) -> Tuple[Opt
 def _filed_by_bytes(version: Dict[str, Any], model_data: Dict[str, Any]) -> Optional[str]:
     """
     Whether the metadata sync writes this row from its model's payload, as
-    ever (None), hands it to the lookup by hash to say again which version
-    its bytes are ("ask"), or leaves it as it is ("leave") - #460.
+    ever (None), writes it so with its file fields emptied ("unheld": its
+    version is listed, holds files every one with a SHA-256, none its, and
+    Civitai has already answered for it), hands it to the lookup by hash to
+    say again which version its bytes are ("ask"), or leaves it as it is
+    ("leave") - #460.
 
     Asked again: its hashes are the file's own (`hashes_checked`, the file
     unchanged since), Civitai has not already answered for them - its answer
@@ -93,7 +96,7 @@ def _filed_by_bytes(version: Dict[str, Any], model_data: Dict[str, Any]) -> Opti
         return None if listed is not None else "leave"
     answered = LOOKED_UP.get(hash_key(sha)) if sha else None
     if answered == version["id"] or (answered is None and version.get("lookup_failed_at")):
-        return None if listed is not None else "leave"
+        return "unheld" if listed is not None else "leave"
     return "ask"
 
 
@@ -594,7 +597,8 @@ class SyncService:
             # Civitai could not serve used to cost the model its fresh
             # details too - 21 files of one force sync kept their old ones.
             db_error = self._update_database(model_path, version_data if unlisted else data_to_save, hashes,
-                                             hashes_checked=checked, model=full_model_data if unlisted else None)
+                                             hashes_checked=checked, model=full_model_data if unlisted else None,
+                                             trusted=True)
             if db_error:
                 result.error = f"Database update failed: {db_error}"
                 return result
@@ -1040,7 +1044,7 @@ class SyncService:
                          hashes_checked: Optional[str] = None,
                          write_hashes: bool = True, held: Optional[int] = None,
                          names: Optional[Dict[int, str]] = None,
-                         model: Optional[Dict] = None) -> Optional[str]:
+                         model: Optional[Dict] = None, trusted: bool = False) -> Optional[str]:
         """
         Update the database with model and version data from Civitai response.
 
@@ -1057,6 +1061,8 @@ class SyncService:
             model: with a version-only `civitai_data`, the model's payload when
                 its list does not name that version (#460): its row is written
                 with the version's, as one.
+            trusted: the hashes are the file's own - payload_rows.file_row
+                empties a file id its version's list says it is not (#460).
 
         Returns:
             None on success, or an error message describing the failure.
@@ -1088,7 +1094,8 @@ class SyncService:
                 if matched_version:
                     version_data = {
                         **version_row(matched_version, model_id),
-                        **file_row(matched_version, file_name, self._hashes_to_dict(hashes), held, names),
+                        **file_row(matched_version, file_name, self._hashes_to_dict(hashes), held, names,
+                                   trusted),
                         "file_path": model_path,
                         "file_name": file_name,
                         "file_size": file_size,
@@ -1113,7 +1120,7 @@ class SyncService:
                 # Version-only response (model fetch failed)
                 version_data = {
                     **version_row(civitai_data, civitai_data.get("modelId")),
-                    **file_row(civitai_data, file_name, self._hashes_to_dict(hashes), held, names),
+                    **file_row(civitai_data, file_name, self._hashes_to_dict(hashes), held, names, trusted),
                     "file_path": model_path,
                     "file_name": file_name,
                     "file_size": file_size,
@@ -1611,7 +1618,7 @@ class SyncService:
                 return
 
             verdict = _filed_by_bytes(version, model_data)
-            if verdict:
+            if verdict in ("ask", "leave"):
                 with self._progress_lock:
                     self._progress.processed += 1
                     if verdict == "ask":
@@ -1646,9 +1653,11 @@ class SyncService:
 
                 # Its answer for many models can name a twin otherwise than the
                 # file on disk: the lookup's names, and the id held, decide (#375).
+                # Its hashes' trust was read only where it decides (_filed_by_bytes).
                 db_error = self._update_database(
                     path, payload, HashResult.from_stored(version["file_hashes"]), write_hashes=False,
                     held=version.get("civitai_file_id"), names=names.get(version["id"]),
+                    trusted=verdict == "unheld",
                 )
                 if db_error:
                     raise RuntimeError(db_error)

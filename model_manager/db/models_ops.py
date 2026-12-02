@@ -182,6 +182,8 @@ FILE_COLUMNS = (
     Column("scanned_at", overwrite),
     # What Civitai's list says of the file (payload_rows.file_row): a source
     # that cannot match it - a renamed file, a stripped sidecar - says nothing.
+    # Emptied, all six, where the write says the file's own bytes are none of
+    # its version's listed files (file_unlisted, _write_version, #460).
     Column("civitai_file_id", keep),
     Column("civitai_file_type", keep),
     Column("fp", keep),
@@ -225,6 +227,10 @@ def _row(columns: Tuple[Column, ...], values: Dict[str, Any]) -> Tuple[Any, ...]
 _MODEL_UPSERT = _upsert("models", MODEL_COLUMNS)
 _VERSION_UPSERT = _upsert("versions", VERSION_COLUMNS)
 _FILE_UPSERT = _upsert("files", FILE_COLUMNS)
+# The columns of what Civitai's list says of the file (payload_rows.FILE_FIELDS).
+CIVITAI_FILE_COLUMNS = ("civitai_file_id", "civitai_file_type", "fp", "size", "format", "civitai_primary")
+_FILE_UNLISTED = (f"UPDATE files SET {', '.join(f'{c} = NULL' for c in CIVITAI_FILE_COLUMNS)} "
+                  f"WHERE file_path = ?")
 
 
 # What the details panel shows of a version it does not hold, and what a
@@ -680,6 +686,10 @@ class ModelsOps:
             "format": version_data.get("format"),
             "civitai_primary": _flag(version_data.get("civitai_primary")),
         }))
+        if version_data.get("file_unlisted"):
+            # Its bytes are none of its version's files: what it held of
+            # another file of Civitai's is no longer true of it (#460).
+            cursor.execute(_FILE_UNLISTED, (file_path,))
 
     def prune_orphans(self) -> Tuple[int, int]:
         """

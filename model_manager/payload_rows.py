@@ -74,7 +74,7 @@ FILE_FIELDS = ("civitai_file_id", "civitai_file_type", "fp", "size", "format", "
 
 def file_row(version: Dict[str, Any], file_name: Optional[str],
              hashes: Any = None, held: Optional[int] = None,
-             names: Optional[Dict[int, str]] = None) -> Dict[str, Any]:
+             names: Optional[Dict[int, str]] = None, trusted: bool = False) -> Dict[str, Any]:
     """
     One file of a version as Civitai lists it - its id, its type there
     (Model, VAE, Pruned Model...), fp / size / format, whether primary - as
@@ -86,6 +86,14 @@ def file_row(version: Dict[str, Any], file_name: Optional[str],
     `held`, the file id the row holds, and `names`, {file id: name} from
     Civitai's lookup by hash: the metadata sync's, whose answer for many
     models at once can name a file otherwise than the file on disk (#375).
+
+    `trusted`: the hashes are the file's own (`hashes_checked`, the file
+    unchanged since). Then a version whose files each carry a SHA-256, none
+    the file's and none matching it by another kind either, does not hold it
+    - whatever their names - and the row's file fields are emptied
+    (`file_unlisted`, #460): an id another version's file left on it says the
+    library holds that file. A file found by part of its bytes - a modified
+    copy - keeps the file that part names, as the sync leaves it where it is.
     """
     files = [f for f in version.get("files") or [] if isinstance(f, dict)]
     ours = read_hashes(hashes)
@@ -104,6 +112,10 @@ def file_row(version: Dict[str, Any], file_name: Optional[str],
     # as the lookup by hash names it where it was asked; else the id the row
     # holds, if one of them, so a right one is not written back to the first;
     # else - a renamed copy, whose name the list lacks - the first.
+    shas = [read_hashes(f.get("hashes")).get("sha256") for f in files]
+    if (trusted and ours.get("sha256") and files and all(shas) and ours["sha256"] not in shas
+            and not any(same_hash(f) for f in files)):
+        return {"file_unlisted": True}
     matching = [f for f in files if ours and same_hash(f)]
     found = (next((f for f in matching if named(f, (names or {}).get(f.get("id")))), None)
              or next((f for f in matching if held is not None and f.get("id") == held), None)
