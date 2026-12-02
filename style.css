@@ -1214,8 +1214,10 @@ body.mm-modal-open {
 
 /* A model card's play button, while "Model cards: play videos" is off
    (#220): over the still, in the image's bottom-right corner - dark in
-   both modes, as the pin is, its sign white over any image. */
-.mm-card-play {
+   both modes, as the pin is, its sign white over any image. A video's mark
+   on a Civitai Images tile (#438) is the same circle, placed below. */
+.mm-card-play,
+.gen-video-mark {
     position: absolute;
     right: 6px;
     bottom: 6px;
@@ -5973,7 +5975,8 @@ textarea.mm-settings-input {
     min-height: 0;
 }
 
-.gen-media img {
+.gen-media img,
+.gen-media video {
     display: block;
     width: 100%;
     height: 100%;
@@ -6588,6 +6591,32 @@ textarea.mm-settings-input {
 .gen-path-facts {
     font-size: 0.85em;
     color: var(--body-text-color-subdued, #9ca3af);
+}
+
+/* A video's mark (#438): bottom-left on a Civitai Images tile, whose label
+   holds the bottom-right. Not a button: the pointer, a press and the
+   tooltip are the picture's under it, as for the label and "Hidden". */
+.gen-video-mark {
+    left: 6px;
+    right: auto;
+    pointer-events: none;
+}
+
+/* A long label wraps short of the mark. */
+.gen-media:has(> .gen-viewable .gen-video-mark) > .gen-date {
+    max-width: calc(100% - 44px);
+}
+
+/* In a group's preview, smaller, at each video's own bottom-right: the
+   tile's bottom-left holds the count. */
+.gen-group-preview .gen-video-mark {
+    left: auto;
+    right: 4px;
+    bottom: 4px;
+    width: 20px;
+    height: 20px;
+    font-size: 9px;
+    line-height: 20px;
 }
 
 /* A gallery video's way into the viewer: a click on the video plays it. */

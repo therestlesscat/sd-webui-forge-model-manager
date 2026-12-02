@@ -36,6 +36,7 @@ const embedding = (id) => ({ ...imageTile(id), model: { id: 41, name: 'An Embedd
                                                       model_type: 'TextualInversion', base_model: 'SD 1.5' } });
 const STATE = { total: 30, filtered: 24, hidden_nsfw: 6, nsfw_count: 6 };
 let withVideo = false;    // a video among the first part's tiles (#299)
+let withVideoGroup = false;    // two videos among the first model group's preview (#438)
 let withResources = false;    // two images whose data names resources (#362)
 
 // An image's ⋯ menu, as api/gallery.image_menu answers it (#298): a held
@@ -113,7 +114,9 @@ globalThis.fetch = async (url, init = {}) => {
         if (String(params.get('group') || '').startsWith('model') && !params.get('in_group')) {
             return reply({ success: true, seed, more: false, state: STATE, scope: { count: 30, groups: 2 }, tiles: [
                 { kind: 'group', group: { key: 40, value: 'A LoRA', by: 'model', count: 7 }, matching_count: 7,
-                  images: [image(1), image(2), image(3), image(4)] },
+                  images: withVideoGroup ? [image(1), image(16, { url: 'https://image.civitai.com/x/original=true/16.mp4', type: 'video' }),
+                                            image(3), image(17, { url: 'https://image.civitai.com/x/original=true/17.webm' })]
+                      : [image(1), image(2), image(3), image(4)] },
                 { kind: 'group', group: { key: 41, value: 'B LoRA', by: 'model', count: 2 }, matching_count: 2,
                   images: [image(5), image(6)] }] });
         }
@@ -1205,7 +1208,41 @@ await waitFor('the video\'s menu', () => menuEl());
 check('with Show All and Resources, and no sends into img2img', buttons().map((b) => b.textContent.trim()),
       ['Show All', 'Resources']);
 document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
+
+// A video's tile says so (#438): a mark on its still, as a model card's, and
+// none on an image's tile, which holds its picture alone (no badge under R).
+const marksIn = (el) => [...(el?.querySelectorAll('.gen-video-mark') || [])];
+check('438. a video\'s tile: the mark once, right after its video; each image\'s tile: none',
+      [marksIn(tileEls()[videoTile]).length, marksIn(tileEls()[videoTile])[0]?.previousElementSibling?.tagName,
+       tileEls().filter((el, index) => index !== videoTile).map((el) => marksIn(el).length)],
+      [1, 'VIDEO', tileEls().filter((el, index) => index !== videoTile).map(() => 0)]);
+check('438. an image\'s tile holds its picture alone',
+      [...(tileEls()[0]?.querySelector('.mm-generation-tile')?.children || [])].map((el) => el.tagName), ['IMG']);
+// A click that starts on the mark is the tile's: it opens the viewer on the
+// video. Dispatched on the mark itself - press() would click the tile.
+marksIn(tileEls()[videoTile])[0]?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the viewer, from the mark', () => document.querySelector('.mm-viewer video'), 20);
+check('438. a click on the mark opens the viewer on that video',
+      String(document.querySelector('.mm-viewer video')?.getAttribute('src') || '').includes('/6.mp4'), true);
+(await sharedModule('viewer.mjs')).closeViewer();
 withVideo = false;
+
+// In a group's preview, each video's cell carries the mark, each image's
+// none; a click on one opens the group, as a click on the preview does.
+withVideoGroup = true;
+call('gallery.groupBy', 'model');
+await waitFor('the groups, with videos', () => tileEls().length === 2 && marksIn(tileEls()[0]).length > 0, 20);
+check('438. a group\'s preview: a mark on each video\'s cell, none on an image\'s',
+      [...(tileEls()[0]?.querySelectorAll('.gen-group-preview > .mm-generation-tile') || [])]
+          .map((cell) => marksIn(cell).length), [0, 1, 0, 1]);
+const groupAsks = browses.length;
+marksIn(tileEls()[0])[0]?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the group, from the mark', () => browses.length > groupAsks && lastBrowse()?.get('in_group') === '40', 20);
+check('438. a click on a mark in the preview opens the group', lastBrowse()?.get('in_group'), '40');
+withVideoGroup = false;
+if (document.querySelector('[data-action="gallery.back"]')) act('gallery.back');
+call('gallery.groupBy', '');
+await waitFor('ungrouped, after the video groups', () => lastBrowse()?.get('group') === null && tileEls().length === 5);
 
 // Show All opens the image's metadata window; Resources, labelled as the
 // viewer's, its resources but the gallery's own model - greyed, saying so,

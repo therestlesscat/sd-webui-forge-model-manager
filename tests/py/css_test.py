@@ -191,5 +191,39 @@ check('    its box 40 px beside the line, the padding inside its width',
       [(r.get('padding'), r.get('box-sizing')) for r in rule_of('.mm-progress .mm-question-box')],
       [('24px 40px', 'border-box')])
 
+# ------------------------------------------------- a video's mark (#438)
+# A video's mark on a Civitai Images tile: the model card's play button's
+# circle, drawn by one rule for both. A mark, no button: the pointer and the
+# tooltip go through it to the picture, which no page suite can see; and the
+# card's button, which must take a press, keeps its own.
+def selectors(sel):
+    return [s.strip() for s in sel.split(',')]
+check('438. one rule draws the card\'s play button and a video\'s mark',
+      [sorted(selectors(sel)) for sel, body in RULES if '.mm-card-play' in selectors(sel)],
+      [['.gen-video-mark', '.mm-card-play']])
+check('    and no other rule restates the circle',
+      len([body for sel, body in RULES if 'gen-video-mark' in sel
+           and any(d.startswith(('background', 'border-radius')) for d in body)]), 1)
+check('    the pointer goes through the mark',
+      [r.get('pointer-events') for r in rule_of('.gen-video-mark') if 'pointer-events' in r], ['none'])
+check('    and not through the card\'s play button, a button that plays the video (#220)',
+      [r for r in rule_of('.mm-card-play') if 'pointer-events' in r], [])
+check('    on a tile it sits at the bottom-left, the label holding the bottom-right',
+      [(r.get('left'), r.get('right')) for r in rule_of('.gen-video-mark') if 'left' in r],
+      [('6px', 'auto')])
+check('    in a group\'s preview, smaller, at each cell\'s bottom-right, the count holding the bottom-left',
+      [(r.get('left'), r.get('right'), r.get('bottom'), r.get('width'), r.get('height'))
+       for r in rule_of('.gen-group-preview .gen-video-mark')],
+      [('auto', '4px', '4px', '20px', '20px')])
+check('    on a tile, a long label wraps short of it',
+      [r.get('max-width') for r in rule_of('.gen-media:has(> .gen-viewable .gen-video-mark) > .gen-date')],
+      ['calc(100% - 44px)'])
+check('    a hidden tile fades its picture alone, never the mark',
+      [sorted(selectors(sel)) for sel, body in RULES if 'opacity: 0.35' in body and '.gen-hidden' in sel],
+      [['.gen-tile.gen-hidden .mm-generation-tile > img', '.gen-tile.gen-hidden .mm-generation-tile > video']])
+check('438. a video\'s still fills its tile, as an image does',
+      [sorted(selectors(sel)) for sel, body in RULES if 'object-fit: cover' in body and '.gen-media img' in selectors(sel)],
+      [['.gen-media img', '.gen-media video']])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

@@ -476,9 +476,12 @@ function imageHtml(image) {
                                        asUploaded: asUploaded().gallery });
     const level = nsfwBadge(image);
     const badge = level ? `<span class="mm-nsfw-badge">${escapeHtml(level)}</span>` : '';
+    // A video says so on its still (#438), as a model card does: a mark, not
+    // a button - it lets a press through to the tile, whose viewer plays it.
     const media = isVideoUrl({ url: src, type: image.type })
         ? `<video data-src="${escapeHtml(shown)}" data-poster="${escapeHtml(videoPosterUrl(src))}" class="mm-lazy-media"
                   preload="none" muted loop ${mediaShape(image)} ${mediaFallback(originalMediaUrl(src))}></video>`
+          + '<span class="gen-video-mark" role="img" aria-label="Video">▶</span>'
         : `<img data-src="${escapeHtml(shown || IMAGE_PLACEHOLDER_SVG)}" class="mm-lazy-media"
                 src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" alt="Civitai image" loading="lazy"
                 ${mediaShape(image)} ${mediaFallback(originalMediaUrl(src), IMAGE_PLACEHOLDER_SVG)}>`;
