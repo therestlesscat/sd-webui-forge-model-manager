@@ -59,7 +59,7 @@ const {
     showImageResources, resourceButtonLabel: resourcesLabel, learnResourceHashes,
 } = await shared('resources.mjs');
 // Send for the gallery's images (#458): their record fetched by the server.
-const { gallerySendLine } = await shared('send.mjs');
+const { gallerySendLine, sendGalleryImage, cannotSend } = await shared('send.mjs');
 
 // The notice of a newer version beside the header's: it draws itself.
 await shared('update_notice.mjs');
@@ -1638,11 +1638,18 @@ async function toggleShowPromptless(checked) {
 let galleryWidth = null;
 
 // A Civitai image's card, as both tabs draw it (shared/image_card.mjs): this
-// tab's Show All and Resources - no Send here - and the version its gallery
-// is of.
-const IMAGE_ACTIONS = { send: null, showAll: 'civitaiBrowser.showImageMeta', resources: 'civitaiBrowser.showResources' };
+// tab's Send and Send as… - disabled for an image Civitai gave no data, as the
+// Model Manager's (#458) - Show All and Resources, and the version its
+// gallery is of.
+const IMAGE_ACTIONS = { send: 'civitaiBrowser.sendImage', sendAs: 'civitaiBrowser.sendImageAs',
+                        showAll: 'civitaiBrowser.showImageMeta', resources: 'civitaiBrowser.showResources' };
+// Civitai gives an image's generation data only with an API key: without
+// one, every image here comes with none, and its Send says what to do.
+const NO_KEY_SEND = 'Sending needs your Civitai API key: without one, Civitai gives no image\'s prompt and settings.';
 function renderImageCard(img, index) {
+    const blocked = cannotSend(img);
     return sharedImageCard(img, index, { width: galleryWidth, exclude: galleryVersionId(), actions: IMAGE_ACTIONS,
+                                         sendBlocked: blocked && apiKeyIsMissing() ? NO_KEY_SEND : blocked,
                                          asUploaded: asUploaded().gallery });
 }
 
@@ -1706,6 +1713,18 @@ function updateResourceButtons() {
     });
 }
 work.listen(window, 'mm-resource-hashes', updateResourceButtons);
+
+/**
+ * Send to txt2img, or Send as… (`choose`), for one of the gallery's images
+ * (#458): `live`, its record fetched by the server, the gallery as its
+ * Civitai version alone - the Model Manager's Send, as Send's shared code
+ * runs it.
+ */
+function sendImage(index, { choose = false } = {}) {
+    const img = imageGallery.images[index];
+    if (!img) return undefined;
+    return sendGalleryImage({ img, model: null, version: sendGallery(), live: true, choose });
+}
 
 function showResources(index) {
     const img = imageGallery.images[index];
@@ -2766,6 +2785,8 @@ work.provide('civitaiBrowser.download', ({ modelId, versionId, fileId, fileName,
 work.provide('civitaiBrowser.selectFile', (data, picker) => selectFile(picker.value));
 work.provide('civitaiBrowser.showImageMeta', ({ index }) => showImageMetaAt(Number(index)));
 work.provide('civitaiBrowser.showResources', ({ index }) => showResources(Number(index)));
+work.provide('civitaiBrowser.sendImage', ({ index }) => sendImage(Number(index)));
+work.provide('civitaiBrowser.sendImageAs', ({ index }) => sendImage(Number(index), { choose: true }));
 work.provide('civitaiBrowser.selectVersion', ({ index }) => selectVersion(Number(index)));
 work.provide('civitaiBrowser.toggleDescription', () => toggleDescription());
 work.provide('civitaiBrowser.showInModelManager', ({ modelId }) => showInModelManager(safeId(modelId)));

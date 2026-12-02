@@ -1,5 +1,16 @@
 [
     {
+        "id": "browser-send-0-91-2",
+        "version": "0.91.2",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "civitai_browser"
+        ],
+        "title": "Send from the Civitai Browser",
+        "text": "A model's images in the Civitai Browser have Send to txt2img and Send as…, as the Model Manager's have: try a model's examples with one of your checkpoints before you download it. Send as… opens the Resources dialog with your checkpoints to pick from. The image's data is fetched from Civitai when you press, which needs your Civitai API key."
+    },
+    {
         "id": "rate-hide-0-87-6",
         "version": "0.87.6",
         "kind": "feature",

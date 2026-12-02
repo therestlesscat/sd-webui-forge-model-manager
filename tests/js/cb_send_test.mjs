@@ -50,9 +50,13 @@ const IMAGE = {
     meta: { prompt: 'a lighthouse by the sea', steps: 20, seed: 7,
             civitaiResources: [{ type: 'Checkpoint', name: 'Base XL', modelVersionId: 4001, modelId: 400 }] },
 };
+// One Civitai gave no generation data: nothing to send.
+const BARE = { id: 2, url: 'https://example.invalid/2.jpeg', nsfwLevel: 1, browsingLevel: 1, mm_level: 1,
+               mm_level_from_prompt: false, width: 512, height: 512, meta: null };
 const PICK = { name: 'pick_v1.safetensors [aa]', file: 'pick_v1.safetensors', family: 'xl', read: true, supported: true,
                model: 'Pick', version: 'v1', base_model: 'SDXL 1.0' };
 const PLAN_OK = { success: true, kind: 'civitai', preset: null, checkpoint: null, target: [], modules_missing: [] };
+let hasKey = true;                        // ui-options' has_api_key
 let planMode = 'ok';                      // ok, missing, unseen, problem, weight
 let imageReason = 'failed';               // the problem's reason, where planMode is problem
 let planHeld = null;
@@ -64,8 +68,9 @@ globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const reply = (body) => ({ ok: true, json: async () => structuredClone(body) });
     if (href.includes('/model-manager/ui-options')) {
-        return reply({ success: true, has_api_key: true, samplers: ['Euler'], schedulers: ['Automatic'],
-                       choose_checkpoint: false, usual_settings: true, family_names: { xl: 'SDXL' } });
+        return reply({ success: true, has_api_key: hasKey, samplers: ['Euler'], schedulers: ['Automatic'],
+                       choose_checkpoint: false, usual_settings: true, family_names: { xl: 'SDXL' },
+                       gallery_hide_nsfw: false, hide_promptless_images: false });
     }
     if (href.includes('/model-manager/send/plan')) {
         const params = Object.fromEntries(new URL(href, 'http://x').searchParams);
@@ -110,7 +115,7 @@ globalThis.fetch = async (url, init = {}) => {
                        versions: { 4001: { file_path: 'C:/models/Stable-diffusion/base_xl.safetensors',
                                            file_name: 'base_xl.safetensors', model_type: 'Checkpoint' } } });
     }
-    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE]));
+    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE, BARE]));
     if (href.includes('/model-manager/civitai/models')) {
         return reply({ success: true, nextCursor: null, pageSize: 20,
             models: [{ id: 7, name: 'Sea Spray', type: 'LORA', stats: {}, creator: {},
@@ -332,6 +337,71 @@ check('25. a stopped Browser Send asks again every 100 ms here, not 20, and none
       [asks >= 3, asks <= 4], [true, true]);
 planMode = 'ok';
 
+// ------------------- 19. the cards' Send and Send as…: disabled with no data
+const cards = () => Array.from(document.querySelectorAll('#cb_images .mm-image-card'));
+const cardButton = (index, cls) => cards()[index]?.querySelector(cls);
+check('19. an image Civitai gave no data: both drawn disabled, the reason in their title',
+      [cardButton(1, '.mm-send-btn')?.disabled, cardButton(1, '.mm-send-as-btn')?.disabled,
+       cardButton(1, '.mm-send-btn')?.getAttribute('title'), cardButton(1, '.mm-send-as-btn')?.getAttribute('title')],
+      [true, true, 'Civitai gave this image no generation data: nothing to send.',
+       'Civitai gave this image no generation data: nothing to send.']);
+check('    an image with data: both enabled', [cardButton(0, '.mm-send-btn')?.disabled,
+                                               cardButton(0, '.mm-send-as-btn')?.disabled], [false, false]);
+
+// --------------------- 20. Send as…: the popup, then the dialog with the list
+closeDialogs();
+release = hold();
+plans.length = 0;
+tap(cardButton(0, '.mm-send-as-btn'));
+await waitFor('the plan asked', () => plans.length >= 1);
+await waitFor('the popup', () => popup());
+const popupForSendAs = Boolean(popup());
+release();
+await waitFor('the dialog, its list ticked', () => dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked);
+check('20. Send as…: the popup while the plan is fetched, then the dialog with the list ticked, no popup over it',
+      [popupForSendAs, dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked, Boolean(popup())],
+      [true, true, false]);
+check('    its plan asked for the image, live, the gallery\'s base model, no file, nothing of the data',
+      [plans[0]?.image, plans[0]?.live, plans[0]?.base_model, 'file_path' in (plans[0] || {}), 'prompt' in (plans[0] || {})],
+      ['1', 'true', 'SDXL 1.0', false, false]);
+
+// ----------------- 21. Send: a missing checkpoint stops it, a held one is sent
+closeDialogs();
+planMode = 'missing';
+const dialogsBeforeStop = dialogs().length;
+const loadsBeforeStop = loaderAsked.length;
+tap(cardButton(0, '.mm-send-btn'));
+await waitFor('the stop\'s dialog', () => dialogs().length > dialogsBeforeStop
+    || dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked);
+check('21. Send, the image\'s checkpoint missing: the stop\'s dialog saying so, with the list, nothing pasted',
+      [Boolean(dialog()), (dialog()?.textContent || '').includes('is not in your library'),
+       dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked, loaderAsked.length - loadsBeforeStop],
+      [true, true, true, 0]);
+closeDialogs();
+planMode = 'ok';
+const loadsBeforeHeld = loaderAsked.length;
+tap(cardButton(0, '.mm-send-btn'));
+await waitFor('the paste', () => loaderAsked.length > loadsBeforeHeld);
+check('    held: sent with it, live, no dialog',
+      [loaderAsked.length - loadsBeforeHeld, loaderAsked.at(-1)?.source?.live, loaderAsked.at(-1)?.source?.image,
+       dialogs().filter((d) => d.isConnected && d.closest('dialog')?.open).length], [1, true, 1, 0]);
+
+// -------------------- 22. the viewer opened from a card, its buttons the card's
+const viewButton = () => cards()[0]?.querySelector('[data-view-index]');
+// The viewer opens on a click on the card's image, which names no action.
+viewButton()?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the viewer', () => document.querySelector('.mm-viewer'));
+const viewerSend = () => document.querySelector('.mm-viewer .mm-send-btn');
+check('22. the viewer: Send and Send as… among its buttons',
+      [Boolean(viewerSend()), Boolean(document.querySelector('.mm-viewer .mm-send-as-btn'))], [true, true]);
+const loadsBeforeViewer = loaderAsked.length;
+tap(viewerSend());
+await waitFor('the viewer closed', () => !document.querySelector('.mm-viewer'));
+await waitFor('the viewer\'s Send pasted', () => loaderAsked.length > loadsBeforeViewer);
+check('    its Send closes the viewer and sends the image, live',
+      [Boolean(document.querySelector('.mm-viewer')), loaderAsked.length - loadsBeforeViewer,
+       loaderAsked.at(-1)?.source?.live], [false, 1, true]);
+
 // ------------------------- several checkpoints ticked, from a Browser image
 // The dialog's several press: sent with the first, live as any Browser Send.
 const browserLine = (await sharedModule('send.mjs')).gallerySendLine(
@@ -354,5 +424,24 @@ const storedLine = gallerySendLine({ img: IMAGE, model: { id: 1, base_model: 'SD
                                                base_model: 'SDXL 1.0', file_type: 'LORA' } });
 check('23. a stored gallery\'s Send line: no live in its usual settings\' source, nor on the line',
       ['live' in (storedLine?.usualSource || {}), Boolean(storedLine?.live)], [false, false]);
+
+// ----------------- no API key: every image comes without data, and says why
+// Civitai gives an image's generation data only with a key: the disabled
+// Send names the key, not the image.
+hasKey = false;
+const options = await sharedModule('ui_options.mjs');
+options.refreshUiOptions();
+await options.apiKeyStatus();
+closeDialogs();
+await act('civitaiBrowser.openModel', { index: 0 });
+const NO_KEY = 'Sending needs your Civitai API key: without one, Civitai gives no image\'s prompt and settings.';
+await waitFor('the cards drawn again', () => cardButton(1, '.mm-send-btn')?.getAttribute('title') === NO_KEY);
+check('no API key: an image with no data says Send needs the key, Send as… too',
+      [cardButton(1, '.mm-send-btn')?.disabled, cardButton(1, '.mm-send-btn')?.getAttribute('title'),
+       cardButton(1, '.mm-send-as-btn')?.getAttribute('title')], [true, NO_KEY, NO_KEY]);
+check('    an image with data, the key missing all the same: both enabled, as before (guard)',
+      [cardButton(0, '.mm-send-btn')?.disabled, cardButton(0, '.mm-send-btn')?.getAttribute('title'),
+       cardButton(0, '.mm-send-as-btn')?.disabled], [false, null, false]);
+hasKey = true;
 
 done();

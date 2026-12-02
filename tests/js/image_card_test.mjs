@@ -106,14 +106,18 @@ check('    and a seed of 9 as before', textOf({ seed: 9 }).includes('Seed: 9'), 
 // ------------------------------------------------------- Send as… (#377)
 // The Model Manager's cards have Send as… beside Send - which opens the
 // Resources dialog with your checkpoints to pick from - disabled whenever
-// Send is, with the same reason. The Civitai Browser has no Send.
+// Send is, with the same reason. The Civitai Browser's the same since #458,
+// its image fetched by the server at the press.
 const labels = (card) => Array.from(card?.querySelectorAll('.mm-image-actions > button') || [])
     .map((b) => b.textContent.trim());
 const managerSend = () => managerCard()?.querySelector('[data-action="modelManager.sendImage"]');
 const managerSendAs = () => managerCard()?.querySelector('[data-action="modelManager.sendImageAs"]');
-check('30. the Model Manager\'s card: Send as… right after Send; the Civitai Browser\'s: neither',
-      [labels(managerCard()).slice(0, 2), labels(browserCard()).filter((l) => l.startsWith('Send'))],
-      [['Send to txt2img', 'Send as…'], []]);
+check('30. the Model Manager\'s card: Send as… right after Send; the Civitai Browser\'s the same (#458)',
+      [labels(managerCard()).slice(0, 2), labels(browserCard()).slice(0, 2),
+       browserCard()?.querySelector('.mm-send-btn')?.dataset.action,
+       browserCard()?.querySelector('.mm-send-as-btn')?.dataset.action],
+      [['Send to txt2img', 'Send as…'], ['Send to txt2img', 'Send as…'], 'civitaiBrowser.sendImage',
+       'civitaiBrowser.sendImageAs']);
 check('    disabled whenever Send is, with the same reason',
       [managerSendAs()?.disabled, managerSendAs()?.getAttribute('title')],
       [managerSend()?.disabled, managerSend()?.disabled ? managerSend()?.getAttribute('title') : 'Pick the checkpoint to send with']);

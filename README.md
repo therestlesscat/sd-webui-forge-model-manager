@@ -14,6 +14,12 @@ https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
 ## What's new
 
+**0.91 - Send from the Civitai Browser.** A model's images in the Civitai Browser have **Send to txt2img**
+and **Send as…**, as the Model Manager's have: try a model's examples with one of your checkpoints before
+you download it. Send as… opens the Resources dialog with your checkpoints to pick from; Send stops for a
+pick there where you do not have the image's own. The Browser's images are not stored, so the image's data is
+fetched from Civitai when you press, which needs your Civitai API key.
+
 **0.90 - Versions newest first.** A model's versions are sorted by the date each was published, newest
 first, in both tabs: they followed the order the model's creator arranged them in on Civitai, which is not
 always newest first. In the Civitai Browser a card stands for its newest version - the picture and base
