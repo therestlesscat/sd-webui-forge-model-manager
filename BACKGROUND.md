@@ -1114,4 +1114,8 @@ runner counts as a run: #232's ran 6 breaks against 2 suites, 12 runs under a
 590 s limit, unasked (2026-11-19). So does a run of the old code: #437's
 `cb_price_test`, run on 0.89.1 to prove its checks fail there, took 67 s -
 16 FAIL lines and 14 waits run to their end - under a 200 s limit, unasked
-(2026-11-30); on the new code it takes a few seconds.
+(2026-11-30); on the new code it takes a few seconds. And #458's again
+(2026-12-01): one call ran a break runner under a 590 s limit, unasked; its
+Python buffered the output, and it was stopped at 590 s with nothing printed.
+No `node.exe` was left. The breaks were run again one per call, each under a
+minute.

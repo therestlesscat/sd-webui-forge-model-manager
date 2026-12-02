@@ -699,6 +699,10 @@ memory (9.4).
 
 - **6.3 A claim about the checks, read against the logs.** 0.88.6's message said each new check and guard "was broken once in a scratch copy … and its check failed", and that five changed checks went "from disabled to enabled". A side agent found, after the commit, that the guard added last - an image with no data in a LoRA's gallery - had never been broken, that the fold's own checks were proven only by failing on the old code, and that two of the five changed otherwise. Rerun, the committed suites on the old code gave 25 FAIL lines, every new check, and the missing break failed its guard. The message was amended before any push (5ca1f58 to 448a203) and the tag moved. Its changelog line had said the old code called the fold's pick "another model's", read in the code; the live check showed "another file of the version", and the line was reworded before the commit.
 
+*Learned on #458, 2026-12-01:*
+
+- **6.3 A count of breaks with no log behind it.** Commit 3's message (0.91.2) said "each of 4 deliberate breaks of the change fails a check". Its build review found no log of those breaks on disk, where commits 1 and 2 had left theirs. The breaks were run again into `tests/work/i458/breaks_c3.log`, 6 of them, each failing a check, and the message was changed to say 6 before the commit.
+
 ## 7. Build review
 
 - **7.1** Once `--all` passes, with the commit prepared (step 6), a fresh agent reads the staged diff - version, changelog and message included - against the plan as posted (the Final tab and any later comment on its issue), never the conversation: what the plan calls unchanged, what it names as a check, a rule it keeps. A waived doc's fix is read against the plan as agreed in chat.
@@ -768,6 +772,7 @@ memory (9.4).
 - **8.4** A finished review (`EVENT finish`) with no comments is not the commit's yes; a wait that ended with no event is no review.
 - **8.5** Committed only on the owner's yes, and tagged when it carries a version. The next commit goes back to building in step 5; the plan is posted once.
 - **8.6** To show the owner one part of a prepared change alone, the rest goes in a commit on no branch (`git commit-tree`, from a separate index file), checked out as a side `git worktree` with the full files copied over it, and the review starts there. `start --base <ref>` diffs from the merge-base of that ref and HEAD, so a base made on top of HEAD shows the whole change. The worktree is removed after; HEAD and the index are not touched.
+- **8.7** The commit's question is asked once the review has finished, never in the same message as the request to review; a yes that comes before the review ran waits for it.
 
 ### Where these come from
 
@@ -800,6 +805,10 @@ memory (9.4).
 *Learned on #437, 2026-11-30 and 2026-12-01:*
 
 - **8.2 The session started before the owner's command.** Twice in #437 - for commit 2 (0.89.1) and commit 4 (0.89.3), each prepared and the owner waiting - `agent-review start` was run before the owner had typed `/agent-review:review`; each time the ask said so with the `OPEN` line, and no Neovim had opened it. Commits 3 and 5 were started on the owner's command, as 8.2 says.
+
+*Learned on #458, 2026-12-01:*
+
+- **8.7 A yes before the review.** Commit 1's ask (0.91.0) said "Questions, after your agent-review: 1. Commit 1 with this message, and tag it v0.91.0?", and the owner answered "y y" before any review had started. It was committed as 3e8b01e; the owner then asked "lets review it", and the review ran on the commit already made, with `--base HEAD~1`. Commits 2 and 3 were asked for only after the review's finish.
 
 ## 9. After the last commit
 

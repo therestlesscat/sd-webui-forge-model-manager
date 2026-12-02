@@ -73,7 +73,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   stdout, and #385's break runner read that as "no check failed" for all 15
   breaks. A runner passes paths relative to its working folder, and counts a
   suite that prints no result line as a failure. A tree for breaks is built from `git
-  ls-files` (modified and untracked), never `cp -r tests`: a copy of `tests`
+  diff HEAD --name-only` and `git ls-files -o --exclude-standard`, never `cp -r
+  tests`: `git ls-files -m`, like `git diff --name-only`, leaves out a file
+  whose change is staged, and the tree gets HEAD's copy (#458, a commit staged
+  before its breaks). A copy of `tests`
   into `tests/work/...` copied itself, 3.6 GB, before it was stopped (#299).
   Nor does it hold `tests/node_modules`, git-ignored (5.3 MB): a page suite
   in such a tree cannot import linkedom until the folder is copied in
