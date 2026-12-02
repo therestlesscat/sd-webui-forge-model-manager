@@ -18,7 +18,7 @@ const shared = (name) => import(new URL(`../shared/${name}${new URL(import.meta.
 const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_options.mjs', 'notes.mjs',
     'filters.mjs', 'gallery.mjs', 'grid.mjs', 'media.mjs', 'nsfw.mjs', 'chips.mjs', 'downloads.mjs',
     'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs',
-    'notices.mjs', 'dialog.mjs', 'tick_list.mjs'];
+    'notices.mjs', 'dialog.mjs', 'tick_list.mjs', 'previous_position.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const {
@@ -73,6 +73,16 @@ const { dialogShowing } = await shared('dialog.mjs');
 
 // The settings window behind the gear in the header.
 await shared('settings.mjs');
+
+// Previous Position (#250), as the Model Manager's: Send, Send as…, the
+// Resources dialog's View and Show in Model Manager note where the page was;
+// the button before Search goes back there - or to the image sent. Kept in
+// the browser's storage, so it survives a reload. The row is named by this
+// tab's root: the Model Manager's comes first in the page.
+const { previousPosition } = await shared('previous_position.mjs');
+const previousPlace = previousPosition({ id: 'cb_scroll_restore_btn', action: 'civitaiBrowser.restoreScrollPosition',
+                                         row: '#civitai_browser_app .filter-buttons-row', before: 'cb_search_btn',
+                                         storageKey: 'cb_scroll', label: 'CivitaiBrowser' });
 
 // What this tab uses that has work of its own - a listener, a request: the
 // loading module starts each once for the page, before this tab (#182, #183).
@@ -1723,6 +1733,7 @@ work.listen(window, 'mm-resource-hashes', updateResourceButtons);
 function sendImage(index, { choose = false } = {}) {
     const img = imageGallery.images[index];
     if (!img) return undefined;
+    previousPlace.remember(`#cb_images .mm-image-card[data-index="${Number(index)}"]`);
     return sendGalleryImage({ img, model: null, version: sendGallery(), live: true, choose });
 }
 
@@ -1730,8 +1741,10 @@ function showResources(index) {
     const img = imageGallery.images[index];
     // With Send's line, as every gallery's (#458): its image never stored, `live`.
     if (img) {
-        showImageResources(img, galleryVersionId(),
-                           { send: gallerySendLine({ img, model: null, version: sendGallery(), live: true }) });
+        showImageResources(img, galleryVersionId(), {
+            send: gallerySendLine({ img, model: null, version: sendGallery(), live: true }),
+            leaving: () => previousPlace.remember(`#cb_images .mm-image-card[data-index="${Number(index)}"]`),
+        });
     }
 }
 
@@ -2459,6 +2472,8 @@ function init() {
     // answer and the markup in whichever order they turn up.
     showApiKeyBanner('cb_api_key_warning');
     showNotes('civitai_browser', 'cb_notes');
+    // A place noted before the page was reloaded shows its button.
+    previousPlace.update();
 
     if (isInitialized) {
         console.log('[CivitaiBrowser] Already initialized, skipping');
@@ -2758,6 +2773,7 @@ export const entries = { showModel };
 
 // Open this model over in the Model Manager tab, through the loading module (#184).
 function showInModelManager(modelId) {
+    previousPlace.remember();
     return open('modelManager', 'showModel', 'model:' + modelId);
 }
 
@@ -2790,6 +2806,7 @@ work.provide('civitaiBrowser.sendImageAs', ({ index }) => sendImage(Number(index
 work.provide('civitaiBrowser.selectVersion', ({ index }) => selectVersion(Number(index)));
 work.provide('civitaiBrowser.toggleDescription', () => toggleDescription());
 work.provide('civitaiBrowser.showInModelManager', ({ modelId }) => showInModelManager(safeId(modelId)));
+work.provide('civitaiBrowser.restoreScrollPosition', () => previousPlace.restore());
 work.provide('civitaiBrowser.closeDetails', () => closeDetails());
 work.provide('civitaiBrowser.selecting', (data, box) => setSelecting(box.checked));
 work.provide('civitaiBrowser.selectAll', () => selectAllOnPage());

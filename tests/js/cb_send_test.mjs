@@ -28,7 +28,10 @@ document.body.insertAdjacentHTML('afterbegin', `
     <div id="txt2img_neg_prompt"><textarea></textarea></div>
     <div id="txt2img_tools"><button id="paste"></button></div>
     <div id="img2img_prompt"><textarea></textarea></div>
-    <div id="img2img_tools"><button id="paste"></button></div>`);
+    <div id="img2img_tools"><button id="paste"></button></div>
+    <div class="filter-buttons-row" id="decoy_row"></div>`);
+// The decoy stands in for the Model Manager's button row, earlier in the page:
+// Previous Position's button goes in this tab's row (24).
 
 // ---------------------------------------------------------- the loader
 const GONE = 'Civitai no longer has this image, so it cannot be sent.';
@@ -124,8 +127,11 @@ globalThis.fetch = async (url, init = {}) => {
     return reply({ success: true });
 };
 
+// A place noted before the page was reloaded: its button shows as the tab starts (24).
+localStorage.setItem('cb_scroll_position', '900');
 await startTab('civitaiBrowser');
 document.dispatchEvent(new window.Event('DOMContentLoaded'));
+const keptAtStart = document.getElementById('cb_scroll_restore_btn')?.style.display;
 
 const $ = (id) => document.getElementById(id);
 const card = () => document.querySelector('#cb_images .mm-image-card');
@@ -443,5 +449,61 @@ check('    an image with data, the key missing all the same: both enabled, as be
       [cardButton(0, '.mm-send-btn')?.disabled, cardButton(0, '.mm-send-btn')?.getAttribute('title'),
        cardButton(0, '.mm-send-as-btn')?.disabled], [false, null, false]);
 hasKey = true;
+
+// ------------- 24. Previous Position, as the Model Manager's (#458, 0.91.4)
+// Send notes the page's place and the image sent; the button before Search
+// brings that image back into view; a right-click forgets it.
+const restoreButton = () => document.getElementById('cb_scroll_restore_btn');
+const showing = () => Boolean(restoreButton()) && restoreButton().style.display !== 'none';
+const CARD_0 = '#cb_images .mm-image-card[data-index="0"]';
+// The place is noted as the press comes, before the page leaves: the page's
+// height is changed the moment the press returns, as the switch to txt2img
+// would, and a place noted after it would read that.
+closeDialogs();
+planMode = 'ok';
+const loadsBeforePlace = loaderAsked.length;
+Object.defineProperty(window, 'scrollY', { value: 1700, configurable: true });
+tap(cardButton(0, '.mm-send-btn'));
+Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+await waitFor('the Send pasted', () => loaderAsked.length > loadsBeforePlace);
+check('24. Send notes the image sent and the height before the press, and the button shows in this tab\'s row, just before Search',
+      [localStorage.getItem('cb_scroll_target'), localStorage.getItem('cb_scroll_position'), showing(),
+       restoreButton()?.closest('.filter-buttons-row')?.closest('#civitai_browser_app') !== null,
+       restoreButton()?.nextElementSibling?.id],
+      [CARD_0, '1700', true, true, 'cb_search_btn']);
+check('    a place kept from before a reload: the button shown as the tab started', keptAtStart, 'inline-flex');
+check('    the button names an action this tab provides',
+      Boolean(globalThis.__mmOffered?.has(restoreButton()?.dataset.action)), true);
+const scrolled = [];
+const scrollBefore = window.HTMLElement.prototype.scrollIntoView;
+window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this); };
+if (globalThis.__mmOffered?.has(restoreButton()?.dataset.action)) tap(restoreButton());
+window.HTMLElement.prototype.scrollIntoView = scrollBefore;
+check('    pressed: the image sent is brought into view',
+      [scrolled.length, scrolled[0] === document.querySelector(CARD_0)], [1, true]);
+restoreButton()?.dispatchEvent(new window.Event('contextmenu', { bubbles: true, cancelable: true }));
+check('    right-clicked: forgotten, the button gone',
+      [showing(), localStorage.getItem('cb_scroll_target'), localStorage.getItem('cb_scroll_position')],
+      [false, null, null]);
+
+// Show in Model Manager notes the place alone: no image was sent. Its button
+// is drawn only for a model in the library, which this one is not: the action
+// it names is called.
+Object.defineProperty(window, 'scrollY', { value: 1500, configurable: true });
+const leftForModelManager = call('civitaiBrowser.showInModelManager', { modelId: '400' });
+Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+await leftForModelManager;
+check('    Show in Model Manager: the height noted, no image',
+      [localStorage.getItem('cb_scroll_position'), localStorage.getItem('cb_scroll_target'), showing()],
+      ['1500', null, true]);
+
+// The Resources dialog's View, leaving for another model: the image whose dialog it was.
+localStorage.removeItem('cb_scroll_target');
+await openResources();
+const view = dialog()?.querySelector('[data-action="resources.view"]');
+tap(view);
+await waitFor('View noted the place', () => localStorage.getItem('cb_scroll_target'));
+check('    the Resources dialog\'s View: the image whose dialog it was',
+      [Boolean(view), localStorage.getItem('cb_scroll_target')], [true, CARD_0]);
 
 done();
