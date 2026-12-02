@@ -19,7 +19,7 @@ from .civitai import (
     generation_ids_needing_lookup,
     keep_generation_data,
 )
-from .hashing import HashResult, ModelHasher, changed_since_read, fingerprint
+from .hashing import HashResult, ModelHasher, changed_since_read, fingerprint, hash_key, read_hashes
 from .model_dirs import (Sight, file_modified, find_model_files, forget_gone, kept_unseen, library_dirs,
                          missing_library_dirs, move_misplaced_files)
 from . import other_records
@@ -32,12 +32,22 @@ from .db import get_models_db
 from .forge_host import DEFAULTS, setting
 from .gallery import fetch_gallery, refresh_size
 from .console import said, say, say_failure
+from .remembered import Remembered
 
 # Other tools' records are read from this release on (0.68.10, #350): a file
 # marked "not on Civitai" before it gets one try with them
 # (SyncService._try_other_records). Compared with the mark, a local ISO time:
 # a time before this code ran anywhere, as the try stamps the mark now.
 OTHER_RECORDS_SINCE = "2026-10-25"
+
+# What Civitai's lookup by hash named each file's bytes as, by its SHA-256,
+# while the WebUI runs (#460): the version's id, whichever hash kind found
+# it. The metadata sync asks the lookup again about a file its version's list
+# does not hold, and this stops it asking twice. Kept in memory, not in
+# `resource_hashes`, which Send reads for a checkpoint an image names by a
+# hash alone: an answer there would change what Send treats as the image's
+# own. A 404 is kept by the file's not-found mark, as ever.
+LOOKED_UP = Remembered(5000)
 
 
 def _covers(images: Optional[List[Dict[str, Any]]], complete: bool) -> Tuple[Optional[str], Optional[str]]:
@@ -50,6 +60,41 @@ def _covers(images: Optional[List[Dict[str, Any]]], complete: bool) -> Tuple[Opt
         return version_covers(None, complete)
     ids = [found for found in map(image_id, images) if found is not None]
     return version_covers(images, complete, get_models_db().image_ratings(ids) if ids else None)
+
+
+def _filed_by_bytes(version: Dict[str, Any], model_data: Dict[str, Any]) -> Optional[str]:
+    """
+    Whether the metadata sync writes this row from its model's payload, as
+    ever (None), hands it to the lookup by hash to say again which version
+    its bytes are ("ask"), or leaves it as it is ("leave") - #460.
+
+    Asked again: its hashes are the file's own (`hashes_checked`, the file
+    unchanged since), Civitai has not already answered for them - its answer
+    kept this run (LOOKED_UP) naming its own version, or its not-found mark -
+    and its version is not in the model's list, or is and lists files every
+    one with a SHA-256, none its. Left: its version is not in the list and it
+    is not asked about - the answer was its own version or not known, its
+    hashes are untrusted, or nothing is compared - so a sync never files it
+    under the list's first version, nor rewrites its sidecar.
+    """
+    listed = next((v for v in model_data.get("modelVersions") or []
+                   if isinstance(v, dict) and v.get("id") == version["id"]), None)
+    sha = read_hashes(version.get("file_hashes")).get("sha256")
+    if listed is not None:
+        files = [f for f in listed.get("files") or [] if isinstance(f, dict)]
+        shas = [read_hashes(f.get("hashes")).get("sha256") for f in files]
+        if not sha or not files or not all(shas) or sha in shas:
+            return None
+    # Asked only now, past the cheap tests: whether the file is still what its
+    # hashes were read from is a look at the disk.
+    mark = version.get("hashes_checked")
+    trusted = bool(sha) and bool(mark) and not changed_since_read(mark, version["file_path"])
+    if not trusted:
+        return None if listed is not None else "leave"
+    answered = LOOKED_UP.get(hash_key(sha)) if sha else None
+    if answered == version["id"] or (answered is None and version.get("lookup_failed_at")):
+        return None if listed is not None else "leave"
+    return "ask"
 
 
 @dataclass
@@ -144,6 +189,11 @@ class SyncService:
         self._listed_lock = threading.Lock()
         # Those lookups, counted on the bar from the sync's start (_reserve_lookups).
         self._lookups_reserved = 0
+        # The files a metadata sync's refresh hands back to be asked about by
+        # hash again (#460, _filed_by_bytes), and while they are asked: a file
+        # is then moved only where its whole bytes - SHA-256 or BLAKE3 - matched.
+        self._recheck: List[str] = []
+        self._whole_file_only = False
         self._galleries_lock = threading.Lock()
         # What this sync's walk read and what it could not see (#389): the
         # folders, as a Sight the metadata sync's own check asks too, and
@@ -466,6 +516,19 @@ class SyncService:
                     model_path, hashes
                 )
 
+            if not known and version_data and version_data.get("id"):
+                if self._whole_file_only and matched_hash_type not in ("sha256", "blake3"):
+                    # Asked again about a file filed already (#460): found by
+                    # part of it - 64 KB, a prefix, its tensors, 32 bits - not
+                    # by its whole bytes, so it is not moved. The answer is
+                    # kept as its own version's: not asked again this run.
+                    own = (get_models_db().get_version(model_path) or {}).get("id")
+                    LOOKED_UP[hash_key(hashes.sha256)] = own
+                    say(f"{model_name}: Civitai found it by its {matched_hash_type.upper()} alone, "
+                        f"not its whole bytes - left where it is")
+                    result.skipped = True
+                    return result
+                LOOKED_UP[hash_key(hashes.sha256)] = version_data.get("id")
             if not version_data:
                 say(f"{model_name} not found on Civitai (tried all hash types)")
                 db = get_models_db()
@@ -509,7 +572,17 @@ class SyncService:
                 say(f"Warning: Could not fetch full model data for {model_name}")
                 data_to_save = version_data
 
-            data_to_save = self._payload_with_version_first(data_to_save, version_id)
+            # The model's list does not name the version Civitai's lookup gave
+            # for these bytes - deleted, moved, or not listed (#460): written as
+            # that version, with the model's row, never as the list's first.
+            unlisted = bool(full_model_data) and version_id is not None and not any(
+                isinstance(v, dict) and v.get("id") == version_id
+                for v in full_model_data.get("modelVersions") or [])
+            if unlisted:
+                data_to_save = dict(full_model_data, modelVersions=[version_data] + [
+                    v for v in full_model_data.get("modelVersions") or [] if isinstance(v, dict)])
+            else:
+                data_to_save = self._payload_with_version_first(data_to_save, version_id)
 
             if not write_civitai_info(model_path, data_to_save):
                 result.error = "Failed to write civitai.info"
@@ -520,7 +593,8 @@ class SyncService:
             # reported as a successful sync. Before the gallery: a gallery
             # Civitai could not serve used to cost the model its fresh
             # details too - 21 files of one force sync kept their old ones.
-            db_error = self._update_database(model_path, data_to_save, hashes, hashes_checked=checked)
+            db_error = self._update_database(model_path, version_data if unlisted else data_to_save, hashes,
+                                             hashes_checked=checked, model=full_model_data if unlisted else None)
             if db_error:
                 result.error = f"Database update failed: {db_error}"
                 return result
@@ -537,8 +611,11 @@ class SyncService:
             # The first page of the gallery, at the size it is paged in, so
             # opening the model needs no request of its own. One that cannot
             # be fetched is the gallery's failure, not the model's.
+            # Not a version its model no longer lists: what Civitai answers for
+            # its gallery is not known, and an empty answer would replace the
+            # stored one with nothing (#460).
             has_more = False
-            if version_id and self._first_for_gallery(version_id):
+            if version_id and not unlisted and self._first_for_gallery(version_id):
                 try:
                     result.image_count, has_more = self._fetch_gallery(version_id, model_name)
                 except CivitaiAPIError as e:
@@ -962,7 +1039,8 @@ class SyncService:
     def _update_database(self, model_path: str, civitai_data: Dict, hashes: HashResult,
                          hashes_checked: Optional[str] = None,
                          write_hashes: bool = True, held: Optional[int] = None,
-                         names: Optional[Dict[int, str]] = None) -> Optional[str]:
+                         names: Optional[Dict[int, str]] = None,
+                         model: Optional[Dict] = None) -> Optional[str]:
         """
         Update the database with model and version data from Civitai response.
 
@@ -976,6 +1054,9 @@ class SyncService:
                 they are kept, and whether they are the file's own with them.
             held, names: the file id the row holds, and the lookup by hash's
                 names of the version's files - payload_rows.file_row (#375).
+            model: with a version-only `civitai_data`, the model's payload when
+                its list does not name that version (#460): its row is written
+                with the version's, as one.
 
         Returns:
             None on success, or an error message describing the failure.
@@ -1048,7 +1129,12 @@ class SyncService:
                 version_data["cover_url"], version_data["safe_cover_url"] = \
                     _covers(civitai_data.get("images"), complete=False)
 
-                db.upsert_version(version_data)
+                if model and model.get("id"):
+                    db.upsert_identified(model_row(model), version_data, from_civitai=True)
+                    with self._listed_lock:
+                        self._listed_models.add(model["id"])
+                else:
+                    db.upsert_version(version_data)
 
             return None
 
@@ -1403,6 +1489,8 @@ class SyncService:
                 f"Removed, file no longer on disk: {os.path.basename(version['file_path'])}"
             )
 
+        # The files the refresh hands back to be asked about by hash again (#460).
+        self._recheck: List[str] = []
         if versions and not self._refresh_metadata(versions, include_images, include_prompts,
                                                    callback, max_workers):
             # Civitai did not answer: a file looked up now would be taken for
@@ -1415,6 +1503,23 @@ class SyncService:
         if new_files and not self._cancel_requested:
             say(_reading(new_files, "Civitai has not been asked about"))
             self._sync_files(new_files, force=False, max_workers=configured_hash_threads())
+        # Filed under a version whose list does not hold their bytes, or a
+        # version their model no longer lists (#460): Civitai's lookup by hash
+        # says again which version they are, as a Force sync of each would -
+        # with the hashes stored, not read again. A file changed since read is
+        # never among them: its hashes are not its own (_filed_by_bytes).
+        recheck = list(dict.fromkeys(self._recheck))
+        if recheck and not self._cancel_requested:
+            say(f"Asking Civitai again, by hash, about {len(recheck)} "
+                f"file{'' if len(recheck) == 1 else 's'} filed under a version that does not hold "
+                f"{'it' if len(recheck) == 1 else 'them'}")
+            with self._progress_lock:
+                self._progress.total += len(recheck)
+            self._whole_file_only = True
+            try:
+                self._sync_files(recheck, force=True, max_workers=configured_hash_threads())
+            finally:
+                self._whole_file_only = False
         # Asked about again whatever was said of them before: they are not
         # the files that was said of.
         if changed and not self._cancel_requested:
@@ -1477,6 +1582,10 @@ class SyncService:
 
         names = get_models_db().looked_up_file_names(v["id"] for v in versions)
 
+        # Versions left as they are, their file filed under a version its model
+        # no longer lists (#460): their stored gallery is not asked for.
+        left: Set[int] = set()
+
         def process(version: Dict[str, Any]) -> None:
             if self._cancel_requested:
                 return
@@ -1499,6 +1608,30 @@ class SyncService:
                         self._progress.errors += 1
                         self._progress.error_messages.append(
                             f"{name}: Civitai could not be asked about its model")
+                return
+
+            verdict = _filed_by_bytes(version, model_data)
+            if verdict:
+                with self._progress_lock:
+                    self._progress.processed += 1
+                    if verdict == "ask":
+                        self._recheck.append(path)
+                    else:
+                        left.add(version["id"])
+                if verdict == "ask":
+                    say(f"{name}: " + ("its version does not list its bytes" if any(
+                        isinstance(v, dict) and v.get("id") == version["id"] for v in model_data.get("modelVersions") or [])
+                        else "its version is no longer in its model's list") + " - asked about by hash after this pass")
+                else:
+                    say(f"{name}: its version is no longer in its model's list - kept as it is")
+                    try:
+                        get_models_db().upsert_civitai_model(model_row(model_data), from_civitai=True)
+                        with self._listed_lock:
+                            self._listed_models.add(version["model_id"])
+                    except Exception as e:
+                        with self._progress_lock:
+                            self._progress.errors += 1
+                            self._progress.error_messages.append(f"{name}: {e}")
                 return
 
             try:
@@ -1543,7 +1676,14 @@ class SyncService:
             self._classify_checkpoints(fetched)
 
         if include_images and not self._cancel_requested:
-            self._refresh_galleries(versions, callback, max_workers, include_prompts)
+            # Not the galleries of files asked about again - the second pass
+            # fetches the one of the version Civitai names - nor of versions
+            # left as they are; another file's version is refreshed as ever.
+            asked = {os.path.normcase(p) for p in self._recheck}
+            kept = [v for v in versions if os.path.normcase(v["file_path"]) not in asked and v["id"] not in left]
+            with self._progress_lock:
+                self._progress.total -= len({v["id"] for v in versions}) - len({v["id"] for v in kept})
+            self._refresh_galleries(kept, callback, max_workers, include_prompts)
         return True
 
     # Galleries are refreshed a chunk of versions at a time, not one by one.

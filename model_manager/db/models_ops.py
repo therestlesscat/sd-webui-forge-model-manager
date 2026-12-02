@@ -874,7 +874,7 @@ class ModelsOps:
         with self._cursor() as cursor:
             cursor.execute(f"""
                 SELECT v.id, v.model_id, v.file_path, v.file_hashes, v.civitai_file_id,
-                       v.downloaded_at,
+                       v.downloaded_at, v.hashes_checked, v.civitai_lookup_failed_at,
                        m.civitai_synced_at AS model_synced_at,
                        m.civitai_gone_at AS model_gone_at
                 FROM {LIBRARY} v
@@ -889,6 +889,10 @@ class ModelsOps:
                     "file_hashes": json.loads(row["file_hashes"]) if row["file_hashes"] else {},
                     "civitai_file_id": row["civitai_file_id"],
                     "downloaded_at": row["downloaded_at"],
+                    # Whether the hashes are the file's own, and whether Civitai
+                    # knew none of them: what the metadata sync asks again by (#460).
+                    "hashes_checked": row["hashes_checked"],
+                    "lookup_failed_at": row["civitai_lookup_failed_at"],
                     "model_synced_at": row["model_synced_at"],
                     "model_gone_at": row["model_gone_at"],
                 }

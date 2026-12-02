@@ -892,6 +892,248 @@ check('the download windows run the other way, and are counted separately',
 check('narrowing to one path narrows every window',
       all(w['versions'] <= 1 for w in sync_window_counts([ONE_PATH])), True)
 
+# ------------------------------------------ a file filed by its bytes (#460)
+# A row the metadata sync finds under a version whose list does not hold its
+# bytes, or a version its model no longer lists, is asked about by hash again
+# and filed where Civitai's lookup names its bytes - never written as the
+# model's first listed version, as before. Civitai's answer is kept while the
+# WebUI runs, so it is asked once.
+import model_manager.sync_service as sync_mod            # noqa: E402
+from model_manager.hashing import fingerprint            # noqa: E402
+from model_manager.remembered import Remembered          # noqa: E402
+from model_manager.storage import get_metadata_paths     # noqa: E402
+
+HASHER = SyncService(client=None)
+OTHER = 'ab' * 32
+
+
+def forget_answers():
+    """A WebUI started afresh: no answer of Civitai's kept."""
+    sync_mod.LOOKED_UP = Remembered(5000)
+
+
+def placed(name, model_id, version_id, file_id=None, mark=True, not_found=False):
+    """A held file and its row as an earlier sync left them, its sidecar marked."""
+    path = os.path.join(facts['models_dir'], 'Lora', name)
+    io.open(path, 'wb').write(('the bytes of ' + name).encode())
+    found = HASHER.calculate_hashes(path)
+    db.upsert_civitai_model({'id': model_id, 'name': 'Stored %d' % model_id, 'type': 'LORA',
+                             'description': 'old'}, from_civitai=True)
+    db.upsert_version({'file_path': path, 'file_name': name, 'id': version_id, 'model_id': model_id,
+                       'civitai_file_id': file_id, 'has_civitai_data': True,
+                       'file_hashes': HASHER._hashes_to_dict(found),
+                       'hashes_checked': fingerprint(path) if mark else None})
+    if not_found:
+        db.set_lookup_failed(path)
+    io.open(get_metadata_paths(path)[0], 'w', encoding='utf-8').write('{"marker": "%s"}' % name)
+    return path, found
+
+
+def listing(version_id, model_id, *files):
+    """A version as Civitai lists it, its files (id, SHA-256 or None) - upper case, as Civitai sends it."""
+    version = version_payload(version_id, model_id)
+    version['files'] = [{'id': file_id, 'name': 'f%d.safetensors' % file_id, 'type': 'Model',
+                         'hashes': {'SHA256': sha.upper()} if sha else {}} for file_id, sha in files]
+    return version
+
+
+def model_of(model_id, *versions):
+    payload = model_payload(model_id, [], model_type='LORA')
+    payload['modelVersions'] = list(versions)
+    return payload
+
+
+def sidecar(path):
+    return json.load(io.open(get_metadata_paths(path)[0], encoding='utf-8'))
+
+
+def stored_gallery(version_id, image_id):
+    db.replace_first_page(version_id, [{'id': image_id, 'url': 'kept%d' % image_id, 'meta': None}], None)
+
+
+by_hash_asked = lambda c: [a[1] for a in c.asked if a[0] == 'by_hash']
+no_images = lambda version_id: {'images': [], 'next_cursor': None}
+row_of = lambda path: (db.get_version(path) or {})
+
+# A version of another model holds its bytes - its version moved between models on Civitai.
+forget_answers()
+MOVED, moved = placed('moved_away.safetensors', 96100, 96102, file_id=961011)
+x_version = listing(96201, 96200, (962011, moved.sha256))
+sync, client = service(models={96100: model_of(96100, listing(96102, 96100, (961021, OTHER)))},
+                       by_hash={moved.sha256: x_version}, model=model_of(96200, x_version),
+                       images=lambda version_id: {'images': [{'id': version_id + 1, 'url': 'n%d' % version_id,
+                                                              'meta': None}], 'next_cursor': None})
+progress = sync.sync_metadata(model_paths=[MOVED], include_images=True)
+check('another model\'s version holds its bytes: filed there, with that file\'s id, its sidecar that version\'s',
+      (row_of(MOVED).get('id'), row_of(MOVED).get('civitai_file_id'),
+       (sidecar(MOVED).get('modelVersions') or [{}])[0].get('id')), (96201, 962011, 96201))
+check('and the model it was filed under, holding no other file, forgotten', db.get_civitai_model(96100), None)
+check('the version it was filed under: its gallery not asked for; the one Civitai named, once',
+      [a for a in client.asked if a[0] == 'images'], [('images', 96201)])
+check('the bar ends with every step counted', (progress.processed, progress.total, progress.errors),
+      (progress.total, progress.total, 0))
+check('and Civitai\'s answer is kept nowhere Send reads', db.resolved_hashes([moved.sha256.lower()]), {})
+
+# Another version of the same model holds its bytes.
+forget_answers()
+SAME, same = placed('same_model.safetensors', 96300, 96301)
+other_version = listing(96302, 96300, (963021, same.sha256))
+both = model_of(96300, listing(96301, 96300, (963011, OTHER)), other_version)
+sync, client = service(models={96300: both}, by_hash={same.sha256: other_version}, model=both)
+sync.sync_metadata(model_paths=[SAME])
+check('another version of its model holds its bytes: filed there',
+      (row_of(SAME).get('id'), row_of(SAME).get('civitai_file_id')), (96302, 963021))
+
+# Its version gone from its model's list, Civitai having named that version: left as it is.
+forget_answers()
+KEPT, kept_hashes = placed('kept_version.safetensors', 96400, 96401)
+stored_gallery(96401, 964019)
+sync_mod.LOOKED_UP[kept_hashes.sha256.lower()] = 96401
+sync, client = service(models={96400: model_of(96400, listing(96402, 96400, (964021, OTHER)))},
+                       images=no_images)
+sync.sync_metadata(model_paths=[KEPT], include_images=True)
+check('its version no longer listed, Civitai having named it: its version, sidecar and gallery kept',
+      (row_of(KEPT).get('id'), sidecar(KEPT), [img['id'] for img in db.get_images(96401)]),
+      (96401, {'marker': 'kept_version.safetensors'}, [964019]))
+check('and its model\'s own fields refreshed all the same',
+      (db.get_civitai_model(96400) or {}).get('description'), '<p>fresh</p>')
+
+# The full sync, the lookup's version not in its model's list.
+forget_answers()
+UNLISTED, unlisted = placed('unlisted_full.safetensors', 96500, 96501)
+stored_gallery(96501, 965019)
+u_version = listing(96501, 96500, (965011, unlisted.sha256))
+sync, client = service(by_hash={unlisted.sha256: u_version},
+                       model=model_of(96500, listing(96502, 96500, (965021, OTHER))), images=no_images)
+sync.sync_model(UNLISTED, force=True)
+listed_now, _ = db.get_civitai_versions(96500)
+check('the full sync, the lookup\'s version not in its model\'s list: filed as that version',
+      (row_of(UNLISTED).get('id'), row_of(UNLISTED).get('civitai_file_id')), (96501, 965011))
+check('with its model\'s row from the model, its stored list Civitai\'s',
+      ((db.get_civitai_model(96500) or {}).get('name'), [v.get('id') for v in listed_now or []]),
+      ('Model 96500', [96502]))
+check('its sidecar the model\'s payload with that version first',
+      ((sidecar(UNLISTED).get('modelVersions') or [{}])[0].get('id'), sidecar(UNLISTED).get('name')),
+      (96501, 'Model 96500'))
+check('its stored gallery as it was, not asked for',
+      ([img['id'] for img in db.get_images(96501)], [a for a in client.asked if a[0] == 'images']),
+      ([965019], []))
+
+# Asked once: an answer naming its own version, and a 404, are not asked again.
+forget_answers()
+OWN, own = placed('own_answer.safetensors', 96600, 96601)
+MARKED, marked = placed('not_known.safetensors', 96700, 96701, not_found=True)
+own_version = listing(96601, 96600, (966011, OTHER))
+lists = {96600: model_of(96600, own_version), 96700: model_of(96700, listing(96701, 96700, (967011, OTHER)))}
+sync, client = service(models=lists, by_hash={own.sha256: own_version}, model=lists[96600])
+sync.sync_metadata(model_paths=[OWN, MARKED])
+first_asks = by_hash_asked(client)
+io.open(get_metadata_paths(OWN)[0], 'w', encoding='utf-8').write('{"marker": "before the second sync"}')
+sync, client = service(models=lists, by_hash={own.sha256: own_version}, model=lists[96600])
+sync.sync_metadata(model_paths=[OWN, MARKED])
+check('asked once: its own version named, then not asked again; a file Civitai knew none of, never',
+      (first_asks, by_hash_asked(client)), ([own.sha256], []))
+check('the one its own version named is written as ever by the next sync: its sidecar the model\'s',
+      sidecar(OWN).get('name'), 'Model 96600')
+forget_answers()
+sync, client = service(models=lists, by_hash={own.sha256: own_version}, model=lists[96600])
+sync.sync_metadata(model_paths=[OWN, MARKED])
+check('the WebUI started again: asked once more, the not-known file still not', by_hash_asked(client), [own.sha256])
+
+# Nothing compared, so nothing asked: a list with a file Civitai gives no
+# SHA-256, a many-models answer carrying no hashes at all, hashes not read
+# from the file, a file changed since its hashes were read.
+forget_answers()
+NOSHA, _ = placed('no_sha_listed.safetensors', 97300, 97301)
+NOHASHES, _ = placed('no_hashes_at_all.safetensors', 97400, 97401)
+UNMARKED, _ = placed('unmarked_listed.safetensors', 97500, 97501, mark=False)
+CHANGED_SINCE, _ = placed('changed_since.safetensors', 97600, 97601)
+io.open(CHANGED_SINCE, 'ab').write(b' and more')
+bare = listing(97401, 97400, (974011, None))
+lists = {97300: model_of(97300, listing(97301, 97300, (973011, OTHER), (973012, None))),
+         97400: model_of(97400, bare),
+         97500: model_of(97500, listing(97501, 97500, (975011, OTHER))),
+         97600: model_of(97600, listing(97601, 97600, (976011, OTHER)))}
+sync, client = service(models=lists, by_hash={})
+sync.sync_metadata(model_paths=[NOSHA, NOHASHES, UNMARKED])
+check('a listed file without a SHA-256, a list without hashes, hashes not the file\'s own: nothing asked, each written as ever',
+      (by_hash_asked(client), [sidecar(p).get('name') for p in (NOSHA, NOHASHES, UNMARKED)]),
+      ([], ['Model 97300', 'Model 97400', 'Model 97500']))
+sync, client = service(models=lists, by_hash={})
+sync._sync_files = lambda paths, **kw: None
+sync.sync_metadata(model_paths=[CHANGED_SINCE])
+check('a file changed since its hashes were read: not asked about here, written as ever',
+      (list(getattr(sync, '_recheck', [])), sidecar(CHANGED_SINCE).get('name')), ([], 'Model 97600'))
+
+# Found by its BLAKE3, the SHA-256 unknown: the answer kept by its SHA-256 all the same.
+forget_answers()
+OTHERKIND, otherkind = placed('other_kind.safetensors', 96900, 96901)
+ok_version = listing(96901, 96900, (969011, OTHER))
+whole = ModelHasher.calculate_all(OTHERKIND)
+for _ in range(2):
+    sync, client = service(models={96900: model_of(96900, ok_version)}, by_hash={whole.blake3: ok_version},
+                           model=model_of(96900, ok_version))
+    sync.sync_metadata(model_paths=[OTHERKIND])
+check('found by its BLAKE3: kept by its SHA-256, and not asked again', by_hash_asked(client), [])
+
+# Found by part of its bytes alone - AutoV2, SHA-256's first ten characters -
+# under another version: not moved, and not asked again.
+forget_answers()
+PARTIAL, partial = placed('partial_match.safetensors', 97700, 97701)
+p_list = model_of(97700, listing(97701, 97700, (977011, OTHER)))
+elsewhere = listing(97801, 97800, (978011, None))
+for _ in range(2):
+    sync, client = service(models={97700: p_list}, by_hash={partial.autov2: elsewhere},
+                           model=model_of(97800, elsewhere))
+    sync.sync_metadata(model_paths=[PARTIAL])
+check('found by part of its bytes alone under another version: left where it is, not asked again',
+      (row_of(PARTIAL).get('id'), by_hash_asked(client)), (97701, []))
+
+# A model of two files: one listed by its bytes, one on a dropped version.
+forget_answers()
+LISTED_A, a_hashes = placed('two_files_a.safetensors', 96800, 96801)
+DROPPED_B, b_hashes = placed('two_files_b.safetensors', 96800, 96802)
+two = model_of(96800, listing(96801, 96800, (968011, a_hashes.sha256)))
+sync, client = service(models={96800: two}, by_hash={}, model=two)
+sync.sync_metadata(model_paths=[LISTED_A, DROPPED_B])
+check('a model of two files: the listed one written as ever, the dropped one asked about',
+      (row_of(LISTED_A).get('civitai_file_id'), sidecar(LISTED_A).get('name'), by_hash_asked(client)[:1]),
+      (968011, 'Model 96800', [b_hashes.sha256]))
+
+# Civitai cannot be asked.
+forget_answers()
+ERRED, erred = placed('civitai_down.safetensors', 97000, 97001)
+e_list = model_of(97000, listing(97001, 97000, (970011, OTHER)))
+sync, client = service(models={97000: e_list}, raises=CivitaiAPIError('Civitai is down'), model=e_list)
+sync.client.patiently = lambda: __import__('contextlib').nullcontext()
+sync.sync_metadata(model_paths=[ERRED])
+check('Civitai cannot be asked: row and sidecar untouched, asked again, no answer kept',
+      (row_of(ERRED).get('id'), sidecar(ERRED), by_hash_asked(client).count(erred.sha256) >= 2,
+       sync_mod.LOOKED_UP.get(erred.sha256.lower())),
+      (97001, {'marker': 'civitai_down.safetensors'}, True, None))
+
+# Untrusted hashes on a dropped version, and a 404 on one: left as they are.
+forget_answers()
+UNTRUSTED, untrusted = placed('untrusted.safetensors', 97100, 97101, mark=False)
+stored_gallery(97101, 971019)
+sync, client = service(models={97100: model_of(97100, listing(97102, 97100, (971021, OTHER)))},
+                       images=no_images)
+sync.sync_metadata(model_paths=[UNTRUSTED], include_images=True)
+check('hashes not read from the file, its version dropped: not asked about, and left as it is',
+      (by_hash_asked(client), row_of(UNTRUSTED).get('id'), sidecar(UNTRUSTED), [i['id'] for i in db.get_images(97101)]),
+      ([], 97101, {'marker': 'untrusted.safetensors'}, [971019]))
+
+forget_answers()
+NOTFOUND, notfound = placed('dropped_404.safetensors', 97200, 97201)
+stored_gallery(97201, 972019)
+nf_list = model_of(97200, listing(97202, 97200, (972021, OTHER)))
+for _ in range(2):
+    sync, client = service(models={97200: nf_list}, by_hash={}, model=nf_list, images=no_images)
+    sync.sync_metadata(model_paths=[NOTFOUND], include_images=True)
+check('its version dropped and Civitai knowing none of its hashes: left as it is at the next sync too',
+      (row_of(NOTFOUND).get('id'), sidecar(NOTFOUND), [i['id'] for i in db.get_images(97201)], by_hash_asked(client)),
+      (97201, {'marker': 'dropped_404.safetensors'}, [972019], []))
+
 # ------------------------------------------------------------- the progress dict
 progress = SyncProgress(total=10, processed=4, synced=3, not_found=1)
 check('progress reports what the bar needs',
