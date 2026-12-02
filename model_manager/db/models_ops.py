@@ -1331,6 +1331,26 @@ class ModelsOps:
                            f"WHERE {where}", args)
             return [dict(row) for row in cursor.fetchall()]
 
+    def files_without_id(self, version_ids) -> List[Dict[str, Any]]:
+        """
+        The library's files of these versions that hold no Civitai file id,
+        each with its stored hashes and its hash mark (`hashes_checked`): what
+        the Civitai Browser compares, by its bytes, with the files Civitai
+        lists for the version (#460). Few rows - a page asks about a page's
+        versions, and a file the sync matched holds its id.
+        """
+        wanted = sorted({int(i) for i in (version_ids or ()) if i is not None})
+        found: List[Dict[str, Any]] = []
+        with self._cursor() as cursor:
+            for start in range(0, len(wanted), 500):
+                chunk = wanted[start:start + 500]
+                cursor.execute(f"SELECT file_path, id AS version_id, file_hashes, hashes_checked FROM {LIBRARY} "
+                               f"WHERE civitai_file_id IS NULL AND id IN ({','.join('?' * len(chunk))})", chunk)
+                found += [{"file_path": row["file_path"], "version_id": row["version_id"],
+                           "hashes": read_hashes(row["file_hashes"]), "hashes_checked": row["hashes_checked"]}
+                          for row in cursor.fetchall()]
+        return found
+
     def files_under_twin_ids(self) -> List[str]:
         """
         The files recorded under another file's Civitai id because their

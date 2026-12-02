@@ -311,6 +311,31 @@ def _ids(text: str) -> List[int]:
                               if re.fullmatch(r"[0-9]{1,18}", i.strip())))
 
 
+def _shown_files(text: str) -> Dict[int, List[Dict[str, Any]]]:
+    """
+    The files a page shows, as it sends them to be judged (#460) - {version
+    id: [[file id, SHA-256, BLAKE3], ...]} - as a Civitai answer lists them:
+    {version id: [{"id", "hashes"}]}. Anything else in the list is passed
+    over; text that is not such an object raises ValueError.
+    """
+    try:
+        data = json.loads(text or "{}")
+    except (ValueError, RecursionError) as e:
+        raise ValueError(f"not JSON: {e}")
+    if not isinstance(data, dict):
+        raise ValueError("not an object of versions")
+    shown: Dict[int, List[Dict[str, Any]]] = {}
+    for version_id, files in data.items():
+        if not re.fullmatch(r"[0-9]{1,18}", str(version_id)) or not isinstance(files, list):
+            continue
+        shown[int(version_id)] = [
+            {"id": entry[0] if isinstance(entry[0], int) and not isinstance(entry[0], bool) else None,
+             "hashes": {kind: value for kind, value in (("SHA256", entry[1]), ("BLAKE3", entry[2]))
+                        if isinstance(value, str) and value}}
+            for entry in files if isinstance(entry, list) and len(entry) == 3]
+    return shown
+
+
 def _count(ids: List[int], what: str) -> str:
     """"3 models", "1 version": how many, for what the route says while it waits."""
     return f"{len(ids):,} {what}{'' if len(ids) == 1 else 's'}"
@@ -748,6 +773,31 @@ def register(app: FastAPI):
         def ids(text):
             return {int(i) for i in text.split(",") if i.strip().isdigit()}
         held = ownership(get_models_db(), ids(model_ids), ids(version_ids))
+        return {"success": True,
+                "models": {str(k): v for k, v in held["models"].items()},
+                "versions": {str(k): v for k, v in held["versions"].items()}}
+
+    # Beside the GET, which an older page still asks: Starlette tells the two
+    # apart by method, as /models/by-id below.
+    @app.post("/model-manager/civitai/owned")
+    @gate("civitai_browser")
+    def civitai_owned_shown(model_ids: str = Form(default=""), version_ids: str = Form(default=""),
+                            shown: str = Form(default="{}")):
+        """
+        The GET's answer, with the files the page shows judged file by file
+        (#460): `shown` is JSON, {version id: [[file id, SHA-256, BLAKE3],
+        ...]}, each version's files as the page drew them - a held file with
+        no Civitai id is compared with them by its bytes, as a search's
+        answer is (annotations.ownership). In the body: a page of fifty
+        models' lists runs to tens of KB, past what an address may hold
+        (`model_manager/api/AGENTS.md`, "Neo's server refuses a request line
+        past 64 KB").
+        """
+        try:
+            listed = _shown_files(shown)
+        except ValueError as e:
+            return failed(e, "Civitai ownership: the files shown")
+        held = ownership(get_models_db(), set(_ids(model_ids)), set(_ids(version_ids)), listed)
         return {"success": True,
                 "models": {str(k): v for k, v in held["models"].items()},
                 "versions": {str(k): v for k, v in held["versions"].items()}}

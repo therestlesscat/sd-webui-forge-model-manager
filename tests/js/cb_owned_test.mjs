@@ -48,6 +48,7 @@ const MODELS = {
     1: { id: 1, name: 'Two files', type: 'LORA', stats: {}, creator: {}, owned_locally: true, listed_locally: true,
          owned_versions: [10],
          modelVersions: [{ id: 10, name: 'v1', images: [], paid_access: null, owned_locally: true, owned_files: [11],
+                           owned_files_judged: true,
                            files: [file(11, 'a_fp16.safetensors', { primary: true }), file(12, 'a_fp32.safetensors')] }] },
     // In the other WebUI's folders: listed, not held.
     // Its stats as Civitai sends a model's now: no rating, no favourites.
@@ -68,6 +69,22 @@ const MODELS = {
                            ignored_because: '--esrgan-models-path', files: [file(41, 'x.pth', { primary: true })] },
                          { id: 42, name: 'v2', images: [], paid_access: null, owned_locally: false, owned_files: [],
                            files: [file(43, 'y.pth', { primary: true })] }] },
+    // Held through a file with no id that the server compared by its bytes
+    // with both listed files, and found neither (#460).
+    6: { id: 6, name: 'Bytes judged', type: 'VAE', stats: {}, creator: {}, owned_locally: true, listed_locally: true,
+         owned_versions: [60],
+         modelVersions: [{ id: 60, name: 'v1', images: [], paid_access: null, owned_locally: true, owned_files: [],
+                           owned_files_judged: true,
+                           files: [file(61, 'd.safetensors', { primary: true,
+                                                               hashes: { SHA256: 'AB'.repeat(32), BLAKE3: 'CD'.repeat(32),
+                                                                         AutoV2: 'ABABABABAB' } }),
+                                   file(62, 'd_fp32.safetensors')] }] },
+    // Judged too, its first file found by its bytes.
+    7: { id: 7, name: 'One by bytes', type: 'VAE', stats: {}, creator: {}, owned_locally: true, listed_locally: true,
+         owned_versions: [70],
+         modelVersions: [{ id: 70, name: 'v1', images: [], paid_access: null, owned_locally: true, owned_files: [71],
+                           owned_files_judged: true,
+                           files: [file(71, 'e.safetensors', { primary: true }), file(72, 'e_fp32.safetensors')] }] },
     // Paid, and not bought (#436).
     5: { id: 5, name: 'Paid one', type: 'LORA', stats: {}, creator: {}, owned_locally: false, listed_locally: false,
          owned_versions: [],
@@ -81,12 +98,21 @@ let owned = null;           // the server's next answer about what is held
 let progress = [];          // the downloads list it answers
 let downloadAnswer = null;  // what a Download is answered, when not queued
 const posted = [];          // what each Download sent
+const ownedPosts = [];      // what each ask of what is held sent in its body (#460)
+let refusePost = false;     // the next such POST answered as an older server does
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     asked.push(href);
     if (href.endsWith('/civitai/download') && init.body) posted.push(Object.fromEntries(init.body.entries()));
     const answer = (body) => ({ ok: true, json: async () => body });
     if (href.includes('/ui-options')) return answer({ success: true, webui_short_name: 'Neo' });
+    if (href.includes('/civitai/owned') && init.method === 'POST') {
+        ownedPosts.push(Object.fromEntries(new URLSearchParams(String(init.body)).entries()));
+        if (refusePost) {
+            refusePost = false;
+            return { ok: false, status: 405, json: async () => ({ detail: 'Method Not Allowed' }) };
+        }
+    }
     if (href.includes('/civitai/owned')) return answer(owned || { success: true, models: {}, versions: {} });
     if (href.includes('/civitai/download/progress')) return answer({ success: true, downloads: progress });
     if (href.includes('/civitai/download')) {
@@ -159,9 +185,8 @@ owned = null;
 asked.length = 0;
 await show(1);
 await waitFor('the page to ask again on opening a model', () => ownedAsks().length > 0);
-const url = new URL(ownedAsks()[0], 'http://webui');
 check('opening a model asks again, for the models shown and their versions',
-      [url.searchParams.get('model_ids'), url.searchParams.get('version_ids')], ['1', '10']);
+      [ownedPosts.at(-1)?.model_ids, ownedPosts.at(-1)?.version_ids], ['1', '10']);
 
 // Deleted meanwhile: the server no longer holds or lists it.
 const probe = () => details()?.querySelector('.model-details-content');
@@ -196,6 +221,60 @@ await waitFor('the page to ask again once it is in the library', () => ownedAsks
 await waitFor('the answer to be drawn', () => alreadyOwned());
 check('a download done: the server says what is held, and the page shows it',
       [badges(), alreadyOwned(), showInManager()], [1, true, true]);
+
+
+// ------------- a held file with no id, judged by its bytes on the server (#460)
+owned = null;
+await show(6);
+check('judged: neither file is the held one, so each reads Download, saying another is held',
+      [alreadyOwned(), downloadButton()?.disabled, downloadButton()?.title],
+      [false, false, 'You have another file of this version.']);
+choose('civitaiBrowser.selectFile', 1);
+check('and its other file the same', [alreadyOwned(), downloadButton()?.title],
+      [false, 'You have another file of this version.']);
+check('the version stays Owned on its card', badges(), 1);
+
+await show(7);
+check('judged, one file found by its bytes: that one Already Owned', alreadyOwned(), true);
+choose('civitaiBrowser.selectFile', 1);
+check('and the other Download', [alreadyOwned(), Boolean(downloadButton())], [false, true]);
+
+// Asked again, the files shown go with the ids: each with its SHA-256 and BLAKE3 alone.
+asked.length = 0;
+ownedPosts.length = 0;
+await show(6);
+await waitFor('the page to ask again with the files it shows', () => ownedPosts.length > 0);
+let shown = {};
+try { shown = JSON.parse(ownedPosts.at(-1)?.shown || '{}'); } catch (e) { /* checked below */ }
+check('the ask carries each shown version\'s files, with their whole-file hashes only',
+      shown['60'], [[61, 'AB'.repeat(32), 'CD'.repeat(32)], [62, null, null]]);
+
+// An answer that judges a version: a held file of unknown id no longer holds every file.
+owned = null;
+await show(3);
+check('before: held with no id known, every file Already Owned', alreadyOwned(), true);
+owned = { success: true, models: { 3: { owned: true, listed: true } },
+          versions: { 30: { owned: true, files: [], ignored: null, judged: true } } };
+asked.length = 0;
+showBrowserTab(false);
+showBrowserTab(true);
+await waitFor('the page to ask again', () => ownedAsks().length > 0);
+await waitFor('the answer to be drawn', () => !alreadyOwned());
+check('an answer judging the version redraws its file as Download', [alreadyOwned(), Boolean(downloadButton())],
+      [false, true]);
+
+// An older server: the POST refused, asked again with the ids.
+owned = { success: true, models: { 3: { owned: false, listed: false } },
+          versions: { 30: { owned: false, files: [], ignored: null } } };
+refusePost = true;
+asked.length = 0;
+showBrowserTab(false);
+showBrowserTab(true);
+await waitFor('the page to ask with the ids after the refusal',
+              () => ownedAsks().length > 1 && !refusePost);
+await waitFor('the answer to be drawn', () => badges() === 0);
+check('a POST refused by an older server: asked again with GET, and its answer drawn',
+      [new URL(ownedAsks().at(-1), 'http://webui').searchParams.get('version_ids') !== null, badges()], [true, 0]);
 
 // ---------------------- a copy in a folder this WebUI ignores (#195)
 owned = null;

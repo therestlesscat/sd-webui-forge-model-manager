@@ -505,6 +505,10 @@ class ModelsDatabase:
         """The library's files of these models, versions or Civitai files. See ModelsOps.library_files()."""
         return self._models.library_files(model_ids, version_ids, file_ids)
 
+    def files_without_id(self, version_ids) -> List[Dict[str, Any]]:
+        """The library's files of these versions that hold no Civitai file id, with their hashes. See ModelsOps.files_without_id()."""
+        return self._models.files_without_id(version_ids)
+
     def local_versions_by_name(self, names: List[str]) -> Dict[str, List[Dict[str, Any]]]:
         """The local files named each of these. See ModelsOps.local_versions_by_name()."""
         return self._models.local_versions_by_name(names)

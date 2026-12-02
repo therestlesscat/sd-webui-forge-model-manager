@@ -22,7 +22,7 @@ const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const {
-    apiCall, apiCallTelling, readEvents, escapeHtml, dataAttributes, safeId, sanitizeHtml,
+    apiCall, apiCallTelling, apiUrl, readEvents, escapeHtml, dataAttributes, safeId, sanitizeHtml,
     formatNumber, formatBytes: formatFileSize, formatDay: formatDate, setText, setHtml, setTitle,
 } = await shared('core.mjs');
 const { ready, call } = await shared('calls.mjs');
@@ -1229,12 +1229,16 @@ function renderVersionSelector() {
 
 /**
  * Whether the chosen file is held here (#189): by its Civitai id, so a
- * version's fp16 held is not its fp32 - unless no held file's id is known,
- * when which one is held cannot be told, and the version's answer stands.
+ * version's fp16 held is not its fp32. The server judges a held file whose
+ * id is not known by its bytes, file by file (#460: `owned_files_judged`);
+ * an older server does not, and then a version held with no id known holds,
+ * as far as can be told, every file.
  */
 function fileHeld(version, file) {
     const files = version?.owned_files || [];
-    if (files.includes(file?.id) || (version?.owned_locally && !files.length)) return { owned: true };
+    if (files.includes(file?.id) || (version?.owned_locally && !files.length && !version?.owned_files_judged)) {
+        return { owned: true };
+    }
     return { owned: false, ownedOther: Boolean(version?.owned_locally),
              ignoredBecause: version?.owned_locally ? null : version?.ignored_because || null };
 }
@@ -1790,8 +1794,8 @@ async function refreshOwnership() {
     const versionIds = models.flatMap((m) => (m.modelVersions || []).map((v) => v.id)).filter(Boolean);
     let answer;
     try {
-        answer = await apiCall({ endpoint: '/model-manager/civitai/owned', params: {
-            model_ids: models.map((m) => m.id).join(','), version_ids: versionIds.join(',') } });
+        answer = await askOwned({ model_ids: models.map((m) => m.id).join(','), version_ids: versionIds.join(',') },
+                                shownFiles(models));
     } catch (e) {
         console.error('[CivitaiBrowser] Ownership error:', e);
         return;
@@ -1815,6 +1819,7 @@ async function refreshOwnership() {
             if (!theirs) continue;
             set(version, 'owned_locally', theirs.owned);
             set(version, 'owned_files', theirs.files || []);
+            if ('judged' in theirs) set(version, 'owned_files_judged', theirs.judged);
             if ('ignored' in theirs) set(version, 'ignored_because', theirs.ignored);
             if (theirs.owned) ownedVersions.push(version.id);
         }
@@ -1823,6 +1828,36 @@ async function refreshOwnership() {
     if (!changed) return;
     renderGrid();
     if (selectedModel) renderModelDetails();
+}
+
+// Each version's files as the page shows them, with the hashes the server
+// compares a held file with no Civitai id by (#460): {version id: [[file id,
+// SHA-256, BLAKE3], ...]}. Civitai names the kinds in capitals.
+const hashOf = (file, kind) => {
+    const hashes = file?.hashes || {};
+    const key = Object.keys(hashes).find((k) => k.toLowerCase() === kind);
+    return key && hashes[key] ? String(hashes[key]) : null;
+};
+function shownFiles(models) {
+    const shown = {};
+    for (const model of models) {
+        for (const version of model.modelVersions || []) {
+            if (!version?.id || !Array.isArray(version.files)) continue;
+            shown[version.id] = version.files.map((f) => [f?.id ?? null, hashOf(f, 'sha256'), hashOf(f, 'blake3')]);
+        }
+    }
+    return shown;
+}
+
+// Asked with the files shown, in a POST's body: a page's lists run to tens of
+// KB, past what an address may hold. An older server has the GET alone, and
+// refuses the POST (405): asked again with the ids, as before.
+async function askOwned(params, shown) {
+    const response = await fetch(apiUrl('/model-manager/civitai/owned'), {
+        method: 'POST', body: new URLSearchParams({ ...params, shown: JSON.stringify(shown) }).toString(),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    if (response.status === 405) return apiCall({ endpoint: '/model-manager/civitai/owned', params });
+    return response.json();
 }
 
 // Whether a version is one Civitai allows only for generating on its site
