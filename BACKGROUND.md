@@ -900,6 +900,12 @@ started with, and `sd_checkpoint_hash` with it. The command that compared
 the copy also deleted it, so the old value could not be read back; the
 owner chose to leave the preset as it was.
 
+#465's WebKit session on 7870 (2026-12-02) loaded one fresh page, unrouted,
+and pressed nothing: `sd_model_checkpoint`, `forge_checkpoint_xl` and
+`forge_additional_modules` changed. The snapshot taken before held a SHA-1
+of each value, so what they had been could not be read back, and the owner
+was asked to reselect them; the owner chose to leave them.
+
 **prove.33**
 
 - **A whole-tab fingerprint is not stable across a restart.** ADetailer's
@@ -1012,6 +1018,13 @@ owner chose to leave the preset as it was.
   LoRAs no longer on disk, and stored 100 Civitai images for the
   checkpoint. The ask had said the sync "writes only 7880's own
   database", true but not what it wrote; the report said it after.
+- **A metadata sync there writes the original Forge's sidecars.** #460
+  commit 2's live check (2026-12-02) ran a metadata sync over a search for
+  a text encoder's file name, with `path_roots` 7880's own folder alone. It took the check's
+  hard link and also 7880's row for the original Forge's file of that name,
+  and that file's `.civitai.info` was rewritten twice, its earlier content
+  not kept; the owner left it as it was. A read-only count that day: 380 of
+  7880's 393 rows named the original Forge's files.
 
 **env.7**
 

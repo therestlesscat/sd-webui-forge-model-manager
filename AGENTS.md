@@ -646,7 +646,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   needed"): clear them with Forge's own remove buttons first. A check that
   only reads, on fresh pages, routes them the same way, to the preset
   `config.json` holds; and the copy is kept until each key that changed is
-  read from it and put back.
+  read from it and put back. The copy holds each key's value, kept in
+  git-ignored `tests/work/`: a hash of each shows that a key changed, not
+  what to put back.
 - **prove.33** **A whole-tab fingerprint is not stable across a restart**:
   ADetailer's checkpoint box takes a value per process, and ForgeCanvas names
   its elements with a uuid per process. Compare control by control, against a
@@ -719,7 +721,12 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   ui-options' `path_roots` must list only 7880's own folder: a sync from the
   dialog walks every folder it was given and identifies any file never asked
   about, whatever its scope (`sync_metadata`), writing `.civitai.info` beside
-  the other WebUI's files. No route counts what a sync will read: its log says
+  the other WebUI's files. Nor does `path_roots` limit the metadata sync: it
+  takes every row of 7880's database whose file exists (`sync_metadata`), and
+  380 of its 393 rows name the original Forge's files, so a metadata sync
+  there, over everything or a search, rewrites their `.civitai.info`. A live
+  check's metadata sync uses a search whose rows are read first to be its own
+  files alone; the ask names any other row the search catches. No route counts what a sync will read: its log says
   it as it starts. A sync there also forgets every library row whose file is
   gone, and stores the identified files' galleries: a live check's ask
   names both writes.

@@ -127,7 +127,7 @@ memory (9.4).
 - **2.20** A new plan for an issue that already has a plan doc is a new root tab in that doc, after the old root and linked from its byline.
 - **2.21** A waived plan doc moves the plan into the chat, written as the doc would hold it. It waives nothing else: choices asked, a fresh review, an explicit yes, a build review against it.
 - **2.22** A bug fix's plan proposes a live check on 7880, before and after: the failure seen with the old code, gone with the new. A plan that would skip it asks that as a question, with a recommendation. Downloads or other writes only as the owner names them; a live check can make its own case where the live data has none.
-- **2.23** Every suggestion of a new issue - a plan question, a reply, a finding - says how complex folding it in would be, in the first draft. A follow-up that is researched and cheap is offered for folding, with its cost (2.14), rather than filed. A fold is offered by everything it changes - what is shown, what is sent, what is offered - traced through the value it changes, not only the text it was found by; one built wider than offered goes back before building goes on (4.5).
+- **2.23** Every suggestion of a new issue - a plan question, a reply, a finding - says how complex folding it in would be, in the first draft. A follow-up that is researched and cheap is offered for folding, with its cost (2.14), rather than filed. A fold is offered by everything it changes - what is shown, what is sent, what is offered - traced through the value it changes, not only the text it was found by; one built wider than offered goes back before building goes on (4.5). A question offering "its own issue, or folded?" gives the fold's cost in the question itself, researched first - what it changes, the files, the lines with their checks, the commit it lands in; only then is its own issue recommended.
 - **2.24** Before offering readings of a rule, trace how the value it reads is built, from the code and the data, and have a fresh agent derive the readings from the code, not from yours.
 
 ### Where these come from
@@ -351,6 +351,10 @@ memory (9.4).
 
 - **2.9 A choice about another place, shown nowhere.** #438's round-1 mock-up had tiles only; question 4 asked whether the Model Manager's and the Civitai Browser's gallery cards should carry the mark too, and its Against said "a third ▶ beside the browser's own". The owner answered "add mark"; the card section came into the mock-up in round 2, after the answer. Built, on 7880: "on mm, it shows 2 play icons, i guess one we added and one from player itself. that issue is not there for ci". The card's mark was dropped before the commit.
 
+*Learned on #460, 2026-12-02:*
+
+- **2.23 A fold asked about with no cost.** #460's round 3, question 5, asked of an older sync fault - a file whose version Civitai no longer lists, moved onto the model's first listed version since 72406a6 - "Its own issue (recommended), or folded?", with no cost. The owner, in the doc: "how expensive to fold. (new rule, i mentioned this before, saying again, when you ask me to make a new issue, tell me cost of fold, research first, ask then)". Researched, it was folded, and built as 0.91.7: 6 files, +398 −11, 23 checks.
+
 ## 3. Plan review
 
 - **3.1** Every plan round is read by a fresh agent before it goes to the owner: handed the doc, pointed at the code and the AGENTS.md files, never the conversation or the author's conclusions. It looks for what the plan assumes without saying.
@@ -480,7 +484,7 @@ memory (9.4).
 - **5.14** A live check the plan names runs before the owner's review (step 8); Playwright is asked each time (`AGENTS.md`).
 - **5.15** Each case a live check's report lists as not covered is run, said why it cannot be, or asked about, in the same report. A planned live check runs before the last commit is asked for.
 - **5.16** Public comments stay factual - what was done, where it is - with no thanks and no pleasantries.
-- **5.17** Steps for the owner's own check are numbered: the setup as commands to paste, or named as the agent's where it runs them, one action a step with what it shows, the models and files by name, then the teardown. A step that needs a workaround says why, and whether the owner chose it; the steps say when the state the check needs is gone.
+- **5.17** Steps for the owner's own check are numbered: the setup as commands to paste, or named as the agent's where it runs them, one action a step with what it shows, the models and files by name, then the teardown. A step that needs a workaround says why, and whether the owner chose it; the steps say when the state the check needs is gone. What a step on the owner's own data will show is read first, read-only, from that case's data - every hash kind each file matches, and which model each matched version belongs to; a step whose outcome was not read says so.
 - **5.18** A plan posted on its issue says its checks as planned, never as done; a second comment reports a check once it has run.
 
 ### Where these come from
@@ -596,6 +600,10 @@ memory (9.4).
 *Learned on #437, 2026-11-30:*
 
 - **5.8 A planned check built as another.** Commit 2's (0.89.1) plan checked a card under Only with Show pressed while the page streams; the check built pressed Show after the stream had ended. The build review's break - each card marked by the switch as it arrived, not by the search's part - passed it, as did one marking the cards of a `version:` lookup or a draw, whose guard's fixture had no paid version to mark. Rebuilt as planned - the stream held before its card, Show pressed, then released - and the fixture given a paid older version, each failed its break.
+
+*Learned on #460, 2026-12-02:*
+
+- **5.17 An outcome predicted, not read.** #460's steps for the owner's check on their own WebUI said a checkpoint's version would read Download after the change; it read Already Owned. The owner: "on #9 [a checkpoint's version] still show Already Owned". Its AutoV3 equals the version's listed file - the same weights, another header - and the agreed rule keeps a file id that matches by any kind; the steps had been written without reading which kinds each file matched. The next reply said another file's AutoV1 matched "two other models' files"; read, both were versions of its own model.
 
 ## 6. Prepare the commit
 
