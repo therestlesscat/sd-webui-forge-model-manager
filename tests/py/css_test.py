@@ -177,5 +177,19 @@ row = [dict(d.split(':', 1) for d in body) for sel, body in RULES if '.mm-settin
 check('the preview row lets a selected card\'s ring show',
       [(r['overflow'].strip(), r.get('overflow-clip-margin', '').strip()) for r in row], [('clip', '2px')])
 
+# ------------------------------------------------- the progress popup (#458)
+# Its dialog took `width: auto`, which stretches a modal <dialog> to the layer's
+# cap, and its box, `width: 100%` from .mm-dialog with its padding outside it,
+# ran past the window's right edge. It is as wide as its line, 40 px beside
+# it, the padding inside the box's width.
+def rule_of(selector):
+    return [dict((k.strip(), v.strip()) for k, v in (d.split(':', 1) for d in body))
+            for sel, body in RULES if selector in [s.strip() for s in sel.split(',')]]
+check('the progress popup is as wide as its content',
+      [r.get('width') for r in rule_of('.mm-progress')], ['fit-content'])
+check('    its box 40 px beside the line, the padding inside its width',
+      [(r.get('padding'), r.get('box-sizing')) for r in rule_of('.mm-progress .mm-question-box')],
+      [('24px 40px', 'border-box')])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

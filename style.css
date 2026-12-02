@@ -4121,15 +4121,18 @@ body.mm-modal-open {
 }
 
 /* The progress popup: a turning circle over a line, centred, as the sync's
-   popup was. */
+   popup was, as wide as its line and 40 px beside it on each side. Its box
+   counts that padding inside its width, or the box spills past the dialog's
+   right edge. */
 .mm-progress {
-    width: auto;
+    width: fit-content;
     min-width: 250px;
 }
 
 .mm-progress .mm-question-box {
+    box-sizing: border-box;
     text-align: center;
-    padding: 24px 32px;
+    padding: 24px 40px;
 }
 
 .mm-progress .mm-question-message {
