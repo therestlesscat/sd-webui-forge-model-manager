@@ -1140,4 +1140,7 @@ runner counts as a run: #232's ran 6 breaks against 2 suites, 12 runs under a
 (2026-12-01): one call ran a break runner under a 590 s limit, unasked; its
 Python buffered the output, and it was stopped at 590 s with nothing printed.
 No `node.exe` was left. The breaks were run again one per call, each under a
-minute.
+minute. And #444's (2026-12-03): 0.92.5's runner, 16 runs of 6 suites under a
+590 s limit, unasked, passed the 120 s call limit and went to the background;
+the build review's four breaks were then run against the 3 suites that read
+them alone.

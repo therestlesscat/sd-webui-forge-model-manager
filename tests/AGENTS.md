@@ -116,7 +116,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   passed; typed `8001,7001`, it failed. And a version list stored without
   `index` is stored newest first (`_civitai_order`): #463's check that
   `other_versions` follows dates passed on the old code until each fixture
-  version had its `index` (2026-12-01).
+  version had its `index` (2026-12-01). So with boxes: #444's toolbar menus
+  (0.92.5) were placed in a tab 0 px from the window's left, so a placement
+  read from the window passed every suite; a tab 200 px in failed it (a
+  build review's break). And a list as wide as its button opens at the same
+  place under either side's rule: the check's stand-in list is 240 px
+  against the 200 px button.
 - **The checker compares values as JSON.** `check()` (`harness.mjs`) compares
   `JSON.stringify` of both, and a function becomes nothing: `check(label,
   globalThis.fetch, standIn)` passes whatever `fetch` is. #321's two such
@@ -265,7 +270,18 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   `generations_grid_test` compared Classic with Fast after each control; with
   no wait at all both read 200 tiles of 250, alike, and it passed. Its waits
   now count to the whole level (#272): a wait is for what the check reads,
-  never for a time that usually covers it.
+  never for a time that usually covers it. And a wait for words both states
+  hold is met before the change: "Group by" is inside "Group by (Model ›
+  Day)", so a wait for the button to hold it passed before the click back to
+  Nothing (#444, a plan review); it waits for the exact text.
+- **Text moved into a child is checked on the child, after a change.**
+  `setText` writes only what differs (`core.mjs`), so at page load a write
+  to the parent wipes nothing, and a check of the parent's `textContent`
+  reads the same words with the child gone. #444's 0.92.5 moved each toolbar
+  button's words into a span the stylesheet cuts; the break that wrote over
+  the button failed only the checks reading the span after a pick, a tick and
+  an order (5 of them), and none of those reading the button's own text (19
+  lines in four suites).
 - **An answer held to arrive late says something the newer one does not.**
   #406's suite held a request and released it after a newer one; its
   stand-in built the held answer at release, from the same data, and for the

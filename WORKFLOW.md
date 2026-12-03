@@ -41,7 +41,7 @@ memory (9.4).
 
 ## 1. Take the issue
 
-- **1.1** Every change has an issue before its plan is posted; work a check turned up gets one too. Repo maintenance - the agents' own files, as this file's move - needs none (background: step 5).
+- **1.1** Every change has an issue before its plan is posted; work a check turned up gets one too. Repo maintenance - the agents' own files, as this file's move - needs none (background: step 5). A change asked for on top of the feature just built - its look, its words - is a follow-up on that issue: planned and posted there as comments, with no new issue.
 - **1.2** Before drafting an issue, search every issue's title and body, and the history's "Fixes #N", unpushed commits included. A finding goes on the issue that already holds it.
 - **1.3** Before a plan's first draft, read the open issues on the same path, its "Related issues" first. An issue whose gain another open issue takes is planned with it, each part's gain weighed with the agreed follow-ups done; the smallest change is tried on a prototype before a larger one is designed.
 - **1.4** Issues grouped together still come one at a time: each planned, built and committed on its own. Two in one plan only when that is clearly faster, saying why.
@@ -102,6 +102,10 @@ memory (9.4).
 *From the owner, on this file's plan, 2026-11-26:*
 
 - **1.1 Repo maintenance needs no issue.** Asked to file an issue for moving this loop out of AGENTS.md, the owner: "no issue needed for this, this is repo maintenance" (2026-11-26).
+
+*Learned on #444, 2026-12-03:*
+
+- **1.1 A follow-up goes on its issue.** After #444's 0.92.4, asked to restyle the toolbar's Group by and Filters, the agent searched the issues to file one; the owner: "no issue, this is just a style change isnt it? it can go as comment on one we were working on" (2026-12-03). It became 0.92.5, its plan and its result two comments on #444.
 
 ## 2. Write the plan
 
@@ -354,6 +358,10 @@ memory (9.4).
 *Learned on #460, 2026-12-02:*
 
 - **2.23 A fold asked about with no cost.** #460's round 3, question 5, asked of an older sync fault - a file whose version Civitai no longer lists, moved onto the model's first listed version since 72406a6 - "Its own issue (recommended), or folded?", with no cost. The owner, in the doc: "how expensive to fold. (new rule, i mentioned this before, saying again, when you ask me to make a new issue, tell me cost of fold, research first, ask then)". Researched, it was folded, and built as 0.91.7: 6 files, +398 −11, 23 checks.
+
+*Learned on #444, 2026-12-03:*
+
+- **2.9 A mock-up publishes only what can be read.** The kit's stylesheets come with the WebUI's fonts (`webui-assets`, 14 `.woff2`) and five other extensions' `style.css`. A file published must first be read whole, and a font cannot be: the mock-up of 0.92.5's buttons went out with Gradio's, the theme's and the WebUI's stylesheets and the extension's own, read first, and a note that the text is in the system's font, so where a long label is cut can differ by a few letters.
 
 ## 3. Plan review
 

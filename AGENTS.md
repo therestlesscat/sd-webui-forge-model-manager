@@ -825,4 +825,6 @@ choice is made, and how to write one.
   After a run that was stopped, look for what it left running and stop only
   that. A break runner counts as a run, and so does a run of the old code:
   each wait a fix answers runs to its end there, and a suite can pass the
-  minute - asked for first, as any run.
+  minute - asked for first, as any run. A break runner's length is estimated
+  before it starts - its breaks times the suites' times; past a minute it
+  runs one break per call, or is asked for with the estimate.
