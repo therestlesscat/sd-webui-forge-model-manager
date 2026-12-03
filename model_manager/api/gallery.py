@@ -20,7 +20,7 @@ from fastapi import FastAPI, Form
 from fastapi.responses import JSONResponse
 
 from ..db import get_models_db
-from ..db.gallery_ops import GROUPINGS, MEDIA, NUMBER_KEYS, Scope
+from ..db.gallery_ops import GROUPINGS, MEDIA, NUMBER_KEYS, ORDERS, SHUFFLED, Scope
 from ..db.query import COMMERCIAL_NONE, COMMERCIAL_UNKNOWN
 from ..db.images_ops import UnreadableRecord, resource_rows
 from ..gallery import NSFW, SAFE, gallery_page_size, nsfw_mode, nsfw_shown
@@ -79,21 +79,25 @@ def group_rank(seed: int, group: str, key: Any) -> bytes:
 
 def ordered_groups(seed: int, group: str, scope: Scope, level, signature: Tuple[Any, ...]) -> List[Dict[str, Any]]:
     """
-    A grouping's groups within a level (read by `level`), in the seed's order,
-    kept until the images change: until `signature`, read before the level,
-    does. Read after it, a list made before images were added or judged again
-    was kept under the signature of the store with them (#434).
+    A grouping's groups within a level (read by `level`), in the seed's order
+    - or, under another order (#444), each placed by its first image under it,
+    as the level hands them - kept until the images change: until
+    `signature`, read before the level, does. Read after it, a list made
+    before images were added or judged again was kept under the signature of
+    the store with them (#434).
     """
     # Every part of the scope, by hand: a request differing only in one left
     # out would be answered with the groups kept for another.
     kept = (group, seed, nsfw_mode(scope.nsfw), tuple(scope.words), tuple(scope.opened), tuple(scope.images),
             tuple(scope.versions), tuple(scope.models),
-            None if scope.levels is None else tuple(scope.levels), scope.mine_hidden, scope.filters(), signature)
+            None if scope.levels is None else tuple(scope.levels), scope.mine_hidden, scope.filters(), scope.order,
+            signature)
     with _lock:
         if kept in _groups_kept:
             return _groups_kept[kept]
     groups = level.groups(group)
-    groups.sort(key=lambda g: (group_rank(seed, group, g["key"]), str(g["key"])))
+    if scope.order == SHUFFLED:
+        groups.sort(key=lambda g: (group_rank(seed, group, g["key"]), str(g["key"])))
     with _lock:
         if len(_groups_kept) >= _KEPT:
             _groups_kept.pop(next(iter(_groups_kept)))
@@ -278,12 +282,12 @@ def filter_picks(base_models: str = "", commercial: str = "", types: str = "",
 
 def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search: str,
                  picks: Optional[Tuple[List[int], bool]] = None,
-                 filters: Optional[Dict[str, List[str]]] = None) -> Tuple[Scope, Optional[str]]:
+                 filters: Optional[Dict[str, List[str]]] = None, order: str = SHUFFLED) -> Tuple[Scope, Optional[str]]:
     """
     A level as a request names it: its scope - the search's images, inside
     the groups opened, through the NSFW switch's mode or the level filter's
-    picks, and the Filters menu's (filter_picks) - and the grouping its tiles
-    are, or None where they are images.
+    picks, and the Filters menu's (filter_picks), in its order (ORDERS) -
+    and the grouping its tiles are, or None where they are images.
     """
     chain = levels.grouping_chain(group, GROUPINGS)
     terms = levels.search_terms(search, tasks=False)
@@ -294,17 +298,19 @@ def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search:
         opened.append((grouping, group_key(grouping, text)))
     scope = Scope(nsfw_mode(nsfw), terms.words, opened, images=terms.images,
                   versions=terms.versions, models=terms.models,
-                  levels=picks[0] if picks else None, mine_hidden=bool(picks and picks[1]), **(filters or {}))
+                  levels=picks[0] if picks else None, mine_hidden=bool(picks and picks[1]), **(filters or {}),
+                  order=order)
     return scope, (chain[len(opened)] if len(opened) < len(chain) else None)
 
 
 def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
                 in_group: str = "", in_subgroup: str = "", search: str = "", removed: int = 0,
                 picks: Optional[Tuple[List[int], bool]] = None,
-                filters: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+                filters: Optional[Dict[str, List[str]]] = None, order: str = SHUFFLED) -> Dict[str, Any]:
     """
     Part `page` of a level: every image, a grouping's groups, or one group's
-    images - one or two groupings deep, and only what the search finds. With
+    images - one or two groupings deep, only what the search finds, in the
+    seed's order or `order`'s (ORDERS, #444). With
     what the banner counts, and whether there is more. At a level of images,
     `removed` is how many tiles the page took off since the level's first
     part, rated where the NSFW switch hides them (#361): every image after
@@ -315,9 +321,9 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
     size = gallery_page_size()
     page = max(int(page or 1), 1)
     offset = (page - 1) * size
-    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks, filters)
+    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks, filters, order)
     # Before the level: what is kept is worked out again when it changed since.
-    signature = db.gallery_signature() if grouping else ()
+    signature = db.gallery_signature(scope.order) if grouping else ()
     # The level read once, its counts and its page or groups from it (#283).
     with db.gallery_level(seed, scope) as read:
         counts = read.counts()
@@ -365,7 +371,9 @@ def rated_tile(db, seed: int, nsfw: Any, image_id: int, group: str = "",
     is now, shown or not, where the level holds it: the viewer keeps showing
     it until it moves on (#440's decision 8). At a grouping's level, where
     nothing is rated - a group's tile has no row, and the viewer opens only
-    from an image's - no tile: the page asks the level again.
+    from an image's - no tile: the page asks the level again. Its level is
+    filled by the seed's score whatever the page's order (#444): it finds one
+    image, which no order changes.
     """
     scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks, filters)
     with db.gallery_level(seed, scope) as read:
@@ -430,7 +438,7 @@ def register(app: FastAPI) -> None:
     def get_gallery_page(page: int = 1, group: str = "", in_group: str = "", in_subgroup: str = "",
                          search: str = "", nsfw_images: Optional[str] = None, removed: int = 0,
                          levels: str = "", mine_hidden: str = "", base_models: str = "",
-                         commercial: str = "", types: str = "", media: str = ""):
+                         commercial: str = "", types: str = "", media: str = "", order: str = ""):
         """
         Part `page` of a level of the Civitai Images tab, in the seed's order, through
         the NSFW switch's mode (gallery.NSFW_MODES) - which starts as the Model
@@ -447,18 +455,22 @@ def register(app: FastAPI) -> None:
                 they decide what is shown in place of the mode.
             base_models, commercial, types, media: the Filters menu's picks (#444,
                 filter_picks), each a JSON list.
+            order: the Order menu's (#444, db/gallery_ops.ORDERS); none, Shuffled -
+                the seed's order.
         """
         try:
             try:
                 picks = level_picks(levels, mine_hidden)
                 filters = filter_picks(base_models, commercial, types, media)
+                if order and order not in ORDERS:
+                    raise ValueError("order is one of " + ", ".join(ORDERS))
             except ValueError as e:
                 return JSONResponse({"success": False, "error": str(e)}, status_code=400)
             db = get_models_db()
             nsfw, _ = gallery_switches(nsfw_images, None)
             return JSONResponse({"success": True, **browse_page(
                 db, gallery_seed(db), nsfw, page, group, in_group, in_subgroup, search, removed, picks,
-                filters)})
+                filters, order or SHUFFLED)})
         except Exception as e:
             return failed(e, "Gallery page error")
 

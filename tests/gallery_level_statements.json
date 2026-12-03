@@ -1,0 +1,46 @@
+[
+ [
+  "72e9f06cf390",
+  "PRAGMA temp_store = MEMORY"
+ ],
+ [
+  "0b0ebe3af578",
+  "DROP TABLE IF EXISTS temp.mm_gallery_level"
+ ],
+ [
+  "a67f7b55c4cc",
+  "CREATE TEMP TABLE mm_gallery_level AS WITH lib A"
+ ],
+ [
+  "abb0d9cdd28d",
+  "SELECT COUNT(*), TOTAL((NOT p.mine_hidden) AND ("
+ ],
+ [
+  "11d1edb3fe17",
+  "SELECT p.id, p.version_id FROM temp.mm_gallery_l"
+ ],
+ [
+  "28e27164cbbe",
+  "WITH scored AS (SELECT p.id, p.version_id, v.mod"
+ ],
+ [
+  "1045e633ff39",
+  "WITH scored AS (SELECT p.id, p.version_id, COALE"
+ ],
+ [
+  "6a8626e7f54c",
+  "WITH combo AS (SELECT image_id, group_concat(ver"
+ ],
+ [
+  "e088915a9cef",
+  "SELECT p.id, p.version_id, (NOT p.mine_hidden AN"
+ ],
+ [
+  "0b0ebe3af578",
+  "DROP TABLE IF EXISTS temp.mm_gallery_level"
+ ],
+ [
+  "afa4b7973e32",
+  "PRAGMA temp_store = DEFAULT"
+ ]
+]

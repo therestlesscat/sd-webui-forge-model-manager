@@ -95,6 +95,31 @@ _MINE_HIDDEN = "(p.id IN (SELECT image_id FROM image_ratings WHERE hidden = 1))"
 # A level's images, read once a request (level()): this connection's alone.
 _LEVEL_TABLE = "mm_gallery_level"
 
+# The name of an image's checkpoint (#444): its first checkpoint row by
+# position, None where it names none or that row has no name. Looked up per
+# image: worked out once for every image and joined, it was slower - 715 ms as
+# a window, 1,205 as a join on the first position, against 415 at 357,086 images.
+_CHECKPOINT_NAME = ("(SELECT NULLIF(r.name, '') FROM image_resources r WHERE r.image_id = p.id "
+                    "AND r.role = 'checkpoint' ORDER BY r.position LIMIT 1)")
+SHUFFLED = "shuffled"
+# The orders (#444, #360): what fills a level's sort key `s`, the tables it
+# reads (_joins), and how the level's images follow it - the image id after,
+# in the same direction, so no two images tie and a page never takes another's
+# place. Shuffled is the seed's score, as the tab always was; a checkpoint's
+# name is in letter order, case ignored, an image naming none last.
+ORDERS: Dict[str, Tuple[str, Tuple[str, ...], str]] = {
+    SHUFFLED: (_SCORE, (), "p.s, p.id"),
+    "newest": ("i.created_at", ("images",), "p.s DESC, p.id DESC"),
+    "oldest": ("i.created_at", ("images",), "p.s, p.id"),
+    "checkpoint": (_CHECKPOINT_NAME, (), "p.s IS NULL, p.s COLLATE NOCASE, p.id"),
+    "id": ("p.id", (), "p.s DESC, p.id DESC"),
+}
+
+
+def _order_by(order: str, s: str = "p.s", image: str = "p.id") -> str:
+    """An order's ORDER BY over a level's sort key and image id, as named where it is read."""
+    return ORDERS[order][2].replace("p.s", s).replace("p.id", image)
+
 
 def _joins(source: str, needs: Iterable[str]) -> str:
     """
@@ -135,7 +160,8 @@ class Scope:
     of which any lets an image through, an empty one no filter - by the
     image's gallery model: `base_models` (Group by Base model's key),
     `commercial` (query.commercial_use_sql's values), `types` (TYPE_RULE's)
-    and `media` (MEDIA's).
+    and `media` (MEDIA's). `order` is the Order menu's (ORDERS): what the
+    level's images, and its groups, follow.
     """
     nsfw: Any = ALL
     words: List[str] = field(default_factory=list)
@@ -149,6 +175,7 @@ class Scope:
     commercial: List[str] = field(default_factory=list)
     types: List[str] = field(default_factory=list)
     media: List[str] = field(default_factory=list)
+    order: str = SHUFFLED
 
     def filters(self) -> Tuple[Any, ...]:
         """The Filters menu's picks, as a kept group list's key holds them (api/gallery.ordered_groups)."""
@@ -264,6 +291,7 @@ class GalleryOps:
         """The CTEs, the FROM with its joins, and the values, of a scope's images:
         always of a version that has its row, whatever else is read."""
         ctes, where, args, needs = _scope_sql(scope, hide)
+        needs |= set(ORDERS[scope.order][1])
         head = _PICKED + (_COMBO if "combo" in needs else "") + ctes
         return head, f"{_joins('picked', needs | {'versions'})} WHERE {' AND '.join(where) or '1'}", args
 
@@ -272,7 +300,8 @@ class GalleryOps:
         """
         A level of the Civitai Images tab, read once: its images - the
         search's, inside the groups opened, the NSFW switch aside - each with
-        its version, level and score, into a temporary table in memory, which
+        its version, level and sort key - the seed's score, or the order's
+        (ORDERS) - into a temporary table in memory, which
         its counts, a page and its groups are then read from. Searched, each
         request read every prompt's text twice, for the counts and for the
         page: 1.16 s a request for one word at 117,142 images, 0.57 s through
@@ -296,7 +325,7 @@ class GalleryOps:
                 # once: read three times a request, it cost a part 100 to 130 ms.
                 pick = f", {level_pick_sql('p.level')} AS pick" if scope.levels is not None else ""
                 cursor.execute(f"CREATE TEMP TABLE {_LEVEL_TABLE} AS {head} SELECT p.id AS id, "
-                               f"p.version_id AS version_id, p.level AS level, {_SCORE} AS s, "
+                               f"p.version_id AS version_id, p.level AS level, {ORDERS[scope.order][0]} AS s, "
                                f"{_MINE_HIDDEN} AS mine_hidden{pick} {body}", args)
                 yield _Level(cursor, scope)
             finally:
@@ -365,12 +394,17 @@ class GalleryOps:
                           "base_model": row[9], "model_name": row[10], "model_type": row[11]})
         return found
 
-    def signature(self) -> Tuple[Any, ...]:
+    def signature(self, order: str = SHUFFLED) -> Tuple[Any, ...]:
         """
         What changes when the Civitai Images tab's images or groups might:
         images stored, removed or judged again, their prompts or LoRAs
         changed, files coming or going, an image rated or hidden. A kept group list is worked out again
-        when it changes.
+        when it changes. Under an order whose key is read from the images -
+        their checkpoints' names, their dates - those too (#444): a store
+        that renamed a checkpoint changed no count, and the groups kept
+        placed by the old name. Added sums, not every value: a rename keeping
+        the name's length and first letter goes unseen. 231 ms for the
+        checkpoint rows and 75 for the dates, at 358,088 images.
         """
         with self._cursor() as cursor:
             cursor.execute("SELECT COUNT(*), TOTAL(image_id), TOTAL(effective_nsfw_level) FROM image_galleries")
@@ -387,7 +421,15 @@ class GalleryOps:
             cursor.execute("SELECT COUNT(*), TOTAL(hidden), TOTAL(image_id * hidden),"
                            " TOTAL(image_id * COALESCE(user_nsfw_level, 0)), MAX(updated_at) FROM image_ratings")
             marks = tuple(cursor.fetchone())
-        return galleries + images + loras + files + marks
+            keys: Tuple[Any, ...] = ()
+            if order == "checkpoint":
+                cursor.execute("SELECT COUNT(*), TOTAL(length(name)), TOTAL(unicode(name)), TOTAL(position) "
+                               "FROM image_resources INDEXED BY idx_image_resources_image WHERE role = 'checkpoint'")
+                keys = tuple(cursor.fetchone())
+            elif order in ("newest", "oldest"):
+                cursor.execute("SELECT TOTAL(strftime('%s', created_at)) FROM images INDEXED BY idx_images_created")
+                keys = tuple(cursor.fetchone())
+        return galleries + images + loras + files + marks + keys
 
 
 class _Level:
@@ -395,6 +437,7 @@ class _Level:
 
     def __init__(self, cursor, scope: Scope):
         self._cursor = cursor
+        self.order = scope.order
         self.picked = scope.levels is not None
         # What is shown, as SQL over the level's table: never an image you
         # hid (#440), and of the rest what the NSFW switch lets through - or,
@@ -433,11 +476,11 @@ class _Level:
 
     def image_keys(self, offset: int, limit: int) -> List[Tuple[int, int]]:
         """
-        A page of the level's images by score, as (image id, version id), in
-        order. Ties broken by the image id: an order that cannot tie.
+        A page of the level's images by its sort key, as (image id, version
+        id), in order. Ties broken by the image id: an order that cannot tie.
         """
         self._cursor.execute(f"SELECT p.id, p.version_id FROM temp.{_LEVEL_TABLE} p WHERE {self._shown} "
-                             "ORDER BY p.s, p.id LIMIT ? OFFSET ?", (int(limit), int(offset)))
+                             f"ORDER BY {_order_by(self.order)} LIMIT ? OFFSET ?", (int(limit), int(offset)))
         return [(row[0], row[1]) for row in self._cursor.fetchall()]
 
     def find(self, image_id: int) -> Optional[Tuple[Tuple[int, int], bool]]:
@@ -455,11 +498,14 @@ class _Level:
         """
         Every group of a grouping within the level: its key, its name, how many
         images it has and how many are explicit, and its first `previews` shown
-        images by score - an image you hid in none of them (#440). A group
-        whose every image is hidden - by the NSFW switch, its explicit ones or
-        in NSFW mode its safe ones, or by you - is left out. The groups' own order is the caller's (one from the seed and
+        images by the level's sort key - an image you hid in none of them
+        (#440). A group whose every image is hidden - by the NSFW switch, its
+        explicit ones or in NSFW mode its safe ones, or by you - is left out.
+        Shuffled, the groups' own order is the caller's (one from the seed and
         the group): placed by their lowest-scoring image, the biggest groups
-        came first for almost every seed (#209).
+        came first for almost every seed (#209). Under any other order they
+        come placed by their first image under it (#444): Newest first, the
+        group holding the newest image first.
         """
         key, label, needs = GROUPINGS[grouping]
         # The LoRA combination is worked out only for the grouping that reads it.
@@ -473,14 +519,22 @@ class _Level:
             counted AS (SELECT *, TOTAL(NOT mine) OVER (PARTITION BY k) AS n_all,
                                TOTAL((NOT mine) AND explicit) OVER (PARTITION BY k) AS n_explicit{n_shown}
                         FROM scored),
-            ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY k ORDER BY s, id) AS rn
+            ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY k ORDER BY {_order_by(self.order, "s", "id")}) AS rn
                        FROM counted WHERE shown)
             SELECT k, name, id, version_id, rn, n_all, n_explicit{", n_shown" if self.picked else ", NULL"} FROM ranked
-            WHERE rn <= ? ORDER BY k, rn"""
+            {self._group_order()}"""
         found: Dict[Any, Dict[str, Any]] = {}
+        # In the order the rows come: under an order, each group's first image's.
         self._cursor.execute(sql, (int(previews),))
         for k, name, image_id, version_id, _, n_all, n_explicit, n_shown in self._cursor.fetchall():
             entry = found.setdefault(k, {"key": k, "name": name or "", "count": int(n_all),
                                          "nsfw": int(n_explicit), "shown": int(n_shown or 0), "previews": []})
             entry["previews"].append((image_id, version_id))
         return list(found.values())
+
+    def _group_order(self) -> str:
+        """The groups' rows: by group, shuffled, for the caller to place; else each group placed by its first image."""
+        if self.order == SHUFFLED:
+            return "WHERE rn <= ? ORDER BY k, rn"
+        return (f"r JOIN (SELECT k AS fk, s AS fs, id AS fid FROM ranked WHERE rn = 1) f ON f.fk IS r.k "
+                f"WHERE rn <= ? ORDER BY {_order_by(self.order, 'fs', 'fid')}, rn")

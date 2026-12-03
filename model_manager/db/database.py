@@ -258,9 +258,9 @@ class ModelsDatabase:
         """The Gallery's images by (image id, version id), in order. See GalleryOps."""
         return self._gallery.images(keys)
 
-    def gallery_signature(self) -> Tuple[Any, ...]:
-        """What changes when the Civitai Images tab's images might. See GalleryOps."""
-        return self._gallery.signature()
+    def gallery_signature(self, order: str = "shuffled") -> Tuple[Any, ...]:
+        """What changes when the Civitai Images tab's images might, in `order`. See GalleryOps."""
+        return self._gallery.signature(order)
 
     # ==================== Models & versions ====================
 

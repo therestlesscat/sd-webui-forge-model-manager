@@ -221,10 +221,12 @@ check('444.     and the commercial uses and kinds it takes',
       (['None', 'Image', 'Rent', 'RentCivit', 'Sell', 'Unknown'], ['image', 'video']))
 for name, values in (('base_models', lists.get('base_models') or ['-']), ('types', lists.get('types') or ['-']),
                      ('media', lists.get('media') or ['-'])):
-    check(f'444. every {name} ticked: the same images as no filter', ids(shown(**{name: values})), EVERY)
-# Every commercial use ticked lets through every model with a value Civitai
-# sends - all six boxes - but not one naming a permission no box stands for,
-# made up here: the page sends no filter then, as the grid does.
+    check(f'444. every {name} ticked: the same images as no filter (a guard)', ids(shown(**{name: values})), EVERY)
+# Guards, as the code before the filters showed the same images: that every
+# box ticked is no filter is the page's, which sends none then, as the grid
+# does (its suite, #444's menus). Every commercial use ticked lets through
+# every model with a value Civitai sends - all six boxes - but not one
+# naming a permission no box stands for, made up here.
 check('444. every commercial use ticked: every image but the made-up permission\'s',
       ids(shown(commercial=lists.get('commercial') or ['-'])), sorted(set(EVERY) - set(IMAGES[4])))
 
