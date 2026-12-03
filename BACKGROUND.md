@@ -1154,8 +1154,9 @@ Each rule of `WORKFLOW.md` has an entry here, under its step's heading and its
 bold label, `**workflow.<step>.<name>.<rule>**` - `**workflow.2.writeplan.3**`
 for 2.3. An entry holds the bullets that back the rule, each under the italic
 line it stood under, then a See line naming the entries that hold any other
-bullet backing it. Find an entry by its bold label: a plain search for
-`workflow.2.writeplan.1` also finds .10 to .19.
+bullet backing it. Each rule in `WORKFLOW.md` ends with its label. Find an
+entry by its bold label: a plain search for `workflow.2.writeplan.1` also
+finds .10 to .19.
 
 Until 2026-12-03 these were `WORKFLOW.md`'s "Where these come from" sections,
 one after each step's rules. The bullets are as they stood there, word for
@@ -1174,7 +1175,8 @@ opening says.
 
 A new entry goes under the first rule it backs, after that rule's bullets and
 before its See line, with its source line above it; each other rule it backs
-gets a See line naming it.
+gets a See line naming it. A new rule gets its label line, in order under its
+step, even before it has a case.
 
 ### workflow.1.takeissue - 1. Take the issue
 
