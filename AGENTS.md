@@ -463,8 +463,10 @@ Then, in the same commit:
    the commit's count once committed (`git rev-list --count HEAD`, plus one).
    A minor version starts a new heading, with two or three sentences on what
    it gives the user.
-3. `README.md`, for a minor or major version only: its "What's new" keeps the
-   latest few features, a short paragraph each.
+3. `README.md`, for a minor or major version only: its "What's new" holds five
+   of the biggest features, a short paragraph each, picked by the owner (#471) -
+   a minor version's paragraph is proposed, and goes in only on the owner's
+   pick, the least of the five going out.
 4. `model_manager/data/release_notes.json`, when a user needs to know or do
    something: a note, shown at the top of the tab it concerns (see
    `model_manager/release_notes.py`). A feature worth finding is
