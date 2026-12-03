@@ -10,8 +10,9 @@ structure keeps its version and moves the build on, and is not listed here.
 
 *2 December 2026*
 
-The Civitai Images tab is getting filters and orders (#444, #360). In this first version of them its server can narrow the tab's images by base model, commercial use, type, and images or videos, each by the model whose gallery an image is shown under; the menus that send them come in a later version of 0.92.
+The Civitai Images tab has a Filters menu and an Order menu (#444, #360). Filters narrows the images by base model, commercial use, type, and images or videos, each by the model whose gallery an image is shown under, and the banner's counts, Group by's groups and the pages follow it. Order puts them Newest first, Oldest first, by their checkpoint's name, or by image id, as well as Shuffled by the seed, as before; Group by's groups follow the order too.
 
+- **0.92.1** (build 865) - The Civitai Images tab's toolbar has Filters, beside Group by, and Order, before the seed. Filters opens one panel, a section per filter - Base model, Commercial use, Type, Images and videos - each with a box for every value the library has, all ticked at each page load; unticking some narrows the images to the rest, and the button says how many filters are on, "Filters (2)". Every box of a list ticked, or none, is no filter, as the Model Manager's Commercial Use does; Tick every box ends them all. Order lists Shuffled, Newest first, Oldest first, Checkpoint, A to Z, and Image id, highest first, and is kept in this browser, as Group by is; the seed and New seed show under Shuffled alone. A change starts the grid again from the top (#444, #360).
 - **0.92.0** (build 863) - The Model Manager's Commercial Use filter finds the models that allow no commercial use when None (No commercial) is ticked, and the details panel says "No commercial use" for them. Civitai stores such a model's permissions as an empty list, which the filter never matched - ticked alone, None found no model - and the panel showed as "{}"; one library holds 83 such models. The Civitai Images tab's server takes the filters its menu is to send (#444).
 
 ## 0.91 - Send from the Civitai Browser

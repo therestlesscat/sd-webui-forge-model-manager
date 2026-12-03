@@ -5784,6 +5784,93 @@ textarea.mm-settings-input {
     margin-left: auto;
 }
 
+/* A group of the toolbar's hidden - the Civitai Images tab's seed, under any
+   order but Shuffled (#444): its display would otherwise outweigh [hidden]. */
+.gen-tool-group[hidden] {
+    display: none;
+}
+
+/* The Civitai Images tab's Filters (#444): one panel under its button, a
+   section per filter, a long list scrolling inside it. Absolute in its
+   anchor, as Group by's list, and placed in the tab as it opens: named with
+   .gen-menu-panel, whose later rule would otherwise draw it fixed to the
+   window, left behind as the page scrolls. */
+.gen-menu-panel.gen-filters-panel {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 20;
+    width: 280px;
+    max-height: 420px;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.gen-filters-panel[hidden] {
+    display: none;
+}
+
+.gen-filter-section + .gen-filter-section {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border-color-primary, #374151);
+}
+
+.gen-filter-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.gen-filter-long {
+    max-height: 168px;
+    overflow-y: auto;
+}
+
+.gen-filter-row {
+    display: flex !important;
+    align-items: center;
+    gap: 8px;
+    margin: 0 !important;
+    padding: 4px 12px;
+    border-radius: 6px;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+
+.gen-filter-row:hover {
+    background: rgba(127, 127, 127, 0.18);
+}
+
+.gen-filter-row > input[type="checkbox"] {
+    margin: 0 !important;
+}
+
+.gen-filter-none {
+    padding: 4px 12px;
+    font-size: 0.85em;
+    color: var(--neutral-500, #6b7280) !important;
+}
+
+.dark .gen-filter-none {
+    color: var(--body-text-color-subdued, #9ca3af) !important;
+}
+
+.gen-filter-foot {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border-color-primary, #374151);
+}
+
+.gen-filter-foot button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* Filters with any on: its button marked, as a filter bar marks a filter set. */
+.gen-group-button.gen-filters-on {
+    border-color: var(--primary-500, #f97316);
+}
+
 /* Sync images' panel (#233): its text, then Cancel or Close, on one line. A
    button's own display would otherwise outweigh [hidden]. */
 /* Sync images' dialog: an added folder's line carries Remove beside its tick,
@@ -6454,14 +6541,21 @@ textarea.mm-settings-input {
     opacity: 0.7;
 }
 
-.gen-group-list {
+.gen-group-list,
+.gen-order-list {
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
     z-index: 20;
 }
 
+/* Capped to a window too short for it (placeToolbarMenu), it scrolls. */
+.gen-order-list {
+    overflow-y: auto;
+}
+
 .gen-group-list[hidden],
+.gen-order-list[hidden],
 .gen-group-sub[hidden] {
     display: none;
 }

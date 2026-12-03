@@ -69,7 +69,7 @@ await shared('settings.mjs');
 // Previous Position (#250): Send and Show model note where the page was, and
 // the toolbar's button goes back there.
 const { previousPosition, TILE_BUTTON } = await shared('previous_position.mjs');
-const { groupChain: chainOf, groupMenu: makeGroupMenu, startSearchBox } = await shared('grouping.mjs');
+const { groupChain: chainOf, groupMenu: makeGroupMenu, placeToolbarMenu, startSearchBox } = await shared('grouping.mjs');
 // The row of levels to rate an image with, as your generations' (#361).
 const { ratingRowHtml, EYE } = await shared('rating.mjs');
 // The grid as Previous Position looks for the tile left in it (#264).
@@ -98,6 +98,26 @@ let tabScope = null;
 
 // "Group by", remembered in this browser.
 const GROUP_BY_KEY = 'mm_gallery_group_by';
+// "Order" (#444, #360), remembered in this browser, as Group by is.
+const ORDER_KEY = 'mm_gallery_order';
+// The orders, as the server names them (db/gallery_ops.ORDERS), and as the menu does.
+const ORDER_NAMES = {
+    shuffled: 'Shuffled', newest: 'Newest first', oldest: 'Oldest first',
+    checkpoint: 'Checkpoint, A to Z', id: 'Image id, highest first',
+};
+// The Filters menu's sections (#444), by the field the server takes, in the
+// menu's order; each a list of which any value lets an image through.
+const FILTERS = [
+    ['base_models', 'Base model'], ['commercial', 'Commercial use'], ['types', 'Type'], ['media', 'Images and videos'],
+];
+// What a value is called, where the list's own value is not a name: as the
+// Model Manager's Commercial Use names Civitai's permissions.
+const FILTER_NAMES = {
+    commercial: { None: 'None (No commercial)', Image: 'Image (Sell images)', Rent: 'Rent (Gen services)',
+                  RentCivit: 'RentCivit (Civitai gen)', Sell: 'Sell (Sell model)',
+                  Unknown: 'Unknown (no licence known)' },
+    media: { image: 'Images', video: 'Videos' },
+};
 // How the grid is placed (#240), as Settings -> Model Manager says.
 const GRID_SETTING = 'model_manager_gallery_grid';
 // What this tab shows, above it until closed - closed, remembered in this browser.
@@ -122,6 +142,12 @@ const IMAGE_HEIGHT = 300;
 const TYPE_NAMES = { TextualInversion: 'Embedding', Controlnet: 'ControlNet' };
 
 let groupBy = chainOf(readSetting(GROUP_BY_KEY, ''), GROUP_NAMES).length ? readSetting(GROUP_BY_KEY, '') : '';
+let order = Object.hasOwn(ORDER_NAMES, readSetting(ORDER_KEY, '')) ? readSetting(ORDER_KEY, '') : 'shuffled';
+// The Filters menu's lists, as the server answers them once the menu first
+// opens (null until then), and the boxes unticked: every box ticked is no
+// filter. Off at each page load: nothing kept.
+let filterLists = null;
+const unticked = Object.fromEntries(FILTERS.map(([key]) => [key, new Set()]));
 // "Choose the checkpoint at every Send" (#377): every Send in the tab opens
 // the Resources dialog with the list. Kept in this browser; with nothing
 // kept, as the setting says - read in start().
@@ -218,6 +244,175 @@ const groupMenu = makeGroupMenu(work, {
 const showGroupChoice = () => groupMenu.showChoice();
 const closeGroupMenu = () => groupMenu.close();
 
+// ------------------------------------------------------------- Order and Filters
+/** The Order button says the order; the seed and New seed show while it is Shuffled - the seed's. */
+function showOrder() {
+    setText(byId('gal_order'), ORDER_NAMES[order]);
+    const seedPart = byId('gal_seed_part');
+    if (seedPart && seedPart.hidden !== (order !== 'shuffled')) seedPart.hidden = order !== 'shuffled';
+}
+
+function orderListHtml() {
+    return Object.entries(ORDER_NAMES).map(([value, name]) => `<button type="button" data-action="gallery.order"
+        data-order="${value}" class="${value === order ? 'gen-group-chosen' : ''}">${escapeHtml(name)}</button>`).join('');
+}
+
+/** Another order: kept, the menu closed, the tab from its top level again. */
+function setOrder(value) {
+    closeToolbarMenus();
+    if (!Object.hasOwn(ORDER_NAMES, value) || value === order) return undefined;
+    order = value;
+    writeSetting(ORDER_KEY, order);
+    showOrder();
+    return toTop();
+}
+
+/** A list's values ticked - what the server is sent - or null where none is filtered: every box ticked, or none. */
+function ticked(key) {
+    const values = filterLists?.[key] || [];
+    const on = values.filter((value) => !unticked[key].has(value));
+    return on.length && on.length < values.length ? on : null;
+}
+
+/** The filters as browse and rate take them: a JSON list for each list some, not all, of whose boxes are ticked. */
+function filterParams() {
+    const params = {};
+    for (const [key] of FILTERS) {
+        const on = ticked(key);
+        if (on) params[key] = JSON.stringify(on);
+    }
+    return params;
+}
+
+/** The Filters button: how many filters are on, and marked while any is. */
+function showFilters() {
+    const button = byId('gal_filters');
+    const on = FILTERS.filter(([key]) => ticked(key)).length;
+    setText(button, on ? `Filters (${on})` : 'Filters');
+    button?.classList.toggle('gen-filters-on', on > 0);
+}
+
+function valueName(key, value) {
+    if (FILTER_NAMES[key]) return FILTER_NAMES[key][value] || value;
+    if (key === 'types') return value ? TYPE_NAMES[value] || value : 'Unknown type';
+    return value || 'No base model';
+}
+
+function filtersPanelHtml() {
+    if (!filterLists) return '<div class="gen-filter-none">Loading...</div>';
+    const sections = FILTERS.map(([key, title]) => {
+        const values = filterLists[key] || [];
+        const rows = values.map((value) => `<label class="gen-filter-row"><input type="checkbox"
+            data-action="gallery.filter" data-filter="${key}" data-value="${escapeHtml(value)}"
+            ${unticked[key].has(value) ? '' : 'checked'}> ${escapeHtml(valueName(key, value))}</label>`).join('');
+        return `<div class="gen-filter-section"><div class="gen-group-sub-title">${escapeHtml(title)}</div>
+            <div class="gen-filter-list${values.length > 6 ? ' gen-filter-long' : ''}">${rows
+                || '<div class="gen-filter-none">None in the library</div>'}</div></div>`;
+    }).join('');
+    const on = FILTERS.some(([key]) => unticked[key].size);
+    return `${sections}<div class="gen-filter-foot"><button type="button" data-action="gallery.filtersOff"
+        ${on ? '' : 'disabled'}>Tick every box</button></div>`;
+}
+
+/** The Filters panel drawn again where it is open, its scroll kept. */
+function drawFiltersPanel() {
+    const panel = byId('gal_filters_panel');
+    if (!panel || panel.hidden) return;
+    const lists = [...panel.querySelectorAll('.gen-filter-list')].map((list) => list.scrollTop);
+    const top = panel.scrollTop;
+    panel.innerHTML = filtersPanelHtml();
+    panel.querySelectorAll('.gen-filter-list').forEach((list, n) => { list.scrollTop = lists[n] || 0; });
+    panel.scrollTop = top;
+}
+
+/** The lists, asked once, as the menu first opens: the library's base models and types. */
+async function askFilterLists() {
+    try {
+        const data = await apiCall({ endpoint: '/model-manager/gallery/filters' });
+        if (!data.success) throw new Error(data.error || 'no answer');
+        filterLists = { base_models: data.base_models || [], commercial: data.commercial || [],
+                        types: data.types || [], media: data.media || [] };
+        drawFiltersPanel();
+        placeOpenMenus();
+    } catch (error) {
+        const panel = byId('gal_filters_panel');
+        if (panel && !panel.hidden) panel.innerHTML = `<div class="gen-filter-none">${escapeHtml(
+            `Could not read the filters: ${error.message}`)}</div>`;
+    }
+}
+
+/** A box ticked or unticked: the tab from its top level again, under the filters as they now are. */
+function setFilter(key, value, checked) {
+    if (!unticked[key]) return undefined;
+    if (checked) unticked[key].delete(value);
+    else unticked[key].add(value);
+    showFilters();
+    drawFiltersPanel();
+    return toTop();
+}
+
+/** Every box ticked again: no filter. */
+function filtersOff() {
+    if (!FILTERS.some(([key]) => unticked[key].size)) return undefined;
+    for (const [key] of FILTERS) unticked[key].clear();
+    showFilters();
+    drawFiltersPanel();
+    return toTop();
+}
+
+const TOOLBAR_MENUS = [['gal_order', 'gal_order_list'], ['gal_filters', 'gal_filters_panel']];
+
+/** Both menus placed in the tab where they are open: as they open, and as the window changes size. */
+function placeOpenMenus() {
+    for (const [button, menu] of TOOLBAR_MENUS) {
+        if (byId(menu) && !byId(menu).hidden) placeToolbarMenu(byId(menu), byId(button), byId('gallery_app'));
+    }
+}
+
+/** Order's and Filters' menus closed; whether one was open. */
+function closeToolbarMenus() {
+    let closed = false;
+    for (const [button, menu] of TOOLBAR_MENUS) {
+        if (byId(menu) && !byId(menu).hidden) {
+            byId(menu).hidden = true;
+            byId(button)?.setAttribute('aria-expanded', 'false');
+            closed = true;
+        }
+    }
+    return closed;
+}
+
+/** One of the two menus opened, or closed where it was open, the other closed. */
+function toggleToolbarMenu(id) {
+    const [button, menu] = TOOLBAR_MENUS.find(([b]) => b === id);
+    const opening = byId(menu)?.hidden;
+    closeToolbarMenus();
+    if (!opening || !byId(menu)) return;
+    closeGroupMenu();
+    byId(menu).innerHTML = id === 'gal_order' ? orderListHtml() : filtersPanelHtml();
+    byId(menu).hidden = false;
+    byId(button)?.setAttribute('aria-expanded', 'true');
+    placeOpenMenus();
+    if (id === 'gal_filters' && !filterLists) askFilterLists();
+}
+
+// A press on either button opens its menu; a click anywhere else but inside
+// an open one closes it, as Group by's does.
+work.listen(document, 'click', (event) => {
+    const target = event.target;
+    const pressed = TOOLBAR_MENUS.find(([button]) => target.closest?.(`#${button}`));
+    if (pressed) {
+        toggleToolbarMenu(pressed[0]);
+        return;
+    }
+    if (TOOLBAR_MENUS.some(([, menu]) => target.closest?.(`#${menu}`))) return;
+    // Taken off the page by the action it pressed - Tick every box redraws
+    // the panel before this hears the click: it was inside.
+    if (target.isConnected === false) return;
+    closeToolbarMenus();
+});
+work.listen(window, 'resize', placeOpenMenus);
+
 // ------------------------------------------------------------- loading
 /**
  * This level again from its first part: a switch, a seed, Refresh, or
@@ -253,6 +448,7 @@ async function loadNext() {
         const data = await apiCall({ endpoint: '/model-manager/gallery/browse', params: {
             page: part + 1, nsfw_images: nsfwMode, group: groupBy,
             in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '', search, removed, ...pickParams(),
+            ...filterParams(), ...(order === 'shuffled' ? {} : { order }),
         } });
         if (asked !== request) return;
         if (!data.success) {
@@ -891,7 +1087,7 @@ async function drawMarked(imageId, answer) {
 async function postMark(imageId, fields) {
     const body = new URLSearchParams({ image: String(imageId), nsfw_images: nsfwMode,
                                        group: groupBy, in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '',
-                                       search, ...pickParams() });
+                                       search, ...pickParams(), ...filterParams() });
     for (const [key, value] of Object.entries(fields)) body.set(key, String(value));
     const what = 'hidden' in fields ? (Number(fields.hidden) ? 'hide' : 'show') : 'rate';
     try {
@@ -1114,7 +1310,7 @@ function viewTile(index) {
 /** Esc closes the Group by menu, or - no viewer open - goes back up a level, while this tab is shown. */
 function onKey(event) {
     if (dialogShowing()) return;
-    if (event.key === 'Escape' && closeGroupMenu()) {
+    if (event.key === 'Escape' && (closeGroupMenu() || closeToolbarMenus())) {
         event.preventDefault?.();
         event.stopImmediatePropagation?.();
         return;
@@ -1155,6 +1351,9 @@ function setNsfwMode(mode) {
 work.provide('gallery.seed', (data, box) => typedSeed(box));
 work.provide('gallery.newSeed', () => keepSeed(null));
 work.provide('gallery.refresh', () => reload());
+work.provide('gallery.order', ({ order: value }) => setOrder(value));
+work.provide('gallery.filter', ({ filter, value }, box) => setFilter(filter, value ?? '', Boolean(box?.checked)));
+work.provide('gallery.filtersOff', () => filtersOff());
 work.provide('gallery.search', (data, box) => setSearch(box.value));
 work.provide('gallery.nsfwMode', (data, box) => setNsfwMode(box.value));
 work.provide('gallery.byLevel', () => setByLevel());
@@ -1192,6 +1391,8 @@ export async function start(startScope) {
     showNotes('gallery', 'gal_notes');
     showAbout();
     showGroupChoice();
+    showOrder();
+    showFilters();
     startSearchBox(byId('gal_search'), setSearch);
     // "Rate" starts off, whatever the browser kept ticked from before.
     const rate = byId('gal_rate');
@@ -1229,6 +1430,8 @@ export async function start(startScope) {
     tabScope.listen(window, 'resize', layout);
     tabScope.afterUpdate(layout);
     tabScope.afterUpdate(showGroupChoice);
+    tabScope.afterUpdate(showOrder);
+    tabScope.afterUpdate(showFilters);
     tabScope.afterUpdate(showAbout);
     // A place noted before the page was reloaded shows its button.
     previousPlace.update();

@@ -256,5 +256,26 @@ check('    below 700 px of window width the head scrolls with the grid, not held
 check('    and the blurred air above a held head is not drawn',
       NARROW_RULES.get('.gen-sticky-head::before'), ['display: none'])
 
+# ------------------------------------------------- the Civitai Images tab's menus (#444)
+# A group, a list or a panel the page hides with [hidden]: its own display
+# would outweigh the attribute, and linkedom, which has no stylesheet, would
+# never show it.
+for selector in ('.gen-tool-group[hidden]', '.gen-order-list[hidden]', '.gen-filters-panel[hidden]'):
+    check(f'444. {selector} is not drawn', [r.get('display') for r in rule_of(selector)], ['none'])
+check('444. the Order list sits under its button as Group by\'s does',
+      [(r.get('position'), r.get('top')) for r in rule_of('.gen-order-list') if 'position' in r],
+      [('absolute', 'calc(100% + 4px)')])
+# Named with .gen-menu-panel: a rule of one class, as .gen-menu-panel's later
+# one is, lost to it and was drawn fixed to the window (a build review).
+check('444. the Filters panel sits in its anchor, outweighing the menu panel\'s fixed, and scrolls inside itself',
+      [(r.get('position'), r.get('max-height'), r.get('overflow-y')) for r in rule_of('.gen-menu-panel.gen-filters-panel')],
+      [('absolute', '420px', 'auto')])
+check('444.     and no rule of one class places it', [r for r in rule_of('.gen-filters-panel') if 'position' in r], [])
+check('444. the Order list scrolls where it is capped', [r.get('overflow-y') for r in rule_of('.gen-order-list')
+                                                       if 'overflow-y' in r], ['auto'])
+check('444. a line in the panel is the readable grey on white, the subdued one under .dark',
+      ([r.get('color') for r in rule_of('.gen-filter-none')], [r.get('color') for r in rule_of('.dark .gen-filter-none')]),
+      (['var(--neutral-500, #6b7280) !important'], ['var(--body-text-color-subdued, #9ca3af) !important']))
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

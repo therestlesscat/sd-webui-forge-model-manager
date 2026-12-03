@@ -57,6 +57,31 @@ function placeList(list, button, frame) {
 }
 
 /**
+ * A menu of the toolbar's own - the Civitai Images tab's Order and Filters
+ * (#444) - placed in its tab by placeMenu's rule as the ⋯ menus read it:
+ * below its button, its right edge on the button's, else its left edge on
+ * it; above where below has no room; moved in from the tab's edge; capped,
+ * with a scroll of its own, in a window too short for it. Absolute in its
+ * anchor, as Group by's list, so it moves with the toolbar.
+ */
+export function placeToolbarMenu(menu, button, tab) {
+    if (!menu || !button) return;
+    menu.style.left = '';
+    menu.style.top = '';
+    menu.style.maxHeight = '';
+    const size = menu.getBoundingClientRect();
+    const frame = frameOf(tab);
+    const box = button.getBoundingClientRect();
+    const at = placeMenu({ width: size.width, height: size.height },
+                         { top: box.top, bottom: box.bottom, left: box.left - frame.left, right: box.right - frame.left },
+                         { width: frame.right - frame.left, height: frame.height });
+    const anchor = menu.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    menu.style.left = `${frame.left + at.left - anchor.left}px`;
+    menu.style.top = `${at.top - anchor.top}px`;
+    if (at.maxHeight != null) menu.style.maxHeight = `${at.maxHeight}px`;
+}
+
+/**
  * A "then by" list: to the right of its grouping, as it always opened; else to
  * its left; where neither side has room, over the list, placed as the list is.
  * Its bottom is kept inside the window.

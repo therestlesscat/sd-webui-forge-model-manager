@@ -49,6 +49,18 @@ def create_gallery_ui():
                      narrow for one row and the toolbar wraps onto more (#444) -->
                 <div class="gen-toolbar">
                     <span class="gen-tool-group">
+                    <!-- Order (#444, #360): Shuffled - the seed's - or an order of the
+                         images' own, kept in this browser; filled by gallery.mjs -->
+                    <span class="gen-view-switch gen-order-menu" title="The order the images come in">
+                        Order
+                        <span class="gen-group-anchor">
+                            <button type="button" id="gal_order" class="gen-group-button"
+                                    aria-haspopup="true" aria-expanded="false">Shuffled</button>
+                            <div id="gal_order_list" class="gen-order-list gen-menu-panel" hidden></div>
+                        </span>
+                    </span>
+                    <!-- The seed and New seed, shown while the order is Shuffled -->
+                    <span class="gen-tool-group" id="gal_seed_part">
                     <!-- The seed: typed, it is kept and the grid starts again in its order -->
                     <label class="gen-view-switch" title="The same seed always gives the same order; another seed, another order">
                         Seed
@@ -57,6 +69,7 @@ def create_gallery_ui():
                     </label>
                     <button type="button" class="mm-btn secondary" id="gal_new_seed" data-action="gallery.newSeed"
                             title="A new seed, at random: the images in a new order">New seed</button>
+                    </span>
                     </span>
                     <!-- Search: Enter searches; emptied, it shows everything again (#283) -->
                     <input type="search" id="gal_search" class="gen-search" data-action="gallery.search"
@@ -72,6 +85,14 @@ def create_gallery_ui():
                                     aria-haspopup="true" aria-expanded="false">Nothing</button>
                             <div class="gen-group-list gen-menu-panel" hidden></div>
                         </span>
+                    </span>
+                    <!-- Filters (#444): one panel, a section per filter, each by the
+                         image's gallery model; off at each page load. Filled by gallery.mjs -->
+                    <span class="gen-group-anchor">
+                        <button type="button" id="gal_filters" class="gen-group-button gen-filters-button"
+                                title="Narrow the images to some base models, commercial uses, types, or images or videos: by the model whose gallery an image is shown under"
+                                aria-haspopup="true" aria-expanded="false">Filters</button>
+                        <div id="gal_filters_panel" class="gen-filters-panel gen-menu-panel" hidden></div>
                     </span>
                     </span>
                     <span class="gen-tool-group">
