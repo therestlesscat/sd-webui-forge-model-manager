@@ -45,7 +45,10 @@ def create_gallery_ui():
 
                 <!-- Held at the top while the grid scrolls: the seed, Group by, Back, the banner -->
                 <div class="gen-sticky-head">
+                <!-- Its controls in groups, each moving as one when the tab is too
+                     narrow for one row and the toolbar wraps onto more (#444) -->
                 <div class="gen-toolbar">
+                    <span class="gen-tool-group">
                     <!-- The seed: typed, it is kept and the grid starts again in its order -->
                     <label class="gen-view-switch" title="The same seed always gives the same order; another seed, another order">
                         Seed
@@ -54,10 +57,12 @@ def create_gallery_ui():
                     </label>
                     <button type="button" class="mm-btn secondary" id="gal_new_seed" data-action="gallery.newSeed"
                             title="A new seed, at random: the images in a new order">New seed</button>
+                    </span>
                     <!-- Search: Enter searches; emptied, it shows everything again (#283) -->
                     <input type="search" id="gal_search" class="gen-search" data-action="gallery.search"
                            placeholder="Search prompts, or image:12 version:345 model:67" aria-label="Search Civitai's images"
                            title="Every word must be in an image's prompt or negative prompt; a &quot;quoted phrase&quot; as one. image:12,13 - those Civitai images. version:345 - the images made with that Civitai version, as any resource, or shown in its gallery; model:67 - of any version of that model. Several ids: any of them; words and keys together: all.">
+                    <span class="gen-tool-group">
                     <!-- Group by: a menu, each grouping with a "then by" list beside
                          it, filled by gallery.mjs -->
                     <span class="gen-view-switch gen-group-menu" title="Gather the images that share something">
@@ -68,6 +73,8 @@ def create_gallery_ui():
                             <div class="gen-group-list gen-menu-panel" hidden></div>
                         </span>
                     </span>
+                    </span>
+                    <span class="gen-tool-group">
                     <label class="gen-view-switch" title="Choose the checkpoint at every Send. Every Send in this tab opens the Resources dialog first, where you pick the checkpoint to send with: the image's own, one that suits it, or any of yours.">
                         <input type="checkbox" id="gal_choose_checkpoint" data-action="gallery.chooseCheckpoint">
                         Choose checkpoint
@@ -76,9 +83,13 @@ def create_gallery_ui():
                         <input type="checkbox" id="gal_rate" data-action="gallery.rating">
                         Rate
                     </label>
+                    </span>
                     <span class="gen-toolbar-fill"></span>
+                    <!-- At the right end; Previous Position's button joins them, before Refresh -->
+                    <span class="gen-tool-group gen-toolbar-actions">
                     <button type="button" class="mm-btn secondary" id="gal_refresh_btn"
                             data-action="gallery.refresh">Refresh</button>
+                    </span>
                 </div>
 
                 <!-- Inside a group: Back, and which group -->

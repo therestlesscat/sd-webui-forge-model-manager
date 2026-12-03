@@ -18,6 +18,20 @@ const { window, document } = mountTab('model_manager/ui/tab_generations.py');
 // The Model Manager, for the ⋯ menu's Show model in Model Manager.
 document.body.insertAdjacentHTML('beforeend', tabMarkup('model_manager/ui/tab_model_manager.py'));
 const { check, waitFor, done } = checker();
+// linkedom puts a node before one that is not the row's own child, and leaves
+// the row named as its parent; a browser refuses (NotFoundError), and the
+// button never shows. Refused here as there - nothing put in, and noted, so a
+// check fails rather than the suite - since the toolbar's buttons sit in a
+// group of their own and the row is that group (#444).
+const refused = [];
+let nodeProto = document.createElement('div');
+while (nodeProto && !Object.prototype.hasOwnProperty.call(nodeProto, 'insertBefore')) nodeProto = Object.getPrototypeOf(nodeProto);
+const insertBefore = nodeProto.insertBefore;
+nodeProto.insertBefore = function strictInsertBefore(node, child) {
+    if (child?.nodeType !== 1 || child.parentNode === this) return insertBefore.call(this, node, child);
+    refused.push(`${node.id || node.nodeName} before ${child.id || child.nodeName}`);
+    return node;
+};
 
 document.body.insertAdjacentHTML('afterbegin', `
     <div id="tabs">
@@ -230,5 +244,7 @@ await waitFor('the paste', () => pastes.length > sentBefore);
 check('a Send from a run inside the task notes the image, its run, then the task',
       JSON.parse(localStorage.getItem('gen_scroll_target') || 'null'), ['image:11', 'generation:1', 'task:9']);
 check('pressed, Back to image finds the run sent from, not the task\'s first run', await pressBack(), 'tile 1, centred');
+
+check('nothing was put before a button outside the row it was given (a browser refuses it)', refused, []);
 
 done();

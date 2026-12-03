@@ -121,6 +121,13 @@ is close to a browser and not one:
   delivers Esc as a browser does, a keydown to what has focus, then `cancel`
   on the top dialog (#292). A suite that answered `confirm()` answers the
   question instead (`answerQuestions`).
+- **No refusal in `insertBefore`.** linkedom puts a node before one that is
+  not the parent's own child, and names that parent as the node's; a browser
+  throws `NotFoundError` and puts nothing in. `gallery_place_test` and
+  `generations_place_test` refuse it as a browser does, and note it: Previous
+  Position's row and the button it goes before must be parent and child, and
+  with the toolbar's buttons grouped both suites passed a row left as the
+  whole toolbar (#444).
 - **No layout.** Widths and positions are 0 - `getBoundingClientRect` gives
   zeros, so `endIsNear` always says the end is near - and a suite checks the
   stylesheet's rule instead. The tabs' tile grids get one (#240): `gridLayout`

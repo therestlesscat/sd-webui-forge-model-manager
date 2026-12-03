@@ -12,6 +12,20 @@ import { checker, mountTab, press, startTab, tabEntries, tabMarkup } from './har
 
 const { window, document } = mountTab('model_manager/ui/tab_gallery.py');
 const { check, waitFor, done } = checker();
+// linkedom puts a node before one that is not the row's own child, and leaves
+// the row named as its parent; a browser refuses (NotFoundError), and the
+// button never shows. Refused here as there - nothing put in, and noted, so a
+// check fails rather than the suite - since the toolbar's buttons sit in a
+// group of their own and the row is that group (#444).
+const refused = [];
+let nodeProto = document.createElement('div');
+while (nodeProto && !Object.prototype.hasOwnProperty.call(nodeProto, 'insertBefore')) nodeProto = Object.getPrototypeOf(nodeProto);
+const insertBefore = nodeProto.insertBefore;
+nodeProto.insertBefore = function strictInsertBefore(node, child) {
+    if (child?.nodeType !== 1 || child.parentNode === this) return insertBefore.call(this, node, child);
+    refused.push(`${node.id || node.nodeName} before ${child.id || child.nodeName}`);
+    return node;
+};
 
 const imageTile = (id) => ({
     kind: 'image',
@@ -127,5 +141,7 @@ await press(document.getElementById('gal_refresh_btn'));
 await waitFor('the grid again', () => document.querySelectorAll('#gal_grid .gen-tile').length === 1);
 check('Refresh starts the grid again, and clears Previous Position', showing(), false);
 check("and from the browser's storage", localStorage.getItem('gal_scroll_target'), null);
+
+check('nothing was put before a button outside the row it was given (a browser refuses it)', refused, []);
 
 done();

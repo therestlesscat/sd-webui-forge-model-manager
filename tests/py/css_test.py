@@ -225,5 +225,36 @@ check('438. a video\'s still fills its tile, as an image does',
       [sorted(selectors(sel)) for sel, body in RULES if 'object-fit: cover' in body and '.gen-media img' in selectors(sel)],
       [['.gen-media img', '.gen-media video']])
 
+# ------------------------------------------------- the toolbar stacks (#444)
+# The Civitai Images and the Generations tabs' toolbar never wrapped: from
+# 1000 px of tab width its switches' labels stood on two lines, and from
+# 760 px it ran past the tab. It wraps, its controls in groups that move as
+# one, and a label stays on one line. Measured in headless Edge, by hand:
+# linkedom has no layout.
+check('444. the toolbar wraps onto more rows',
+      [r.get('flex-wrap') for r in rule_of('.gen-toolbar') if 'flex-wrap' in r], ['wrap'])
+check('    8 px between its rows',
+      [r.get('row-gap') for r in rule_of('.gen-toolbar') if 'row-gap' in r], ['8px'])
+check('    a row wrapped without its spacer is packed from the left, not spread across the tab',
+      [r.get('justify-content') for r in rule_of('.gen-toolbar') if 'justify-content' in r], ['flex-start'])
+check('    a group of controls wraps as one, and inside itself only where it is wider than the tab',
+      [(r.get('display'), r.get('flex-wrap'), r.get('max-width')) for r in rule_of('.gen-tool-group')],
+      [('inline-flex', 'wrap', '100%')])
+check('    spaced as the toolbar spaces its own',
+      [r.get('gap') for r in rule_of('.gen-tool-group')], ['8px 12px'])
+check("    a switch's label never breaks inside itself",
+      [r.get('white-space') for r in rule_of('.gen-toolbar .gen-view-switch')], ['nowrap'])
+check("    and Group by's lists, inside its switch, wrap as before",
+      [r.get('white-space') for r in rule_of('.gen-toolbar .gen-menu-panel')], ['normal'])
+check('    the buttons at the right end stay there on a row of their own',
+      [r.get('margin-left') for r in rule_of('.gen-toolbar-actions')], ['auto'])
+NARROW = re.search(r'@media \(max-width: 699px\)\s*\{(.*?)\n\}', BARE, flags=re.S)
+NARROW_RULES = dict((' '.join(m.group(1).split()), sorted(d.strip() for d in m.group(2).split(';') if d.strip()))
+                    for m in re.finditer(r'([^{}]+)\{([^{}]*)\}', NARROW.group(1) if NARROW else ''))
+check('    below 700 px of window width the head scrolls with the grid, not held at the top, nor 2 px down',
+      NARROW_RULES.get('.gen-sticky-head'), ['position: relative', 'top: auto'])
+check('    and the blurred air above a held head is not drawn',
+      NARROW_RULES.get('.gen-sticky-head::before'), ['display: none'])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

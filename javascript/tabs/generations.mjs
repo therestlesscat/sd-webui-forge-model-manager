@@ -91,7 +91,7 @@ const placeGrid = {
     view: () => views,
 };
 const previousPlace = previousPosition({ id: 'gen_scroll_restore_btn', action: 'generations.previousPosition',
-                                         row: '#generations_app .gen-toolbar', before: 'gen_sync_btn',
+                                         row: '#generations_app .gen-toolbar-actions', before: 'gen_sync_btn',
                                          storageKey: 'gen_scroll', grid: placeGrid, ...TILE_BUTTON });
 
 // What this tab uses that has work of its own - a listener, a request: the

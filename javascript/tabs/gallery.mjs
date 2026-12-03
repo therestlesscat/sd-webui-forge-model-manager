@@ -84,7 +84,7 @@ const placeGrid = {
     view: () => views,
 };
 const previousPlace = previousPosition({ id: 'gal_scroll_restore_btn', action: 'gallery.previousPosition',
-                                         row: '#gallery_app .gen-toolbar', before: 'gal_refresh_btn',
+                                         row: '#gallery_app .gen-toolbar-actions', before: 'gal_refresh_btn',
                                          storageKey: 'gal_scroll', grid: placeGrid, ...TILE_BUTTON });
 
 // What this tab uses that has work of its own: the loading module starts each

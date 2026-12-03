@@ -2023,6 +2023,21 @@ body.mm-modal-open {
     background: var(--background-fill-primary, #0b0f19);
 }
 
+/* In a narrow window the head, its toolbar wrapped onto several rows, would
+   hold much of the window: there it scrolls with the grid (#444). */
+@media (max-width: 699px) {
+    /* Relative, not static: its z-index keeps Group by's list over the grid.
+       The 2 px the held head keeps above it go too. */
+    .gen-sticky-head {
+        position: relative;
+        top: auto;
+    }
+
+    .gen-sticky-head::before {
+        display: none;
+    }
+}
+
 /* That air, blurred: the cards passing through it are softened rather than
    seen sharp above the banner. Only as wide as the banner, and only above it. */
 .filter-banner-sticky::before,
@@ -5728,10 +5743,45 @@ textarea.mm-settings-input {
 .gen-toolbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    /* Its spacer takes a row's free room; a row wrapped without it is packed
+       from the left, not spread across the tab. */
+    justify-content: flex-start;
     gap: 12px;
     margin-bottom: 12px;
     padding-top: 8px;
+    /* Too narrow for one row, it wraps onto more rather than running past the
+       tab (#444): it never wrapped, and ran past from 760 px of tab width. */
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+/* Controls that belong together - the seed and New seed, Group by, the
+   switches, the buttons at the right end - wrap as one, and within the group
+   only where it is wider than the tab. Spaced as the toolbar spaces its own,
+   so a toolbar that fits in one row is laid out as before. */
+.gen-tool-group {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    max-width: 100%;
+}
+
+/* A switch's label never breaks inside itself: "Choose checkpoint" stood on
+   two lines from 1000 px of tab width down. Group by's lists, inside its
+   switch, wrap as they did. */
+.gen-toolbar .gen-view-switch {
+    white-space: nowrap;
+}
+
+.gen-toolbar .gen-menu-panel {
+    white-space: normal;
+}
+
+/* The buttons at the right end - Back to image, Sync images, Refresh - stay
+   there on a row of their own. */
+.gen-toolbar-actions {
+    margin-left: auto;
 }
 
 /* Sync images' panel (#233): its text, then Cancel or Close, on one line. A

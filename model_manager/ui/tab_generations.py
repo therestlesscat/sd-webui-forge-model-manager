@@ -29,11 +29,14 @@ def create_generations_ui():
                 <!-- Held at the top while the grid scrolls, as the other
                      tabs' banners are: the switches, Back, the banner. -->
                 <div class="gen-sticky-head">
+                <!-- Its controls in groups, each moving as one when the tab is too
+                     narrow for one row and the toolbar wraps onto more (#444) -->
                 <div class="gen-toolbar">
                     <!-- Search: Enter searches; emptied, it shows everything again -->
                     <input type="search" id="gen_search" class="gen-search" data-action="generations.search"
                            placeholder="Search prompts, or image:12 version:345 model:67 task:17" aria-label="Search your generations"
                            title="Every word must be in an image's prompt or negative prompt; a &quot;quoted phrase&quot; as one. image:12,13 - those images. version:345 - the images made with a file of that Civitai version, as any resource; model:67 - of any version of that model. generation:41,42 - every image of those generations. task:17 - the images task 17 of the Queue made. Several ids: any of them; words and keys together: all.">
+                    <span class="gen-tool-group">
                     <!-- Group by: a menu, each grouping with a "then by" list beside
                          it, filled by generations.mjs -->
                     <span class="gen-view-switch gen-group-menu" title="Gather images that share something, whatever generation they are of">
@@ -45,6 +48,8 @@ def create_generations_ui():
                             <div class="gen-group-list gen-menu-panel" hidden></div>
                         </span>
                     </span>
+                    </span>
+                    <span class="gen-tool-group">
                     <label class="gen-view-switch" title="Every tile the same size, strictly newest first: wide images are cropped to a single column rather than a later tile filling in beside them">
                         <input type="checkbox" id="gen_preserve_order" data-action="generations.preserveOrder">
                         Preserve order
@@ -65,13 +70,17 @@ def create_generations_ui():
                         <input type="checkbox" id="gen_select" data-action="generations.selecting">
                         Select
                     </label>
+                    </span>
                     <span id="gen_select_bar" class="mm-select-bar" hidden></span>
                     <span class="gen-toolbar-fill"></span>
+                    <!-- At the right end; Previous Position's button joins them, before Sync images -->
+                    <span class="gen-tool-group gen-toolbar-actions">
                     <button type="button" class="mm-btn secondary" id="gen_sync_btn"
                             data-action="generations.syncImages"
                             title="Add the images already in Forge's result folders, and folders you add, to this tab. The files stay where they are.">Sync images</button>
                     <button type="button" class="mm-btn secondary" id="gen_refresh_btn"
                             data-action="generations.refresh">Refresh</button>
+                    </span>
                 </div>
 
                 <!-- Sync images, while it runs and once it has ended: filled by generations.mjs -->

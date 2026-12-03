@@ -1,0 +1,196 @@
+// Group by's list and its "then by" lists kept inside the tab (#444), in the
+// Civitai Images and the Generations tabs alike (shared/grouping.mjs).
+//
+// The toolbar wraps onto more rows in a narrow tab, and Group by can end up
+// near its right edge: the list, opened from the button's left edge, ran
+// past the tab from 480 px of tab width, and a "then by" list, opened to the
+// right of its grouping, from 760 px. Where it fits, the list opens where it
+// always did - below the button, from its left edge - and a "then by" list
+// to the right; else the list is moved in from the tab's edge, or opens above
+// the button where below has no room, by placeMenu's rule read from the left;
+// a "then by" list opens to the left, or over the list where neither side has
+// room, and its bottom is kept in the window. A resize places an open list
+// again.
+//
+// linkedom has no layout: the tab's box, the button's, the list's and its
+// items' are stood in for, as a browser would measure them - the list where
+// the stylesheet puts it until a place is set on it.
+import { checker, mountTab, startTab, tabMarkup } from './harness.mjs';
+
+const { window, document } = mountTab('model_manager/ui/tab_gallery.py');
+document.body.insertAdjacentHTML('beforeend', tabMarkup('model_manager/ui/tab_generations.py'));
+const { check, waitFor, done } = checker();
+
+globalThis.onAfterUiUpdate = () => {};
+globalThis.fetch = async (url) => {
+    const href = String(url);
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (href.includes('/gallery/browse')) {
+        return reply({ success: true, seed: 1, more: false, state: { total: 0, filtered: 0 }, scope: { count: 0 },
+                       tiles: [] });
+    }
+    if (href.includes('/generations/browse')) {
+        return reply({ success: true, tiles: [], more: false, scope: { count: 0 },
+                       state: { total: 0, filtered: 0, hidden_nsfw: 0, nsfw_count: 0, stored_generations: 0 } });
+    }
+    return reply({ success: true });
+};
+
+// The layout: the tab `frame` px wide, `frameLeft` from the window's left
+// edge, the button at `button` (its top-left) inside its anchor, which the
+// list is absolute in; the list 200 x 320, a row of it 39 px under "Nothing",
+// a "then by" list 200 x 270.
+const box = (left, top, width, height) => ({ x: left, y: top, left, top, width, height,
+                                             right: left + width, bottom: top + height });
+const layout = { frame: 1400, frameLeft: 0, button: { left: 300, top: 100 } };
+const BUTTON = { width: 70, height: 33 };
+const LIST = { width: 200, height: 320 };
+const SUB = { width: 200, height: 270 };
+const px = (value) => (value && value !== 'auto' ? parseFloat(value) : null);
+const proto = Object.getPrototypeOf(Object.getPrototypeOf(document.createElement('div')));
+const real = proto.getBoundingClientRect;
+proto.getBoundingClientRect = function getBoundingClientRect() {
+    const classes = this.classList;
+    if (this.id === 'gallery_app' || this.id === 'generations_app') return box(layout.frameLeft, 0, layout.frame, 2000);
+    if (classes?.contains('gen-group-button') || classes?.contains('gen-group-anchor')) {
+        return box(layout.button.left, layout.button.top, BUTTON.width, BUTTON.height);
+    }
+    if (classes?.contains('gen-group-sub')) {
+        const item = this.parentElement.getBoundingClientRect();
+        const left = px(this.style.left) !== null ? item.left + px(this.style.left)
+            : this.style.right === '100%' ? item.left - SUB.width : item.right;
+        const top = px(this.style.top) !== null ? item.top + px(this.style.top) : item.top - 5;
+        return box(left, top, SUB.width, SUB.height);
+    }
+    if (classes?.contains('gen-group-item')) {
+        const list = this.parentElement.getBoundingClientRect();
+        const row = [...this.parentElement.querySelectorAll(':scope > .gen-group-item')].indexOf(this) + 1;
+        return box(list.left + 4, list.top + 4 + 39 * row, LIST.width - 8, 39);
+    }
+    if (classes?.contains('gen-group-list')) {
+        // Absolute in its anchor, which is the button's box: the stylesheet
+        // puts it at the anchor's left, 4 px under it.
+        const anchor = this.parentElement.getBoundingClientRect();
+        const left = anchor.left + (px(this.style.left) ?? 0);
+        const top = anchor.top + (px(this.style.top) ?? BUTTON.height + 4);
+        return box(left, top, LIST.width, LIST.height);
+    }
+    return real ? real.call(this) : box(0, 0, 0, 0);
+};
+
+// linkedom has no offsetParent: the list's is its anchor, as in a browser.
+for (const list of document.querySelectorAll('.gen-group-list')) {
+    Object.defineProperty(list, 'offsetParent', { get: () => list.parentElement, configurable: true });
+}
+
+await startTab('gallery');
+await startTab('generations');
+
+const TABS = [['Civitai Images', '#gallery_app', 'gal_group_by'], ['Generations', '#generations_app', 'gen_group_by']];
+const click = (el) => el.dispatchEvent(new window.Event('click', { bubbles: true }));
+const hover = (el) => el.dispatchEvent(new window.Event('mouseover', { bubbles: true }));
+const rect = (el) => el.getBoundingClientRect();
+const inside = (el) => {
+    const r = rect(el);
+    return r.left >= layout.frameLeft + 8 && r.right <= layout.frameLeft + layout.frame - 8
+        && r.top >= 8 && r.bottom <= window.innerHeight - 8;
+};
+
+for (const [name, app, id] of TABS) {
+    const button = document.getElementById(id);
+    const list = document.querySelector(`${app} .gen-group-list`);
+    const open = async (frame, at, height = 900, frameLeft = 0) => {
+        if (!list.hidden) click(button);
+        layout.frame = frame;
+        layout.frameLeft = frameLeft;
+        layout.button = at;
+        window.innerWidth = frameLeft + frame;
+        window.innerHeight = height;
+        click(button);
+        await waitFor(`${name}: the list`, () => !list.hidden);
+    };
+    const item = (n) => list.querySelectorAll('.gen-group-item')[n === 'last' ? list.querySelectorAll('.gen-group-item').length - 1 : n];
+    const subOf = (el) => el.querySelector('.gen-group-sub');
+
+    // ------------------------------------------------------------ where it fits
+    await open(1400, { left: 300, top: 100 });
+    check(`${name}: in a wide tab the list opens where the stylesheet puts it, below the button from its left edge`,
+          [list.style.left, list.style.top], ['', '']);
+    hover(item(0));
+    check(`${name}: and a "then by" list to the right of its grouping`,
+          [subOf(item(0)).hidden, subOf(item(0)).style.left, subOf(item(0)).style.right, subOf(item(0)).style.top],
+          [false, '', '', '']);
+
+    // ------------------------------------------------------------ near the tab's right edge
+    await open(360, { left: 250, top: 100 });
+    check(`${name}: in a 360 px tab, Group by near its right edge, the list opens leftward from the button's right edge, below it`,
+          [inside(list), rect(list).right, rect(list).top], [true, 320, 137]);
+    hover(item(0));
+    check(`${name}:     a "then by" list with no room on either side opens over the list, inside the tab`,
+          [subOf(item(0)).hidden, inside(subOf(item(0)))], [false, true]);
+
+    await open(600, { left: 300, top: 100 });
+    check(`${name}: in a 600 px tab the list fits, and stays`, [list.style.left, list.style.top], ['', '']);
+    hover(item(0));
+    check(`${name}:     its "then by" list, with no room to its right, opens to its left`,
+          [subOf(item(0)).style.right, rect(subOf(item(0))).right <= rect(item(0)).left, inside(subOf(item(0)))],
+          ['100%', true, true]);
+
+    // ------------------------------------------------------------ near the window's bottom
+    await open(1400, { left: 300, top: 380 }, 700);
+    check(`${name}: with no room below the button, the list opens above it, still from the button's left edge`,
+          [rect(list).bottom <= 380, rect(list).left, inside(list)], [true, 300, true]);
+    await open(1400, { left: 300, top: 100 }, 600);
+    hover(item('last'));
+    check(`${name}: the last grouping's "then by" list is kept inside the window`,
+          [rect(subOf(item('last'))).bottom <= 592, inside(subOf(item('last')))], [true, true]);
+
+    // ------------------------------------------------------------ a tab not at the window's left edge
+    await open(600, { left: 500, top: 100 }, 900, 200);
+    hover(item(0));
+    check(`${name}: in a 600 px tab 200 px from the window's edge, the list stays and its "then by" list opens to the left`,
+          [list.style.left, subOf(item(0)).style.right, inside(subOf(item(0)))], ['', '100%', true]);
+    await open(360, { left: 450, top: 100 }, 900, 200);
+    check(`${name}:     in a 360 px tab there, the list opens leftward from the button's right edge`,
+          [inside(list), rect(list).right], [true, 520]);
+    hover(item(0));
+    check(`${name}:     and a "then by" list with no room inside the tab on either side opens over the list, not past the tab's left edge`,
+          inside(subOf(item(0))), true);
+
+    // ------------------------------------------------------------ a short window
+    await open(1400, { left: 300, top: 100 }, 260);
+    hover(item('last'));
+    check(`${name}: in a window shorter than a "then by" list, it starts at the window's top, not above it`,
+          rect(subOf(item('last'))).top, 8);
+
+    // ------------------------------------------------------------ a grouping already chosen
+    // Two levels chosen: the first's "then by" list opens with the menu, placed as it opens.
+    await open(1400, { left: 300, top: 100 });
+    list.querySelector('[data-group-pick="model>day"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+    await waitFor(`${name}: model then day chosen`, () => list.hidden && button.textContent.includes('Day'));
+    await open(600, { left: 300, top: 100 });
+    const chosen = list.querySelector('.gen-group-item[data-group-first="model"]');
+    check(`${name}: with Model then Day chosen, the menu opens on Model's "then by" list, to the left where the right has no room`,
+          [subOf(chosen).hidden, subOf(chosen).style.right, inside(subOf(chosen))], [false, '100%', true]);
+    await open(360, { left: 250, top: 100 });
+    const moved = list.querySelector('.gen-group-item[data-group-first="model"]');
+    check(`${name}:     and in a 360 px tab, where the list moves in, Model's "then by" list is placed from where the list is`,
+          [subOf(moved).hidden, inside(subOf(moved))], [false, true]);
+    click(button);
+    list.hidden = false;
+    list.querySelector('[data-group-pick=""]')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+    await waitFor(`${name}: back to Nothing`, () => button.textContent.includes('Nothing'));
+
+    // ------------------------------------------------------------ a resize while open
+    await open(1400, { left: 300, top: 100 });
+    layout.frame = 360;
+    layout.button = { left: 250, top: 100 };
+    window.innerWidth = 360;
+    window.dispatchEvent(new window.Event('resize'));
+    check(`${name}: the window narrowed while it is open, the list is placed again inside the tab`,
+          inside(list), true);
+    click(button);
+    check(`${name}: and closes as before`, list.hidden, true);
+}
+
+done();

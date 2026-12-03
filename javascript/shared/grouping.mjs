@@ -2,11 +2,86 @@
  * Group by and search, for the tabs of tiles - the Generations tab and the
  * Civitai Images tab alike (#283): what a Group by value groups by, one
  * grouping or two; its menu, each grouping with what to group its groups by
- * then; and the search box. Each tab says its own groupings and what a choice
+ * then, kept inside the tab (#444); and the search box. Each tab says its own groupings and what a choice
  * does; neither imports the other's script.
  */
 const shared = (name) => import(new URL(`./${name}${new URL(import.meta.url).search}`, import.meta.url).href);
 const { escapeHtml, setText } = await shared('core.mjs');
+const { placeMenu } = await shared('menu.mjs');
+
+// Kept from the tab's edges, as the ⋯ menus are from the window's (menu.mjs).
+const MARGIN = 8;
+
+/**
+ * Where a list of `size` goes beside `button` (its box), inside `frame` - the
+ * tab, cut to the window - in the window's pixels: placeMenu's rule, read from
+ * the left. Below the button, its left edge on the button's, as Group by's
+ * list always opened; above where below has no room, and moved in from the
+ * tab's edge where it would run past it (#444). The ⋯ menus read the same
+ * rule from the right.
+ */
+function placeFromLeft(size, button, frame) {
+    const view = { width: frame.right - frame.left, height: frame.height };
+    const mirrored = { top: button.top, bottom: button.bottom,
+                       left: frame.right - button.right, right: frame.right - button.left };
+    const at = placeMenu(size, mirrored, view);
+    const width = at.maxWidth ?? size.width;
+    return { top: at.top, left: frame.right - at.left - width };
+}
+
+/** The tab's box, cut to the window: what a list opened in it stays inside. */
+function frameOf(element) {
+    const box = element?.getBoundingClientRect();
+    const left = Math.max(0, box?.left ?? 0);
+    const right = Math.min(window.innerWidth, box ? box.right : window.innerWidth);
+    return { left, right, height: window.innerHeight };
+}
+
+/**
+ * Group by's list, placed in its tab: it stays absolute in its anchor, so it
+ * moves with the toolbar as the page scrolls, set where placeFromLeft says. It
+ * is not capped in height: a scroll of its own would cut off its "then by"
+ * lists. Its eight rows stand about 320 px in the theme's font (headless Edge).
+ */
+function placeList(list, button, frame) {
+    list.style.left = '';
+    list.style.top = '';
+    const size = list.getBoundingClientRect();
+    // Where it fits, it stays where the stylesheet puts it, to the pixel.
+    if (size.left >= frame.left + MARGIN && size.right <= frame.right - MARGIN
+        && size.bottom <= frame.height - MARGIN) return;
+    const at = placeFromLeft({ width: size.width, height: size.height }, button.getBoundingClientRect(), frame);
+    const anchor = list.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    list.style.left = `${at.left - anchor.left}px`;
+    list.style.top = `${at.top - anchor.top}px`;
+}
+
+/**
+ * A "then by" list: to the right of its grouping, as it always opened; else to
+ * its left; where neither side has room, over the list, placed as the list is.
+ * Its bottom is kept inside the window.
+ */
+function placeSub(sub, item, frame) {
+    sub.style.left = '';
+    sub.style.right = '';
+    sub.style.top = '';
+    let box = sub.getBoundingClientRect();
+    if (box.right > frame.right - MARGIN) {
+        sub.style.left = 'auto';
+        sub.style.right = '100%';
+        box = sub.getBoundingClientRect();
+        if (box.left < frame.left + MARGIN) {
+            sub.style.right = 'auto';
+            const at = placeFromLeft({ width: box.width, height: box.height }, item.getBoundingClientRect(), frame);
+            const parent = item.getBoundingClientRect();
+            sub.style.left = `${at.left - parent.left}px`;
+            sub.style.top = `${at.top - parent.top}px`;
+            return;
+        }
+    }
+    const over = box.bottom - (frame.height - MARGIN);
+    if (over > 0) sub.style.top = `${Math.max(MARGIN, box.top - over) - item.getBoundingClientRect().top}px`;
+}
 
 /**
  * What a Group by value groups by, in order: one grouping, or two joined by
@@ -39,6 +114,7 @@ export function groupLabel(value, names) {
 export function groupMenu(work, { app, button, names, current, choose }) {
     const byId = (id) => document.getElementById(id);
     const list = () => document.querySelector(`${app} .gen-group-list`);
+    const frame = () => frameOf(document.querySelector(app));
 
     function html() {
         const keys = Object.keys(names);
@@ -64,7 +140,18 @@ export function groupMenu(work, { app, button, names, current, choose }) {
             other.classList.toggle('gen-group-open', open);
             const sub = other.querySelector('.gen-group-sub');
             if (sub) sub.hidden = !open;
+            if (sub && open) placeSub(sub, other, frame());
         });
+    }
+
+    /** The list, and its open "then by" list, placed again - as it opens, and as the window changes size. */
+    function place() {
+        const menu = list();
+        if (!menu || menu.hidden) return;
+        placeList(menu, byId(button), frame());
+        const item = menu.querySelector('.gen-group-item.gen-group-open');
+        const sub = item?.querySelector('.gen-group-sub');
+        if (sub) placeSub(sub, item, frame());
     }
 
     function close() {
@@ -84,6 +171,7 @@ export function groupMenu(work, { app, button, names, current, choose }) {
                 menu.innerHTML = html();
                 menu.hidden = false;
                 byId(button)?.setAttribute('aria-expanded', 'true');
+                placeList(menu, byId(button), frame());
                 // The chosen grouping's "then by" list open, to change the second.
                 openItem(menu.querySelector('.gen-group-item > .gen-group-chosen')?.parentElement || null);
             }
@@ -103,6 +191,9 @@ export function groupMenu(work, { app, button, names, current, choose }) {
         }
         if (!target.closest?.(`${app} .gen-group-menu`)) close();
     });
+
+    // Open while the window changes size - the toolbar's rows with it - it is placed again.
+    work.listen(window, 'resize', place);
 
     work.listen(document, 'mouseover', (event) => {
         const item = event.target.closest?.('.gen-group-item');
