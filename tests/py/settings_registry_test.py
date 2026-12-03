@@ -10,7 +10,8 @@ Every setting declared once (#320): model_manager/settings_registry.py.
 - saved values come through registration as they were, every choice's among
   its choices;
 - the browser suites' stand-in answer (tests/js/settings_answer.json) is the
-  registry's as it is now.
+  registry's as it is now, and so is the settings page (docs/settings.md,
+  #471).
 """
 import html
 import os
@@ -45,8 +46,13 @@ def check(label, got, want=True):
 import settings_answer                                   # noqa: E402  (tools/)
 with open(settings_answer.OUT, encoding='utf-8') as f:
     on_disk = f.read()
+answer = settings_answer.build()
 check('tests/js/settings_answer.json is the registry\'s answer now - else run tools/settings_answer.py',
-      on_disk == settings_answer.text(settings_answer.build()), True)
+      on_disk == settings_answer.text(answer), True)
+with open(settings_answer.PAGE, encoding='utf-8') as f:
+    page_on_disk = f.read()
+check('docs/settings.md is the settings as they are now - else run tools/settings_answer.py',
+      page_on_disk == settings_answer.page(answer), True)
 
 from model_manager import settings_registry as reg        # noqa: E402
 from model_manager.forge_host import DEFAULTS             # noqa: E402
