@@ -1,12 +1,21 @@
 # SD WebUI Forge Model Manager
 
-A model management extension for Stable Diffusion WebUI Forge - both Forge Neo and the
-original Forge. It indexes your local models, enriches them with Civitai metadata, keeps
-every image you generate, and adds a Civitai browser you can download from without
-leaving the WebUI.
+A model manager for Stable Diffusion WebUI Forge, in both Forge Neo and the original Forge.
+It lists the models on your disk with their Civitai details and galleries, keeps every
+image you generate with the settings that made it, and lets you search Civitai and
+download from it without leaving the WebUI.
 
-Three tabs are added: **Generations**, **Model Manager** and **Civitai Browser**.
-Generations can be turned off in the settings, and is then not created at all.
+It adds five tabs. Each can be turned off in the settings, and turning one off deletes
+nothing it holds:
+
+- **Model Manager** - your library: every model on disk, with its Civitai details,
+  versions and example images.
+- **Civitai Browser** - search Civitai, and download into the right model folder.
+- **Generations** - every image you generate, with its prompt and settings, to search,
+  group and send back to txt2img.
+- **Civitai Images** - every Civitai image stored for your library, in one tab. It is off
+  until you turn it on.
+- **Queue** - generations kept to run later, one at a time, while you go on working.
 
 https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
@@ -14,268 +23,73 @@ https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
 ## What's new
 
-**0.92 - Filters and orders in Civitai Images.** The Civitai Images tab has **Filters**, beside Group by: pick
-models by name, and untick the base models, commercial uses, types, and images or videos you do not want, each by
-the model whose gallery an image is shown under, and the counts, the groups and the pages follow. **Order**, before the seed, puts the
-images Newest first, Oldest first, by their checkpoint's name, or by image id, as well as Shuffled by the seed;
-it is kept in this browser, and Group by's groups follow it.
+**Civitai Images (0.57, 0.60, 0.87, 0.92).** A tab of every Civitai image stored for the
+models in your library, laid out as the Generations tab lays out your own. Search them by
+prompt, group them two levels deep - by model, base model, type, size, prompt, LoRAs or
+day - and narrow them with Filters: models by name, base models, commercial uses, types,
+images or videos. Order puts them newest first, oldest first, by their checkpoint's name or
+by image id, or shuffled by a seed. Rate gives an image the NSFW level you see in it, or
+hides it from every gallery. The tab is off until you turn it on, in the settings window's
+Tabs group.
 
-**0.91 - Send from the Civitai Browser.** A model's images in the Civitai Browser have **Send to txt2img**
-and **Send as…**, as the Model Manager's have: try a model's examples with one of your checkpoints before
-you download it. Send as… opens the Resources dialog with your checkpoints to pick from; Send stops for a
-pick there where you do not have the image's own. The Browser's images are not stored, so the image's data is
-fetched from Civitai when you press, which needs your Civitai API key.
-
-**0.90 - Versions newest first.** A model's versions are sorted by the date each was published, newest
-first, in both tabs: they followed the order the model's creator arranged them in on Civitai, which is not
-always newest first. In the Civitai Browser a card stands for its newest version - the picture and base
-model it shows, the version it opens on and the one Download selected takes - and the search's filters,
-Hide paid among them, judge that version. Under Only, a card still stands for its paid version.
-
-**0.89 - Paid and Early Access models alone.** In the Civitai Browser, the box that hid paid and Early Access
-models is a switch: **Show**, **Hide** and **Only**. Only keeps the models with a version that costs Buzz, for
-good or until a date - the one the card shows or an older one - and fills the page with them, so what is paid
-can be looked through on its own. A search you saved with the box ticked opens on Hide.
-
-**0.88 - A prompt weight Forge cannot read.** A weight such as `(sky:.1.1)` is one Forge cannot read as
-a number, and Send failed on it after it had already changed Forge's UI preset and checkpoint. Send now
-asks first: a dialog shows each such weight as written and the closest number for it, `(sky:1.1)`, and
-sends with those in their place only when you press **Send with these**. **Don't send** leaves Forge as
-it was, and the image's own data is never changed.
-
-**0.87 - Rate and hide Civitai's images.** In the Civitai Images tab, tick **Rate** to give an
-image the NSFW level you see in it, PG to XXX, or hide it with the eye after them. Your level becomes
-the image's own wherever it shows - the Civitai Images tab, a model's gallery in the Model Manager, a
-card's level and cover, and the Civitai Browser while the library stores the image - and a sync keeps it. An image you hid is left out of
-every gallery and is no card's cover, and each gallery's banner counts it as hidden by you. The sliders
-button at the end of the tab's banner puts one pick per level in place of Safe, All and NSFW, and
-**Hidden**, which shows the images you hid so you can show them again.
-
-**0.86 - The checkpoint an image names, by its file's name.** An image can name its checkpoint only by a
-name and a hash Civitai does not know. Where your library holds a file of exactly that name, the Resources
-dialog's list of your checkpoints suggests it, marked **Same file name**, and leaves the pick to you: nothing
-shows it to be the image's own file, so the image may not come out exactly as made.
-
-**0.85 - Feedback.** A Feedback button sits beside the version in every tab's header. It opens
-a menu of two: create a GitHub issue, in public and with a GitHub account, or send anonymous
-feedback through a short form that needs no account. Each opens in a new browser tab.
-
-**0.84 - Qwen-Image 2.1 and MOSS-Image.** Send sets Forge Neo up for its two newer model families:
-the UI preset, the checkpoint, and the text encoder and VAE each needs, with a setting for each to name
-your own. Their files are told from the older families', so installing Qwen-Image 2.1's no longer makes
-Send pick its VAE for Qwen-Image, Krea 2 or Anima. Sync once from Forge Neo with **Read every file's
-header again** to have the ones you have read anew.
-
-**0.83 - Checkpoint base models in Resources.** Open an image's Resources dialog to see
-which base model its checkpoint version uses before you download it, and which tab of your
-checkpoints it belongs under. The row shows the base model when Civitai supplies it, and the
-family where it is known, for example **Checkpoint · SDXL · Illustrious**.
-
-**0.82 - What a queued task ran with.** A task's row in the Queue tab says when it started and,
-once it completed or failed, how long it took; a task of one checkpoint, its CFG scale; and an
-img2img task, the tab it was queued from and its denoising strength. A task of several checkpoints no longer states a
-sampler, schedule type and steps its runs did not share: it says how its runs ended, and hovering
-over its checkpoints shows what each run ran with.
-
-**0.81 - ComfyUI's workflow read.** The images ComfyUI makes carry the workflow they were made
-with, and the extension reads it. Sync images adds a ComfyUI image with its prompts, sampler, steps,
-seed, size, checkpoint, LoRAs, VAE and text encoders, and Send sets Forge up with them, saying where
-the data was read from and which LoRAs the workflow applied. A Civitai image whose own fields leave out
-what its workflow holds shows and sends them, Civitai's own fields kept.
-
-**0.80 - Hide paid and Early Access models.** In the Civitai Browser, a new box under
-Post-processing Options, Hide paid and Early Access models, leaves out the models whose card
-shows a version that costs Buzz, and fills the page from the rest. It costs Civitai no request,
-and the status line says how many it passed over.
-
-**0.79 - Notices you can read.** The notices in the page's corner - what a Send did or could
-not do, and the bar shown while stored images are judged again after a settings save - stand in
-one column, newest at the bottom, where they sat on top of each other. Each has a × to close it -
-the judging bar once its pass ends - and none goes while the pointer is over them. Past notices, a button under them, shows the last
-50 again, newest first, through a reload of the page, until the browser tab closes. A setting,
-Keep past notices, turns that off.
-
-**0.78 - Sort your checkpoints, and tick them all at once.** The list of your checkpoints - in the
-Resources dialog, and in txt2img's Checkpoints to queue with window - has a Sort box beside its search:
-by name, file name or base model, by when a file came or its size, by Civitai's publish date, downloads
-or likes, pinned first, by how many of your images were made with it while Your generations is on, or
-how many of Civitai's images are stored for it. The choice is kept. Where the list has tick boxes - with
-Select several ticked in the Resources dialog, and always in Checkpoints to queue with - Select all ticks
-what the open tab and the search show, Untick all clears the ticks, and the Ticked tab lists them in the
-order they run.
-
-**0.77 - Prompts from other tools' images.** Sync images reads the prompts SwarmUI, Fooocus,
-InvokeAI, NovelAI, Easy Diffusion and other tools write into their images, where it read only
-Forge's infotext. They are stored and searched, an image's NSFW level is judged from them, and
-Send sends them with a checkpoint you pick - from the Resources dialog's list where the image
-names none. Read every image again, in the Sync images dialog, reads the images synced before.
-
-**0.76 - One generation with several checkpoints.** Tick Select several in the Resources dialog,
-beside Choose the checkpoint to send with, and tick several of your checkpoints in its list - or
-press Several checkpoints…, under Generate in txt2img, and tick them there. In
-txt2img, Generate and Queue become Generate for N checkpoints and Queue for N checkpoints: change the
-prompt and settings, and one task in the Queue makes your generation with each checkpoint in turn,
-each with its own usual settings - at once with Generate for N checkpoints, which runs it next. The
-Generations tab shows the task as one tile, which opens onto its runs, each named by its checkpoint.
-
-**0.75 - A picked checkpoint's usual settings.** When you send with one of your own checkpoints
-in place of the image's, the Resources dialog shows what it is usually run with - its sampler,
-schedule type, steps and CFG scale, from your own generations with it or else from Civitai's
-images of it - beside the image's own, and Send uses them instead unless you untick the box under
-them. A setting decides whether that box starts ticked.
-
-**0.74 - Pick the checkpoint to send with.** When Send cannot load an image's checkpoint, the
-Resources dialog lists your own checkpoints to send with, those that suit the image first. Pick
-on any Send with Choose checkpoint, in the Civitai Images and Generations tabs, or Send as… on
-the Model Manager's cards.
-
-**0.73 - Each file of a download apart.** A download is one file, not one version: a checkpoint's
-model, VAE and text encoder download side by side, each with its own Download button and row in
-the downloads panel. A file several versions share, such as a common VAE, downloads once.
-
-**0.72 - Show the NSFW images alone.** Every gallery's NSFW switch is now three buttons, Safe,
-All and NSFW, each with how many images it holds. NSFW shows the explicit images alone, in the
-Generations tab, the Civitai Images tab and every model's gallery.
-
-**0.71 - What a download fetches, said first.** A LoRA chip or a Resources row for a version
-Civitai has deleted says so before you press, and names the newer version a download takes in its
-place; the Resources dialog's Download otherwise fetches the image's own version. A new setting,
-Update LoRA tags in the prompt to your file names, keeps the image's LoRA names in your prompt when
-you turn it off.
-
-**0.70 - Send catches Forge up.** A checkpoint your library has but Forge has not listed yet -
-one added since the page was loaded - no longer stops Send: Send refreshes Forge's checkpoint
-list and carries on. A checkpoint's own gallery now loads its checkpoint from any folder Forge
-was given, such as one named with `--ckpt-dirs`, not only `models\Stable-diffusion`.
-
-**0.69 - Pick one type, or several.** The Type filter, in the Model Manager and the Civitai
-Browser, picks one type as before; tick Select several, at the bottom of its list, to pick any
-number, such as LoRAs and embeddings together. Combine LoRA kinds, in the settings' Pages and
-cards, shows LORA, LoCon, LoHa, LoKr, DoRA and LyCORIS Full as one entry.
-
-**0.68 - Settings named by what they do.** Every setting now has a name that says what it
-does, in eleven groups by what the settings are for. Inside a group, a setting for one tab sits
-under that tab's heading, and one that depends on a switch sits under it, greyed while the
-switch is off. Forge's Settings page lists them in the same groups, under Model Manager.
-The window lists the groups beside the settings, each with its count; a tab's gear opens on
-that tab's settings, Changed lists what differs from its default, the search finds a setting
-by any of its words, and a notice that names a setting opens the window at it.
-
-**0.67 - Send, decided in one place.** What Send sets for an image is moving to one place on the
-server, starting with Civitai's images. Such an image now goes in at its picture's size when its
-data gives another shape, and a Send that changes Forge's UI preset is about half a second quicker.
-
-**0.66 - Send any image into img2img.** An image's ⋯ menu, in the Generations and the Civitai
-Images tabs, sends the picture itself into img2img, Sketch, Inpaint, Inpaint sketch or Inpaint
-upload, with its settings, ready to inpaint or redraw. A Civitai image comes at full size.
-
-**0.65 - Send an inpaint back as it was.** An img2img generation now keeps the picture it
-started from and the mask or strokes painted over it. Send puts both back, on the mode the
-generation was made in, and the viewer shows them beside the result. The settings' Generations
-section turns it off.
-
-**0.64 - Large downloads, several times faster.** A large file from Civitai now downloads over
-several connections at once, each fetching a part of it. Civitai holds each connection to about
-60 MB/s, so a fast line gets a checkpoint several times sooner. Download large files in parts, in
-the settings' Downloads, turns it off; Connections per file says how many.
-
-**0.63 - Hide the models you already have.** In the Civitai Browser, Hide models in my library,
-under Post-processing Options, leaves out the models marked Owned and fills the page from the
-rest, so what is new to you is easy to spot - since 0.80.1 keeping one Civitai has a newer
-version of, marked New version. It costs Civitai no request.
-
-**0.62 - Give back the space your database no longer uses.** Updates and deletes leave space
-inside the database file, and each update that reshapes it leaves a full copy beside it. Under
-Database file in the settings, Compact database gives the space back, and Old backups lists the
-copies with the version each holds, to delete the ones you no longer need.
-
-**0.61 - Versions Civitai allows only on its site.** A creator can allow a version only for
-generating on Civitai, and Civitai then refuses its download. The Model Manager now marks such a
-version - a sign on its pill, and Download saying "On-site only" - from what a sync stores; the
-Civitai Browser can mark it on its cards and in a model's panel, with its setting on.
-
-**0.60 - Search Civitai's images.** The Civitai Images tab can be searched by prompt, as the
-Generations tab is, and grouped by each image's prompt, its LoRAs or the day it was made - and two
-deep, a grouping inside another. Each Civitai image is now stored once, whatever galleries show it.
-
-**0.59 - Download several at once.** In the Civitai Browser, tick Select and click the models you
-want, on any page of your search or across I'm feeling lucky's draws, then press Download selected: each one's newest version joins the
-downloads queue. Before that, a download asks your library first, so a file you already have - moved
-into a subfolder of your own, say - is never fetched again.
-
-**0.58 - Your generations, ready for tens of thousands.** The tables behind the Generations
-tab and each model's Your generations are rebuilt for libraries of tens of thousands of images:
-the tab asks for one scroll's worth at a time instead of reading every image you ever recorded.
-Nothing is lost in the move - every value is checked before the old tables go.
-
-**0.57 - Civitai Images, your library's images from Civitai.** A new tab, Civitai Images, shows the Civitai images stored for every model in your library, laid out as the Generations tab lays out your own, in an order a sorting seed picks - the same seed, the same order; a new one, a new shuffle. Group them by model, base model, type or size. The tab is off until you turn it on in Settings -> Tabs.
-
-**0.56 - Send sets your generation back as it was made.** Send on an image you generated
-sets every control back as it was when you pressed Generate - the hires fix's own checkpoint
-and VAE, the refiner and its CFG scale, hidden controls included - with that image's own seed
-and prompts. A Civitai image's Send gets the hires and refiner checkpoints right too.
-
-**0.55 - Chips for what a prompt names alone.** After a Send, a LoRA named only in a
-`<lora:...>` tag, and a library embedding written only as a word, get a chip under the prompt
-too, found as Forge would find them. An embedding Forge would skip with the model being sent -
-an SD 1.x one under an SDXL checkpoint - says so, instead of showing as ready.
-
-**0.54 - Files your WebUI ignores say so.** Some command-line options replace a model type's
-own folder instead of adding to it - `--lora-dir`, `--controlnet-dir`, and in Forge Neo
-`--esrgan-models-path`. A file left in the replaced folder is now tagged "Ignored by Neo" or
-"Ignored by Forge", with the option that replaced its folder, and is no longer Owned: the
-Civitai Browser offers a download your WebUI will load.
-
-**0.53 - I'm feeling lucky shows you something new.** Each Draw leaves out the models the
-draws before it showed, under the same filters, and every model already in your library -
-so a draw brings models you have not seen. Start over, beside Draw, forgets what was shown;
-changing the filters or restarting the WebUI starts afresh too.
-
-**0.52 - The download queue survives a restart.** Downloads waiting in the queue are kept,
-as running and paused ones were: after a restart, or a crash, every download not finished
-is back in the list, paused, in its place, to be resumed. One you have downloaded
-meanwhile - by hand, or in the other WebUI - is not brought back.
-
-**0.51 - Turn off the tabs you do not use.** Each of the extension's tabs - the Queue,
-Generations, the Model Manager and the Civitai Browser - has a switch, together in the
-settings window's new Tabs section. A tab switched off does nothing at all: it is hidden at
-once, its requests are refused, from the next start it is not even loaded, and the buttons
-in the other tabs that lead to it are greyed, saying why. Turned back on, it returns at
-once, or after a page reload or Reload UI, which a popup offers - with Restart WebUI for
-the cleanest slate. Nothing you have is deleted.
-
-**0.50 - A queue for your generations.** Press Queue beside Generate, in txt2img or
+**A queue for your generations (0.50, 0.82).** Press Queue beside Generate, in txt2img or
 img2img, and the generation is kept as a task instead of run: its checkpoint, VAE and text
-encoders, its scripts and ControlNet units, and the images it was given. The new Queue tab
-runs the tasks one at a time, in the order they were queued, while you go on working - with
-the page closed too, and a restart keeps them. A task opens to everything it holds; Load to
-UI sets its tab up with it again, and Retry, Delete, Pause and Stop are there. The
-Generations tab gains a search, which also shows the images a task made.
+encoders, every setting, its scripts and ControlNet units, and the images it was given.
+The Queue tab runs the tasks one at a time while you go on working, with the page closed
+too; a restart keeps the tasks, and the queue waits for Start. A task's row says what it
+ran with and, once it has completed or failed, how long it took.
 
-**0.48 - Sync reads your model folders.** Every sync starts by reading your model folders,
-whichever models it refreshes: files you have added join the library and are looked up on
-Civitai, files you have deleted leave it - so Scan Disk is gone. The sync dialog says how
-many new files it will read before you start, and can read every file's header again or
-move files sitting in another type's folder into their own. A model's details always come
-from Civitai; a `.civitai.info` beside a file is read only for a model Civitai no longer has.
+**One generation, several checkpoints (0.76).** Press Several checkpoints… under Generate
+in txt2img and tick your checkpoints, or tick Select several in an image's Resources
+dialog. Generate and Queue become Generate for N checkpoints and Queue for N checkpoints:
+one task makes your generation with each checkpoint in turn, each with its own usual
+settings - at once with Generate for N checkpoints, which runs it next. The Generations tab
+shows it as one tile, opening onto each checkpoint's images.
 
-**0.47 - Send sets up the gallery's model.** Send to txt2img from a LoRA's, a VAE's or an
-embedding's gallery loads the checkpoint the image was made with, where Forge used to keep
-whatever it had; one your library lacks opens the image's Resources instead, to download it
-there. From a VAE's or a text encoder's gallery, that file is the one selected.
+**Images from other tools (0.77, 0.81).** Sync images reads the prompts and settings that
+SwarmUI, Fooocus, InvokeAI, NovelAI, Easy Diffusion, ComfyUI and other tools write into
+their images, where it read only Forge's. From a ComfyUI workflow it reads the checkpoint,
+LoRAs, VAE and text encoders too. Those images are searched, judged for NSFW and sent like
+your own, with a checkpoint you pick where the image names none.
 
-**0.46 - One version, its files under it.** A Civitai version is one version in the
-library, however many of its files you have - an fp16 and an fp32, a `.safetensors` and a
-`.pt`. A model's details show it as one pill, with a list of its files and which one Send
-uses; its card counts it once, and a sync fetches its gallery once.
-
-**0.45 - I'm feeling lucky.** The Civitai Browser can show you what you would never have
-searched for: tick "I'm feeling lucky" and Search becomes Draw - a page of models picked at
-random from all of Civitai, every model your filters allow as likely as any other. Type,
-base model, tag, period and NSFW still apply; what a draw cannot use is greyed out while
-the box is ticked.
+**Send from the Civitai Browser (0.91).** A model's images in the Civitai Browser have Send
+to txt2img and Send as…, as in the Model Manager: try a model's examples with one of your
+checkpoints before you download it. The image's data is fetched from Civitai when you
+press, which needs your Civitai API key.
 
 Every change, version by version, is in [CHANGELOG.md](CHANGELOG.md).
+
+## Installation
+
+1. Open SD WebUI Forge
+2. Go to **Extensions** -> **Install from URL**
+3. Paste: `https://github.com/therestlesscat/sd-webui-forge-model-manager.git`
+4. Click **Install**
+5. Restart the WebUI
+
+At each start, until it is installed, the extension asks pip for `blake3`. It is optional
+and used only as a hash fallback: without it, as in the original Forge, BLAKE3 hashes are
+not read.
+
+**Updating**: each tab's header says when a newer version is out, beside the version.
+Update from **Extensions -> Check for updates**, then **Apply and restart UI**. A note at
+the top of a tab says if an update asks for anything - a sync with every header read
+again, say. If Forge Neo and the original Forge share one database, update the extension
+in both before starting either.
+
+## Getting started
+
+1. Open the **Model Manager** tab. Its introduction, at the top, walks you through the
+   first steps, with buttons for them.
+2. Click **Sync** to read the models on disk and fetch their Civitai details.
+3. Set your filters and click **Load Models**.
+4. Click any model card to open its details, its versions and its example images.
+5. To find new models, search in the **Civitai Browser** tab; a download is saved under its
+   type's folder and joins your library.
+6. Generate as usual: the images appear in the **Generations** tab, and under each model
+   they used.
+7. To run a generation later, press **Queue** beside Generate, then **Start** in the
+   **Queue** tab.
 
 ## A look around
 
@@ -526,33 +340,6 @@ Search Civitai and download directly into the right model folder.
   A configurable destination folder template, a SHA-256 check against Civitai's, the
   model added to your library before the download counts as complete, and a WebUI
   model-list refresh
-
-## Installation
-
-1. Open SD WebUI Forge
-2. Go to **Extensions** -> **Install from URL**
-3. Paste: `https://github.com/therestlesscat/sd-webui-forge-model-manager.git`
-4. Click **Install**
-5. Restart the WebUI
-
-`blake3` is installed automatically on first run; it is optional and only used as a hash
-fallback.
-
-**Updating**: each tab's header says when a newer version is out, beside the version.
-Update from **Extensions -> Check for updates**, then **Apply and restart UI**. A note at
-the top of a tab says if an update asks for anything - a sync with every header read again, say. If
-Forge Neo and the original Forge share one database, update the extension in both before
-starting either.
-
-## Usage
-
-1. Open the **Model Manager** tab. Its introduction, at the top, walks you through the
-   first steps, with buttons for them
-2. Click **Sync** to read the models on disk and fetch their Civitai metadata
-3. Set your filters and click **Load Models**
-4. Click any model card to open its details
-5. Generate as usual: the images appear in the **Generations** tab, and under each model
-   they used
 
 ## Settings
 
