@@ -8,6 +8,9 @@
 // some, not all, of whose boxes are ticked is sent as a JSON list, to browse
 // and to rate alike; every box ticked - or none, as the Model Manager's
 // Commercial Use - sends nothing. The button says how many filters are on.
+// Each list's Select none, with every box ticked, or Select all ticks or
+// unticks that list alone, and starts the tab again only where what it asks
+// changed.
 // Any change starts the grid again from its top, and forgets Previous
 // Position, as a new Group by does.
 import { act, checker, mountTab, press, startTab, tick } from './harness.mjs';
@@ -133,7 +136,7 @@ check('444. Shuffled: no order sent, as before the orders; the seed and New seed
 // ------------------------------------------------------------ the Filters panel
 click(byId('gal_filters'));
 await waitFor('the lists', () => byId('gal_filters_panel').querySelectorAll('[data-action="gallery.filter"]').length);
-const boxes = (key) => [...byId('gal_filters_panel').querySelectorAll(`[data-filter="${key}"]`)];
+const boxes = (key) => [...byId('gal_filters_panel').querySelectorAll(`[data-action="gallery.filter"][data-filter="${key}"]`)];
 check('444. Filters opens one panel, a section per filter, every box ticked, its lists asked once',
       [open('gal_filters_panel'), [...byId('gal_filters_panel').querySelectorAll('.gen-group-sub-title')]
           .map((t) => t.textContent.trim()), boxes('base_models').every((b) => b.checked), listAsks],
@@ -195,6 +198,54 @@ check('444.     and itself disabled, nothing left to tick',
 check('444.     the panel open still: Tick every box redrew it, its click landing on what it took away',
       open('gal_filters_panel'), true);
 
+// ------------------------------------------------------------ Select all / Select none, one list at a time
+const allButton = (key) => byId('gal_filters_panel').querySelector(`[data-action="gallery.filterAll"][data-filter="${key}"]`);
+const heads = () => [...byId('gal_filters_panel').querySelectorAll('.gen-filter-section')].map((section) => [
+    section.querySelector('.gen-group-sub-title')?.textContent.trim(),
+    section.querySelector('[data-action="gallery.filterAll"]')?.textContent.trim() ?? null]);
+check('444. every box ticked: each list has Select none at its title; the Model section none',
+      heads(), [['Model', null], ['Base model', 'Select none'], ['Commercial use', 'Select none'], ['Type', 'Select none'],
+                ['Images and videos', 'Select none']]);
+// Without the buttons nothing below can be pressed: said, and the suite ends.
+if (!allButton('types')) done();
+check('444.     in one row with its title, named for its list, what it does written in',
+      [allButton('types').parentElement.classList.contains('gen-filter-head'),
+       allButton('types').parentElement.querySelector('.gen-group-sub-title')?.textContent.trim(),
+       allButton('types').getAttribute('aria-label'), allButton('types').dataset.select],
+      [true, 'Type', 'Select none: Type', 'none']);
+const asksBefore = browses.length;
+// What a press does is the markup's, not worked out again from the list: a
+// button whose markup says "all" ticks every box, on a list all ticked already.
+allButton('types').dataset.select = 'all';
+press(allButton('types'));
+check('444. a press does what its button says: "all" on a list all ticked changes nothing, asks nothing',
+      [boxes('types').every((b) => b.checked), browses.length - asksBefore, allButton('types')?.dataset.select],
+      [true, 0, 'none']);
+press(allButton('types'));
+check('444. Type\'s Select none: every Type box unticked, the other lists\' as they were',
+      [boxes('types').map((b) => b.checked), ['base_models', 'commercial', 'media'].map((key) => boxes(key).every((b) => b.checked))],
+      [[false, false, false, false], [true, true, true]]);
+check('444.     none ticked is no filter, as all ticked: the button plain, the tab not started again',
+      [byId('gal_filters').textContent.trim(), browses.length - asksBefore], ['Filters', 0]);
+check('444.     the button now Select all, the panel open, focus back on the button',
+      [allButton('types')?.textContent.trim(), allButton('types')?.dataset.select, open('gal_filters_panel'),
+       document.activeElement === allButton('types')], ['Select all', 'all', true, true]);
+asked = await afterChange('LORA ticked', () => tick('gallery.filter', true, { filter: 'types', value: 'LORA' }));
+check('444. then one Type ticked: that one asked for, the one request since Select none; "Filters (1)"',
+      [fields(asked), browses.length - asksBefore, byId('gal_filters').textContent.trim()],
+      [['order=id', 'types=["LORA"]'], 1, 'Filters (1)']);
+await afterChange('Pony unticked', () => tick('gallery.filter', false, { filter: 'base_models', value: 'Pony' }));
+check('444. a list with a box unticked offers Select all', allButton('base_models')?.textContent.trim(), 'Select all');
+asked = await afterChange('Type\'s Select all', () => press(allButton('types')));
+check('444. Type\'s Select all: every Type ticked, its filter gone from the request, from the first part; Base model\'s kept',
+      [boxes('types').every((b) => b.checked), fields(asked), asked.get('page'),
+       boxes('base_models').find((b) => b.dataset.value === 'Pony').checked],
+      [true, ['order=id', 'base_models=["","Illustrious","SDXL 1.0"]'], '1', false]);
+check('444.     "Filters (1)", the button Select none again, the panel open, focus on the button',
+      [byId('gal_filters').textContent.trim(), allButton('types')?.textContent.trim(), open('gal_filters_panel'),
+       document.activeElement === allButton('types')], ['Filters (1)', 'Select none', true, true]);
+await afterChange('every box', () => act('gallery.filtersOff'));
+
 // ------------------------------------------------------------ from the top level
 // A group opened, then the order or a filter changed: the tab goes back to its top level.
 async function openGroup() {
@@ -215,6 +266,21 @@ asked = await afterChange('Images unticked', () => tick('gallery.filter', false,
 check('444. a filter changed inside a group: the tab from its top level',
       [asked.get('in_group') ?? '', asked.get('page'), asked.get('media')], ['', '1', '["video"]']);
 await afterChange('every box', () => act('gallery.filtersOff'));
+// Select all and Select none inside a group: the group stays open where the
+// request is the same, and the tab goes back to its top level where it changed.
+const openFilters = () => { if (!open('gal_filters_panel')) click(byId('gal_filters')); };
+openFilters();
+await afterChange('Pony unticked', () => tick('gallery.filter', false, { filter: 'base_models', value: 'Pony' }));
+check('444. (a group opened, Pony unticked)', await openGroup(), 'v40');
+openFilters();
+const inGroup = browses.length;
+press(allButton('types'));
+check('444. Select none inside a group, asking the same: nothing asked, the group open still, the button switched',
+      [browses.length - inGroup, last().get('in_group'), allButton('types')?.textContent.trim()], [0, 'v40', 'Select all']);
+press(allButton('types'));
+asked = await afterChange('Base model\'s Select all in a group', () => press(allButton('base_models')));
+check('444. Select all inside a group, the request changed: the tab from its top level, no base model sent',
+      [asked.get('in_group') ?? '', asked.get('page'), asked.has('base_models')], ['', '1', false]);
 click(byId('gal_group_by'));
 await afterChange('grouped by nothing', () => click(document.querySelector('#gallery_app .gen-group-list [data-group-pick=""]')));
 
@@ -242,6 +308,12 @@ check('444. a model picked: its id sent, from the top; the button counts it; the
       [fields(asked), asked.get('page'), byId('gal_filters').textContent.trim(), open('gal_filters_panel'),
        byId('gal_filters_panel').querySelector('[data-action="gallery.unpickModel"]')?.textContent.trim()],
       [['order=oldest', 'model_ids=[72]'], '1', 'Filters (1)', true, 'Paper Moon ×']);
+await afterChange('Videos unticked, a model picked', () => tick('gallery.filter', false, { filter: 'media', value: 'video' }));
+asked = await afterChange('Images and videos\' Select all, a model picked', () => press(allButton('media')));
+check('444. Select all leaves the model picked: still sent, the list\'s filter gone', fields(asked),
+      ['order=oldest', 'model_ids=[72]']);
+// With the model gone, nothing after can take it off: said, and the suite ends.
+if (!asked.has('model_ids')) done();
 await waitFor('the grid', () => document.querySelector('#gal_grid [data-action="gallery.view"]'));
 tick('gallery.rating', true);
 await waitFor('the rating rows', () => document.querySelector('[data-action="gallery.rate"]'));

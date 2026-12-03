@@ -331,6 +331,21 @@ function modelPartsHtml() {
             || '<div class="gen-filter-none">No model of the library has that name</div>'}</div>` : ''}`;
 }
 
+/**
+ * A list's title, and at its right, while the list has values, Select none
+ * with every box ticked or Select all with any unticked. What it does is
+ * written in with its label, so a press does what the button said.
+ */
+function filterHeadHtml(key, title, values) {
+    const name = `<div class="gen-group-sub-title">${escapeHtml(title)}</div>`;
+    if (!values.length) return name;
+    const select = values.some((value) => unticked[key].has(value)) ? 'all' : 'none';
+    const label = select === 'all' ? 'Select all' : 'Select none';
+    return `<div class="gen-filter-head">${name}<button type="button" class="gen-filter-all"
+        data-action="gallery.filterAll" data-filter="${key}" data-select="${select}"
+        aria-label="${label}: ${escapeHtml(title)}">${label}</button></div>`;
+}
+
 function filtersPanelHtml() {
     if (!filterLists) return '<div class="gen-filter-none">Loading...</div>';
     const sections = FILTERS.map(([key, title]) => {
@@ -338,7 +353,7 @@ function filtersPanelHtml() {
         const rows = values.map((value) => `<label class="gen-filter-row"><input type="checkbox"
             data-action="gallery.filter" data-filter="${key}" data-value="${escapeHtml(value)}"
             ${unticked[key].has(value) ? '' : 'checked'}> ${escapeHtml(valueName(key, value))}</label>`).join('');
-        return `<div class="gen-filter-section"><div class="gen-group-sub-title">${escapeHtml(title)}</div>
+        return `<div class="gen-filter-section">${filterHeadHtml(key, title, values)}
             <div class="gen-filter-list${values.length > 6 ? ' gen-filter-long' : ''}">${rows
                 || '<div class="gen-filter-none">None in the library</div>'}</div></div>`;
     }).join('');
@@ -428,6 +443,23 @@ function setFilter(key, value, checked) {
     return toTop();
 }
 
+/**
+ * Select all or Select none: every box of one list ticked, or every one
+ * unticked, focus back on the button. The tab starts again from its top
+ * level only where what it asks changed: none ticked asks as all ticked
+ * does, and a group opened stays open.
+ */
+function setFilterAll(key, select) {
+    if (!unticked[key] || !filterLists || (select !== 'all' && select !== 'none')) return undefined;
+    const before = JSON.stringify(filterParams());
+    if (select === 'all') unticked[key].clear();
+    else for (const value of filterLists[key] || []) unticked[key].add(value);
+    showFilters();
+    drawFiltersPanel();
+    byId('gal_filters_panel')?.querySelector(`[data-action="gallery.filterAll"][data-filter="${key}"]`)?.focus();
+    return JSON.stringify(filterParams()) === before ? undefined : toTop();
+}
+
 /** Every box ticked again: no filter. */
 function filtersOff() {
     if (!FILTERS.some(([key]) => unticked[key].size)) return undefined;
@@ -483,8 +515,9 @@ work.listen(document, 'click', (event) => {
         return;
     }
     if (TOOLBAR_MENUS.some(([, menu]) => target.closest?.(`#${menu}`))) return;
-    // Taken off the page by the action it pressed - Tick every box redraws
-    // the panel before this hears the click: it was inside.
+    // Taken off the page by the action it pressed - Tick every box and a
+    // list's Select all / Select none redraw the panel before this hears the
+    // click: it was inside.
     if (target.isConnected === false) return;
     closeToolbarMenus();
 });
@@ -1446,6 +1479,7 @@ work.provide('gallery.refresh', () => reload());
 work.provide('gallery.order', ({ order: value }) => setOrder(value));
 work.provide('gallery.filter', ({ filter, value }, box) => setFilter(filter, value ?? '', Boolean(box?.checked)));
 work.provide('gallery.filtersOff', () => filtersOff());
+work.provide('gallery.filterAll', ({ filter, select }) => setFilterAll(filter, select));
 work.provide('gallery.pickModel', ({ model, name }) => pickModel(Number(model), name, true));
 work.provide('gallery.unpickModel', ({ model }) => pickModel(Number(model), '', false));
 work.provide('gallery.search', (data, box) => setSearch(box.value));

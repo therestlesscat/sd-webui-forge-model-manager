@@ -5822,6 +5822,30 @@ textarea.mm-settings-input {
     border-top: 1px solid var(--border-color-primary, #374151);
 }
 
+/* A list's title, and its Select all / Select none at the right. The button
+   says its own margin: Gradio's gives a button a bottom margin unless it is
+   its parent's last child, as it is today, and the row stays level should
+   anything follow it. Gradio draws the title in the body's text colour,
+   not the subdued grey its rule names; the button takes the same, with a
+   thin border to read as a button. */
+.gen-filter-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.gen-menu-panel button.gen-filter-all {
+    flex: none;
+    margin: 0 !important;
+    padding: 2px 8px;
+    border: 1px solid var(--border-color-primary, #374151);
+    border-radius: 4px;
+    white-space: nowrap;
+    font-size: 0.8em;
+    color: var(--body-text-color, #e5e7eb) !important;
+}
+
 .gen-filter-list {
     display: flex;
     flex-direction: column;
