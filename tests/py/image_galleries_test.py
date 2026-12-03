@@ -173,6 +173,48 @@ check('361. a rating made between the restamp\'s read and its write, equal to th
       (rating_row(9403), stamped(9403)), ((8, 0), [8]))
 db.rate_image(9403, None)
 
+# ------------------------------------- a store racing a gallery's replacement (#382)
+# An image only the first gallery shows: a sync replacing that gallery
+# without it forgets it and its prompt, in a write transaction of its own
+# connection, while the second gallery's next batch stores the same image.
+# The store reads the prompt only once that transaction has committed, so it
+# finds it gone and writes it again; looked up before the lock, it found the
+# row still there and named an id the sync then deleted.
+import threading                                         # noqa: E402
+from model_manager.db.images_ops import forget_unshown   # noqa: E402
+
+RACED = 'a lighthouse only one gallery shows, with a long enough prompt'
+
+
+def raced(image_id):
+    return {'id': image_id, 'url': 'https://example.invalid/%d.jpeg' % image_id, 'nsfwLevel': 1,
+            'modelVersionIds': [first, second], 'meta': {'prompt': RACED, 'negativePrompt': 'blurry, raced'}}
+
+
+db.store_images(first, page=4, images=[raced(9501)])
+named_before = db._get_connection().execute("SELECT prompt_id FROM images WHERE id = 9501").fetchone()[0]
+sync = sqlite3.connect(db.db_path, timeout=30, isolation_level=None)
+sync.execute('BEGIN IMMEDIATE')
+sync.execute('DELETE FROM image_galleries WHERE version_id = ? AND image_id = 9501', (first,))
+forget_unshown(sync.cursor(), [9501])
+storing = threading.Thread(target=db.store_images, daemon=True,
+                           kwargs={'version_id': second, 'page': 4, 'images': [raced(9501)]})
+storing.start()
+storing.join(1.0)
+held = storing.is_alive()
+sync.execute('COMMIT')
+sync.close()
+storing.join(30)
+conn = db._get_connection()
+texts = conn.execute("SELECT p.text, n.text FROM images i LEFT JOIN image_prompts p ON p.id = i.prompt_id "
+                     "LEFT JOIN image_prompts n ON n.id = i.negative_id WHERE i.id = 9501").fetchone()
+dangling = conn.execute("SELECT COUNT(*) FROM images i WHERE (i.prompt_id IS NOT NULL AND NOT EXISTS "
+                        "(SELECT 1 FROM image_prompts p WHERE p.id = i.prompt_id)) OR (i.negative_id IS NOT NULL "
+                        "AND NOT EXISTS (SELECT 1 FROM image_prompts p WHERE p.id = i.negative_id))").fetchone()[0]
+check('382. a gallery\'s next batch stored while a sync forgets the image and its prompt: '
+      'it waits for the sync, and the image names its own prompts, rows that exist',
+      (named_before is not None, held, tuple(texts or ()), dangling), (True, True, (RACED, 'blurry, raced'), 0))
+
 # ------------------------------------------------------------ the migration
 # A database from before: images keyed on id alone, at schema v24.
 OLD = os.path.join(WORK, 'old.db')

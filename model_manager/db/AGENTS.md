@@ -212,7 +212,11 @@ number. Until 0.58.9 no delete did: a Remove folder of 75,618 images left
 5,266. One index per naming column makes each look one lookup; without
 them a Remove folder freeing 2,235 prompts took 36 s. A writer that looks a
 prompt up takes the write lock first (`_write_lock`), or a delete between
-the lookup and the write leaves a row naming nothing.
+the lookup and the write leaves a row naming nothing. Civitai's images take
+it in `insert_images` before its first read (`BEGIN IMMEDIATE`, where the
+caller holds no transaction), so the ComfyUI switch and the prompts are both
+read under it: until 0.81.5 a gallery's next batch looked its prompts up
+before taking it, and `image_galleries_test` checks it now (#382).
 
 ## Learned the hard way
 

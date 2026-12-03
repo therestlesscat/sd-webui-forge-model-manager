@@ -219,6 +219,9 @@ class ImagesOps:
         transaction's own cursor, once it holds the write lock: nothing can
         turn the switch between this read and the rows' write, as it could
         while a store read first waited for the lock and Fill passed it by.
+        The same lock keeps its prompt lookups under it: looked up before,
+        a prompt another connection was deleting was still found, and the
+        image written naming a row that no longer existed (#382).
         The level stamped is your rating where you gave one (#361).
         """
         if not cursor.connection.in_transaction:
