@@ -148,6 +148,15 @@ let order = Object.hasOwn(ORDER_NAMES, readSetting(ORDER_KEY, '')) ? readSetting
 // filter. Off at each page load: nothing kept.
 let filterLists = null;
 const unticked = Object.fromEntries(FILTERS.map(([key]) => [key, new Set()]));
+// The models picked by name in the panel's typed box (#444), id -> name; what
+// is typed, and the library's models whose name holds it, as last answered.
+const pickedModels = new Map();
+let modelText = '';
+let modelMatches = [];
+let modelAsked = 0;            // a newer question drops an older one's answer
+let modelTimer = null;
+// How long typing pauses before the models are asked: one question for a name typed quickly.
+const MODEL_SEARCH_WAIT = 250;
 // "Choose the checkpoint at every Send" (#377): every Send in the tab opens
 // the Resources dialog with the list. Kept in this browser; with nothing
 // kept, as the setting says - read in start().
@@ -281,13 +290,14 @@ function filterParams() {
         const on = ticked(key);
         if (on) params[key] = JSON.stringify(on);
     }
+    if (pickedModels.size) params.model_ids = JSON.stringify([...pickedModels.keys()].sort((a, b) => a - b));
     return params;
 }
 
 /** The Filters button: how many filters are on, and marked while any is. */
 function showFilters() {
     const button = byId('gal_filters');
-    const on = FILTERS.filter(([key]) => ticked(key)).length;
+    const on = FILTERS.filter(([key]) => ticked(key)).length + (pickedModels.size ? 1 : 0);
     setText(button, on ? `Filters (${on})` : 'Filters');
     button?.classList.toggle('gen-filters-on', on > 0);
 }
@@ -296,6 +306,27 @@ function valueName(key, value) {
     if (FILTER_NAMES[key]) return FILTER_NAMES[key][value] || value;
     if (key === 'types') return value ? TYPE_NAMES[value] || value : 'Unknown type';
     return value || 'No base model';
+}
+
+/** The Model section: a box to type a name in, the models picked, and the library's that match. */
+function modelSectionHtml() {
+    return `<div class="gen-filter-section"><div class="gen-group-sub-title">Model</div>
+        <input type="search" id="gal_filter_model" class="gen-filter-model" value="${escapeHtml(modelText)}"
+               placeholder="Type a model's name" aria-label="A model of your library, by its name" autocomplete="off">
+        <div id="gal_filter_model_parts">${modelPartsHtml()}</div></div>`;
+}
+
+/** The models picked, and the library's that match what is typed: drawn apart, the box left as it is. */
+function modelPartsHtml() {
+    const picked = [...pickedModels].map(([id, name]) => `<button type="button" class="gen-filter-picked"
+        data-action="gallery.unpickModel" data-model="${id}" title="Take ${escapeHtml(name)} off">${escapeHtml(name)
+        || `Model ${id}`} <span aria-hidden="true">×</span></button>`).join('');
+    const matches = modelMatches.filter((m) => !pickedModels.has(m.id)).map((m) => `<button type="button"
+        class="gen-filter-match" data-action="gallery.pickModel" data-model="${m.id}" data-name="${escapeHtml(m.name)}">${
+        escapeHtml(m.name || `Model ${m.id}`)}</button>`).join('');
+    return `${picked ? `<div class="gen-filter-picks">${picked}</div>` : ''}
+        ${modelText.trim() ? `<div class="gen-filter-matches">${matches
+            || '<div class="gen-filter-none">No model of the library has that name</div>'}</div>` : ''}`;
 }
 
 function filtersPanelHtml() {
@@ -310,7 +341,7 @@ function filtersPanelHtml() {
                 || '<div class="gen-filter-none">None in the library</div>'}</div></div>`;
     }).join('');
     const on = FILTERS.some(([key]) => unticked[key].size);
-    return `${sections}<div class="gen-filter-foot"><button type="button" data-action="gallery.filtersOff"
+    return `${modelSectionHtml()}${sections}<div class="gen-filter-foot"><button type="button" data-action="gallery.filtersOff"
         ${on ? '' : 'disabled'}>Tick every box</button></div>`;
 }
 
@@ -323,6 +354,50 @@ function drawFiltersPanel() {
     panel.innerHTML = filtersPanelHtml();
     panel.querySelectorAll('.gen-filter-list').forEach((list, n) => { list.scrollTop = lists[n] || 0; });
     panel.scrollTop = top;
+}
+
+/** The Model section's picks and matches drawn again, the box - its text, caret and focus - left as it is. */
+function drawModelParts() {
+    const parts = byId('gal_filter_model_parts');
+    if (parts) parts.innerHTML = modelPartsHtml();
+}
+
+/** A name typed: the library's models that hold it, asked once typing pauses. */
+function typedModel(text) {
+    modelText = String(text || '');
+    clearTimeout(modelTimer);
+    if (!modelText.trim()) {
+        modelMatches = [];
+        modelAsked += 1;
+        drawModelParts();
+        return;
+    }
+    modelTimer = setTimeout(async () => {
+        const asked = ++modelAsked;
+        try {
+            const data = await apiCall({ endpoint: '/model-manager/gallery/models', params: { search: modelText.trim() } });
+            if (asked !== modelAsked) return;
+            modelMatches = data.success ? data.models || [] : [];
+        } catch (e) {
+            if (asked !== modelAsked) return;
+            modelMatches = [];
+        }
+        drawModelParts();
+    }, MODEL_SEARCH_WAIT);
+}
+
+/** A model picked, or taken off: the tab from its top level again. */
+function pickModel(id, name, picked) {
+    if (!Number.isInteger(id)) return undefined;
+    if (picked) pickedModels.set(id, name || '');
+    else pickedModels.delete(id);
+    if (picked) {
+        modelText = '';
+        modelMatches = [];
+    }
+    showFilters();
+    drawFiltersPanel();
+    return toTop();
 }
 
 /** The lists, asked once, as the menu first opens: the library's base models and types. */
@@ -412,6 +487,21 @@ work.listen(document, 'click', (event) => {
     closeToolbarMenus();
 });
 work.listen(window, 'resize', placeOpenMenus);
+// Esc with Order, Filters or Group by open closes it, caught on the way down
+// as the ⋯ menu catches it, and goes no further. It reached the WebUI's own
+// Esc handler, which looks for the showing tab's Interrupt button, finds none
+// in this tab, and threw an error in the console each time (Group by's until
+// 0.92.2).
+work.listen(document, 'keydown', (event) => {
+    if (event.key !== 'Escape' || dialogShowing()) return;
+    if (!(closeToolbarMenus() | closeGroupMenu())) return;
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+}, true);
+// The typed box asks as it is typed in, not only on its change.
+work.listen(document, 'input', (event) => {
+    if (event.target?.id === 'gal_filter_model') typedModel(event.target.value);
+});
 
 // ------------------------------------------------------------- loading
 /**
@@ -1354,6 +1444,8 @@ work.provide('gallery.refresh', () => reload());
 work.provide('gallery.order', ({ order: value }) => setOrder(value));
 work.provide('gallery.filter', ({ filter, value }, box) => setFilter(filter, value ?? '', Boolean(box?.checked)));
 work.provide('gallery.filtersOff', () => filtersOff());
+work.provide('gallery.pickModel', ({ model, name }) => pickModel(Number(model), name, true));
+work.provide('gallery.unpickModel', ({ model }) => pickModel(Number(model), '', false));
 work.provide('gallery.search', (data, box) => setSearch(box.value));
 work.provide('gallery.nsfwMode', (data, box) => setNsfwMode(box.value));
 work.provide('gallery.byLevel', () => setByLevel());

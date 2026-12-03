@@ -5855,6 +5855,40 @@ textarea.mm-settings-input {
     color: var(--body-text-color-subdued, #9ca3af) !important;
 }
 
+/* The Model section's typed box, the models picked - each a button that
+   takes it off - and the library's that match what is typed. */
+#gallery_app .gen-filters-panel input.gen-filter-model[type="search"] {
+    box-sizing: border-box;
+    width: calc(100% - 16px);
+    height: 32px;
+    /* The toolbar's own search box rule sets 36. */
+    min-height: 32px;
+    margin: 4px 8px 6px;
+    padding: 0 8px;
+    font-size: 0.9em;
+}
+
+.gen-filter-matches {
+    display: flex;
+    flex-direction: column;
+    max-height: 168px;
+    overflow-y: auto;
+}
+
+.gen-filter-picks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 8px 4px;
+}
+
+.gen-menu-panel button.gen-filter-picked {
+    padding: 2px 8px;
+    border: 1px solid var(--primary-500, #f97316);
+    border-radius: 12px;
+    font-size: 0.85em;
+}
+
 .gen-filter-foot {
     margin-top: 4px;
     padding-top: 4px;

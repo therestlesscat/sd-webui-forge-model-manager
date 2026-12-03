@@ -14,9 +14,9 @@ https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
 
 ## What's new
 
-**0.92 - Filters and orders in Civitai Images.** The Civitai Images tab has **Filters**, beside Group by: untick
-the base models, commercial uses, types, and images or videos you do not want, each by the model whose gallery
-an image is shown under, and the counts, the groups and the pages follow. **Order**, before the seed, puts the
+**0.92 - Filters and orders in Civitai Images.** The Civitai Images tab has **Filters**, beside Group by: pick
+models by name, and untick the base models, commercial uses, types, and images or videos you do not want, each by
+the model whose gallery an image is shown under, and the counts, the groups and the pages follow. **Order**, before the seed, puts the
 images Newest first, Oldest first, by their checkpoint's name, or by image id, as well as Shuffled by the seed;
 it is kept in this browser, and Group by's groups follow it.
 

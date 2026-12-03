@@ -2,7 +2,7 @@
 Which tabs are on, decided in one place (model_manager/tabs.py, #181): a tab
 switched off has its routes refuse and its startup work left out.
 
-What is checked here: every route naming its area - all 105 held to the table
+What is checked here: every route naming its area - all 106 held to the table
 below, which is the spec; with every tab off, every route but ui-options
 refusing, in the shape every failure answers; an off tab's routes refused
 through the app; the shared areas, on while any of their tabs is; the
@@ -149,6 +149,7 @@ SPEC = {
     ('GET', '/model-manager/gallery/browse'): 'gallery',
     ('GET', '/model-manager/gallery/menu'): 'gallery',
     ('GET', '/model-manager/gallery/filters'): 'gallery',
+    ('GET', '/model-manager/gallery/models'): 'gallery',
     ('POST', '/model-manager/gallery/seed'): 'gallery',
     ('POST', '/model-manager/gallery/rate'): 'gallery',
     ('GET', '/model-manager/images/gallery-page'): 'model_manager',
@@ -221,7 +222,7 @@ SPEC = {
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
 }
-check('the spec holds 105 routes', len(SPEC), 105)
+check('the spec holds 106 routes', len(SPEC), 106)
 
 app = FastAPI()
 api.setup_api(app)

@@ -203,6 +203,33 @@ check('444. Images: the rest', ids(shown(media=['image'])), sorted(set(EVERY) - 
 check('444. a kind the filter has no name for is refused',
       client.get('/model-manager/gallery/browse', params={'media': '["gif"]'}).status_code, 400)
 
+# ------------------------------------------------------------ the model, picked by name
+with db._cursor() as cursor:
+    cursor.execute('UPDATE models SET name = ? WHERE id = ?', ('Paper Lantern 100%', M[2]))
+    cursor.execute('UPDATE models SET name = ? WHERE id = ?', ('Paper Moon', M[3]))
+    # Lower case, and the highest id of the six: first by name, case ignored;
+    # last by id, or minding case.
+    cursor.execute('UPDATE models SET name = ? WHERE id = ?', ('paper apple', M[5]))
+    # A model with a version but no file: not the library's, never offered.
+    cursor.execute("INSERT INTO models (id, name) VALUES (888888, 'Paper Kite')")
+    cursor.execute("INSERT INTO versions (id, model_id) VALUES (888889, 888888)")
+named = lambda text: [m['id'] for m in client.get('/model-manager/gallery/models', params={'search': text}).json().get('models') or []]
+check('444. (the fixture: the last model has the highest id)', M[5] == max(M[2], M[3], M[5]), True)
+check('444. the typed box: the library\'s models whose name holds the text, case ignored, by name - not one it has no file of',
+      named('paper'), [M[5], M[2], M[3]])
+check('444.     the first `limit` of them', [m['id'] for m in getattr(db, 'gallery_models_named', lambda *a: [])('paper', 2)],
+      [M[5], M[2]])
+check('444.     a % typed means itself, not any text', named('100%'), [M[2]])
+check('444.     nothing typed: models of the library, by name, 50 at most',
+      (len(named('')) <= 50, set(named('')) >= set(M)), (True, True))
+check('444. a model picked: the images whose gallery model it is', ids(shown(model_ids=[M[2]])), of(2))
+check('444.     two models: either lets an image through', ids(shown(model_ids=[M[2], M[3]])), of(2, 3))
+check('444. an image in a LoRA\'s gallery made with another model\'s checkpoint goes by the LoRA\'s model',
+      (MADE_WITH in ids(shown(model_ids=[M[1]])), MADE_WITH in ids(shown(model_ids=[M[0]]))), (True, False))
+check('444. model ids that are not a list of numbers are refused',
+      [client.get('/model-manager/gallery/browse', params={'model_ids': value}).status_code
+       for value in ('7', '["7"]', '[true]')], [400, 400, 400])
+
 # ------------------------------------------------------------ several filters
 check('444. filters together: an image passes each', ids(shown(base_models=['Pony'], commercial=['Image'])), of(1))
 
@@ -238,7 +265,8 @@ check('444. Group by Model under Pony, then under SDXL 1.0: each its own groups,
       (sorted([f'v{M[1]}', f'v{M[3]}']), sorted([f'v{M[0]}', f'v{M[5]}'])))
 for name, first, second, want in (('commercial', ['None'], ['Unknown'], sorted([f'v{M[5]}', f'v{NO_ROW_MODEL}'])),
                                   ('types', ['LoCon'], ['VAE'], [f'v{M[5]}']),
-                                  ('media', ['video'], ['image'], sorted(f'v{m}' for m in M + [NO_ROW_MODEL]))):
+                                  ('media', ['video'], ['image'], sorted(f'v{m}' for m in M + [NO_ROW_MODEL])),
+                                  ('model_ids', [M[2]], [M[3]], [f'v{M[3]}'])):
     grouped('model', **{name: first})
     check(f'444.     and with {name} changed alone', sorted(grouped('model', **{name: second})), want)
 

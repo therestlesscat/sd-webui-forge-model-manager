@@ -257,13 +257,13 @@ def level_picks(levels: str, mine_hidden: str) -> Optional[Tuple[List[int], bool
 
 
 def filter_picks(base_models: str = "", commercial: str = "", types: str = "",
-                 media: str = "") -> Dict[str, List[str]]:
+                 media: str = "", model_ids: str = "") -> Dict[str, List[Any]]:
     """
     The Filters menu's picks as a request sends them (#444): each a JSON list
     of strings - a base model or a type as Group by groups by it, "" for
-    none; a commercial use of COMMERCIAL; a kind of MEDIA - any of which lets
-    an image through. Missing or empty, no filter. Raises ValueError on
-    anything else.
+    none; a commercial use of COMMERCIAL; a kind of MEDIA - or, `model_ids`,
+    of the ids of the models picked by name: any of which lets an image
+    through. Missing or empty, no filter. Raises ValueError on anything else.
     """
     picked = {}
     for name, text, allowed in (("base_models", base_models, None), ("commercial", commercial, COMMERCIAL),
@@ -277,6 +277,14 @@ def filter_picks(base_models: str = "", commercial: str = "", types: str = "",
         if allowed is not None and any(value not in allowed for value in values):
             raise ValueError(f"{name} holds only " + ", ".join(allowed))
         picked[name] = values
+    # The models picked in the typed box: a JSON list of their ids.
+    try:
+        ids = json.loads(model_ids) if model_ids else []
+    except ValueError:
+        raise ValueError("model_ids is a JSON list") from None
+    if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise ValueError("model_ids is a JSON list of model ids")
+    picked["model_ids"] = ids
     return picked
 
 
@@ -438,7 +446,8 @@ def register(app: FastAPI) -> None:
     def get_gallery_page(page: int = 1, group: str = "", in_group: str = "", in_subgroup: str = "",
                          search: str = "", nsfw_images: Optional[str] = None, removed: int = 0,
                          levels: str = "", mine_hidden: str = "", base_models: str = "",
-                         commercial: str = "", types: str = "", media: str = "", order: str = ""):
+                         commercial: str = "", types: str = "", media: str = "", order: str = "",
+                         model_ids: str = ""):
         """
         Part `page` of a level of the Civitai Images tab, in the seed's order, through
         the NSFW switch's mode (gallery.NSFW_MODES) - which starts as the Model
@@ -453,15 +462,15 @@ def register(app: FastAPI) -> None:
             removed: the tiles the page took off since the level's first part (browse_page).
             levels, mine_hidden: the level filter's picks (#440, level_picks): given,
                 they decide what is shown in place of the mode.
-            base_models, commercial, types, media: the Filters menu's picks (#444,
-                filter_picks), each a JSON list.
+            base_models, commercial, types, media, model_ids: the Filters menu's
+                picks (#444, filter_picks), each a JSON list.
             order: the Order menu's (#444, db/gallery_ops.ORDERS); none, Shuffled -
                 the seed's order.
         """
         try:
             try:
                 picks = level_picks(levels, mine_hidden)
-                filters = filter_picks(base_models, commercial, types, media)
+                filters = filter_picks(base_models, commercial, types, media, model_ids)
                 if order and order not in ORDERS:
                     raise ValueError("order is one of " + ", ".join(ORDERS))
             except ValueError as e:
@@ -489,6 +498,19 @@ def register(app: FastAPI) -> None:
         except Exception as e:
             return failed(e, "Gallery filters error")
 
+    @app.get("/model-manager/gallery/models")
+    @gate("gallery")
+    def get_gallery_models(search: str = ""):
+        """
+        The Filters menu's typed box (#444): the library's models whose name
+        holds `search`, by name, the first 50 - each with its id, which
+        browse and rate take as model_ids.
+        """
+        try:
+            return JSONResponse({"success": True, "models": get_models_db().gallery_models_named(search)})
+        except Exception as e:
+            return failed(e, "Gallery models error")
+
     @app.get("/model-manager/gallery/menu")
     @gate("gallery")
     def get_gallery_menu(image_id: int, version_id: int):
@@ -514,7 +536,7 @@ def register(app: FastAPI) -> None:
                           search: str = Form(default=""), levels: str = Form(default=""),
                           mine_hidden: str = Form(default=""), base_models: str = Form(default=""),
                           commercial: str = Form(default=""), types: str = Form(default=""),
-                          media: str = Form(default="")):
+                          media: str = Form(default=""), model_ids: str = Form(default="")):
         """
         Rate one Civitai image (#361): `level` one of nsfw.USER_LEVELS, or
         empty to clear your rating, back to the level judged from its record.
@@ -547,7 +569,7 @@ def register(app: FastAPI) -> None:
             try:
                 chosen = user_level(level)
                 picks = level_picks(levels, mine_hidden)
-                filters = filter_picks(base_models, commercial, types, media)
+                filters = filter_picks(base_models, commercial, types, media, model_ids)
             except ValueError as e:
                 return JSONResponse({"success": False, "error": str(e)}, status_code=400)
             db = get_models_db()

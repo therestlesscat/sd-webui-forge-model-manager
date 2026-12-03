@@ -27,6 +27,8 @@ const LISTS = { base_models: ['', 'Illustrious', 'Pony', 'SDXL 1.0'], types: [''
 const browses = [];
 const rates = [];
 let listAsks = 0;
+const modelSearches = [];
+let letGo = null;
 globalThis.onAfterUiUpdate = () => {};
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
@@ -43,6 +45,16 @@ globalThis.fetch = async (url, init = {}) => {
         return reply({ success: true, seed: 123, more: false, state: { total: 3, filtered: 3, hidden_nsfw: 0, nsfw_count: 0 },
                        scope: { count: 3 }, tiles: [tile(1), tile(2), tile(3)] });
     }
+    if (href.includes('/model-manager/gallery/models')) {
+        const text = new URL(href, 'http://webui').searchParams.get('search');
+        modelSearches.push(text);
+        // "pa" is held until let go, answering with a list of its own.
+        if (text === 'pa') {
+            await new Promise((resolve) => { letGo = resolve; });
+            return reply({ success: true, models: [{ id: 99, name: 'Pa, held' }] });
+        }
+        return reply({ success: true, models: [{ id: 71, name: 'Paper Lantern' }, { id: 72, name: 'Paper Moon' }] });
+    }
     if (href.includes('/model-manager/gallery/filters')) {
         listAsks += 1;
         return reply({ success: true, ...LISTS });
@@ -56,6 +68,16 @@ globalThis.fetch = async (url, init = {}) => {
     return reply({ success: true });
 };
 
+// The listeners the tab adds to the document for keys, and on which phase:
+// linkedom runs a capture listener with the rest, in the order they were
+// added (tests/README.md, "No capture phase"), so the phase is read where it
+// is asked for.
+const keyListeners = [];
+const addListener = document.addEventListener.bind(document);
+document.addEventListener = (type, listener, options) => {
+    if (type === 'keydown') keyListeners.push(options === true || Boolean(options?.capture));
+    return addListener(type, listener, options);
+};
 // An order kept from before the page was reloaded, and a place Previous Position noted.
 localStorage.setItem('mm_gallery_order', 'checkpoint');
 localStorage.setItem('gal_scroll_target', JSON.stringify(['image:2']));
@@ -66,7 +88,7 @@ await waitFor('the first part', () => browses.length >= 1 && document.querySelec
 
 const byId = (id) => document.getElementById(id);
 const last = () => browses[browses.length - 1];
-const fields = (params) => ['order', 'base_models', 'commercial', 'types', 'media']
+const fields = (params) => ['order', 'base_models', 'commercial', 'types', 'media', 'model_ids']
     .filter((key) => params.has(key)).map((key) => `${key}=${params.get(key)}`);
 const click = (el) => el.dispatchEvent(new window.Event('click', { bubbles: true }));
 const seedShown = () => !byId('gal_seed_part').hidden;
@@ -113,7 +135,7 @@ const boxes = (key) => [...byId('gal_filters_panel').querySelectorAll(`[data-fil
 check('444. Filters opens one panel, a section per filter, every box ticked, its lists asked once',
       [open('gal_filters_panel'), [...byId('gal_filters_panel').querySelectorAll('.gen-group-sub-title')]
           .map((t) => t.textContent.trim()), boxes('base_models').every((b) => b.checked), listAsks],
-      [true, ['Base model', 'Commercial use', 'Type', 'Images and videos'], true, 1]);
+      [true, ['Model', 'Base model', 'Commercial use', 'Type', 'Images and videos'], true, 1]);
 check('444.     each value as the page names it: no base model, an embedding, Civitai\'s permissions, the kinds',
       [boxes('base_models')[0].parentElement.textContent.trim(), boxes('types')[3].parentElement.textContent.trim(),
        boxes('commercial')[0].parentElement.textContent.trim(), boxes('media').map((b) => b.parentElement.textContent.trim())],
@@ -190,11 +212,84 @@ await afterChange('every box', () => act('gallery.filtersOff'));
 click(byId('gal_group_by'));
 await afterChange('grouped by nothing', () => click(document.querySelector('#gallery_app .gen-group-list [data-group-pick=""]')));
 
+// ------------------------------------------------------------ a model, by name
+const typeModel = (text) => {
+    const box = byId('gal_filter_model');
+    box.value = text;
+    box.dispatchEvent(new window.Event('input', { bubbles: true }));
+};
+click(byId('gal_filters'));
+check('444. the Filters panel has a box to type a model\'s name in', Boolean(byId('gal_filter_model')), true);
+if (!byId('gal_filter_model')) done();
+const typedIn = byId('gal_filter_model');
+typeModel('p');
+typeModel('pap');
+await waitFor('the models asked', () => modelSearches.length === 1
+    && byId('gal_filters_panel').querySelectorAll('[data-action="gallery.pickModel"]').length === 2);
+check('444. a name typed: the library\'s models asked once typing pauses, with the text as typed',
+      [modelSearches, [...byId('gal_filters_panel').querySelectorAll('[data-action="gallery.pickModel"]')]
+          .map((b) => b.textContent.trim())], [['pap'], ['Paper Lantern', 'Paper Moon']]);
+check('444.     the box itself kept as the answer is drawn: its text, caret and focus as they were',
+      [byId('gal_filter_model') === typedIn, byId('gal_filter_model').value], [true, 'pap']);
+asked = await afterChange('Paper Moon picked', () => act('gallery.pickModel', { model: '72' }));
+check('444. a model picked: its id sent, from the top; the button counts it; the panel open, the model shown picked',
+      [fields(asked), asked.get('page'), byId('gal_filters').textContent.trim(), open('gal_filters_panel'),
+       byId('gal_filters_panel').querySelector('[data-action="gallery.unpickModel"]')?.textContent.trim()],
+      [['order=oldest', 'model_ids=[72]'], '1', 'Filters (1)', true, 'Paper Moon ×']);
+await waitFor('the grid', () => document.querySelector('#gal_grid [data-action="gallery.view"]'));
+tick('gallery.rating', true);
+await waitFor('the rating rows', () => document.querySelector('[data-action="gallery.rate"]'));
+act('gallery.rate', { tile: '0', level: '2' });
+await waitFor('the rating sent', () => rates.length === 2);
+check('444. a rating sends the model picked too', rates[1].get('model_ids'), '[72]');
+tick('gallery.rating', false);
+asked = await afterChange('Paper Moon taken off', () => act('gallery.unpickModel', { model: '72' }));
+check('444. taken off: no model sent, the button plain', [asked.has('model_ids'), byId('gal_filters').textContent.trim()],
+      [false, 'Filters']);
+const matches = () => [...byId('gal_filters_panel').querySelectorAll('[data-action="gallery.pickModel"]')].map((b) => b.dataset.model);
+typeModel('pap');
+await waitFor('the matches again', () => matches().length === 2);
+// Without its button nothing after can be pressed: said, and the suite ends.
+check('444. (Paper Lantern offered to pick again)', matches().includes('71'), true);
+if (!matches().includes('71')) done();
+await afterChange('Paper Lantern picked', () => act('gallery.pickModel', { model: '71' }));
+typeModel('pap');
+await waitFor('the matches with one picked', () => modelSearches.length >= 3 && matches().length === 1);
+check('444. a model picked is not offered again among the matches', matches(), ['72']);
+// An older question answered after a newer one: the newer list stays.
+const asks = modelSearches.length;
+typeModel('pa');
+await waitFor('"pa" asked', () => modelSearches.length === asks + 1 && letGo);
+typeModel('pap');
+await waitFor('"pap" answered', () => modelSearches.length === asks + 2 && matches().join() === '72');
+letGo();
+await new Promise((resolve) => setTimeout(resolve, 50));
+check('444. an older question answered late leaves the newer answer\'s matches', matches(), ['72']);
+await afterChange('Paper Lantern taken off', () => act('gallery.unpickModel', { model: '71' }));
+typeModel('');
+
 // ------------------------------------------------------------ one menu at a time, and Esc
+// The WebUI's own Esc, which interrupts a running generation, as script.js
+// listens: on the document, after the page's (tests/README.md, "No capture phase").
+const interrupts = [];
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') interrupts.push(event.key); });
+const escape = () => document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
 click(byId('gal_order'));
 check('444. Order opened closes Filters', [open('gal_order_list'), open('gal_filters_panel')], [true, false]);
-document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
+escape();
 check('444. Esc closes it', open('gal_order_list'), false);
+click(byId('gal_filters'));
+escape();
+click(byId('gal_group_by'));
+escape();
+check('444.     and Filters, and Group by\'s list, and goes no further', [open('gal_filters_panel'),
+      document.querySelector('#gallery_app .gen-group-list').hidden, interrupts.length], [false, true, 0]);
+// The WebUI's own Esc listener is added before any of the page's: only one
+// on the way down hears it first, as the ⋯ menu's is (#444: Group by's and
+// these menus' reached it, and it threw an error in the console).
+check('444.     heard on the way down: the tab listens for keys in the capture phase', keyListeners.includes(true), true);
+escape();
+check('444.     with none open, Esc goes on to the WebUI as before', interrupts.length, 1);
 click(byId('gal_filters'));
 check('444. the lists asked once, however often the panel opens', listAsks, 1);
 // Every key the browser keeps, before the presses and after: the order and Group by alone changed.

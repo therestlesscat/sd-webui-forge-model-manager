@@ -160,8 +160,9 @@ class Scope:
     of which any lets an image through, an empty one no filter - by the
     image's gallery model: `base_models` (Group by Base model's key),
     `commercial` (query.commercial_use_sql's values), `types` (TYPE_RULE's)
-    and `media` (MEDIA's). `order` is the Order menu's (ORDERS): what the
-    level's images, and its groups, follow.
+    and `media` (MEDIA's); and `model_ids`, the models picked in the menu's
+    typed box (#444). `order` is the Order menu's (ORDERS): what the level's
+    images, and its groups, follow.
     """
     nsfw: Any = ALL
     words: List[str] = field(default_factory=list)
@@ -175,11 +176,13 @@ class Scope:
     commercial: List[str] = field(default_factory=list)
     types: List[str] = field(default_factory=list)
     media: List[str] = field(default_factory=list)
+    model_ids: List[int] = field(default_factory=list)
     order: str = SHUFFLED
 
     def filters(self) -> Tuple[Any, ...]:
         """The Filters menu's picks, as a kept group list's key holds them (api/gallery.ordered_groups)."""
-        return tuple(tuple(sorted(picks)) for picks in (self.base_models, self.commercial, self.types, self.media))
+        return tuple(tuple(sorted(picks)) for picks in (self.base_models, self.commercial, self.types, self.media,
+                                                         self.model_ids))
 
 
 # The images whose resources name one of a list's versions, or models, or
@@ -231,6 +234,11 @@ def _scope_sql(scope: Scope, hide: bool) -> Tuple[str, List[str], Dict[str, Any]
         where.append(f"p.version_id IN (SELECT v.id FROM versions v LEFT JOIN models m ON m.id = v.model_id "
                      f"WHERE {TYPE_RULE} IN (SELECT value FROM json_each(:types)))")
         args["types"] = json.dumps(sorted(set(scope.types)))
+    if scope.model_ids:
+        # The models picked by name: an image's gallery model, its versions named first.
+        where.append("p.version_id IN (SELECT id FROM versions WHERE model_id IN "
+                     "(SELECT value FROM json_each(:model_ids)))")
+        args["model_ids"] = json.dumps(sorted(set(int(model_id) for model_id in scope.model_ids)))
     if scope.media:
         needs.add("images")
         where.append("i.media_type IN (SELECT value FROM json_each(:media))")
@@ -351,6 +359,24 @@ class GalleryOps:
                            f"WHERE v.id IN ({lib})")
             types = sorted((row[0] for row in cursor.fetchall()), key=lambda name: (name.lower(), name))
         return {"base_models": base_models, "types": types}
+
+    def models_named(self, text: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """
+        The Filters menu's typed box (#444): the models the library has a file
+        of whose name holds `text` - the case of ASCII letters ignored, as
+        typed, `%` and `_` meaning themselves - by name, at most `limit`;
+        every model, by name, where nothing is typed.
+        """
+        lib = "SELECT DISTINCT version_id FROM files WHERE version_id IS NOT NULL"
+        named, args = "", []
+        if str(text or "").strip():
+            named = " AND m.name LIKE ? ESCAPE '\\'"
+            args.append(like_pattern(str(text).strip()))
+        with self._cursor() as cursor:
+            cursor.execute(f"SELECT DISTINCT m.id, m.name FROM versions v JOIN models m ON m.id = v.model_id "
+                           f"WHERE v.id IN ({lib}){named} ORDER BY m.name COLLATE NOCASE, m.id LIMIT ?",
+                           (*args, int(limit)))
+            return [{"id": row[0], "name": row[1] or ""} for row in cursor.fetchall()]
 
     def prompt_names(self, keys: Sequence[int]) -> Dict[int, str]:
         """Prompt groups' names: each group's text, with its spacing tidied."""

@@ -246,6 +246,10 @@ class ModelsDatabase:
         """A level of the Civitai Images tab, read once: its counts, a page, its groups. See GalleryOps.level."""
         return self._gallery.level(seed, scope)
 
+    def gallery_models_named(self, text: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """The library's models whose name holds `text`, for the Filters menu's box (#444). See GalleryOps."""
+        return self._gallery.models_named(text, limit)
+
     def gallery_filter_lists(self) -> Dict[str, List[str]]:
         """What the Civitai Images tab's Filters menu lists (#444). See GalleryOps.filter_lists."""
         return self._gallery.filter_lists()
