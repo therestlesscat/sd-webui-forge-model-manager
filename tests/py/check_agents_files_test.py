@@ -8,9 +8,10 @@ name, a comma, 5.4 - has to be one of its numbered rule lines. Before this,
 the checker failed every mention in it, the way it fails a README's, and let
 a rule number that does not exist pass.
 
-BACKGROUND.md, beside them, holds the root's rules' background: each entry
-is labelled with the number of a rule line of the root's agents file, and the
-file is read as an agents file too. A numbered rule line is still named by
+BACKGROUND.md, beside them, holds the root's rules' background - each entry
+labelled with the number of a rule line of the root's agents file - and then
+WORKFLOW.md's, each under its rule's workflow. label; the file is read as an
+agents file too. A numbered rule line is still named by
 its words, after the number.
 
 Each tree gets a copy of the checker, which finds its root from where it

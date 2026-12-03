@@ -25,7 +25,8 @@ naming the line, on:
      label - **live.3** on a line of its own - names no numbered rule line of
      the root AGENTS.md (- **live.3** ...), or a number labelled twice, or a
      number that is a rule line twice. It holds the root's rules' background,
-     is read as an AGENTS.md is, and nothing imports it (1);
+     and after them WORKFLOW.md's, each under its rule's workflow. label;
+     it is read as an AGENTS.md is, and nothing imports it (1);
   6. a line of an AGENTS.md, WORKFLOW.md or BACKGROUND.md that starts with
      `@`: Claude Code follows an import inside an imported file, so it would
      load that file into every session that loads this one.

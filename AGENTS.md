@@ -1,13 +1,14 @@
 # Working on this extension
 
 **Every change goes through the loop in `WORKFLOW.md`: read it before any task.**
-It holds the steps from taking an issue to committing, each with its rules and
-where they come from.
+It holds the steps from taking an issue to committing, each with its rules;
+their backgrounds are in `BACKGROUND.md`.
 
 **A numbered rule's background, where it has one - the case it came from,
-its numbers, the owner's words - is in `BACKGROUND.md`, under the same
-number.** Nothing loads that file: read it when a rule's edge is unclear,
-and before changing the rule.
+its numbers, the owner's words - is in `BACKGROUND.md`: a rule of this file's
+under the same number, a rule of `WORKFLOW.md` under its label,
+`workflow.2.writeplan.3` for 2.3.** Nothing loads that file: read it when a
+rule's edge is unclear, and before changing the rule.
 
 A model manager for SD WebUI Forge: it lists what is on disk, enriches it with
 Civitai metadata, and lets you browse and download more.
@@ -171,7 +172,7 @@ stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
 
 | File | What it holds | Sections from here |
 | --- | --- | --- |
-| `WORKFLOW.md`, at the root | The loop every change goes through, from an issue to a commit: each step's rules, and where they come from. Not a folder's file: the root `CLAUDE.md` imports it first | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right. Conventions: the commit message. Learned the hard way: one of Proving a change |
+| `WORKFLOW.md`, at the root | The loop every change goes through, from an issue to a commit: each step's rules; their backgrounds are in `BACKGROUND.md`. Not a folder's file: the root `CLAUDE.md` imports it first | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right. Conventions: the commit message. Learned the hard way: one of Proving a change |
 | `model_manager/AGENTS.md` | The Python package: what each module is for, and what its parts assume | Layout: `model_manager/`; Where each rule lives; The library: files, versions and rows; Civitai: sync and downloads; The page; Your generations; Two WebUIs: everything has to work in both; Known gaps; The data; The code; The environment |
 | `model_manager/db/AGENTS.md` | Everything that touches SQLite: tables, migrations, queries | Where each rule lives; The library: files, versions and rows; Civitai's images; Your generations; Proving a change; The data; The code |
 | `model_manager/civitai/AGENTS.md` | What Civitai's API does that its documentation does not say | Civitai: sync and downloads; The data |
@@ -179,7 +180,7 @@ stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
 | `javascript/AGENTS.md` | How the WebUI loads the page's scripts, and what the tabs' scripts assume | The page; The WebUI's rules, which are not obvious; Proving a change |
 | `javascript/shared/AGENTS.md` | What the tabs share: each module, and the page parts they draw | Layout: `javascript/shared/`; The page; Two WebUIs: everything has to work in both |
 | `tests/AGENTS.md` | How a check is written so that it proves something | Proving a change; The code; The environment; Testing |
-| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from, under each rule's number: the bullets as they stood until 2026-11-26, word for word, and later the case each new rule line was learned from. Not a folder's file, and nothing loads it | Every section's background |
+| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from, under each rule's number: the bullets as they stood until 2026-11-26, word for word, and later the case each new rule line was learned from; then where `WORKFLOW.md`'s rules come from, each under its rule's label (`workflow.2.writeplan.3`): its "Where these come from" bullets, regrouped by rule, moved there on 2026-12-03. Not a folder's file, and nothing loads it | Every section's background |
 
 ## The WebUI's rules, which are not obvious
 
