@@ -207,78 +207,78 @@ Search Civitai without leaving the WebUI, and download into the right model fold
 - **Mark on-site-only versions**, a setting, marks the versions Civitai refuses to
   download on the cards and in a model's panel
 
-## A look around
+## Generations
 
-### Every image you generate
-
-The **Generations** tab has every image you have generated and saved, newest first,
-whatever model made it. A batch is one tile, opening onto its images; a click opens an
-image large, with its prompt and settings, and the arrow keys step through them all.
-**Group by** gathers images that share something - the prompt, as written or as
-generated, the base model, the model, the LoRAs, the size, the day - or two of them: by
-model, then prompt, each model is a row with its prompts under it. **Rate** sets an
-image's NSFW level where the prompt got it wrong; **Select** ticks batches and images to
-delete at once, the files too if you choose. Send puts an image back in txt2img or
-img2img with the preset, checkpoint, text encoders and VAE it was made with.
+Every image you generate, in one place, whatever model made it. Each is recorded as Forge
+saves it - from the moment the extension is installed, while the tab is on - with the
+prompt as you typed it and as each image was made, the infotext, every setting, and the
+LoRAs each image of a batch used. Turning the Generations tab off stops the recording, and
+keeps what was recorded.
 
 ![Generations tab: batches and images, newest first, with the toolbar and NSFW banner](docs/images/generations-grid.png)
 
-![Generations tab grouped by model](docs/images/generations-grouped.png)
-
-### Generations, queued for later
-
-Press **Queue** beside Generate, in txt2img or img2img, and what Generate would run is
-kept as a task: the checkpoint, VAE and text encoders, every setting, the scripts and their
-arguments - an X/Y/Z plot, ControlNet's units with their images - and the images it was
-given. The **Queue** tab runs the tasks one at a time, in the order they were queued, each
-with its own checkpoint, while you go on working; it carries on with the page closed, and a
-restart keeps the tasks. A bar along the running task shows how far along it is. **Pause**
-lets it finish and starts no other; **Stop** ends it, keeping what it made. A click on a
-task shows everything it holds, and **Load to UI** sets its tab up with it again; **Show
-images** opens the Generations tab on the images it made. **Retry** queues a copy, with the
-same seed or a random one, and **Select** ticks several to retry or delete at once.
-
-![Queue tab: the running task with its progress bar, the tasks waiting, and History](docs/images/queue.png)
-
-### Notes, and what is new
-
-Each tab says, at its top, what is new since your last update and what to do about it - a
-button does it where one helps, such as opening the sync dialog with the right box ticked.
-Each tab also has an introduction, with buttons for its first steps. One click dismisses a
-note; the settings window's **What's new** keeps them all. When a newer version is out,
-each tab's header says so beside the version, and its **Feedback** button opens a new
-GitHub issue or an anonymous feedback form.
-
-![A tab's notes: an introduction, with buttons for its steps, on a pile of six](docs/images/notes.png)
-
-## Generations
-
-Every image you generate, in one place. Recorded as Forge saves it, with the prompt as you
-typed it and as each image was made, the infotext, every setting, and the LoRAs each
-image of a batch used.
-
-- **Grid** of batches and images, newest first, loading on as you scroll; **Preserve
-  order** keeps every tile one column, strictly newest first
+- **Grid** of batches and images, newest first, loading on as you scroll. A batch is one
+  tile, opening onto its images; **Expand generations** gives every image a tile of its
+  own, and **Preserve order** keeps every tile one column, strictly newest first
+- **Viewer**: a click opens an image large, its prompt and settings beside it, the arrow
+  keys or the wheel through every image
 - **Search** the prompts and negative prompts, as generated or as typed: every word must be
   there, and a quoted phrase counts as one; `task:17` shows what task 17 of the queue made
 - **Group by** prompt (as written or as generated), base model, model, LoRA combination,
   size or day - or two at once, from the menu's "then by" list: the first grouping is a
   row across the grid, the second its groups under it
-- **Viewer**: the image large, its prompt and settings beside it, the arrow keys or the
-  wheel through every image
+- **Safe, All and NSFW**: the three buttons above the images show the safe ones, every
+  one, or the explicit ones alone, each with its count
 - **Rate** an image's NSFW level, or a whole batch's, where its prompt misled the filter
 - **Select** batches and images - shift-click for a range, Select all loaded - and delete
   them at once, asked once, the files too if you choose
 - **Send** to txt2img or img2img, with the preset, checkpoint, text encoders and VAE the
-  image was made with; **Show model in Model Manager**, from a tile's ⋯ menu, opens it there
+  image was made with ("Send to txt2img", below); **Show model in Model Manager**, from a
+  tile's ⋯ menu, opens it there
+- **Sync images** adds the images already in Forge's result folders, and folders you add.
+  It reads Forge's infotext, and the prompts and settings SwarmUI, Fooocus, InvokeAI,
+  NovelAI, Easy Diffusion, ComfyUI and other tools write into their images; from a ComfyUI
+  workflow, the checkpoint, LoRAs, VAE and text encoders too. Images without infotext get
+  the NSFW level you pick, and can be put into batches by their file names. **Read every
+  image again** reads the ones synced before. It can make the thumbnails tiles load: a copy
+  450 pixels tall, in one folder or beside each image
+- **img2img's inputs**: an img2img generation keeps the picture it started from and the
+  mask or strokes painted over it, for Send to put back and the viewer to show
+
+![Generations tab grouped by model](docs/images/generations-grouped.png)
+
+## Civitai Images
+
+Every Civitai image stored for the models in your library, in one tab, laid out as the
+Generations tab lays out your own. The tab is off until you turn it on, in the settings
+window's Tabs group.
+
+- **Order**: shuffled by a seed - the same seed, the same order; **New seed**, a new
+  shuffle - or newest first, oldest first, by their checkpoint's name, or by image id
+- **Search** the prompts, as in the Generations tab
+- **Group by** model, base model, type, size, prompt, LoRAs or day - or two at once
+- **Filters**: models by name, base models, commercial uses, types, and images or videos,
+  each by the model whose gallery an image is shown under; the counts, the groups and the
+  pages follow them
+- **Safe, All and NSFW**, as in the Generations tab
+- **Rate** gives an image the NSFW level you see in it, or hides it with the eye after the
+  levels. Your level becomes the image's own wherever it shows - this tab, a model's
+  gallery, a card's level and cover - and a sync keeps it. A hidden image is left out of
+  every gallery and is no card's cover; the sliders button at the end of the tab's banner
+  picks levels one by one, and **Hidden** shows the images you hid, to show them again
+- **Send to txt2img**, and the ⋯ menu's img2img, as in the Generations tab. Each Civitai
+  image is stored once, whatever galleries show it
 
 ## Queue
 
 Generations kept to run later, one at a time, while you go on working.
 
+![Queue tab: the running task with its progress bar, the tasks waiting, and History](docs/images/queue.png)
+
 - **Queue**, beside Generate in txt2img and img2img: what Generate would run, kept as a
   task - the checkpoint, VAE and text encoders, every setting, the scripts and their
-  arguments, ControlNet's units with their images, and the images it was given
+  arguments (an X/Y/Z plot, ControlNet's units with their images), and the images it was
+  given
 - **Start** runs the pending tasks in the order they were queued, each with its own
   checkpoint, VAE and text encoders, through Forge's own Generate: its progress, scripts and
   saving all apply. A task whose checkpoint or VAE is gone fails rather than run on another.
@@ -287,18 +287,27 @@ Generations kept to run later, one at a time, while you go on working.
   ends it, keeping the images it made. Forge's own Interrupt stops the task, and the queue
   goes on
 - **Active** and **History**: what each task asks for - checkpoint, VAE, size and hires
-  fix, sampler, steps, batch - and how many images it made; the running one has a bar
-  showing how far along it is
+  fix, sampler, steps, batch - and how many images it made. The running one has a bar
+  showing how far along it is; a task's row says when it started and, once it has
+  completed or failed, how long it took
+- **Several checkpoints**: press **Several checkpoints…** under Generate in txt2img, or
+  tick Select several in an image's Resources dialog, and Generate and Queue become
+  **Generate for N checkpoints** and **Queue for N checkpoints**: one task makes your
+  generation with each checkpoint in turn, each with its own usual settings - at once with
+  Generate for N checkpoints, which runs it next. The Generations tab shows it as one
+  tile, opening onto each checkpoint's images; hovering over its checkpoints in the queue
+  shows what each run ran with
 - A click on a task shows everything it holds; **Load to UI** sets its tab up with it
   again, checkpoint and VAE included; **Show images** opens the Generations tab on what it
   made
 - **Retry** queues a copy, with the first run's seed or a random one; **Delete** removes a
-  task, with the images it made or without; **Select** ticks several, shift-click for a
-  range; **Clear history** hides the ended tasks
+  task, with the images it made or without; **Select** ticks several to retry or delete
+  at once, shift-click for a range; **Clear history** hides the ended tasks
 - A task that uses an extension no longer installed asks before it runs: without it, or
   not at all
-- **Generate asks first** when it would make more than 4 images - batch count times batch
-  size, a setting: generate, queue the run instead, or cancel
+- **Generate can ask first** when it would make more images than a number you set - batch
+  count times batch size: generate, queue the run instead, or cancel. It never asks until
+  you set the number
 - Your own generations go first: the queue waits for them before each task
 - Two WebUIs sharing one database each keep a queue of their own
 
@@ -416,6 +425,53 @@ is followed there.
   fetching a part of it; Civitai holds each connection to about 60 MB/s, so a fast line
   gets a checkpoint several times sooner. The settings turn it off, or set how many
 
+## Notes, notices and updates
+
+![A tab's notes: an introduction, with buttons for its steps, on a pile of six](docs/images/notes.png)
+
+- **Notes**: each tab says, at its top, what is new since your last update and what to do
+  about it - a button does it where one helps, such as opening the sync dialog with the
+  right box ticked. Each tab also has an introduction, with buttons for its first steps.
+  One click dismisses a note; the settings window's **What's new** keeps them all
+- **Notices**: what a Send did or could not do, and the bar shown while stored images are
+  judged again, stand in one column in the page's corner, newest at the bottom. Each has a
+  × to close it, and none goes while the pointer is over them. **Past notices** shows the
+  last 50 again, until the browser tab closes; the setting *Keep past notices* turns it off
+- **Updates**: when a newer version is out, each tab's header says so beside the version
+- **Feedback**, beside the version: a new GitHub issue, in public, or an anonymous
+  feedback form that needs no account
+
+## NSFW levels
+
+The extension uses Civitai's NSFW levels: PG, PG-13, R, X, XXX, Blocked.
+
+The effective level for a model is the maximum of:
+
+- Model-level NSFW rating
+- Version-level NSFW rating
+- Highest image NSFW rating
+
+Civitai's raters miss some images. An image rated PG or PG-13 whose prompt reads as
+explicit is treated as X everywhere: grid previews, both galleries, and the SFW filters.
+Its badge reads "X · prompt". Two things decide it - or, with the setting *How to catch
+explicit images rated PG* set to Word list, the words alone:
+
+- **A prompt model**, trained on image prompts - their words, pairs of words, negative,
+  ADetailer and hires prompts, and the resources they used - to tell the prompts of images
+  Civitai rates X or XXX from PG or PG-13 ones. It was trained on 762,000 prompts from the
+  thousand Civitai models with the most images. The setting says how far it goes, as the
+  share of PG/PG-13 prompts it may raise: at the default 2 it caught about 94% of X/XXX
+  prompts on a library it had never seen, where a word list caught 81%. It ships as
+  `model_manager/data/nsfw_prompt_model.json.gz`, which holds no words, only their hashes;
+  `tools/run_nsfw_training.sh` trains it again from Civitai, and `tools/train_nsfw_model.py`
+  from a library.
+- **A short list of explicit words**, in `model_manager/data/nsfw_prompt_words.txt`, plus
+  any you add in the settings. Only the positive prompt is read, and only whole words.
+
+Stored images are judged again in the background whenever the words, the model or its
+setting change, from the prompts already stored, so no sync is needed. An image whose
+prompt was never fetched keeps Civitai's rating.
+
 ## Settings
 
 In the settings window - the gear at the top right of each tab - or under **Settings ->
@@ -443,9 +499,15 @@ Metadata lives in a SQLite database (`models.db` in the extension folder by defa
 with your generations, your pins and saved searches, the downloads waiting to be resumed,
 the queue's tasks, and which notes you have dismissed. The images a queued task was given
 are files in `queue-inputs`, in the WebUI's folder unless the settings name another, and
-are deleted with the task.
+are deleted with the task. Beside the database, unless the settings name other folders,
+`thumbnails` holds the tiles' small copies - safe to delete, a sync makes them again - and
+`generation-inputs` the pictures and masks img2img generations started from.
+
 Before an update that rebuilds one of its tables, a copy is written beside it
-(`models.db.backup_<date>_<time>`). Forge Neo and the original Forge can share one
+(`models.db.backup_<date>_<time>`). Updates and deletes leave space inside the database
+file: under Database file in the settings, **Compact database** gives it back, and **Old
+backups** lists the copies with the version each holds, to delete the ones you no longer
+need. Forge Neo and the original Forge can share one
 database; keep the extension at the same version in both. Sidecar files written next to
 each model stay compatible with other Civitai extensions:
 
@@ -454,37 +516,6 @@ model.safetensors
 model.civitai.info     <- model + version metadata
 model.preview.png      <- thumbnail
 ```
-
-## NSFW levels
-
-The extension uses Civitai's NSFW levels: PG, PG-13, R, X, XXX, Blocked.
-
-The effective level for a model is the maximum of:
-
-- Model-level NSFW rating
-- Version-level NSFW rating
-- Highest image NSFW rating
-
-Civitai's raters miss some images. An image rated PG or PG-13 whose prompt reads as
-explicit is treated as X everywhere: grid previews, both galleries, and the SFW filters.
-Its badge reads "X · prompt". Two things decide it - or, with **NSFW detection** set to
-Word list, the words alone:
-
-- **A prompt model**, trained on image prompts - their words, pairs of words, negative,
-  ADetailer and hires prompts, and the resources they used - to tell the prompts of images
-  Civitai rates X or XXX from PG or PG-13 ones. It was trained on 762,000 prompts from the
-  thousand Civitai models with the most images. The setting says how far it goes, as the
-  share of PG/PG-13 prompts it may raise: at the default 2 it caught about 94% of X/XXX
-  prompts on a library it had never seen, where a word list caught 81%. It ships as
-  `model_manager/data/nsfw_prompt_model.json.gz`, which holds no words, only their hashes;
-  `tools/run_nsfw_training.sh` trains it again from Civitai, and `tools/train_nsfw_model.py`
-  from a library.
-- **A short list of explicit words**, in `model_manager/data/nsfw_prompt_words.txt`, plus
-  any you add in the settings. Only the positive prompt is read, and only whole words.
-
-Stored images are judged again in the background whenever the words, the model or its
-setting change, from the prompts already stored, so no sync is needed. An image whose
-prompt was never fetched keeps Civitai's rating.
 
 ## License
 
