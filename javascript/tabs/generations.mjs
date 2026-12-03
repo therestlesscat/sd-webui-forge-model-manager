@@ -1355,17 +1355,25 @@ function viewTile(index, image = 0) {
 }
 
 /**
- * The keys this tab has besides the viewer's and the ⋯ menu's: Esc closes
- * the Group by list, or - no viewer open - goes back up a level, while this
+ * Esc with Group by's list open closes it, caught on the way down as the ⋯
+ * menu catches it, and goes no further: it reached the WebUI's own Esc
+ * handler, which looks for the showing tab's Interrupt button, finds none in
+ * this tab, and threw an error in the console (#444, as the Civitai Images
+ * tab's since 0.92.2).
+ */
+function escapeGroupMenu(event) {
+    if (event.key !== 'Escape' || dialogShowing() || !closeGroupMenu()) return;
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+}
+
+/**
+ * The keys this tab has besides the viewer's, the ⋯ menu's and Group by's
+ * (escapeGroupMenu): Esc - no viewer open - goes back up a level, while this
  * tab is the one shown.
  */
 function onKey(event) {
     if (dialogShowing()) return;     // a question is open, or the ⋯ menu, which Esc closes itself
-    if (event.key === 'Escape' && closeGroupMenu()) {
-        event.preventDefault?.();
-        event.stopImmediatePropagation?.();
-        return;
-    }
     if (viewerIsOpen()) return;
     if (event.key === 'Escape' && levels.length && byId('gen_grid')?.offsetParent !== null) {
         event.preventDefault?.();
@@ -2128,6 +2136,7 @@ export async function start(scope) {
     tabScope.listen(window, 'mm-settings-saved', (event) => followGrid(event.detail?.changed || []));
     tabScope.listen(window, 'mm-settings-page-applied', (event) => followGrid(event.detail?.changed || []));
     watchEnd();
+    tabScope.listen(document, 'keydown', escapeGroupMenu, true);
     tabScope.listen(document, 'keydown', onKey);
     // Hidden, nothing could be measured: measure again once it is shown.
     tabScope.listen(window, 'resize', layout);

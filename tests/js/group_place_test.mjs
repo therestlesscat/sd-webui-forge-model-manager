@@ -84,6 +84,16 @@ for (const list of document.querySelectorAll('.gen-group-list')) {
 }
 
 await startTab('gallery');
+// The keydown listeners the Generations tab adds as it starts - some after
+// its start has returned - and on which phase: linkedom runs a capture
+// listener with the rest (tests/README.md). The Civitai Images tab's are in
+// before this is listened for.
+const generationsKeys = [];
+const addListener = document.addEventListener.bind(document);
+document.addEventListener = (type, listener, options) => {
+    if (type === 'keydown') generationsKeys.push([options === true || Boolean(options?.capture), listener]);
+    return addListener(type, listener, options);
+};
 await startTab('generations');
 
 const TABS = [['Civitai Images', '#gallery_app', 'gal_group_by'], ['Generations', '#generations_app', 'gen_group_by']];
@@ -192,5 +202,28 @@ for (const [name, app, id] of TABS) {
     click(button);
     check(`${name}: and closes as before`, list.hidden, true);
 }
+
+// Esc with the Generations tab's Group by open: closed on the way down, as
+// the Civitai Images tab's is - the WebUI's own Esc, added before any of the
+// page's, threw an error in the console (#444).
+const onTheWayDown = generationsKeys.filter(([capture]) => capture).map(([, listener]) => listener);
+check('444. the Generations tab listens for keys on the way down', onTheWayDown.length, 1);
+// That listener alone, handed a key as a browser hands it first.
+const genList = document.querySelector('#generations_app .gen-group-list');
+const key = (name) => {
+    const seen = [];
+    const event = { key: name, preventDefault: () => seen.push('preventDefault'),
+                    stopImmediatePropagation: () => seen.push('stopImmediatePropagation') };
+    onTheWayDown[0]?.(event);
+    return seen;
+};
+if (!genList.hidden) click(document.getElementById('gen_group_by'));
+click(document.getElementById('gen_group_by'));
+check('444.     Esc with Group by\'s list open: closed, and the key goes no further',
+      [key('Escape'), genList.hidden], [['preventDefault', 'stopImmediatePropagation'], true]);
+click(document.getElementById('gen_group_by'));
+check('444.     another key leaves the list open and the key alone', [key('Enter'), genList.hidden], [[], false]);
+click(document.getElementById('gen_group_by'));
+check('444.     with nothing open, Esc goes on (back up a level, the viewer, the WebUI)', key('Escape'), []);
 
 done();

@@ -69,16 +69,35 @@ check('Load Models asks for those', [asked.get('nsfw_levels'), asked.get('nsfw_m
 // ---------------------------------------------------------- Commercial Use
 const use = (value) => document.querySelector(`#mm_commercial_panel input[value="${value}"]`);
 check('Commercial Use starts with every use, and says All', [$('mm_commercial_display').textContent,
-      ticked('mm_commercial_panel').length], ['All', 5]);
+      ticked('mm_commercial_panel').length], ['All', 6]);
 act('modelManager.toggleCommercialDropdown');
 check('its box opens the list', isOpen('mm_commercial_panel'), true);
 document.body.dispatchEvent(new window.Event('click', { bubbles: true }));
 check('a click outside closes it', isOpen('mm_commercial_panel'), false);
 asked = await load();
 check('every use ticked asks nothing', asked.has('commercial_use'), false);
+// Civitai's SellMerge has a box of its own (#444); five of the six ticked
+// ask for those five - a count of five written in asked nothing.
+check('444. a box for SellMerge', Boolean(use('SellMerge')), true);
+if (!use('SellMerge')) done();
+clickBox(use('SellMerge'));
+asked = await load();
+check('444. SellMerge unticked: the other five asked for', asked.get('commercial_use'), 'None,Image,RentCivit,Rent,Sell');
+check('444.     and the box says how many of the six', $('mm_commercial_display').textContent, '5 of 6');
+check('444. the boxes in order: on Civitai before outside it', [...document.querySelectorAll('#mm_commercial_panel input[value]')]
+      .map((b) => b.value), ['None', 'Image', 'RentCivit', 'Rent', 'Sell', 'SellMerge']);
+clickBox(use('SellMerge'));
+check('444.     ticked again, all six: the box says All', $('mm_commercial_display').textContent, 'All');
+clickBox(use('SellMerge'));
+const byValue = (pairs) => Object.fromEntries([...pairs].sort(([a], [b]) => a.localeCompare(b)));
+check('444. each box named in full', byValue([...document.querySelectorAll('#mm_commercial_panel input[value]')]
+      .map((b) => [b.value, b.parentElement.textContent.trim()])), byValue(Object.entries({ None: 'No commercial use permitted', Image: 'Sell generated images', RentCivit: 'Use in paid generation services on Civitai', Rent: 'Use in paid generation services outside Civitai', Sell: 'Sell the original model', SellMerge: 'Sell merged models' })));
+check('444. the two derivatives filters named in full', ['mm_allow_derivatives', 'mm_allow_different_license']
+      .map((id) => $(id).closest('.filter-group').querySelector('label').textContent.trim()),
+      ['Share merges or derivative models', 'Apply a different license to derivative models']);
 clickBox(use('Rent'));
 clickBox(use('Sell'));
-check('unticked ones leave the rest named', $('mm_commercial_display').textContent, 'None, Image, RentCivit');
+check('444. unticked ones leave the rest counted', $('mm_commercial_display').textContent, '3 of 6');
 asked = await load();
 check('and Load Models asks for those', asked.get('commercial_use'), 'None,Image,RentCivit');
 clickBox(use('None')); clickBox(use('Image')); clickBox(use('RentCivit'));

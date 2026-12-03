@@ -110,11 +110,13 @@ const ORDER_NAMES = {
 const FILTERS = [
     ['base_models', 'Base model'], ['commercial', 'Commercial use'], ['types', 'Type'], ['media', 'Images and videos'],
 ];
-// What a value is called, where the list's own value is not a name: as the
-// Model Manager's Commercial Use names Civitai's permissions.
+// What a value is called, where the list's own value is not a name: Civitai's
+// permissions named in full, as the Model Manager's Commercial Use names them.
 const FILTER_NAMES = {
-    commercial: { None: 'None (No commercial)', Image: 'Image (Sell images)', Rent: 'Rent (Gen services)',
-                  RentCivit: 'RentCivit (Civitai gen)', Sell: 'Sell (Sell model)',
+    commercial: { None: 'No commercial use permitted', Image: 'Sell generated images',
+                  Rent: 'Use in paid generation services outside Civitai',
+                  RentCivit: 'Use in paid generation services on Civitai', Sell: 'Sell the original model',
+                  SellMerge: 'Sell merged models',
                   Unknown: 'Unknown (no licence known)' },
     media: { image: 'Images', video: 'Videos' },
 };

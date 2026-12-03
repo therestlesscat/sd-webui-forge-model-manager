@@ -195,6 +195,12 @@ body.mm-modal-open {
     margin-bottom: 0;
 }
 
+/* The Model Manager's licence filters, each named in full: a label
+   on two lines in a narrow bar keeps its control level with its neighbours'. */
+.mm-licence-row > .filter-group {
+    justify-content: flex-end;
+}
+
 .filter-group {
     display: flex;
     flex-direction: column;

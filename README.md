@@ -402,7 +402,8 @@ Browse and organize the models already on disk.
 - **Grid view** with thumbnails, configurable card size, and paginated loading
 - **Filters**: search, type (one, or several with Select several), base model, NSFW level
   (max or contains mode), Civitai data present, bookmarked, minimum version count, file
-  size, and licence terms (commercial use, derivatives, different licence). **Save Search** keeps them, in the database, and
+  size, and licence terms (commercial use, sharing merges or derivative models, applying a different
+  license to them). **Save Search** keeps them, in the database, and
   the tab opens with them; a right-click on it forgets them
 - **Pins**: pinned models get a **Pinned** tab above the grid, the rest an **Unpinned**
   one; a pin is kept by the model, or by the file for one Civitai does not know

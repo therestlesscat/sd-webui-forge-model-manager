@@ -193,7 +193,7 @@ def create_ui():
                                 </div>
                             </div>
                         </div>
-                        <div class="filter-row">
+                        <div class="filter-row mm-licence-row">
                             <div class="filter-group">
                                 <label>Commercial Use</label>
                                 <div class="mm-multiselect" id="mm_commercial_dropdown">
@@ -202,16 +202,17 @@ def create_ui():
                                         <span class="mm-multiselect-arrow">▼</span>
                                     </div>
                                     <div class="mm-multiselect-panel" id="mm_commercial_panel">
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="None" checked> None (No commercial)</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="Image" checked> Image (Sell images)</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="Rent" checked> Rent (Gen services)</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="RentCivit" checked> RentCivit (Civitai gen)</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="Sell" checked> Sell (Sell model)</label>
+                                        <label class="mm-multiselect-item"><input type="checkbox" value="None" checked> No commercial use permitted</label>
+                                        <label class="mm-multiselect-item"><input type="checkbox" value="Image" checked> Sell generated images</label>
+                                        <label class="mm-multiselect-item"><input type="checkbox" value="RentCivit" checked> Use in paid generation services on Civitai</label>
+                                        <label class="mm-multiselect-item"><input type="checkbox" value="Rent" checked> Use in paid generation services outside Civitai</label>
+                                        <label class="mm-multiselect-item"><input type="checkbox" value="Sell" checked> Sell the original model</label>
+                                        <label class="mm-multiselect-item"><input type="checkbox" value="SellMerge" checked> Sell merged models</label>
                                     </div>
                                 </div>
                             </div>
                             <div class="filter-group">
-                                <label>Allow Derivatives</label>
+                                <label>Share merges or derivative models</label>
                                 <select id="mm_allow_derivatives" title="Unknown covers models with no Civitai data, which have no licence to read">
                                     <option value="" selected>Any</option>
                                     <option value="true">Yes</option>
@@ -220,7 +221,7 @@ def create_ui():
                                 </select>
                             </div>
                             <div class="filter-group">
-                                <label>Allow Different License</label>
+                                <label>Apply a different license to derivative models</label>
                                 <select id="mm_allow_different_license" title="Unknown covers models with no Civitai data, which have no licence to read">
                                     <option value="" selected>Any</option>
                                     <option value="true">Yes</option>

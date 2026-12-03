@@ -326,8 +326,8 @@ function getFilters() {
     commercialCheckboxes.forEach(cb => {
         if (cb.checked) selectedCommercial.push(cb.value);
     });
-    // Don't filter if all 5 selected or none selected
-    const commercialFilter = (selectedCommercial.length > 0 && selectedCommercial.length < 5)
+    // Some, not all, ticked: every box ticked, or none, asks nothing.
+    const commercialFilter = (selectedCommercial.length > 0 && selectedCommercial.length < commercialCheckboxes.length)
         ? { commercial_use: selectedCommercial.join(',') }
         : {};
 
@@ -440,11 +440,12 @@ function updateCommercialDisplay() {
         if (cb.checked) selected.push(cb.value);
     });
 
-    // Show "All" if all 5 options are selected or none selected
-    if (selected.length === 5 || selected.length === 0) {
+    // Show "All" if every option is selected or none; else how many, as the
+    // permissions' names (#444) do not fit the box and their codes say little.
+    if (selected.length === checkboxes.length || selected.length === 0) {
         display.textContent = 'All';
     } else {
-        display.textContent = selected.join(', ');
+        display.textContent = `${selected.length} of ${checkboxes.length}`;
     }
 }
 
@@ -1818,8 +1819,8 @@ function renderModelDetails(model, fullDetails = null) {
                                   downloads: model.download_count > 0 ? model.download_count : null })}
                     ${model.civitai_model ? `
                     <tr><td rowspan="3" class="license-label-cell">License</td><td>Commercial: ${formatCommercialUse(model.civitai_model.allow_commercial_use)}</td></tr>
-                    <tr><td>Derivatives: ${model.civitai_model.allow_derivatives ? 'Yes' : 'No'}</td></tr>
-                    <tr><td>Different License: ${model.civitai_model.allow_different_license ? 'Yes' : 'No'}</td></tr>
+                    <tr><td>Share merges or derivative models: ${model.civitai_model.allow_derivatives ? 'Yes' : 'No'}</td></tr>
+                    <tr><td>Apply a different license to derivative models: ${model.civitai_model.allow_different_license ? 'Yes' : 'No'}</td></tr>
                     ` : ''}
                     <tr class="mm-file-fact"><td>File</td><td class="file-path-cell">${filePathCell(model)}</td></tr>
                     <tr id="mm_images_count_row"><td>Images</td><td id="mm_images_count_cell">Loading...</td></tr>
@@ -3301,14 +3302,16 @@ function formatCommercialUse(value) {
     if (!value) return 'Unknown';
     value = String(value);
     // Civitai's list of what is allowed, empty: nothing is (#444).
-    if (value.trim() === '{}') return 'No commercial use';
+    if (value.trim() === '{}') return 'No commercial use permitted';
 
     const labels = {
-        'None': 'No commercial use',
+        // Each permission named in full.
+        'None': 'No commercial use permitted',
         'Image': 'Sell generated images',
-        'Rent': 'Use in generation services',
-        'RentCivit': 'Civitai generation only',
-        'Sell': 'Sell model allowed'
+        'Rent': 'Use in paid generation services outside Civitai',
+        'RentCivit': 'Use in paid generation services on Civitai',
+        'Sell': 'Sell the original model',
+        'SellMerge': 'Sell merged models'
     };
 
     // Parse brace-delimited format: {val1,val2,val3}

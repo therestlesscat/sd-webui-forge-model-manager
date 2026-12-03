@@ -57,8 +57,8 @@ client = TestClient((lambda app: (setup_api(app), app)[1])(FastAPI()))
 # else the model's. The third's file says LoCon where its model says LORA.
 SETUP = [
     # (base model, commercial use, model type, file type)
-    ('SDXL 1.0', '{Image}', 'Checkpoint', None),
-    ('Pony', '{Image,Rent}', 'LORA', 'LORA'),
+    ('SDXL 1.0', '{Image,Sell}', 'Checkpoint', None),
+    ('Pony', '{Image,Rent,SellMerge}', 'LORA', 'LORA'),
     ('Illustrious', '{RentCivit,Image}', 'LORA', 'LoCon'),
     ('Pony', '{}', 'LORA', None),
     (None, '{ImageX}', 'TextualInversion', None),
@@ -181,6 +181,8 @@ check('444. Image: {Image}, {Image,Rent} and {RentCivit,Image}; not {ImageX}, no
       ids(shown(commercial=['Image'])), of(0, 1, 2))
 check('444. Rent: only where it is a permission of its own, not part of RentCivit',
       ids(shown(commercial=['Rent'])), of(1))
+check('444. SellMerge: a permission of its own - not {Image,Sell}', ids(shown(commercial=['SellMerge'])), of(1))
+check('444. Sell: {Image,Sell}, not {Image,Rent,SellMerge}', ids(shown(commercial=['Sell'])), of(0))
 check('444. Unknown: the model with no value, and the version whose model has no row',
       ids(shown(commercial=['Unknown'])), of(5, 6))
 check('444. a value the filter has no name for is refused',
@@ -245,7 +247,7 @@ check('444.     the types, as Group by Type names them: the file\'s, else the mo
       all(t in (lists.get('types') or []) for t in ('LoCon', 'LORA', 'Checkpoint', 'TextualInversion', 'VAE')), True)
 check('444.     and the commercial uses and kinds it takes',
       (lists.get('commercial'), lists.get('media')),
-      (['None', 'Image', 'Rent', 'RentCivit', 'Sell', 'Unknown'], ['image', 'video']))
+      (['None', 'Image', 'RentCivit', 'Rent', 'Sell', 'SellMerge', 'Unknown'], ['image', 'video']))
 for name, values in (('base_models', lists.get('base_models') or ['-']), ('types', lists.get('types') or ['-']),
                      ('media', lists.get('media') or ['-'])):
     check(f'444. every {name} ticked: the same images as no filter (a guard)', ids(shown(**{name: values})), EVERY)
@@ -307,6 +309,10 @@ check('444. the grid\'s None alone finds the model whose list is empty', M[3] in
 check('444.     and not one naming a made-up permission, nor one with no value',
       (M[4] in grid('None'), M[5] in grid('None')), (False, False))
 check('444.     one naming None in its list, as it matched before', NAMES_NONE in grid('None'), True)
+check('444. the grid\'s SellMerge: the model that allows it, not one allowing Sell',
+      (M[1] in grid('SellMerge'), M[0] in grid('SellMerge')), (True, False))
+check('444. the grid\'s Sell: the model that allows it, not one allowing SellMerge',
+      (M[0] in grid('Sell'), M[1] in grid('Sell')), (True, False))
 # The grid's values are bound in its query's order: commercial use after the
 # base model, each its own placeholder.
 check('444. the grid\'s None with a base model: the Pony model whose list is empty, and no other',

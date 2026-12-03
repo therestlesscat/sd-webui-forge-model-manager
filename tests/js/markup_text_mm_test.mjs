@@ -90,11 +90,24 @@ check('known values become words; one holding & reads as written, once',
       commercialRow(), 'Commercial: Sell generated images, R&D');
 commercial = 'Sell';
 await open();
-check('a single known value too', commercialRow(), 'Commercial: Sell model allowed');
+check('a single known value too', commercialRow(), 'Commercial: Sell the original model');
 // Civitai's list of what is allowed, empty: nothing is (#444). It read "{}".
 commercial = '{}';
 await open();
-check('444. an empty list reads No commercial use', commercialRow(), 'Commercial: No commercial use');
+check('444. an empty list reads No commercial use permitted', commercialRow(), 'Commercial: No commercial use permitted');
+commercial = '{Image,SellMerge}';
+await open();
+check('444. SellMerge named in full', commercialRow(), 'Commercial: Sell generated images, Sell merged models');
+commercial = '{None,Image,RentCivit,Rent,Sell,SellMerge}';
+await open();
+check('444. every permission named in full', commercialRow(), 'Commercial: No commercial use permitted, '
+      + 'Sell generated images, Use in paid generation services on Civitai, Use in paid generation services outside Civitai, '
+      + 'Sell the original model, Sell merged models');
+// The licence's other two permissions, named in full too.
+const licenceRows = () => Array.from(document.querySelectorAll('#mm_details .detail-table td'))
+    .map((td) => td.textContent.trim()).filter((t) => /derivative/i.test(t));
+check('444. the derivatives permissions named in full', licenceRows(),
+      ['Share merges or derivative models: Yes', 'Apply a different license to derivative models: No']);
 
 // Hardening: the column is text, so no library sends anything else; a value
 // that is not text no longer stops the panel from drawing.

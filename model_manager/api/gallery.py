@@ -44,7 +44,7 @@ MENU_ROLES = ("checkpoint", "lora")
 # Version ids asked for at a time: the older SQLite takes 999 values a statement.
 _CHUNK = 500
 # The Commercial use filter's values (#444): Civitai's permissions, none, or no value.
-COMMERCIAL = (COMMERCIAL_NONE, "Image", "Rent", "RentCivit", "Sell", COMMERCIAL_UNKNOWN)
+COMMERCIAL = (COMMERCIAL_NONE, "Image", "RentCivit", "Rent", "Sell", "SellMerge", COMMERCIAL_UNKNOWN)
 
 _lock = threading.Lock()
 _groups_kept: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}

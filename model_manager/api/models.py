@@ -63,7 +63,7 @@ def grid_filters(
     min_size_gb: str = "",
     max_size_gb: str = "",
     preview_least_nsfw: Optional[bool] = None,  # None = use setting, True/False = override
-    commercial_use: str = "",  # Filter by commercial use: None, Image, Rent, RentCivit, Sell
+    commercial_use: str = "",  # Filter by commercial use: None, Image, Rent, RentCivit, Sell, SellMerge
     # "" = any, "true"/"false" = that value, "unknown" = no Civitai licence
     allow_derivatives: str = "",
     allow_different_license: str = "",

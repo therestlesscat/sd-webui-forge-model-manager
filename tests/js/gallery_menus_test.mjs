@@ -23,7 +23,9 @@ const tile = (id) => ({
     version: { id: 400, name: 'v1', file_path: 'C:/models/Lora/a.safetensors', file_type: 'LORA', base_model: 'SDXL 1.0' },
 });
 const LISTS = { base_models: ['', 'Illustrious', 'Pony', 'SDXL 1.0'], types: ['', 'Checkpoint', 'LORA', 'TextualInversion'],
-                commercial: ['None', 'Image', 'Rent', 'RentCivit', 'Sell', 'Unknown'], media: ['image', 'video'] };
+                commercial: ['None', 'Image', 'RentCivit', 'Rent', 'Sell', 'SellMerge', 'Unknown'], media: ['image', 'video'] };
+// Each licence permission's name, as the page is to draw it everywhere (#444).
+const PERMISSIONS = { None: 'No commercial use permitted', Image: 'Sell generated images', RentCivit: 'Use in paid generation services on Civitai', Rent: 'Use in paid generation services outside Civitai', Sell: 'Sell the original model', SellMerge: 'Sell merged models' };
 const browses = [];
 const rates = [];
 let listAsks = 0;
@@ -139,8 +141,12 @@ check('444. Filters opens one panel, a section per filter, every box ticked, its
 check('444.     each value as the page names it: no base model, an embedding, Civitai\'s permissions, the kinds',
       [boxes('base_models')[0].parentElement.textContent.trim(), boxes('types')[3].parentElement.textContent.trim(),
        boxes('commercial')[0].parentElement.textContent.trim(), boxes('media').map((b) => b.parentElement.textContent.trim())],
-      ['No base model', 'Embedding', 'None (No commercial)', ['Images', 'Videos']]);
+      ['No base model', 'Embedding', 'No commercial use permitted', ['Images', 'Videos']]);
 
+const byValue = (pairs) => Object.fromEntries([...pairs].sort(([a], [b]) => a.localeCompare(b)));
+check('444. each commercial use in the Filters panel named in full',
+      byValue(boxes('commercial').filter((b) => b.dataset.value !== 'Unknown')
+          .map((b) => [b.dataset.value, b.parentElement.textContent.trim()])), byValue(Object.entries(PERMISSIONS)));
 asked = await afterChange('Pony unticked', () => tick('gallery.filter', false, { filter: 'base_models', value: 'Pony' }));
 check('444. a base model unticked: the others sent, from the first part; the button says one filter is on',
       [fields(asked), asked.get('page'), byId('gal_filters').textContent.trim()],

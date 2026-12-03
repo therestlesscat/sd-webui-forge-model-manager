@@ -40,8 +40,8 @@ from ..console import say
 
 # A model's commercial use (#444), as Civitai's allowCommercialUse is stored
 # in allow_commercial_use: a PostgreSQL-style list, "{Image,RentCivit,Rent}",
-# and "{}" where nothing is allowed. The grid's "None (No commercial)" and the
-# Civitai Images tab's No commercial use are that empty list; Unknown, the
+# and "{}" where nothing is allowed. The grid's None and the Civitai Images
+# tab's - "No commercial use permitted" - are that empty list; Unknown, the
 # Civitai Images tab's, is a model with no value - none stored, or no row.
 COMMERCIAL_NONE = "None"
 COMMERCIAL_UNKNOWN = "Unknown"
@@ -188,7 +188,7 @@ class GridQuery:
     # range, with the newest that is - as with every filter on a version.
     min_size_gb: Optional[float] = None
     max_size_gb: Optional[float] = None
-    # Comma-separated: None, Image, Rent, RentCivit, Sell.
+    # Comma-separated: None, Image, Rent, RentCivit, Sell, SellMerge.
     commercial_use: Optional[str] = None
     # "true", "false", or "unknown" - no Civitai licence; anything else, no
     # filter. Strings, as the page sends them: the facade once said bool, and

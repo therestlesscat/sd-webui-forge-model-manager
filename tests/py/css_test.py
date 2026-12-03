@@ -277,5 +277,15 @@ check('444. a line in the panel is the readable grey on white, the subdued one u
       ([r.get('color') for r in rule_of('.gen-filter-none')], [r.get('color') for r in rule_of('.dark .gen-filter-none')]),
       (['var(--neutral-500, #6b7280) !important'], ['var(--body-text-color-subdued, #9ca3af) !important']))
 
+# The Model Manager's licence filters, in Civitai's long words: a label on two
+# lines in a narrow bar keeps its control level with its neighbours' - that
+# row alone, as other rows' groups hold more than a label and a control.
+check('444. the licence row\'s controls sit at its bottom',
+      [r.get('justify-content') for r in rule_of('.mm-licence-row > .filter-group')], ['flex-end'])
+check('444.     and no other filter row\'s', [r.get('justify-content') for r in rule_of('.filter-group')
+                                                if 'justify-content' in r], [])
+check('444.     the row is the licence filters\'', '<div class="filter-row mm-licence-row">' in
+      io.open(os.path.join(ROOT, 'model_manager', 'ui', 'tab_model_manager.py'), encoding='utf-8').read(), True)
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)
