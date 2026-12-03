@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.92 - Filters and orders in the Civitai Images tab
+
+*2 December 2026*
+
+The Civitai Images tab is getting filters and orders (#444, #360). In this first version of them its server can narrow the tab's images by base model, commercial use, type, and images or videos, each by the model whose gallery an image is shown under; the menus that send them come in a later version of 0.92.
+
+- **0.92.0** (build 863) - The Model Manager's Commercial Use filter finds the models that allow no commercial use when None (No commercial) is ticked, and the details panel says "No commercial use" for them. Civitai stores such a model's permissions as an empty list, which the filter never matched - ticked alone, None found no model - and the panel showed as "{}"; one library holds 83 such models. The Civitai Images tab's server takes the filters its menu is to send (#444).
+
 ## 0.91 - Send from the Civitai Browser
 
 *1 December 2026*

@@ -26,6 +26,7 @@ from ..gallery import ALL, nsfw_kept_sql
 from ..nsfw import LEVEL_PICKS, SFW_MAX, level_pick_sql
 from .images_ops import IMAGE_PROMPTS
 from .prompt_table import like_pattern
+from .query import commercial_use_sql
 
 # The multiplier, a large odd number, and the 32 bits the score is kept to.
 _MIX = 2654435761
@@ -54,6 +55,10 @@ GROUPINGS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
 }
 # Groupings whose key is a number in a request.
 NUMBER_KEYS = ("model", "prompt")
+# What the Type filter reads (#444): Group by Type's key, worked out once per version.
+TYPE_RULE = f"COALESCE({_FILE_TYPE}, m.type, '')"
+# What an image is, for the Images and videos filter: images.media_type's values.
+MEDIA = ("image", "video")
 
 # Each image once, of a version the library has a file of, with its level -
 # the most explicit its rows are stamped, where they differ. Read from the
@@ -126,7 +131,11 @@ class Scope:
     images, versions and models a search names (#336) - an empty list naming
     none. `levels` and `mine_hidden` are the level filter's picks (#440):
     given - a list, empty where only Hidden is picked - they decide what is
-    shown in place of the mode.
+    shown in place of the mode. The Filters menu's picks (#444), each a list
+    of which any lets an image through, an empty one no filter - by the
+    image's gallery model: `base_models` (Group by Base model's key),
+    `commercial` (query.commercial_use_sql's values), `types` (TYPE_RULE's)
+    and `media` (MEDIA's).
     """
     nsfw: Any = ALL
     words: List[str] = field(default_factory=list)
@@ -136,6 +145,14 @@ class Scope:
     models: List[int] = field(default_factory=list)
     levels: Optional[List[int]] = None
     mine_hidden: bool = False
+    base_models: List[str] = field(default_factory=list)
+    commercial: List[str] = field(default_factory=list)
+    types: List[str] = field(default_factory=list)
+    media: List[str] = field(default_factory=list)
+
+    def filters(self) -> Tuple[Any, ...]:
+        """The Filters menu's picks, as a kept group list's key holds them (api/gallery.ordered_groups)."""
+        return tuple(tuple(sorted(picks)) for picks in (self.base_models, self.commercial, self.types, self.media))
 
 
 # The images whose resources name one of a list's versions, or models, or
@@ -168,6 +185,29 @@ def _scope_sql(scope: Scope, hide: bool) -> Tuple[str, List[str], Dict[str, Any]
     if scope.models:
         where.append(_BY_MODELS)
         args["models"] = json.dumps(scope.models)
+    # The Filters menu's (#444): each by the image's gallery model, its versions
+    # named first, as an opened Base model group is - joined to every image,
+    # the commercial use took 493 ms against 175 at 357,086 images.
+    if scope.base_models:
+        where.append("p.version_id IN (SELECT id FROM versions WHERE COALESCE(base_model, '') IN "
+                     "(SELECT value FROM json_each(:base_models)))")
+        args["base_models"] = json.dumps(sorted(set(scope.base_models)))
+    if scope.commercial:
+        def bind(value: str) -> str:
+            name = f"cu{len([k for k in args if k.startswith('cu')])}"
+            args[name] = value
+            return f":{name}"
+        rule = commercial_use_sql("m.allow_commercial_use", sorted(set(scope.commercial)), bind)
+        where.append(f"p.version_id IN (SELECT v.id FROM versions v LEFT JOIN models m ON m.id = v.model_id "
+                     f"WHERE {rule})")
+    if scope.types:
+        where.append(f"p.version_id IN (SELECT v.id FROM versions v LEFT JOIN models m ON m.id = v.model_id "
+                     f"WHERE {TYPE_RULE} IN (SELECT value FROM json_each(:types)))")
+        args["types"] = json.dumps(sorted(set(scope.types)))
+    if scope.media:
+        needs.add("images")
+        where.append("i.media_type IN (SELECT value FROM json_each(:media))")
+        args["media"] = json.dumps(sorted(set(scope.media)))
     for n, (grouping, key) in enumerate(scope.opened):
         name = f"o{n}"
         args[name] = key
@@ -267,6 +307,21 @@ class GalleryOps:
                     cursor.execute("PRAGMA temp_store = DEFAULT")
                 except sqlite3.Error:
                     say_failure("Civitai Images: a level's table was not dropped; the next request drops it")
+
+    def filter_lists(self) -> Dict[str, List[str]]:
+        """
+        What the Filters menu lists (#444): the base models and the types of the
+        versions the library has a file of - each as Group by groups by it,
+        "" for none - in name order. Asked when the menu first opens.
+        """
+        lib = "SELECT DISTINCT version_id FROM files WHERE version_id IS NOT NULL"
+        with self._cursor() as cursor:
+            cursor.execute(f"SELECT DISTINCT COALESCE(base_model, '') FROM versions WHERE id IN ({lib})")
+            base_models = sorted((row[0] for row in cursor.fetchall()), key=lambda name: (name.lower(), name))
+            cursor.execute(f"SELECT DISTINCT {TYPE_RULE} FROM versions v LEFT JOIN models m ON m.id = v.model_id "
+                           f"WHERE v.id IN ({lib})")
+            types = sorted((row[0] for row in cursor.fetchall()), key=lambda name: (name.lower(), name))
+        return {"base_models": base_models, "types": types}
 
     def prompt_names(self, keys: Sequence[int]) -> Dict[int, str]:
         """Prompt groups' names: each group's text, with its spacing tidied."""

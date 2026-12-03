@@ -246,6 +246,10 @@ class ModelsDatabase:
         """A level of the Civitai Images tab, read once: its counts, a page, its groups. See GalleryOps.level."""
         return self._gallery.level(seed, scope)
 
+    def gallery_filter_lists(self) -> Dict[str, List[str]]:
+        """What the Civitai Images tab's Filters menu lists (#444). See GalleryOps.filter_lists."""
+        return self._gallery.filter_lists()
+
     def gallery_prompt_names(self, keys) -> Dict[int, str]:
         """Prompt groups' names, their texts tidied. See GalleryOps."""
         return self._gallery.prompt_names(keys)

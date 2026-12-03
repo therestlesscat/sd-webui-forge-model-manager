@@ -3300,6 +3300,8 @@ function formatDate(dateStr) {
 function formatCommercialUse(value) {
     if (!value) return 'Unknown';
     value = String(value);
+    // Civitai's list of what is allowed, empty: nothing is (#444).
+    if (value.trim() === '{}') return 'No commercial use';
 
     const labels = {
         'None': 'No commercial use',

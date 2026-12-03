@@ -35,8 +35,37 @@ NOT_HIDDEN = "image_id NOT IN (SELECT image_id FROM image_ratings WHERE hidden =
 
 # What a file is, for the Type filter and Checkpoint Type alike.
 FILE_TYPE_SQL = "COALESCE(v.file_type, m.type, 'Unknown')"
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from ..console import say
+
+# A model's commercial use (#444), as Civitai's allowCommercialUse is stored
+# in allow_commercial_use: a PostgreSQL-style list, "{Image,RentCivit,Rent}",
+# and "{}" where nothing is allowed. The grid's "None (No commercial)" and the
+# Civitai Images tab's No commercial use are that empty list; Unknown, the
+# Civitai Images tab's, is a model with no value - none stored, or no row.
+COMMERCIAL_NONE = "None"
+COMMERCIAL_UNKNOWN = "Unknown"
+
+
+def commercial_use_sql(column: str, values: Sequence[str], bind: Callable[[str], str]) -> str:
+    """
+    The condition for a model whose commercial use is any of `values`: a
+    permission matched whole, between the list's braces or commas - Image is
+    not ImageX; None, the empty list (and a list naming None, as the grid
+    matched until 0.92.0); Unknown, no value. `bind` turns a value into its
+    placeholder: the grid's are positional, the Civitai Images tab's named.
+    Until 0.92.0 None matched only "{None}", which Civitai never sends: ticked
+    alone, it found none of a library's models that allow nothing.
+    """
+    parts = []
+    for value in values:
+        if value == COMMERCIAL_UNKNOWN:
+            parts.append(f"({column} IS NULL OR {column} = '')")
+            continue
+        whole = (f"({column} LIKE {bind('{' + value + '}')} OR {column} LIKE {bind('{' + value + ',%')} OR "
+                 f"{column} LIKE {bind('%,' + value + '}')} OR {column} LIKE {bind('%,' + value + ',%')})")
+        parts.append(f"({column} = '{{}}' OR {whole})" if value == COMMERCIAL_NONE else whole)
+    return "(" + " OR ".join(parts) + ")" if parts else "1"
 
 
 # A list of ids after model: or version:, a space allowed around each comma
@@ -268,18 +297,9 @@ def query_models_grouped(
     if grid.commercial_use:
         values = [v.strip() for v in grid.commercial_use.split(',') if v.strip()]
         if values:
-            value_conditions = []
-            for v in values:
-                # Boundary-aware matching: value must be delimited by { } or ,
-                # Matches: {V} (only), {V,... (first), ...,V} (last), ...,V,... (middle)
-                value_conditions.append(
-                    "(m.allow_commercial_use LIKE ? OR "
-                    "m.allow_commercial_use LIKE ? OR "
-                    "m.allow_commercial_use LIKE ? OR "
-                    "m.allow_commercial_use LIKE ?)"
-                )
-                params.extend([f"{{{v}}}", f"{{{v},%", f"%,{v}}}", f"%,{v},%"])
-            conditions.append("(" + " OR ".join(value_conditions) + ")")
+            # The Civitai Images tab's Commercial use filter reads the same rule.
+            conditions.append(commercial_use_sql("m.allow_commercial_use", values,
+                                                 lambda value: (params.append(value), "?")[1]))
 
     # Four-valued, because the data is: a model with no Civitai row has
     # no licence at all, and the LEFT JOIN leaves these NULL. "unknown"

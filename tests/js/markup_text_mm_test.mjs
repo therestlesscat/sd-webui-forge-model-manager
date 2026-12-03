@@ -91,6 +91,10 @@ check('known values become words; one holding & reads as written, once',
 commercial = 'Sell';
 await open();
 check('a single known value too', commercialRow(), 'Commercial: Sell model allowed');
+// Civitai's list of what is allowed, empty: nothing is (#444). It read "{}".
+commercial = '{}';
+await open();
+check('444. an empty list reads No commercial use', commercialRow(), 'Commercial: No commercial use');
 
 // Hardening: the column is text, so no library sends anything else; a value
 // that is not text no longer stops the panel from drawing.
