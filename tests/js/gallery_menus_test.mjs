@@ -86,6 +86,11 @@ document.addEventListener = (type, listener, options) => {
 // An order kept from before the page was reloaded, and a place Previous Position noted.
 localStorage.setItem('mm_gallery_order', 'checkpoint');
 localStorage.setItem('gal_scroll_target', JSON.stringify(['image:2']));
+// The markup's own hover texts, there before the page's script writes them.
+check('444. before the script runs, each menu button\'s hover text is in the markup: its words, then what it does',
+      ['gal_order', 'gal_group_by', 'gal_filters'].map((id) => document.getElementById(id)?.title ?? null),
+      ['Order (Shuffled)\nThe order the images come in', 'Group by\nGather the images that share something',
+       'Filters\nNarrow the images to some base models, commercial uses, types, or images or videos: by the model whose gallery an image is shown under']);
 await startTab('gallery');
 // What the browser keeps at the start, to compare with the end.
 const keptAtStart = { ...localStorage._d };
@@ -111,10 +116,24 @@ if (!byId('gal_order') || !byId('gal_filters')) {
     check('444. the order kept from before the reload is asked for', browses[0]?.get('order') ?? null, 'checkpoint');
     done();
 }
+// A menu button's words are written into its text part, which the stylesheet
+// cuts with "…": one written over the button would wipe it, and a check of the
+// button's text alone would still pass. Its hover text: the whole words, then
+// what the button does.
+const textPart = (id) => byId(id).querySelector('.gen-group-text')?.textContent ?? null;
+const wordsBeside = (selector) => [...document.querySelector(selector).childNodes]
+    .filter((node) => node.nodeType === 3).map((node) => node.textContent.trim()).join('');
+check('444. the search box first in the toolbar, then Order, as the Generations tab\'s starts with its search box',
+      [...document.querySelectorAll('#gallery_app .gen-toolbar input, #gallery_app .gen-toolbar button')].slice(0, 2).map((el) => el.id),
+      ['gal_search', 'gal_order']);
+check('444. Order\'s and Group by\'s words are inside their buttons, none beside them, and their wrappers hold no title',
+      [wordsBeside('#gallery_app .gen-order-menu'), wordsBeside('#gallery_app .gen-group-menu'),
+       document.querySelector('#gallery_app .gen-order-menu').hasAttribute('title'),
+       document.querySelector('#gallery_app .gen-group-menu').hasAttribute('title')], ['', '', false, false]);
 
 // ------------------------------------------------------------ the order, kept
 check('444. the order kept from before the reload: asked for, and on its button',
-      [browses[0].get('order'), byId('gal_order').textContent.trim()], ['checkpoint', 'Checkpoint, A to Z']);
+      [browses[0].get('order'), byId('gal_order').textContent.trim()], ['checkpoint', 'Order (Checkpoint, A to Z)']);
 check('444.     the seed and New seed hidden under it', seedShown(), false);
 check('444.     and no filter at load', fields(browses[0]).length, 1);
 
@@ -126,7 +145,9 @@ check('444. Order opens its menu: the five orders, the one chosen marked',
 let asked = await afterChange('Newest first asked', () => act('gallery.order', { order: 'newest' }));
 check('444. Newest first picked: asked from the first part, kept, the menu closed',
       [asked.get('order'), asked.get('page'), localStorage.getItem('mm_gallery_order'), open('gal_order_list'),
-       byId('gal_order').textContent.trim()], ['newest', '1', 'newest', false, 'Newest first']);
+       byId('gal_order').textContent.trim()], ['newest', '1', 'newest', false, 'Order (Newest first)']);
+check('444.     its words in its text part; on hover the whole of them, over what Order does',
+      [textPart('gal_order'), byId('gal_order').title], ['Order (Newest first)', 'Order (Newest first)\nThe order the images come in']);
 check('444.     the grid started again, Previous Position forgotten', localStorage.getItem('gal_scroll_target'), null);
 click(byId('gal_order'));
 asked = await afterChange('Shuffled asked', () => act('gallery.order', { order: 'shuffled' }));
@@ -151,15 +172,17 @@ check('444. each commercial use in the Filters panel named in full',
       byValue(boxes('commercial').filter((b) => b.dataset.value !== 'Unknown')
           .map((b) => [b.dataset.value, b.parentElement.textContent.trim()])), byValue(Object.entries(PERMISSIONS)));
 asked = await afterChange('Pony unticked', () => tick('gallery.filter', false, { filter: 'base_models', value: 'Pony' }));
-check('444. a base model unticked: the others sent, from the first part; the button says one filter is on',
+check('444. a base model unticked: the others sent, from the first part; the button names it',
       [fields(asked), asked.get('page'), byId('gal_filters').textContent.trim()],
-      [['base_models=["","Illustrious","SDXL 1.0"]'], '1', 'Filters (1)']);
+      [['base_models=["","Illustrious","SDXL 1.0"]'], '1', 'Filters (Base model)']);
+check('444.     its words in its text part, the button marked; on hover the whole of them, over what Filters does',
+      [textPart('gal_filters'), byId('gal_filters').classList.contains('gen-filters-on'), byId('gal_filters').title], ['Filters (Base model)', true, 'Filters (Base model)\nNarrow the images to some base models, commercial uses, types, or images or videos: by the model whose gallery an image is shown under']);
 check('444.     the panel stays open, the box unticked', [open('gal_filters_panel'),
       boxes('base_models').find((b) => b.dataset.value === 'Pony').checked], [true, false]);
 asked = await afterChange('videos unticked', () => tick('gallery.filter', false, { filter: 'media', value: 'video' }));
-check('444. Videos unticked too: "Filters (2)", both sent',
+check('444. Videos unticked too: "Filters (Base model, Images and videos)", both sent',
       [byId('gal_filters').textContent.trim(), fields(asked)],
-      ['Filters (2)', ['base_models=["","Illustrious","SDXL 1.0"]', 'media=["image"]']]);
+      ['Filters (Base model, Images and videos)', ['base_models=["","Illustrious","SDXL 1.0"]', 'media=["image"]']]);
 check('444.     the button marked while a filter is on', byId('gal_filters').classList.contains('gen-filters-on'), true);
 // The harness's storage keeps its values in `_d`: every key the page keeps, by name.
 check('444.     and nothing of the filters kept in the browser, the order alone',
@@ -182,13 +205,13 @@ check('444. a rating sends the filters, as browse does, and not the order',
 click(byId('gal_filters'));
 await afterChange('Pony ticked again', () => tick('gallery.filter', true, { filter: 'base_models', value: 'Pony' }));
 check('444. every base model ticked again: no base model sent, one filter left',
-      [fields(last()), byId('gal_filters').textContent.trim()], [['order=id', 'media=["image"]'], 'Filters (1)']);
+      [fields(last()), byId('gal_filters').textContent.trim()], [['order=id', 'media=["image"]'], 'Filters (Images and videos)']);
 for (const box of boxes('commercial')) {
     await afterChange(`${box.dataset.value} unticked`, () => tick('gallery.filter', false,
                                                                  { filter: 'commercial', value: box.dataset.value }));
 }
 check('444. every commercial use unticked: none sent, as the Model Manager\'s Commercial Use sends none then',
-      [last().has('commercial'), byId('gal_filters').textContent.trim()], [false, 'Filters (1)']);
+      [last().has('commercial'), byId('gal_filters').textContent.trim()], [false, 'Filters (Images and videos)']);
 asked = await afterChange('every box ticked', () => act('gallery.filtersOff'));
 check('444. Tick every box: no filter sent at all, the button plain again',
       [fields(asked), byId('gal_filters').textContent.trim(), byId('gal_filters').classList.contains('gen-filters-on'),
@@ -231,9 +254,9 @@ check('444.     the button now Select all, the panel open, focus back on the but
       [allButton('types')?.textContent.trim(), allButton('types')?.dataset.select, open('gal_filters_panel'),
        document.activeElement === allButton('types')], ['Select all', 'all', true, true]);
 asked = await afterChange('LORA ticked', () => tick('gallery.filter', true, { filter: 'types', value: 'LORA' }));
-check('444. then one Type ticked: that one asked for, the one request since Select none; "Filters (1)"',
+check('444. then one Type ticked: that one asked for, the one request since Select none; "Filters (Type)"',
       [fields(asked), browses.length - asksBefore, byId('gal_filters').textContent.trim()],
-      [['order=id', 'types=["LORA"]'], 1, 'Filters (1)']);
+      [['order=id', 'types=["LORA"]'], 1, 'Filters (Type)']);
 await afterChange('Pony unticked', () => tick('gallery.filter', false, { filter: 'base_models', value: 'Pony' }));
 check('444. a list with a box unticked offers Select all', allButton('base_models')?.textContent.trim(), 'Select all');
 asked = await afterChange('Type\'s Select all', () => press(allButton('types')));
@@ -241,9 +264,9 @@ check('444. Type\'s Select all: every Type ticked, its filter gone from the requ
       [boxes('types').every((b) => b.checked), fields(asked), asked.get('page'),
        boxes('base_models').find((b) => b.dataset.value === 'Pony').checked],
       [true, ['order=id', 'base_models=["","Illustrious","SDXL 1.0"]'], '1', false]);
-check('444.     "Filters (1)", the button Select none again, the panel open, focus on the button',
+check('444.     "Filters (Base model)", the button Select none again, the panel open, focus on the button',
       [byId('gal_filters').textContent.trim(), allButton('types')?.textContent.trim(), open('gal_filters_panel'),
-       document.activeElement === allButton('types')], ['Filters (1)', 'Select none', true, true]);
+       document.activeElement === allButton('types')], ['Filters (Base model)', 'Select none', true, true]);
 await afterChange('every box', () => act('gallery.filtersOff'));
 
 // ------------------------------------------------------------ from the top level
@@ -255,6 +278,9 @@ async function openGroup() {
 }
 click(byId('gal_group_by'));
 await afterChange('grouped by model', () => click(document.querySelector('#gallery_app .gen-group-list [data-group-pick="model"]')));
+check('444. a grouping picked: Group by\'s words in its text part; on hover the whole of them, over what it does',
+      [textPart('gal_group_by'), byId('gal_group_by').title],
+      ['Group by (Model)', 'Group by (Model)\nGather the images that share something']);
 check('444. (a group opened first)', await openGroup(), 'v40');
 click(byId('gal_order'));
 asked = await afterChange('Oldest first asked', () => act('gallery.order', { order: 'oldest' }));
@@ -304,11 +330,13 @@ check('444. a name typed: the library\'s models asked once typing pauses, with t
 check('444.     the box itself kept as the answer is drawn: its text, caret and focus as they were',
       [byId('gal_filter_model') === typedIn, byId('gal_filter_model').value], [true, 'pap']);
 asked = await afterChange('Paper Moon picked', () => act('gallery.pickModel', { model: '72' }));
-check('444. a model picked: its id sent, from the top; the button counts it; the panel open, the model shown picked',
+check('444. a model picked: its id sent, from the top; the button names it; the panel open, the model shown picked',
       [fields(asked), asked.get('page'), byId('gal_filters').textContent.trim(), open('gal_filters_panel'),
        byId('gal_filters_panel').querySelector('[data-action="gallery.unpickModel"]')?.textContent.trim()],
-      [['order=oldest', 'model_ids=[72]'], '1', 'Filters (1)', true, 'Paper Moon ×']);
+      [['order=oldest', 'model_ids=[72]'], '1', 'Filters (Model)', true, 'Paper Moon ×']);
 await afterChange('Videos unticked, a model picked', () => tick('gallery.filter', false, { filter: 'media', value: 'video' }));
+check('444. a model picked and a list filtered: both named, in the panel\'s order', textPart('gal_filters'),
+      'Filters (Model, Images and videos)');
 asked = await afterChange('Images and videos\' Select all, a model picked', () => press(allButton('media')));
 check('444. Select all leaves the model picked: still sent, the list\'s filter gone', fields(asked),
       ['order=oldest', 'model_ids=[72]']);

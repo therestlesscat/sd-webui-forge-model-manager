@@ -39,12 +39,15 @@ def create_generations_ui():
                     <span class="gen-tool-group">
                     <!-- Group by: a menu, each grouping with a "then by" list beside
                          it, filled by generations.mjs -->
-                    <span class="gen-view-switch gen-group-menu" title="Gather images that share something, whatever generation they are of">
-                        Group by
-                        <!-- The list opens under the button, from its left edge -->
+                    <!-- The button says what it groups by; its hint, on hover under
+                         the whole text, says what Group by does. The list opens
+                         under the button, from its left edge -->
+                    <span class="gen-view-switch gen-group-menu">
                         <span class="gen-group-anchor">
                             <button type="button" id="gen_group_by" class="gen-group-button"
-                                    aria-haspopup="true" aria-expanded="false">Nothing</button>
+                                    data-hint="Gather images that share something, whatever generation they are of"
+                                    title="Group by&#10;Gather images that share something, whatever generation they are of"
+                                    aria-haspopup="true" aria-expanded="false"><span class="gen-group-text">Group by</span></button>
                             <div class="gen-group-list gen-menu-panel" hidden></div>
                         </span>
                     </span>

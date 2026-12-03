@@ -427,7 +427,7 @@ check('grouped by model: asked so, a tile per group, its count and its name',
       [lastBrowse()?.get('group'), tileEls().map((el) => el.querySelector('.gen-count')?.textContent),
        tileEls().map((el) => el.querySelector('.gen-group-name')?.textContent)],
       ['model', ['×7', '×2'], ['A LoRA', 'B LoRA']]);
-check('the button says the grouping', $('gal_group_by')?.textContent, 'Model');
+check('the button says the grouping', $('gal_group_by')?.textContent, 'Group by (Model)');
 check('a group\'s tile has no ⋯: its images are of many models (#298)',
       tileEls().map((el) => !!el.querySelector('.gen-menu-btn')), [false, false]);
 const before = browses.length;
@@ -450,7 +450,7 @@ check('Back: the groups again, as they were, asking nothing', [tileEls().length,
 check('and the path gone', $('gal_path')?.innerHTML.trim(), '');
 call('gallery.groupBy', '');
 await waitFor('ungrouped again', () => lastBrowse()?.get('group') === null && tileEls().length === 5);
-check('Group by Nothing: the images again', $('gal_group_by')?.textContent, 'Nothing');
+check('Group by Nothing: the images again', $('gal_group_by')?.textContent, 'Group by');
 
 // ------------------------------------------------------------- Rate (#361)
 try {
@@ -858,7 +858,7 @@ check('and beside each, what to group its groups by then',
       ['model>base_model', 'model>type', 'model>size', 'model>prompt', 'model>loras', 'model>day']);
 click(menu.querySelector('[data-group-pick="model>day"]'));
 await waitFor('grouped two deep', () => lastBrowse()?.get('group') === 'model>day' && tileEls().length === 2);
-check('model, then day: asked so, and the button says both', $('gal_group_by')?.textContent, 'Model › Day');
+check('model, then day: asked so, and the button says both', $('gal_group_by')?.textContent, 'Group by (Model › Day)');
 act('gallery.open', { tile: 0 });
 await waitFor('the model\'s days', () => lastBrowse()?.get('in_group') === '40' && tileEls().length === 2
     && tileEls()[0].querySelector('.gen-group-name')?.textContent === '2026-01-02');

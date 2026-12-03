@@ -287,5 +287,14 @@ check('444.     and no other filter row\'s', [r.get('justify-content') for r in 
 check('444.     the row is the licence filters\'', '<div class="filter-row mm-licence-row">' in
       io.open(os.path.join(ROOT, 'model_manager', 'ui', 'tab_model_manager.py'), encoding='utf-8').read(), True)
 
+# The toolbar's menu buttons - Group by, Order, Filters: one width whatever is
+# chosen, the words cut with an ellipsis where longer, the whole on hover (#444).
+check('444. a toolbar menu button is 200 px, a row with its words from the left',
+      [(r.get('width'), r.get('display'), r.get('text-align')) for r in rule_of('.gen-group-button') if 'width' in r],
+      [('200px', 'inline-flex !important', 'left !important')])
+check('444.     its words cut with an ellipsis where longer than the button',
+      [(r.get('overflow'), r.get('text-overflow'), r.get('white-space'), r.get('min-width')) for r in rule_of('.gen-group-text')],
+      [('hidden', 'ellipsis', 'nowrap', '0')])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

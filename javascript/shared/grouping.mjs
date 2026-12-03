@@ -6,7 +6,7 @@
  * does; neither imports the other's script.
  */
 const shared = (name) => import(new URL(`./${name}${new URL(import.meta.url).search}`, import.meta.url).href);
-const { escapeHtml, setText } = await shared('core.mjs');
+const { escapeHtml, setText, setTitle } = await shared('core.mjs');
 const { placeMenu } = await shared('menu.mjs');
 
 // Kept from the tab's edges, as the ⋯ menus are from the window's (menu.mjs).
@@ -16,9 +16,11 @@ const MARGIN = 8;
  * Where a list of `size` goes beside `button` (its box), inside `frame` - the
  * tab, cut to the window - in the window's pixels: placeMenu's rule, read from
  * the left. Below the button, its left edge on the button's, as Group by's
- * list always opened; above where below has no room, and moved in from the
- * tab's edge where it would run past it (#444). The ⋯ menus read the same
- * rule from the right.
+ * list always opened; its right edge on the button's where the tab has no room
+ * to the right; above where below has no room, and moved in from the tab's
+ * edge where neither side has room (#444). With it, the height placeMenu caps
+ * it at in a window too short for it, if any. The ⋯ menus read the same rule
+ * from the right.
  */
 function placeFromLeft(size, button, frame) {
     const view = { width: frame.right - frame.left, height: frame.height };
@@ -26,7 +28,7 @@ function placeFromLeft(size, button, frame) {
                        left: frame.right - button.right, right: frame.right - button.left };
     const at = placeMenu(size, mirrored, view);
     const width = at.maxWidth ?? size.width;
-    return { top: at.top, left: frame.right - at.left - width };
+    return { top: at.top, left: frame.right - at.left - width, maxHeight: at.maxHeight };
 }
 
 /** The tab's box, cut to the window: what a list opened in it stays inside. */
@@ -58,11 +60,11 @@ function placeList(list, button, frame) {
 
 /**
  * A menu of the toolbar's own - the Civitai Images tab's Order and Filters
- * (#444) - placed in its tab by placeMenu's rule as the ⋯ menus read it:
- * below its button, its right edge on the button's, else its left edge on
- * it; above where below has no room; moved in from the tab's edge; capped,
- * with a scroll of its own, in a window too short for it. Absolute in its
- * anchor, as Group by's list, so it moves with the toolbar.
+ * (#444) - placed in its tab as Group by's list is (placeFromLeft): below its
+ * button, its left edge on the button's, else its right edge on it; above
+ * where below has no room; moved in from the tab's edge; capped, with a scroll
+ * of its own, in a window too short for it. Absolute in its anchor, as Group
+ * by's list, so it moves with the toolbar.
  */
 export function placeToolbarMenu(menu, button, tab) {
     if (!menu || !button) return;
@@ -70,15 +72,24 @@ export function placeToolbarMenu(menu, button, tab) {
     menu.style.top = '';
     menu.style.maxHeight = '';
     const size = menu.getBoundingClientRect();
-    const frame = frameOf(tab);
-    const box = button.getBoundingClientRect();
-    const at = placeMenu({ width: size.width, height: size.height },
-                         { top: box.top, bottom: box.bottom, left: box.left - frame.left, right: box.right - frame.left },
-                         { width: frame.right - frame.left, height: frame.height });
+    const at = placeFromLeft({ width: size.width, height: size.height }, button.getBoundingClientRect(), frameOf(tab));
     const anchor = menu.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
-    menu.style.left = `${frame.left + at.left - anchor.left}px`;
+    menu.style.left = `${at.left - anchor.left}px`;
     menu.style.top = `${at.top - anchor.top}px`;
     if (at.maxHeight != null) menu.style.maxHeight = `${at.maxHeight}px`;
+}
+
+/**
+ * A toolbar menu button's words (#444): into its text part - which the
+ * stylesheet cuts with "…" where longer than the button - or the button where
+ * it has none; and on hover, the whole of them over what the button does
+ * (`data-hint`). Each written only where it differs: this runs after every
+ * update.
+ */
+export function showButtonText(button, text) {
+    if (!button) return;
+    setText(button.querySelector('.gen-group-text') || button, text);
+    setTitle(button, button.dataset.hint ? `${text}\n${button.dataset.hint}` : text);
 }
 
 /**
@@ -118,10 +129,10 @@ export function groupChain(value, names) {
     return keys.length <= 2 && keys.every((key) => names[key]) ? keys : [];
 }
 
-/** What the Group by button says: the chain's names, or Nothing. */
+/** What the Group by button says: Group by, and the chain's names in brackets where there is one. */
 export function groupLabel(value, names) {
     const chain = groupChain(value, names);
-    return chain.length ? chain.map((key) => names[key]).join(' › ') : 'Nothing';
+    return chain.length ? `Group by (${chain.map((key) => names[key]).join(' › ')})` : 'Group by';
 }
 
 /**
@@ -227,7 +238,7 @@ export function groupMenu(work, { app, button, names, current, choose }) {
 
     return {
         /** The button says the grouping - writing nothing when it already does: this runs after every update. */
-        showChoice: () => setText(byId(button), groupLabel(current(), names)),
+        showChoice: () => showButtonText(byId(button), groupLabel(current(), names)),
         close,
     };
 }

@@ -108,7 +108,7 @@ await openTab('generations', 'showTask', 19);
 await waitFor('the task asked', () => browsed.length);
 check("Show images searches by the task, with Group by at Nothing",
       [box.value, browsed[0].search, browsed[0].group ?? '', document.getElementById('gen_group_by').textContent],
-      ['task:19', 'task:19', '', 'Nothing']);
+      ['task:19', 'task:19', '', 'Group by']);
 check('the grouping chosen before is still the one remembered',
       window.localStorage.getItem('mm_generations_group_by'), 'prompt');
 browsed.length = 0;

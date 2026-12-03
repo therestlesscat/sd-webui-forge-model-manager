@@ -33,7 +33,7 @@ const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'ui_options.mjs', 'notes.mjs'
     'tiles.mjs', 'previous_position.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs', 'rating.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
-const { apiCall, escapeHtml, safeId, setText } = await shared('core.mjs');
+const { apiCall, escapeHtml, safeId } = await shared('core.mjs');
 const { tabWork, open } = await shared('loading.mjs');
 const {
     galleryDefaults, nsfwModelNoteHtml, asUploaded, CHOOSE_CHECKPOINT_SETTING,
@@ -69,7 +69,7 @@ await shared('settings.mjs');
 // Previous Position (#250): Send and Show model note where the page was, and
 // the toolbar's button goes back there.
 const { previousPosition, TILE_BUTTON } = await shared('previous_position.mjs');
-const { groupChain: chainOf, groupMenu: makeGroupMenu, placeToolbarMenu, startSearchBox } = await shared('grouping.mjs');
+const { groupChain: chainOf, groupMenu: makeGroupMenu, placeToolbarMenu, showButtonText, startSearchBox } = await shared('grouping.mjs');
 // The row of levels to rate an image with, as your generations' (#361).
 const { ratingRowHtml, EYE } = await shared('rating.mjs');
 // The grid as Previous Position looks for the tile left in it (#264).
@@ -258,7 +258,7 @@ const closeGroupMenu = () => groupMenu.close();
 // ------------------------------------------------------------- Order and Filters
 /** The Order button says the order; the seed and New seed show while it is Shuffled - the seed's. */
 function showOrder() {
-    setText(byId('gal_order'), ORDER_NAMES[order]);
+    showButtonText(byId('gal_order'), `Order (${ORDER_NAMES[order]})`);
     const seedPart = byId('gal_seed_part');
     if (seedPart && seedPart.hidden !== (order !== 'shuffled')) seedPart.hidden = order !== 'shuffled';
 }
@@ -296,12 +296,12 @@ function filterParams() {
     return params;
 }
 
-/** The Filters button: how many filters are on, and marked while any is. */
+/** The Filters button: the filters that are on, named in the panel's order (#444), and marked while any is. */
 function showFilters() {
     const button = byId('gal_filters');
-    const on = FILTERS.filter(([key]) => ticked(key)).length + (pickedModels.size ? 1 : 0);
-    setText(button, on ? `Filters (${on})` : 'Filters');
-    button?.classList.toggle('gen-filters-on', on > 0);
+    const on = [...(pickedModels.size ? ['Model'] : []), ...FILTERS.filter(([key]) => ticked(key)).map(([, title]) => title)];
+    showButtonText(button, on.length ? `Filters (${on.join(', ')})` : 'Filters');
+    button?.classList.toggle('gen-filters-on', on.length > 0);
 }
 
 function valueName(key, value) {

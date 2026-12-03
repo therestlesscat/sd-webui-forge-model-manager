@@ -46,12 +46,28 @@ const layout = { frame: 1400, frameLeft: 0, button: { left: 300, top: 100 } };
 const BUTTON = { width: 70, height: 33 };
 const LIST = { width: 200, height: 320 };
 const SUB = { width: 200, height: 270 };
+// The Civitai Images tab's Order and Filters buttons, 200 px as the stylesheet
+// draws them, and their menus: Filters' panel 280 x 420, and Order's list 240
+// px - wider than its button, as a rule's test needs, where the tab's is 200 -
+// each its own height unless a cap is set on it.
+const TOOL_BUTTON = { width: 200, height: 33 };
+const TOOL_MENUS = { 'gen-filters-panel': { width: 280, height: 420 }, 'gen-order-list': { width: 240, height: 200 } };
+const toolButton = (el) => el.id === 'gal_filters' || el.id === 'gal_order'
+    || Boolean(el.querySelector?.(':scope > #gal_filters, :scope > #gal_order'));
 const px = (value) => (value && value !== 'auto' ? parseFloat(value) : null);
 const proto = Object.getPrototypeOf(Object.getPrototypeOf(document.createElement('div')));
 const real = proto.getBoundingClientRect;
 proto.getBoundingClientRect = function getBoundingClientRect() {
     const classes = this.classList;
     if (this.id === 'gallery_app' || this.id === 'generations_app') return box(layout.frameLeft, 0, layout.frame, 2000);
+    if (toolButton(this)) return box(layout.button.left, layout.button.top, TOOL_BUTTON.width, TOOL_BUTTON.height);
+    const toolMenu = Object.entries(TOOL_MENUS).find(([name]) => classes?.contains(name))?.[1];
+    if (toolMenu) {
+        const anchor = this.parentElement.getBoundingClientRect();
+        const cap = px(this.style.maxHeight);
+        return box(anchor.left + (px(this.style.left) ?? 0), anchor.top + (px(this.style.top) ?? TOOL_BUTTON.height + 4),
+                   toolMenu.width, cap !== null ? Math.min(toolMenu.height, cap) : toolMenu.height);
+    }
     if (classes?.contains('gen-group-button') || classes?.contains('gen-group-anchor')) {
         return box(layout.button.left, layout.button.top, BUTTON.width, BUTTON.height);
     }
@@ -79,7 +95,7 @@ proto.getBoundingClientRect = function getBoundingClientRect() {
 };
 
 // linkedom has no offsetParent: the list's is its anchor, as in a browser.
-for (const list of document.querySelectorAll('.gen-group-list')) {
+for (const list of document.querySelectorAll('.gen-group-list, #gal_filters_panel, #gal_order_list')) {
     Object.defineProperty(list, 'offsetParent', { get: () => list.parentElement, configurable: true });
 }
 
@@ -189,7 +205,7 @@ for (const [name, app, id] of TABS) {
     click(button);
     list.hidden = false;
     list.querySelector('[data-group-pick=""]')?.dispatchEvent(new window.Event('click', { bubbles: true }));
-    await waitFor(`${name}: back to Nothing`, () => button.textContent.includes('Nothing'));
+    await waitFor(`${name}: back to Nothing`, () => button.textContent === 'Group by');
 
     // ------------------------------------------------------------ a resize while open
     await open(1400, { left: 300, top: 100 });
@@ -201,6 +217,45 @@ for (const [name, app, id] of TABS) {
           inside(list), true);
     click(button);
     check(`${name}: and closes as before`, list.hidden, true);
+}
+
+// ------------------------------------------------------------ Order's and Filters' menus
+// Placed by Group by's rule, read from the left (#444): the left edge on the
+// button's; the right edge on it where the tab has no room to the right;
+// moved in where neither side has room; above where below has none; capped
+// with a scroll of its own in a window too short for it.
+for (const [name, buttonId, menuId] of [['Filters', 'gal_filters', 'gal_filters_panel'], ['Order', 'gal_order', 'gal_order_list']]) {
+    const button = document.getElementById(buttonId);
+    const menu = document.getElementById(menuId);
+    const open = (frame, at, height = 900, frameLeft = 0) => {
+        if (!menu.hidden) click(button);
+        layout.frame = frame;
+        layout.frameLeft = frameLeft;
+        layout.button = at;
+        window.innerWidth = frameLeft + frame + 400;
+        window.innerHeight = height;
+        click(button);
+    };
+    open(1400, { left: 300, top: 100 });
+    check(`444. ${name}: in a wide tab its menu opens below the button, its left edge on the button's`,
+          [menu.hidden, rect(menu).left, rect(menu).top], [false, 300, 137]);
+    open(1400, { left: 1160, top: 100 });
+    check(`444. ${name}:     near the tab's right edge, its right edge on the button's`, rect(menu).right, 1360);
+    open(360, { left: 80, top: 100 });
+    check(`444. ${name}:     with no room either side, moved in, inside the tab`, inside(menu), true);
+    open(1400, { left: 300, top: 600 }, 700);
+    check(`444. ${name}:     with no room below, above the button`, [rect(menu).bottom, rect(menu).left], [596, 300]);
+    open(1400, { left: 300, top: 60 }, 180);
+    check(`444. ${name}:     in a window too short for it, capped with a scroll of its own, inside the window`,
+          [menu.style.maxHeight, inside(menu)], ['164px', true]);
+    open(1400, { left: 300, top: 100 });
+    check(`444. ${name}:     opened again in a taller window, the cap is gone`, menu.style.maxHeight, '');
+    // A tab 600 px wide, 200 px from the window's left: kept inside the tab, not the window.
+    open(600, { left: 560, top: 100 }, 900, 200);
+    check(`444. ${name}:     in a tab away from the window's edge, near its right edge: the right edge on the button's, inside the tab`,
+          [rect(menu).right, inside(menu)], [760, true]);
+    click(button);
+    check(`444. ${name}:     and closes as before`, menu.hidden, true);
 }
 
 // Esc with the Generations tab's Group by open: closed on the way down, as

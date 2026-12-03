@@ -48,14 +48,21 @@ def create_gallery_ui():
                 <!-- Its controls in groups, each moving as one when the tab is too
                      narrow for one row and the toolbar wraps onto more (#444) -->
                 <div class="gen-toolbar">
+                    <!-- Search: Enter searches; emptied, it shows everything again (#283) -->
+                    <input type="search" id="gal_search" class="gen-search" data-action="gallery.search"
+                           placeholder="Search prompts, or image:12 version:345 model:67" aria-label="Search Civitai's images"
+                           title="Every word must be in an image's prompt or negative prompt; a &quot;quoted phrase&quot; as one. image:12,13 - those Civitai images. version:345 - the images made with that Civitai version, as any resource, or shown in its gallery; model:67 - of any version of that model. Several ids: any of them; words and keys together: all.">
                     <span class="gen-tool-group">
                     <!-- Order (#444, #360): Shuffled - the seed's - or an order of the
                          images' own, kept in this browser; filled by gallery.mjs -->
-                    <span class="gen-view-switch gen-order-menu" title="The order the images come in">
-                        Order
+                    <!-- Each menu button says its name and what is chosen; its hint,
+                         on hover under the whole text, says what it does -->
+                    <span class="gen-view-switch gen-order-menu">
                         <span class="gen-group-anchor">
                             <button type="button" id="gal_order" class="gen-group-button"
-                                    aria-haspopup="true" aria-expanded="false">Shuffled</button>
+                                    data-hint="The order the images come in"
+                                    title="Order (Shuffled)&#10;The order the images come in"
+                                    aria-haspopup="true" aria-expanded="false"><span class="gen-group-text">Order (Shuffled)</span></button>
                             <div id="gal_order_list" class="gen-order-list gen-menu-panel" hidden></div>
                         </span>
                     </span>
@@ -71,18 +78,15 @@ def create_gallery_ui():
                             title="A new seed, at random: the images in a new order">New seed</button>
                     </span>
                     </span>
-                    <!-- Search: Enter searches; emptied, it shows everything again (#283) -->
-                    <input type="search" id="gal_search" class="gen-search" data-action="gallery.search"
-                           placeholder="Search prompts, or image:12 version:345 model:67" aria-label="Search Civitai's images"
-                           title="Every word must be in an image's prompt or negative prompt; a &quot;quoted phrase&quot; as one. image:12,13 - those Civitai images. version:345 - the images made with that Civitai version, as any resource, or shown in its gallery; model:67 - of any version of that model. Several ids: any of them; words and keys together: all.">
                     <span class="gen-tool-group">
                     <!-- Group by: a menu, each grouping with a "then by" list beside
                          it, filled by gallery.mjs -->
-                    <span class="gen-view-switch gen-group-menu" title="Gather the images that share something">
-                        Group by
+                    <span class="gen-view-switch gen-group-menu">
                         <span class="gen-group-anchor">
                             <button type="button" id="gal_group_by" class="gen-group-button"
-                                    aria-haspopup="true" aria-expanded="false">Nothing</button>
+                                    data-hint="Gather the images that share something"
+                                    title="Group by&#10;Gather the images that share something"
+                                    aria-haspopup="true" aria-expanded="false"><span class="gen-group-text">Group by</span></button>
                             <div class="gen-group-list gen-menu-panel" hidden></div>
                         </span>
                     </span>
@@ -90,8 +94,9 @@ def create_gallery_ui():
                          image's gallery model; off at each page load. Filled by gallery.mjs -->
                     <span class="gen-group-anchor">
                         <button type="button" id="gal_filters" class="gen-group-button gen-filters-button"
-                                title="Narrow the images to some base models, commercial uses, types, or images or videos: by the model whose gallery an image is shown under"
-                                aria-haspopup="true" aria-expanded="false">Filters</button>
+                                data-hint="Narrow the images to some base models, commercial uses, types, or images or videos: by the model whose gallery an image is shown under"
+                                title="Filters&#10;Narrow the images to some base models, commercial uses, types, or images or videos: by the model whose gallery an image is shown under"
+                                aria-haspopup="true" aria-expanded="false"><span class="gen-group-text">Filters</span></button>
                         <div id="gal_filters_panel" class="gen-filters-panel gen-menu-panel" hidden></div>
                     </span>
                     </span>

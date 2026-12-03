@@ -6581,15 +6581,22 @@ textarea.mm-settings-input {
     color: var(--body-text-color-subdued, #9ca3af);
 }
 
-/* Group by: a button showing the grouping, opening its list below it; each
-   grouping's "then by" list opens beside it, on hover or a click. */
-/* The list is placed from the button, not from "Group by" before it. */
+/* The toolbar's menu buttons - Group by, Order, Filters (#444): each says its
+   name and what is chosen, opening its list below it; each grouping's "then
+   by" list opens beside it, on hover or a click. */
+/* The list is placed from the button. */
 .gen-group-anchor {
     position: relative;
     display: inline-block;
 }
 
 .gen-group-button {
+    /* One width whatever is chosen, its text from the left and the ▾ at the
+       end: Gradio's reset makes a button in an HTML block a centred block. */
+    display: inline-flex !important;
+    align-items: center;
+    width: 200px;
+    text-align: left !important;
     padding: 5px !important;
     margin: 0 !important;
     border: 1px solid var(--border-color-primary, #374151);
@@ -6600,8 +6607,20 @@ textarea.mm-settings-input {
     cursor: pointer;
 }
 
+/* Longer than the button, cut with "…": the whole on hover (its title). */
+.gen-group-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A flex row drops the content's leading space: the ▾ keeps its own. */
 .gen-group-button::after {
-    content: " ▾";
+    content: "▾";
+    flex: none;
+    margin-left: 4px;
     opacity: 0.7;
 }
 
