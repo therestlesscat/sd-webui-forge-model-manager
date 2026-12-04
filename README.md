@@ -17,9 +17,9 @@ nothing it holds:
   until you turn it on.
 - **Queue** - generations kept to run later, one at a time, while you go on working.
 
-https://github.com/user-attachments/assets/7d7a97c0-7513-42da-a954-bf23b3f74a96
+[![The extension in use: a video on YouTube](https://img.youtube.com/vi/1hQE4bDqg1Q/maxresdefault.jpg)](https://youtu.be/1hQE4bDqg1Q)
 
-[Watch it in better quality on YouTube](https://youtu.be/HCHe44Yp-QU)
+[Watch the video on YouTube](https://youtu.be/1hQE4bDqg1Q)
 
 ## What's new
 
