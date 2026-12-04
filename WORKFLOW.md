@@ -171,6 +171,7 @@ memory (9.4).
 - **8.5** Committed only on the owner's yes, and tagged when it carries a version. The next commit goes back to building in step 5; the plan is posted once. (background: `BACKGROUND.md`, workflow.8.ownersreview.5)
 - **8.6** To show the owner one part of a prepared change alone, the rest goes in a commit on no branch (`git commit-tree`, from a separate index file), checked out as a side `git worktree` with the full files copied over it, and the review starts there. `start --base <ref>` diffs from the merge-base of that ref and HEAD, so a base made on top of HEAD shows the whole change. The worktree is removed after; HEAD and the index are not touched. (background: `BACKGROUND.md`, workflow.8.ownersreview.6)
 - **8.7** The commit's question is asked once the review has finished, never in the same message as the request to review; a yes that comes before the review ran waits for it. (background: `BACKGROUND.md`, workflow.8.ownersreview.7)
+- **8.8** The request for the owner's review quotes the commit message whole: the owner may answer "commit" in the review's final comment, and that yes then covers a message they have read. (background: `BACKGROUND.md`, workflow.8.ownersreview.8)
 
 *Where these come from: `BACKGROUND.md`, workflow.8.ownersreview.*
 

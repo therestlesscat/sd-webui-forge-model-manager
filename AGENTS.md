@@ -773,6 +773,16 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   opened it read-only at once (#396).
 - **env.17** Running the tests: `tests/AGENTS.md`, "The environment". Running Neo's
   detector outside the WebUI: `model_manager/AGENTS.md`, "The environment".
+- **env.18** **A live check that needs a library of its own starts 7880 with
+  `--model-ref <folder>`**, Neo's base path for every kind of model
+  (`modules/paths_internal.py`), which the extension reads as the models
+  path: every kind's default folder moves there at once. `--ckpt-dirs` and
+  the like only add folders, and the library still walks each kind's
+  default folder (`model_dirs._named_dirs`), where 7880 keeps a ControlNet,
+  an upscaler and ADetailer models. What Neo or ADetailer fetches into an
+  empty folder at the start lands in that folder too. The start file
+  changes to the WebUI's folder first: `webui.bat` runs `launch.py` from
+  there.
 
 ## Branches
 

@@ -1085,6 +1085,19 @@ was asked to reselect them; the owner chose to leave them.
   first repro lost its second picture so, in tasks 2 to 4. A live check
   through ControlNet uses ASCII file names.
 
+**env.18**
+
+- **#472's screenshots needed a library of PG models alone** (2026-12-03).
+  Its first plan listed the shots folder with `--ckpt-dirs`, `--lora-dirs`,
+  `--vae-dirs`, `--embeddings-dir` and `--esrgan-models-path`; the plan
+  review found that the library walks each kind's default folder whatever
+  the options say, so 7880's own ControlNet, `ESRGAN.pth` and 10 ADetailer
+  models would have been synced, with sidecars written beside them. Started
+  with `--model-ref` instead, the sync's 31 file rows were all inside the
+  shots folder, and ADetailer fetched 3 face models into its `adetailer`
+  folder at the start. `path_roots` then lists only the WebUI's own folder,
+  as a folder inside it is named by that root.
+
 ## Branches
 
 **branch.3**
@@ -2156,6 +2169,12 @@ See workflow.6.preparecommit.1.
 *Learned on #458, 2026-12-01:*
 
 - **8.7 A yes before the review.** Commit 1's ask (0.91.0) said "Questions, after your agent-review: 1. Commit 1 with this message, and tag it v0.91.0?", and the owner answered "y y" before any review had started. It was committed as 3e8b01e; the owner then asked "lets review it", and the review ran on the commit already made, with `--base HEAD~1`. Commits 2 and 3 were asked for only after the review's finish.
+
+**workflow.8.ownersreview.8**
+
+*Learned on #472, 2026-12-03:*
+
+- **8.8 A yes inside the review.** The request for the review gave the `OPEN` line and no commit message; the message sat in `tests/work/i472/commit-msg.txt`. The owner finished the review with the final comment "commit", and 4482081 was committed with a message the owner had not read. It was quoted only after the commit.
 
 ### workflow.9.afterlastcommit - 9. After the last commit
 
