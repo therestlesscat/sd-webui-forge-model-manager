@@ -215,7 +215,7 @@ prompt as you typed it and as each image was made, the infotext, every setting, 
 LoRAs each image of a batch used. Turning the Generations tab off stops the recording, and
 keeps what was recorded.
 
-![Generations tab: batches and images, newest first, with the toolbar and NSFW banner](docs/images/generations-grid.png)
+![Generations tab: batches and images, newest first, with the toolbar and the count line](docs/images/generations-grid.png)
 
 - **Grid** of batches and images, newest first, loading on as you scroll. A batch is one
   tile, opening onto its images; **Expand generations** gives every image a tile of its
@@ -252,6 +252,8 @@ keeps what was recorded.
 Every Civitai image stored for the models in your library, in one tab, laid out as the
 Generations tab lays out your own. The tab is off until you turn it on, in the settings
 window's Tabs group.
+
+![Civitai Images tab: the LoRAs' images, picked by Filters, with the level picks set to PG](docs/images/civitai-images.png)
 
 - **Order**: shuffled by a seed - the same seed, the same order; **New seed**, a new
   shuffle - or newest first, oldest first, by their checkpoint's name, or by image id
@@ -427,7 +429,7 @@ is followed there.
 
 ## Notes, notices and updates
 
-![A tab's notes: an introduction, with buttons for its steps, on a pile of six](docs/images/notes.png)
+![A tab's notes: an introduction, with buttons for its steps, on a pile of 14](docs/images/notes.png)
 
 - **Notes**: each tab says, at its top, what is new since your last update and what to do
   about it - a button does it where one helps, such as opening the sync dialog with the
