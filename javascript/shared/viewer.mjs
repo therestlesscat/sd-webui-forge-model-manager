@@ -95,7 +95,7 @@ export function openViewer(source, index = 0) {
     element.addEventListener('pointerdown', onPress);
     element.addEventListener('click', onClick);
     element.addEventListener('wheel', onWheel, { passive: false });
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     // Where the page was, before it is held still: a Send from the viewer
     // saves it, for the Model Manager's "Previous Position".
     const pageScroll = window.scrollY || document.documentElement?.scrollTop || 0;
@@ -113,7 +113,7 @@ export function closeViewer() {
     const { source, index, element } = current;
     current = null;
     element.remove();
-    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keydown', onKey, true);
     holdPage('viewer', false);
     source.onClose?.(index);
 }
@@ -302,7 +302,11 @@ function onKey(event) {
     if (!current || dialogShowing()) return;
     if (event.key === 'ArrowLeft') stepViewer(-1);
     else if (event.key === 'ArrowRight') stepViewer(1);
-    else if (event.key === 'Escape') closeViewer();
+    else if (event.key === 'Escape') {
+        closeViewer();
+        event.stopPropagation?.();
+        event.stopImmediatePropagation?.();
+    }
     else return;
     event.preventDefault?.();
 }

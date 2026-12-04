@@ -1116,12 +1116,15 @@ function onKey(event) {
     if (dialogShowing()) return;
     if (event.key === 'Escape' && closeGroupMenu()) {
         event.preventDefault?.();
+        event.stopPropagation?.();
         event.stopImmediatePropagation?.();
         return;
     }
     if (viewerIsOpen()) return;
     if (event.key === 'Escape' && levels.length && byId('gal_grid')?.offsetParent !== null) {
         event.preventDefault?.();
+        event.stopPropagation?.();
+        event.stopImmediatePropagation?.();
         goBack();
     }
 }
@@ -1224,7 +1227,7 @@ export async function start(startScope) {
     tabScope.listen(window, 'mm-settings-saved', (event) => followGrid(event.detail?.changed || []));
     tabScope.listen(window, 'mm-settings-page-applied', (event) => followGrid(event.detail?.changed || []));
     watchGridEnd(tabScope, byId('gal_sentinel'), loadIfNearEnd);
-    tabScope.listen(document, 'keydown', onKey);
+    tabScope.listen(document, 'keydown', onKey, true);
     // Hidden, nothing could be measured: measure again once it is shown.
     tabScope.listen(window, 'resize', layout);
     tabScope.afterUpdate(layout);

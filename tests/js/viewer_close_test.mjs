@@ -61,4 +61,27 @@ check('a press cancelled shows the viewer again, still open', [hidden(), viewerI
 press(viewer().querySelector('.mm-viewer-frame'), { button: 2 });
 check('a right-button press does not hide it', hidden(), false);
 
+
+// ---------------------------------------------------- Esc stops on capture before WebUI's document listener (#468)
+const origAdd = document.addEventListener.bind(document);
+const keydownCaptures = [];
+document.addEventListener = (type, fn, opts) => {
+    if (type === 'keydown') keydownCaptures.push(Boolean(opts === true || opts?.capture));
+    return origAdd(type, fn, opts);
+};
+openViewer(source, 0);
+document.addEventListener = origAdd;
+check('viewer registers keydown in capture phase', keydownCaptures.at(-1), true);
+let stoppedImmediate = false;
+let prevented = false;
+const escEvent = Object.assign(new window.Event('keydown', { bubbles: true, cancelable: true }), {
+    key: 'Escape',
+    stopImmediatePropagation() { stoppedImmediate = true; },
+    preventDefault() { prevented = true; },
+});
+document.dispatchEvent(escEvent);
+check('Esc closes the viewer', viewerIsOpen(), false);
+check('Esc calls stopImmediatePropagation so WebUI document listener does not run', stoppedImmediate, true);
+check('Esc calls preventDefault', prevented, true);
+
 done();

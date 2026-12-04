@@ -1363,12 +1363,15 @@ function onKey(event) {
     if (dialogShowing()) return;     // a question is open, or the ⋯ menu, which Esc closes itself
     if (event.key === 'Escape' && closeGroupMenu()) {
         event.preventDefault?.();
+        event.stopPropagation?.();
         event.stopImmediatePropagation?.();
         return;
     }
     if (viewerIsOpen()) return;
     if (event.key === 'Escape' && levels.length && byId('gen_grid')?.offsetParent !== null) {
         event.preventDefault?.();
+        event.stopPropagation?.();
+        event.stopImmediatePropagation?.();
         goBack();
     }
 }
@@ -2128,7 +2131,7 @@ export async function start(scope) {
     tabScope.listen(window, 'mm-settings-saved', (event) => followGrid(event.detail?.changed || []));
     tabScope.listen(window, 'mm-settings-page-applied', (event) => followGrid(event.detail?.changed || []));
     watchEnd();
-    tabScope.listen(document, 'keydown', onKey);
+    tabScope.listen(document, 'keydown', onKey, true);
     // Hidden, nothing could be measured: measure again once it is shown.
     tabScope.listen(window, 'resize', layout);
     tabScope.afterUpdate(layout);
