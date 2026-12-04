@@ -2586,12 +2586,20 @@ function init() {
         if (e.key !== 'Escape' || dialogShowing() || viewerIsOpen()) return;
         if (document.getElementById('cb_grid')?.offsetParent === null) return;
         if (tagSuggestions.length) {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            e.stopImmediatePropagation?.();
             tagSuggestions = [];
             renderTagDropdown();
             return;
         }
+        if (document.getElementById('cb_details')?.style.display !== 'none') {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            e.stopImmediatePropagation?.();
+        }
         closeDetails();
-    });
+    }, true);
 
     console.log('[CivitaiBrowser] Ready');
 }

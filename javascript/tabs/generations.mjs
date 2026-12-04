@@ -1377,6 +1377,8 @@ function onKey(event) {
     if (viewerIsOpen()) return;
     if (event.key === 'Escape' && levels.length && byId('gen_grid')?.offsetParent !== null) {
         event.preventDefault?.();
+        event.stopPropagation?.();
+        event.stopImmediatePropagation?.();
         goBack();
     }
 }
@@ -2137,7 +2139,7 @@ export async function start(scope) {
     tabScope.listen(window, 'mm-settings-page-applied', (event) => followGrid(event.detail?.changed || []));
     watchEnd();
     tabScope.listen(document, 'keydown', escapeGroupMenu, true);
-    tabScope.listen(document, 'keydown', onKey);
+    tabScope.listen(document, 'keydown', onKey, true);
     // Hidden, nothing could be measured: measure again once it is shown.
     tabScope.listen(window, 'resize', layout);
     tabScope.afterUpdate(layout);

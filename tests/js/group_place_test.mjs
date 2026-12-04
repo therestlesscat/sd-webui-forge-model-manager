@@ -261,15 +261,23 @@ for (const [name, buttonId, menuId] of [['Filters', 'gal_filters', 'gal_filters_
 // Esc with the Generations tab's Group by open: closed on the way down, as
 // the Civitai Images tab's is - the WebUI's own Esc, added before any of the
 // page's, threw an error in the console (#444).
+// Since #468 the tabs' own Esc listeners are on the way down too: Group by's
+// is found by name, and a key is handed to every listener on the way down in
+// the order added, as a browser hands it, until one stops it.
 const onTheWayDown = generationsKeys.filter(([capture]) => capture).map(([, listener]) => listener);
-check('444. the Generations tab listens for keys on the way down', onTheWayDown.length, 1);
-// That listener alone, handed a key as a browser hands it first.
+check('444. the Generations tab listens for Group by\'s Esc on the way down',
+      onTheWayDown.filter((listener) => listener.name === 'escapeGroupMenu').length, 1);
 const genList = document.querySelector('#generations_app .gen-group-list');
 const key = (name) => {
     const seen = [];
+    let stopped = false;
     const event = { key: name, preventDefault: () => seen.push('preventDefault'),
-                    stopImmediatePropagation: () => seen.push('stopImmediatePropagation') };
-    onTheWayDown[0]?.(event);
+                    stopPropagation: () => {},
+                    stopImmediatePropagation: () => { seen.push('stopImmediatePropagation'); stopped = true; } };
+    for (const listener of onTheWayDown) {
+        listener(event);
+        if (stopped) break;
+    }
     return seen;
 };
 if (!genList.hidden) click(document.getElementById('gen_group_by'));
