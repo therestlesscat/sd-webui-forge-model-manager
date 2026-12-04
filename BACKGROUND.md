@@ -959,6 +959,12 @@ was asked to reselect them; the owner chose to leave them.
 
 ### The environment
 
+**env.2**
+
+*Learned on #471, 2026-12-03:*
+
+- The README's link check first asked `os.path.isfile`. A build review found it passed a link to `changelog.md` and a picture under `docs/Images/` in this checkout, where GitHub would serve neither; on a copy on WSL's case-sensitive disk the same breaks failed. Run on the Windows drive, both passed the first version of the check and fail the one that matches each name against its folder's listing (`tests/work/readme-rewrite/breaks3.log`).
+
 **env.5**
 
 - WSL's shell here is zsh: `noclobber` is on - a refused `>` leaves the old
@@ -2088,6 +2094,12 @@ See workflow.7.buildreview.1.
 *Learned on #402, 2026-11-27:*
 
 - **7.8 A break is named by what it does.** Commit 1's ask said its guards failed on "B4, B8, B9 and B11 in my runs; B1, B2 and B3 in the reviewer's" - two numberings, one from a break script (`tests/work/i402/breaks1.py`), one from the build review's report - and commit 2's progress lines cited C1 to C13 and G1 to G3. The owner: "what are you referring to as Gx and Cn? i am seeing these a lot and leaves me confused", then "but where are they defined, how am i to know what you are talking about?" The labels had been defined only in those files. The asks after named each break by what it did - "the Send line counts the stand-in as the image's own checkpoint" - with the check that caught it.
+
+**workflow.7.buildreview.9**
+
+*Learned on #471, 2026-12-03:*
+
+- **7.9 Documentation offers the end review.** #471 rewrote the README in six commits. Commits 1 to 3 each had a build review - 1 min 41 s, 6 min 25 s and 4 min 19 s - and the owner's agent-review. The owner, mid-way: "u write so less for taking so much time for everything, i thought this would be fast, but we are going on snake speed", and on the offer of 7.7: "y fast, finish everything, and then review. stop current reviewer". The end review of commits 4 to 6, one agent, 164,050 tokens, 4 min 17 s, found one fact lost and nine smaller points. The three commits stayed apart: 5 and 6 were built in the working tree over commit 4 staged, and an end fix of commit 4 went into the index with `git update-index --cacheinfo`.
 
 ### workflow.8.ownersreview - 8. The owner's review in agent-review
 

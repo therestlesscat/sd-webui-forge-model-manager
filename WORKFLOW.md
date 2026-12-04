@@ -158,6 +158,7 @@ memory (9.4).
 - **7.6** One review round - its one or several agents (7.2) - per plan round and per commit. Its fixes are not sent back to a reviewer: what changed after the review, which no agent has read, is named in the ask, and the owner reads it there or in their review (step 8). (background: `BACKGROUND.md`, workflow.7.buildreview.6)
 - **7.7** The owner may waive the build review of each commit for one fresh review of all of them at the end, which reads each commit against what it changed; its fixes are one more commit, reviewed in step 8 like the rest. (background: `BACKGROUND.md`, workflow.7.buildreview.7)
 - **7.8** An ask names each break by what it does, with the check that caught it. A label defined only in a break script or a reviewer's report (B4, C1) is never cited: neither is shown to the owner, and both sit in git-ignored `tests/work/`. (background: `BACKGROUND.md`, workflow.7.buildreview.8)
+- **7.9** A plan whose commits change documentation alone - the README, `docs/`, nothing a user runs - offers 7.7's single end review as a question, with what the per-commit rounds cost. (background: `BACKGROUND.md`, workflow.7.buildreview.9)
 
 *Where these come from: `BACKGROUND.md`, workflow.7.buildreview.*
 

@@ -690,7 +690,11 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   (#230).
 - **env.2** **This is Windows: paths are case-insensitive.** `claude.md` and
   `CLAUDE.md` are one file, and deleting the "duplicate" deletes the
-  original - which is how `CLAUDE.md` once had to be written twice.
+  original - which is how `CLAUDE.md` once had to be written twice. And
+  Python's `os.path.isfile('changelog.md')` answers True for `CHANGELOG.md`,
+  where GitHub, which tells capitals apart, serves a 404: a check of a path
+  GitHub serves matches each name against its folder's listing
+  (`readme_links_test.there`).
 - **env.3** The WebUI may not be on the default port. From WSL it cannot be reached
   directly; Windows' own `curl.exe` can. So is a script that asks it: WSL's
   `node` got ECONNREFUSED from 7870, Windows' `node.exe` reached it.
