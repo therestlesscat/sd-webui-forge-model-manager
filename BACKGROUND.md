@@ -512,6 +512,14 @@ showed the ring on the card's right side only. The row now clips with a
   commit 1 was remade as 0.84.0: "you missed the rule where new minior
   version commit sets start with 0.x.0 and then go from there" (2026-11-24).
 
+**ver.7**
+
+- **A merge commit carries no version.** #469's merge (4fa804b) first had
+  0.92.6 staged in it at build 886, and `version_test` failed "the newest
+  changelog entry's build is this commit, or the one being made": it allows
+  HEAD's count, 881, or the next. The version went on its own commit after
+  the merge, 57fb281 at build 887 (2026-12-04).
+
 ## Learned the hard way
 
 ### Proving a change
@@ -1275,6 +1283,22 @@ See workflow.5.postbuild.1.
 **workflow.1.takeissue.8**
 
 See workflow.1.takeissue.6.
+
+**workflow.1.takeissue.9**
+
+- **1.9 An outside pull request goes in as theirs.** PR #469 fixed #468 (Esc
+  reaching the WebUI's own handler) and was opened against `main`, the
+  default branch, 89 commits behind local dev; it conflicted with dev's #444
+  work in one file, two hunks. The first proposal rebuilt it on dev through
+  the whole loop as the owner's commit. The owner: "this looks like me doing
+  whole process, i thought idea is to get their change fairest way possible
+  if it solves the issue. also, my rules for naming doesnt apply for prs. i
+  cant take name for their commit. is it possible to accept their pr to rc
+  branch, then i update local dev from rc and add (small) fixes needed to
+  make it work", and "its not their fault, we will fix it for them". It
+  merged into `rc` with no conflict and the 16 Esc suites passed there; it
+  came into dev as 4fa804b, the conflict resolved and `group_place_test`
+  fixed, and 0.92.6 followed as 57fb281 (2026-12-04).
 
 ### workflow.2.writeplan - 2. Write the plan
 

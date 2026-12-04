@@ -448,6 +448,10 @@ is the commit's place in the history and is never written down; the rest is.
   then 0.x.1, 0.x.2: decide minor or patch for the whole change before
   numbering any. Quote the owner's words, not a note of them.
 - **ver.6** **A major version** is the owner's call, when the extension is ready.
+- **ver.7** **A merge commit carries no version.** Its build counts the
+  merged branch's commits too - 886 where HEAD's count plus one was 882 -
+  and `version_test` holds the newest changelog build to HEAD's count or the
+  next: the version goes on its own commit right after the merge.
 
 Then, in the same commit:
 
