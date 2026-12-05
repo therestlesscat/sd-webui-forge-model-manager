@@ -133,20 +133,24 @@ because that would mean the assumption no longer holds.
   (`version_records`' `listed` and `looked_up`) disagree on the name of 717
   of 5,653 listed files. So a match by name in the metadata sync reads the
   stored lookup's names (#375).
-- **A version's price comes from the website's route alone.** The public
-  API says Paid or Early Access, and when Early Access ends, but no amount,
-  key or none. `/api/trpc/modelVersion.getById`, batched, with the API key,
-  answers `paidAccess` with `terms.download.price`, `terms.generation` as
-  `{free}`, `{price, trialLimit}` or `{trialLimit}`, `terms.acceptsBlueBuzz`,
-  and `sale` (`listTerms`, `endsAt`, `discountType`, `discountAmount`); without
+- **A version's price comes from the website's route alone, and the
+  extension no longer asks it** (#474: no website route for the Paid and
+  Early Access switch's parts). The public API says Paid or Early Access,
+  and when Early Access ends, but no amount, key or none.
+  `/api/trpc/modelVersion.getById`, batched, with the API key, answers
+  `paidAccess` with `terms.download.price`, `terms.generation` as `{free}`,
+  `{price, trialLimit}` or `{trialLimit}`, `terms.acceptsBlueBuzz`, and
+  `sale` (`listTerms`, `endsAt`, `discountType`, `discountAmount`); without
   a key it refuses, "Please use the public API instead". 29 versions came in
   one request in 0.36 s (2026-11-30): 28 the search listed paid, and one it
   listed free. None carries `permanent`: paid for good is `endsAt: null` (22
   of 29). The one listed free, its Early Access ended 2026-10-11, was still
-  answered with its old terms and price: the price route reads a passed
-  `endsAt` as no longer paid (#437, `_price_of`). 10 versions never paid answered
-  `paidAccess: null`. No sale was met then; its shape was seen once. 30 a
-  request is the prompts' route's measured cap, assumed here.
+  answered with its old terms and price: the price route read a passed
+  `endsAt` as no longer paid (#437, `_price_of`, removed with the route in
+  #474; `paid_access_info` now reads a passed end itself). 10 versions
+  never paid answered `paidAccess: null`. No sale was met then; its shape
+  was seen once. 30 a request, the prompts' route's measured cap, was
+  assumed for it.
 - **The lookup by hash can answer a version that does not list the file.**
   A text encoder's SHA-256 was answered with a checkpoint's version, whose
   file list names its diffusion model and a VAE alone (2026-11-30). The sync

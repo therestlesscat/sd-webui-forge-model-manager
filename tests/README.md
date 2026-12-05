@@ -272,9 +272,10 @@ that the WebUI does not - and ask a real browser ("Probes").
   still.
 - **`browser_api_test`'s `get(url, **params)` drops a query written in the
   address.** The test client's `params`, even empty, replace the address's
-  query: `get('/model-manager/civitai/prices?versions=71')` reached the route
-  with no versions, and its checks of a request made saw none. Pass the
-  query as keywords: `get(path, versions='71')` (#437).
+  query: `get('/model-manager/civitai/prices?versions=71')` - a route removed
+  since (#474) - reached the route with no versions, and its checks of a
+  request made saw none. Pass the query as keywords:
+  `get(path, versions='71')` (#437).
 - **A wait's condition answers at once, without awaiting.** A promise counts
   as true: `generations_grid_test`'s `loaded()` awaited a sleep inside its
   condition, and would have passed at once; nothing called it. The harness

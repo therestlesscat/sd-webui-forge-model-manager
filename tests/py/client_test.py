@@ -288,53 +288,6 @@ c.api_key = None
 check('without a key it does not even ask', c.get_generation_data([1, 2]), {})
 check('and made no request', c.asked, [])
 
-# ------------------------------------------- a version's paid terms (tRPC, #437)
-import json as _json
-from urllib.parse import urlparse as _urlparse
-
-
-def asked_ids(url):
-    """The version ids one tRPC request asked for, in order."""
-    payload = _json.loads(parse_qs(_urlparse(url).query)['input'][0])
-    return [payload[str(i)]['json']['id'] for i in range(len(payload))]
-
-
-def version_entry(access):
-    return {'result': {'data': {'json': {'id': 1, 'paidAccess': access}}}}
-
-
-PAID = {'endsAt': None, 'timeframeDays': None, 'sale': None,
-        'terms': {'download': {'price': 500}, 'generation': {'price': 100, 'trialLimit': 3}}}
-c = Stub([[version_entry(PAID), version_entry(None), version_entry(PAID)]])
-got = c.get_version_access([71, 72, 73])
-check("437. three versions' terms in one request to the website's version route",
-      [len(c.asked), 'modelVersion.getById,modelVersion.getById,modelVersion.getById?' in c.asked[0][0],
-       asked_ids(c.asked[0][0])], [1, True, [71, 72, 73]])
-check('437. each as the route answered: its paidAccess, None for a version with none',
-      got, {71: PAID, 72: None, 73: PAID})
-
-c = Stub([[version_entry(PAID)] * 30, [version_entry(None)]])
-got = c.get_version_access(list(range(1, 32)))
-check('437. 31 versions: two requests, 30 and 1', [asked_ids(u) for u, _ in c.asked],
-      [list(range(1, 31)), [31]])
-check('437. all 31 answered', len(got), 31)
-
-c = Stub([[{'error': {'json': {'message': 'not found'}}}, version_entry(PAID)]])
-got = c.get_version_access([71, 72])
-check('437. an entry that failed is not known; the one beside it answered', got, {72: PAID})
-
-c = Stub([CivitaiAPIError('HTTP 401'), [version_entry(PAID)]])
-got = c.get_version_access(list(range(1, 32)))
-check('437. a request that fails leaves its 30 not known, the next request still asked',
-      [len(c.asked), got], [2, {31: PAID}])
-
-c = Stub([{'not': 'a list'}])
-check('437. an answer of another shape: none known', c.get_version_access([1]), {})
-
-c = Stub()
-c.api_key = None
-check('437. without a key nothing is asked', [c.get_version_access([1, 2]), c.asked], [{}, []])
-
 # ------------------------------------------------------------ from settings
 webui_stub.install(model_manager_civitai_api_key='  spaced-key  ',
                    model_manager_civitai_requests_per_second=3)
