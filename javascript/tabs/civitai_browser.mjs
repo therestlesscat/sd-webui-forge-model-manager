@@ -570,7 +570,6 @@ async function searchModelsStreaming(page, cursor) {
                 renderGrid();
                 askOnSite(cardVersions());
                 updateStatus(status);
-                if (onlyPaid && currentModels.length) askPrices(currentModels);
             } else if (evt.type === 'error') {
                 throw new Error(evt.error);
             }
@@ -1085,8 +1084,8 @@ function renderCard(model, index) {
         media: { src, video: isVideoUrl({ url: src, type: image?.type }),
                  original: image?.url ? originalMediaUrl(image.url) : '',
                  play: cardVideos().play, poster: src ? videoPosterUrl(src) : '' },
-        // Drawn so by the card itself: a whole redraw - the prices' (#437) -
-        // keeps the open model's card marked.
+        // Drawn so by the card itself: a whole redraw keeps the open
+        // model's card marked.
         classes: [model.owned_locally ? 'owned' : '', model === selectedModel ? 'selected' : ''],
         overlays: [
             ...(model.owned_locally ? [{ cls: 'cb-owned-badge', text: 'Owned' }] : []),
@@ -1099,8 +1098,8 @@ function renderCard(model, index) {
             ...(onSiteOnly(version) ? [{ cls: 'cb-onsite-badge', title: ON_SITE_ONLY, text: 'On-site only' }] : []),
             // Buzz paywall on the version this card is previewing
             ...(isPaid(version) ? [{
-                cls: 'cb-paid-badge', title: priceTitle(version),
-                html: priceHtml(version, version.paid_access.permanent ? 'Paid' : 'Early Access'),
+                cls: 'cb-paid-badge', title: paidTitle(version),
+                text: version.paid_access.permanent ? 'Paid' : 'Early Access',
             }] : []),
             // Selecting, a click on the card ticks it: View opens it (#280).
             ...(selecting ? [{
@@ -1161,8 +1160,6 @@ async function openModel(index, versionIndex = 0) {
     renderModelDetails();
     refreshOwnership();
     askOnSite(model.modelVersions || []);
-    // A card an Only search drew (#437): its other paid versions' prices.
-    if (model[PAID_CARD] !== undefined) askDetailPrices(model);
     // At once, before even the settings are asked: the last model's images
     // stayed up for a second or more, as if the click had done nothing.
     showImagesLoading();
@@ -1347,8 +1344,8 @@ function renderModelDetails() {
                     <tr><td>Type</td><td>${escapeHtml(model.type || 'Unknown')}</td></tr>
                     <tr><td>Base Model</td><td>${escapeHtml(version?.baseModel || 'Unknown')}</td></tr>
                     <tr><td>Creator</td><td>${escapeHtml(model.creator?.username || 'Unknown')}</td></tr>
-                    ${paidLabel ? `<tr><td>Access</td><td class="cb-paid-cell" title="${escapeHtml(priceTitle(version))}">${
-                        accessHtml(version, paidLabel)}</td></tr>` : ''}
+                    ${paidLabel ? `<tr><td>Access</td><td class="cb-paid-cell" title="${escapeHtml(paidTitle(version))}">${
+                        escapeHtml(paidLabel)}</td></tr>` : ''}
                     <tr><td>Published</td><td>${version?.publishedAt ? formatDate(version.publishedAt) : 'Unknown'}</td></tr>
                     <tr><td>Updated</td><td>${version?.updatedAt ? formatDate(version.updatedAt) : 'Unknown'}</td></tr>
                     ${statsRows({ rating: stats.rating, up: stats.thumbsUpCount, down: stats.thumbsDownCount,
@@ -1887,120 +1884,12 @@ const versionSha256 = (version) => {
 };
 const cardVersions = () => currentModels.map((model) => drawnVersion(model)).filter(Boolean);
 
-// ---------------------------------------------------------- prices (#437)
-// Under Only, with an API key, a version's price from Civitai's website
-// route (/model-manager/civitai/prices), kept on the version as `mm_price`:
-// {paid: false} once it is no longer paid - its badge then goes, the card
-// drawn as a free model's - else its price, a sale, the generation terms.
-
-/** The paid versions of these not yet priced. */
-const unpriced = (versions) => versions.filter((v) => v?.id && isPaid(v) && v.mm_price === undefined);
-
-/** Ask Civitai for the prices of these versions; {prices} answered, or null when it could not be asked. */
-async function fetchPrices(versions) {
-    try {
-        const answer = await apiCall({ endpoint: '/model-manager/civitai/prices',
-                                       params: { versions: versions.map((v) => v.id).join(',') } });
-        return answer?.success ? answer : null;
-    } catch (e) {
-        console.error('[CivitaiBrowser] Price lookup error:', e);
-        return null;
-    }
-}
-
-/** Write an answer onto the versions asked; whether every one was answered. */
-function takePrices(versions, answer) {
-    let all = true;
-    for (const version of versions) {
-        const price = answer?.prices?.[version.id];
-        if (!price) { all = false; continue; }
-        version.mm_price = price;
-        if (!price.paid) version.paid_access = null;
-    }
-    return all;
-}
-
 /**
- * The cards' prices, once a page under Only is in: one ask for the versions
- * the cards stand for. Its answer belongs to the card list it was asked for
- * (`list`, the currentModels array) - one for a list no longer shown draws
- * nothing and says nothing. Without a key nothing is asked or said.
+ * A paid version's tooltip, on the card's badge and the Access row alike: its
+ * label, with Early Access's end. Its price came only from Civitai's website,
+ * which the extension no longer asks (#474).
  */
-async function askPrices(list) {
-    if (apiKeyIsMissing()) return;
-    const versions = unpriced(list.map((model) => drawnVersion(model)));
-    if (!versions.length) return;
-    const answer = await fetchPrices(versions);
-    if (currentModels !== list || answer?.no_key) return;
-    const all = takePrices(versions, answer);
-    renderGrid();
-    if (selectedModel && list.includes(selectedModel)) renderModelDetails();
-    if (!all) {
-        const status = document.getElementById('cb_status')?.textContent || '';
-        updateStatus(`${status} Prices could not be read from Civitai.`.trim());
-    }
-}
-
-/** An opened model's other paid versions' prices: drawn while it is still the one open. */
-async function askDetailPrices(model) {
-    if (apiKeyIsMissing()) return;
-    const versions = unpriced(model.modelVersions || []);
-    if (!versions.length) return;
-    const answer = await fetchPrices(versions);
-    if (answer?.no_key) return;
-    takePrices(versions, answer);
-    if (selectedModel === model) renderModelDetails();
-    if (currentModels.includes(model)) renderGrid();
-}
-
-// Whole, as Civitai sells it: 7,000 Buzz, not the cards' 7.0K.
-const buzzAmount = (n) => Number(n).toLocaleString('en-US');
-const buzz = (n) => `${buzzAmount(n)} Buzz`;
-
-/** A version's price after its words - "Paid · 7,000 Buzz" - a sale's list price struck through, as markup. */
-function priceHtml(version, words) {
-    const price = version?.mm_price;
-    if (!price?.paid || typeof price.price !== 'number') return escapeHtml(words);
-    const listed = typeof price.list_price === 'number'
-        ? ` <s class="cb-list-price">${escapeHtml(buzzAmount(price.list_price))}</s>` : '';
-    return `${escapeHtml(`${words} · ${buzz(price.price)}`)}${listed}`;
-}
-
-/** What generating it on Civitai costs, in a sentence's words, or ''. */
-function generationWords(price) {
-    const g = price?.generation;
-    if (!g) return '';
-    const tries = typeof g.tries === 'number' ? `${g.tries} free ${g.tries === 1 ? 'try' : 'tries'}` : '';
-    if (g.free) return 'Generating on Civitai is free.';
-    if (typeof g.price === 'number') return `Generating on Civitai costs ${buzz(g.price)}${tries ? `, after ${tries}` : ''}.`;
-    return tries ? `Generating on Civitai: ${tries}.` : '';
-}
-
-/** A paid version's tooltip, on the card's badge and the Access row alike: its label, then the price's terms. */
-function priceTitle(version) {
-    const price = version?.mm_price;
-    const parts = [paidAccessLabel(version) + '.'];
-    if (price?.paid) {
-        if (typeof price.list_price === 'number') {
-            const percent = typeof price.sale_percent === 'number' ? `${price.sale_percent}% off` : 'reduced';
-            parts.push(`On sale, ${percent} from ${buzz(price.list_price)}${
-                price.sale_ends_at ? `, until ${formatDate(price.sale_ends_at)}` : ''}.`);
-        }
-        parts.push(generationWords(price));
-        if (price.blue_buzz) parts.push('Blue Buzz accepted.');
-    }
-    return parts.filter(Boolean).join(' ');
-}
-
-/** The Access row: its label and price, generating's terms after. */
-function accessHtml(version, label) {
-    const g = version?.mm_price?.paid ? version.mm_price.generation : null;
-    const generating = !g ? ''
-        : g.free ? 'generating free'
-        : typeof g.price === 'number' ? `generating ${buzz(g.price)}`
-        : typeof g.tries === 'number' ? `${g.tries} free ${g.tries === 1 ? 'try' : 'tries'} generating` : '';
-    return [priceHtml(version, label), generating && escapeHtml(generating)].filter(Boolean).join(' · ');
-}
+const paidTitle = (version) => `${paidAccessLabel(version)}.`;
 
 async function askOnSite(versions) {
     if (!onSiteMarks().on) return;

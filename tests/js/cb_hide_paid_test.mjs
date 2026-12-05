@@ -12,7 +12,9 @@
 // line count what was passed over, in the words of the part the search started
 // with. A draw sets the switch aside (cb_lucky_test.mjs); a search saved
 // before the switch opens on Hide or Show (here, and cb_saved_search_test.mjs).
-import { checker, mountTab, startTab } from './harness.mjs';
+import { checker, mountTab, sharedModule, startTab } from './harness.mjs';
+
+const { formatDay } = await sharedModule('core.mjs');
 
 const { window, document } = mountTab('model_manager/ui/tab_civitai_browser.py');
 const TAB_MARKUP = (await import('node:fs')).readFileSync(new URL('../../model_manager/ui/tab_civitai_browser.py', import.meta.url), 'utf8');
@@ -32,15 +34,22 @@ const SAVED = { query: '', types: '', checkpoint_type: '', base_models: '', sort
     period: 'AllTime', nsfw: false, tag: '', require_prompt: false, sfw_only: false, min_size: '',
     max_size: '', hide_owned: false, hide_paid: true };
 let streamLines = [];
-// A stream's lines wait for this, where a check presses something while it runs.
+// A stream's lines wait for this, where a check presses something while it runs:
+// before the line `heldAt` counts from 0 - the first after its meta, unless a check says.
 let held = null;
+let heldAt = 1;
 const asked = [];
 const saves = [];
 const onSiteAsks = [];      // each version an On-site only mark was asked of
+const priceAsks = [];       // each ask for prices: none since #474
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const reply = (body) => ({ ok: true, json: async () => body });
     if (href.includes('/ui-options')) return reply({ success: true, civitai_on_site_marks: true });
+    if (href.includes('/civitai/prices')) {
+        priceAsks.push(href);
+        return reply({ success: true, no_key: false, prices: {} });
+    }
     if (href.includes('/civitai/usage')) {
         onSiteAsks.push(...new URL(href, 'http://webui').searchParams.get('versions').split(',').map((p) => p.split(':')[0]));
         return reply({ success: true, versions: {} });
@@ -64,7 +73,7 @@ globalThis.fetch = async (url, init = {}) => {
     return { ok: true, body: { getReader: () => ({
         // A held stream gives its first line, then waits.
         read: async () => {
-            if (gate && read === 1) await gate;
+            if (gate && read === heldAt) await gate;
             read += 1;
             return queue.length ? { done: false, value: queue.shift() } : { done: true };
         },
@@ -109,10 +118,8 @@ check('each part saying what it does, and what Hide and Only cost',
        + 'and fills the page from the rest. A version you bought is left out too: press Show to see it. It takes up '
        + 'to 5 searches of 100 models to fill a page.',
        'Keeps only models with a version that costs Buzz, for good (Paid) or until a date (Early Access), and fills '
-       + 'the page with them. A card shows its model\'s first such version in the order Civitai lists them, and, with '
-       + 'a Civitai API key set, its price '
-       + 'once the page is in. A version you bought counts too. Normally it takes up to 5 searches to fill a page; '
-       + 'with an API key it asks Civitai once for the page\'s prices, and once for a model\'s other prices when you open it. Paid models are rare in some '
+       + 'the page with them. A card shows its model\'s first such version in the order Civitai lists them. A version '
+       + 'you bought counts too. Normally it takes up to 5 searches to fill a page. Paid models are rare in some '
        + 'searches - about 2 in 100 LoRAs sorted by Highest Rated - so a page can come back short: press Next to keep '
        + 'looking, or turn on Fill each page with models when keeping only paid ones in the settings, under What is hidden.']);
 // A page without the switch has failed the checks above; the rest would only crash on it.
@@ -218,6 +225,29 @@ check('its On-site only mark asked of that version, not the first', onSiteAsks, 
 card()?.dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the details to open', () => document.querySelector('.mm-version-pill.active'));
 check('pressed, it opens on that version', document.querySelector('.mm-version-pill.active')?.textContent.trim(), 'v72 ⬥');
+// The prices came only from Civitai's website, which the extension no longer
+// asks (#474): under Only, with an API key - this page has one - neither the
+// page in nor a model opened asks for them, and the badge and the Access row
+// say the label alone.
+check('474. under Only with an API key, the page in and a model opened: no request for prices', priceAsks, []);
+const accessCell = () => [...document.querySelectorAll('#cb_details tr')]
+    .find((tr) => tr.firstElementChild?.textContent.trim() === 'Access')?.lastElementChild;
+check('the card\'s badge says Paid, its tooltip the label; the Access row the label alone',
+      [card()?.querySelector('.cb-paid-badge')?.textContent, card()?.querySelector('.cb-paid-badge')?.getAttribute('title'),
+       accessCell()?.textContent.trim(), accessCell()?.getAttribute('title')], ['Paid', 'Paid.', 'Paid', 'Paid.']);
+// Early Access: the badge its kind, the tooltip and the Access row its end.
+const EA_END = '2099-12-16T02:42:06.804Z';
+const EARLY_ONLY = { ...OLDER_PAID(), id: 9, name: 'M9',
+    modelVersions: [{ ...VERSION(91, 'SDXL 1.0', [IMAGE('early91', 1)], false), paid_access: { permanent: false, ends_at: EA_END } }] };
+streamLines = oneCard(EARLY_ONLY);
+await search();
+card()?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the Early Access model to open', () => accessCell()?.textContent.includes('Early Access'));
+check('Early Access: the badge says so, its tooltip and the Access row say until when',
+      [card()?.querySelector('.cb-paid-badge')?.textContent, card()?.querySelector('.cb-paid-badge')?.getAttribute('title'),
+       accessCell()?.textContent.trim(), accessCell()?.getAttribute('title')],
+      ['Early Access', `Early Access until ${formatDay(EA_END)}.`, `Early Access until ${formatDay(EA_END)}`,
+       `Early Access until ${formatDay(EA_END)}.`]);
 
 // The search sets a card's version as it streams in: Show pressed while the
 // page fills, before its card has come, changes none, nor once the grid is
@@ -308,6 +338,29 @@ check('nor did the grid\'s own text, drawn again meanwhile, turn to another part
 $('cb_select').checked = false;
 $('cb_select').dispatchEvent(new window.Event('change', { bubbles: true }));
 
+// ------------------------------------ the open card, through a whole redraw
+// A card opened while the page fills is still marked once the last card is in
+// and the grid is drawn again whole (0.89.2; cb_price_test's until #474).
+press('only');
+let releaseOpen;
+held = new Promise((resolve) => { releaseOpen = resolve; });
+heldAt = 2;
+streamLines = [{ type: 'meta', pageSize: 20 }, { type: 'model', model: OLDER_PAID() },
+               { type: 'model', model: { ...OLDER_PAID(), id: 8, name: 'M8' } }, summary({ ...NONE, paid: 0, paidFilter: true })];
+asked.length = 0;
+$('cb_status').textContent = '';
+$('cb_search_btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+const gridCards = () => [...$('cb_grid').querySelectorAll('.model-card')];
+await waitFor('the first card, the rest held', () => gridCards().length === 1);
+gridCards()[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('it opened', () => gridCards()[0]?.classList.contains('selected'));
+releaseOpen();
+held = null;
+heldAt = 1;
+await waitFor('the page in', () => status().startsWith('Showing') && gridCards().length === 2);
+check('a card opened while the page fills is still marked after the whole redraw',
+      gridCards().map((c) => c.classList.contains('selected')), [true, false]);
+
 // ------------------------------------------------------------- Save Search
 press('only');
 $('cb_save_search_btn').dispatchEvent(new window.Event('click', { bubbles: true }));
@@ -326,5 +379,13 @@ await search();
 check('hidden, with Only ticked behind it: the search asks with no paid filter',
       [asked[0]?.pathname, asked[0]?.searchParams.get('paid') || ''], ['/model-manager/civitai/models', '']);
 $('cb_paid_switch').hidden = false;
+
+// ------------------------------------------------------- the shared card
+// The Model Manager's cards pass text, which is still escaped; markup goes
+// only where a caller hands `html`. (cb_price_test's, until #474.)
+const { renderModelCard } = await sharedModule('grid.mjs');
+const drawnCard = renderModelCard({ index: 0, action: 'x.y', name: 'n', media: {},
+                                    overlays: [{ cls: 'mm-owned-badge', text: '<b>Owned</b>' }] });
+check('a text overlay is escaped as before', drawnCard.includes('&lt;b&gt;Owned&lt;/b&gt;') && !drawnCard.includes('<b>'), true);
 
 done();

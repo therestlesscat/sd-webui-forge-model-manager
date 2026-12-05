@@ -13,7 +13,16 @@ And a creator can allow a version only for generating on Civitai's site
 answers 401. Only Civitai's lookup by file hash says so - not the search,
 nor a model's answer - up to 100 versions a request.
 """
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
+
+from ..version_order import moment
+
+
+def _ended(ends_at: Any) -> bool:
+    """Whether an Early Access end Civitai gave has passed; one that cannot be read has not (#474)."""
+    when = moment(ends_at)
+    return when is not None and when <= datetime.now(timezone.utc)
 
 
 def paid_access_info(version_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -28,6 +37,10 @@ def paid_access_info(version_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
       - permanent: `paidAccess.permanent` is true and it never does
 
     Downloading either without having bought it answers 403 ("Early Access").
+    Early Access whose end has passed is free, though the search may still
+    list it so (#474): the prices' website route was the one thing that said
+    so, and the extension no longer asks it. An end that cannot be read
+    leaves it paid.
 
     Returns:
         Dict with 'permanent' and 'ends_at', or None when the version is free.
@@ -37,14 +50,14 @@ def paid_access_info(version_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
     if not isinstance(paid, dict):
         # Some responses carry only the deadline.
-        if deadline:
+        if deadline and not _ended(deadline):
             return {"permanent": False, "ends_at": deadline}
         return None
 
     permanent = bool(paid.get("permanent"))
     ends_at = paid.get("endsAt") or deadline
 
-    if not permanent and not ends_at:
+    if not permanent and (not ends_at or _ended(ends_at)):
         return None
 
     return {"permanent": permanent, "ends_at": ends_at}

@@ -211,8 +211,8 @@ const CARD_NAME_LENGTH = 30;
  *     on the image: Owned, No Civitai Data, the bookmark star. One with an
  *     action is a button, whose click is its own, not the card's; `data` is
  *     what the action reads. `html`, on one without an action, is markup its
- *     caller escaped: the Civitai Browser's price, a sale's list price
- *     struck through (#437).
+ *     caller escaped. The Civitai Browser's price, a sale's list price struck
+ *     through (#437), was the one; no caller hands it since #474.
  * @param {{cls: string, text: string, title?: string}[]} [card.badges] -
  *     under the name: type, base model, versions.
  * @param {({text: string, title?: string}|{html: string})[]} [card.stats] -

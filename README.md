@@ -191,9 +191,7 @@ Search Civitai without leaving the WebUI, and download into the right model fold
   - **Paid and Early Access**: **Show** lists every model; **Hide** leaves out the models
     whose card shows a version that costs Buzz, and fills the page from the rest; **Only**
     keeps just the models with such a version. Under Only a card stands for its model's
-    first paid version, in the order Civitai lists them, and with a Civitai API key its
-    badge says the price - "Paid · 7,000 Buzz", a sale's list price struck through - and a
-    model opened from it shows the price of the version picked
+    first paid version, in the order Civitai lists them
 - **I'm feeling lucky**: tick it, and Search becomes Draw - a page of models picked at
   random from all of Civitai, every model the Type, Checkpoint Type, Base Model, Tag,
   Period and NSFW filters allow as likely as any other; the search text, the sort and the

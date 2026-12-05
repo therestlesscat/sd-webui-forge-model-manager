@@ -3738,22 +3738,6 @@ body.mm-modal-open {
     max-width: none;
 }
 
-/* A sale's list price, struck through after the price now (#437): the
-   badge's or the Access cell's own colour, which Gradio's rule for every
-   element in an HTML block would otherwise take - on the badge a little
-   fainter; the cell's amber is faint enough on a light panel. */
-#civitai_browser_app .cb-paid-badge .cb-list-price,
-.mm-settings-card-row .cb-paid-badge .cb-list-price,
-#civitai_browser_app .cb-paid-cell .cb-list-price {
-    color: inherit;
-    font-weight: 400;
-}
-
-#civitai_browser_app .cb-paid-badge .cb-list-price,
-.mm-settings-card-row .cb-paid-badge .cb-list-price {
-    opacity: 0.75;
-}
-
 /* Its pill: a slate border, the pill's own text colour, in either mode -
    but the picked one keeps the picked pill's border. */
 .mm-version-pill.onsite:not(.active) {

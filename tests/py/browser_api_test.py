@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import types
+from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(HERE)
@@ -559,7 +560,9 @@ finally:
 # A model whose shown version - Civitai's first, the card's - is paid or Early
 # Access is left out, read as the card's badge reads it; an older paid version
 # under a free shown one keeps the model.
-EARLY = '2026-12-01T00:00:00Z'
+# An end a year from the day the suite runs: a fixed date turns free once it
+# passes (#474).
+EARLY = (datetime.now(timezone.utc) + timedelta(days=365)).strftime('%Y-%m-%dT%H:%M:%SZ')
 OLDER_PAID = remote(90180, 90181)
 OLDER_PAID['modelVersions'].append(dict(remote(90180, 90182, paidAccess={'permanent': True})['modelVersions'][0]))
 PRICED = [remote(90140, 90141), remote(90150, 90151, paidAccess={'permanent': True}),
@@ -594,6 +597,25 @@ check('unticked, with the Hide box on, every paid model stays',
       [m['id'] for m in body.get('models') or []], [90140, 90150, 90160, 90170, 90180])
 check('and the status line is told the box was off, nothing passed over as paid',
       ((body.get('filterStats') or {}).get('paidFilter'), (body.get('filterStats') or {}).get('paid')), (False, 0))
+
+# 474. Early Access whose end has passed is free, though the search still
+# lists it so: Hide keeps its model, Only passes it over where it was the
+# model's only paid version, and it has no badge.
+ENDED = (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+ENDED_MODELS = [remote(90260, 90261, paidAccess={'permanent': False, 'endsAt': ENDED}, earlyAccessDeadline=ENDED),
+                remote(90270, 90271, paidAccess={'permanent': True})]
+civitai(models={'items': ENDED_MODELS, 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', paid='hide', limit=10)
+check('474. Hide keeps a model whose Early Access ended yesterday', [m['id'] for m in body.get('models') or []], [90260])
+civitai(models={'items': ENDED_MODELS, 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', paid='only', limit=10)
+check('474. Only passes it over where it was the model\'s only paid version',
+      [m['id'] for m in body.get('models') or []], [90270])
+civitai(models={'items': ENDED_MODELS, 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', limit=10)
+check('474. its paid_access is None: no badge',
+      [v['paid_access'] for m in body.get('models') or [] for v in m['modelVersions']],
+      [None, {'permanent': True, 'ends_at': None}])
 
 # ------------------------------------------------ The paid switch: Show, Hide, Only (#437)
 # The box became a switch. `paid=hide` is the box; `paid=only` keeps the models
@@ -1576,18 +1598,44 @@ check('a model known locally is owned even with no versions listed',
       versionless[0]['owned_locally'], True)
 
 deadline = [{'id': 1, 'modelVersions': [
-    {'id': 2, 'earlyAccessDeadline': '2026-11-01T00:00:00Z'},
-    {'id': 3, 'paidAccess': {'permanent': False, 'endsAt': '2026-12-01T00:00:00Z'}},
+    {'id': 2, 'earlyAccessDeadline': EARLY},
+    {'id': 3, 'paidAccess': {'permanent': False, 'endsAt': EARLY}},
     {'id': 4}]}]
 annotate_paid_access(deadline)
 paid = [v['paid_access'] for v in deadline[0]['modelVersions']]
-check('a bare deadline is early access', paid[0],
-      {'permanent': False, 'ends_at': '2026-11-01T00:00:00Z'})
-check('so is one inside paidAccess', paid[1],
-      {'permanent': False, 'ends_at': '2026-12-01T00:00:00Z'})
+check('a bare deadline is early access', paid[0], {'permanent': False, 'ends_at': EARLY})
+check('so is one inside paidAccess', paid[1], {'permanent': False, 'ends_at': EARLY})
 check('and a version with neither is free', paid[2], None)
 check('a model with no versions is left alone',
       annotate_paid_access([{'id': 1}]), None)
+
+# An Early Access end, read as a version's publishedAt is (version_order.moment,
+# #474): what cannot be read leaves the version paid, and nothing raises.
+from model_manager.civitai.licensing import paid_access_info   # noqa: E402
+import model_manager.version_order as version_order          # noqa: E402
+_day = lambda days: datetime.now(timezone.utc) + timedelta(days=days)   # noqa: E731
+STAYS_PAID = {
+    'an end tomorrow': {'paidAccess': {'permanent': False, 'endsAt': _day(1).strftime('%Y-%m-%dT%H:%M:%S.000Z')}},
+    'paid for good': {'paidAccess': {'permanent': True, 'endsAt': None}},
+    'an end that cannot be read': {'paidAccess': {'permanent': False, 'endsAt': 'soon'}},
+    'a date alone, a year ahead': {'earlyAccessDeadline': _day(365).strftime('%Y-%m-%d')},
+    'an end that is not text': {'paidAccess': {'permanent': False, 'endsAt': 12345}},
+}
+def stays_paid(version):
+    """Whether it reads as paid - or what it raised, so a raise fails this check alone."""
+    try:
+        return paid_access_info(version) is not None
+    except Exception as e:                                  # noqa: BLE001
+        return 'raised %s' % type(e).__name__
+check('paid still, each, and nothing raises', {name: stays_paid(v) for name, v in STAYS_PAID.items()},
+      {name: True for name in STAYS_PAID})
+check('474. a date alone, yesterday, has ended: free', paid_access_info({'earlyAccessDeadline': _day(-1).strftime('%Y-%m-%d')}),
+      None)
+moment = getattr(version_order, 'moment', None)
+check('474. moment reads Z, +0000 and a three-digit fraction as one moment, a date alone as midnight UTC',
+      moment and [moment('2026-12-20T19:07:46.003Z') == moment('2026-12-20T19:07:46.003+0000')
+                  == moment('2026-12-20T19:07:46.003000+00:00'), str(moment('2026-12-20'))],
+      [True, '2026-12-20 00:00:00+00:00'])
 
 # ------------------------------- a ComfyUI graph fills what Civitai left out (#232)
 # Filled after Civitai's prompt lookup, and judged filled: Civitai's live
