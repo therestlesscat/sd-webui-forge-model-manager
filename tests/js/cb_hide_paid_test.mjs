@@ -107,14 +107,12 @@ check('each part saying what it does, and what Hide and Only cost',
       ['Shows every model, paid or not, as Civitai lists them.',
        'Leaves out models whose card shows a version that costs Buzz, for good (Paid) or until a date (Early Access), '
        + 'and fills the page from the rest. A version you bought is left out too: press Show to see it. It takes up '
-       + 'to 5 searches of 100 models to fill a page, and with a Civitai API key it asks Civitai once more for each '
-       + 'model it keeps that has a paid older version, to mark the versions you bought.',
+       + 'to 5 searches of 100 models to fill a page.',
        'Keeps only models with a version that costs Buzz, for good (Paid) or until a date (Early Access), and fills '
        + 'the page with them. A card shows its model\'s first such version in the order Civitai lists them, and, with '
        + 'a Civitai API key set, its price '
        + 'once the page is in. A version you bought counts too. Normally it takes up to 5 searches to fill a page; '
-       + 'with an API key it asks Civitai once more for each model it keeps, to mark the versions you bought, once for '
-       + 'the page\'s prices, and once for a model\'s other prices when you open it. Paid models are rare in some '
+       + 'with an API key it asks Civitai once for the page\'s prices, and once for a model\'s other prices when you open it. Paid models are rare in some '
        + 'searches - about 2 in 100 LoRAs sorted by Highest Rated - so a page can come back short: press Next to keep '
        + 'looking, or turn on Fill each page with models when keeping only paid ones in the settings, under What is hidden.']);
 // A page without the switch has failed the checks above; the rest would only crash on it.

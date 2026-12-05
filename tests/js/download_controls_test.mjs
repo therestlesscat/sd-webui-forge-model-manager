@@ -188,10 +188,10 @@ check('and pressed, it is asked for, not refused as "Already downloading"', [sec
 const again = await downloads().start(1, 95, 951);
 check('the file on its way, pressed again, is refused here, the server not asked',
       [again.error, started], ['Already downloading', [952]]);
-// A paid version not known to be bought (#436): Try download, and its label
-// beside it, whatever redraws the button.
+// A paid version (#436): Try download, and its label beside it, whatever
+// redraws the button. Whether the account bought it, nothing says (#474).
 const PAID = { id: 96, files: [{ id: 961, name: 'p.safetensors', primary: true }, { id: 962, name: 'q.safetensors' }],
-               paid_access: { permanent: true, ends_at: null, owned: false } };
+               paid_access: { permanent: true, ends_at: null } };
 const paidDrawn = (version, owned = false) => {
     const box = document.createElement('div');
     box.innerHTML = renderDownloadControls({ controls: CONTROLS, modelId: 1, version, fileIndex: 0, owned });
@@ -200,12 +200,22 @@ const paidDrawn = (version, owned = false) => {
             box.querySelector('.mm-paid-label')?.textContent ?? null];
 };
 const paidAs = (paid_access, rest = {}) => ({ ...PAID, ...rest, paid_access: { ...PAID.paid_access, ...paid_access } });
-check('paid, not bought: Try download, and Paid beside it', paidDrawn(PAID), ['Try download', false, 'true', 'Paid']);
-check('paid, not known to be bought: the same', paidDrawn(paidAs({ owned: null })), ['Try download', false, 'true', 'Paid']);
+check('paid: Try download, and Paid beside it', paidDrawn(PAID), ['Try download', false, 'true', 'Paid']);
 check('in early access: its label says until when',
       paidDrawn(paidAs({ permanent: false, ends_at: '2026-12-01T12:00:00Z' }))[3], 'Early Access until Dec 1, 2026');
-check('paid and bought: Download, no label', paidDrawn(paidAs({ owned: true })), ['Download', false, null, null]);
+check('474. handed owned: true, as the server sent it before: Try download all the same, its label beside it',
+      paidDrawn(paidAs({ owned: true })), ['Try download', false, 'true', 'Paid']);
 check('free: Download, no label', paidDrawn({ ...PAID, paid_access: null }), ['Download', false, null, null]);
+const paidTitle = (version) => {
+    const box = document.createElement('div');
+    box.innerHTML = renderDownloadControls({ controls: CONTROLS, modelId: 1, version, fileIndex: 0, owned: false });
+    return box.querySelector('button')?.getAttribute('title');
+};
+check('474. its title: nothing says whether the account bought it, and what Try download does', paidTitle(PAID),
+      'Civitai does not say whether your account bought it. Try download asks Civitai for the file: it sends it '
+      + 'if your account bought it, and refuses it if not.');
+check('474. with no file listed, the label\'s title says the first of these alone, a whole sentence',
+      paidTitle(paidAs({}, { files: [] })), 'Civitai does not say whether your account bought it.');
 check('paid, with no file listed: its label, with nothing to ask for',
       paidDrawn(paidAs({}, { files: [] })), ['Paid', true, null, null]);
 check('paid and held, or on-site only: as before',

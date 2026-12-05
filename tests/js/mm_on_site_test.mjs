@@ -21,7 +21,7 @@ const listed = [
     { id: 704, name: 'v4', baseModel: 'SDXL 1.0', files: file(7040), local: false, paid_access: null, on_site_only: null },
     { id: 703, name: 'v3', baseModel: 'SDXL 1.0', files: file(7030), local: false, paid_access: null, on_site_only: true },
     { id: 702, name: 'v2', baseModel: 'SDXL 1.0', files: file(7020), local: false,
-      paid_access: { permanent: true, ends_at: null, owned: false }, on_site_only: false },
+      paid_access: { permanent: true, ends_at: null }, on_site_only: false },
     { id: 701, name: 'v1', baseModel: 'SDXL 1.0', files: file(7010), local: true, paid_access: null, on_site_only: false },
 ];
 const asked = [];

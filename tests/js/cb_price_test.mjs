@@ -168,14 +168,16 @@ await settle();
 check('a card answered no longer paid opens with no Access row, and nothing asked', [accessCell(), priceAsks.length - before],
       [null, 0]);
 
-// A version the account bought.
+// Handed owned: true, as the server sent it before #474: nothing says
+// whether the account bought a version, and the row says no "bought".
 page = () => { const p = ONLY_PAGE(); p[2].modelVersions[0].paid_access.owned = true; return p; };
 before = priceAsks.length;
 await search();
 await waitFor('the prices', () => priceAsks.length > before);
 act('civitaiBrowser.openModel', { index: 2 });
 await waitFor('the bought one\'s row', () => accessCell()?.textContent.includes('Buzz'));
-check('bought: said in the row', accessCell()?.textContent.replace(/\s+/g, ' ').trim(), 'Paid · 600 Buzz 800 · bought');
+check('474. handed owned: true, the row says no "bought"', accessCell()?.textContent.replace(/\s+/g, ' ').trim(),
+      'Paid · 600 Buzz 800');
 page = ONLY_PAGE;
 
 // Another model opened before the first's answer: the late answer draws nothing in its panel.

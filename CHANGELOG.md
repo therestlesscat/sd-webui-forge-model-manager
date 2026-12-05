@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.93 - Paid versions without asking what your account bought
+
+*5 December 2026*
+
+The extension no longer asks Civitai which paid versions your API key's account bought: Civitai now refuses that question, and the one public address that could answer it would record a download each time it says yes, as Civitai's own code reads. A paid version offers Try download, which asks Civitai for the file (#474).
+
+- **0.93.0** (build 894) - A paid version showed Try download, saying Civitai could not say whether your account had bought it - one you bought too - and every search with a paid version logged "Could not ask Civitai which paid versions are yours": Civitai now refuses that question (403). It is no longer asked. With an API key, a paid version offers Try download, saying Civitai does not say whether your account bought it; Download selected and the Resources dialog try it too, where an answer of "not bought" refused it first. Civitai's own refusal ends a download of one your account did not buy, in its words. Without an API key, a paid version is refused before it starts, as before (#474).
+
 ## 0.92 - Filters and orders in the Civitai Images tab
 
 *2 December 2026*

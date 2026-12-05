@@ -3,7 +3,7 @@ Answers kept in memory for the server's life: a bounded map, under a lock.
 
 Five caches were dicts of their own - Civitai's answers about versions for
 Send to txt2img, what a missing resource will be called, file hashes, the
-SFW check's verdicts, the versions an account bought - two of them without a
+SFW check's verdicts, the versions an account bought (until #474) - two of them without a
 lock though threads share them, and none with a bound: kept for as long as
 the WebUI ran, however many models a session saw. Each is small; together
 they only grew.

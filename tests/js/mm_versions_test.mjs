@@ -26,7 +26,8 @@ const FILES = [
     { id: 9031, name: 'v3_fp32.safetensors', sizeKB: 4096, type: 'Model', metadata: { size: 'full', fp: 'fp32' } },
     { id: 9032, name: 'v3_fp16.safetensors', sizeKB: 2048, type: 'Model', primary: true, metadata: { size: 'pruned', fp: 'fp16' } },
 ];
-// v2 is paid; whether the API key's account bought it is the server's to say (#43).
+// v2 is paid (#43). Whether the API key's account bought it, nothing says
+// (#474): `owned`, as the server sent it before, is handed only to check 12.
 let v2Owned = false;
 // v2 dated after v3, so the order given is not by date: the page draws the
 // route's order (#463), and a page sorting the list itself fails check 1.
@@ -34,7 +35,7 @@ const listed = () => [
     { id: 503, name: 'v3', baseModel: 'SDXL 1.0', publishedAt: '2026-03-01T12:00:00.000Z', trainedWords: ['third'],
       files: FILES, local: localVersions.some((v) => v.id === 503), paid_access: null },
     { id: 502, name: 'v2', baseModel: 'SDXL 1.0', publishedAt: '2026-04-01', files: [FILES[1]],
-      local: false, paid_access: { permanent: true, ends_at: null, owned: v2Owned } },
+      local: false, paid_access: { permanent: true, ends_at: null, ...(v2Owned ? { owned: true } : {}) } },
     { id: 501, name: 'v1', baseModel: 'SDXL 1.0', publishedAt: '2026-01-01', files: [], local: true, paid_access: null },
 ];
 let localVersions = [local(501, 'v1')];
@@ -160,8 +161,9 @@ check('5. a paid version says so, and offers Try download, its label beside it (
 // button, as its neighbours are, so it looks like them: a link beside them
 // did not, whatever its classes.
 const viewOnCivitai = () => details().querySelector('.detail-header button[data-open-url*="civitai.com/models/"]');
-check('   saying why - the account has not bought it - with View on Civitai in the header, for this version',
-      [/has not bought it.*Try download asks Civitai/.test(button()?.getAttribute('title') || ''), viewOnCivitai()?.getAttribute('data-open-url')],
+check('   saying why - nothing says whether the account bought it - with View on Civitai in the header, for this version',
+      [/does not say whether your account bought it.*Try download asks Civitai/.test(button()?.getAttribute('title') || ''),
+       viewOnCivitai()?.getAttribute('data-open-url')],
       [true, 'https://civitai.com/models/4001?modelVersionId=502']);
 
 check('   Show in Civitai Browser is the table\'s first row, not in the header, and sends this version',
@@ -265,14 +267,15 @@ check('11. a version shown from another tab is looked up by its id, and opened',
       [searched.at(-1), active()], ['version:503', ['v3 ✓']]);
 globalThis.fetch = realFetch;
 
-// ------------------------------------------------- a paid version, bought
-// The account bought it: a Download like any other's, saying so.
+// ------------------------------------------- a paid version, handed owned
+// Handed owned: true, as the server sent it before #474: Try download all
+// the same - nothing says whether the account bought it.
 v2Owned = true;
 await act('modelManager.selectModel', { index: 0 });
 await click(pill('v2'));
-check('12. a paid version the account bought has a Download, saying so, and no Paid label',
-      [downloads(), /bought it/.test(button()?.getAttribute('title') || ''), !!paidLabel()],
-      [['modelManager.download', '4001', '502', '9032'], true, false]);
+check('474. 12. a paid version handed owned: true still has Try download, its Paid label beside it',
+      [button()?.textContent.trim(), /bought it/.test(button()?.getAttribute('title') || ''), !!paidLabel()],
+      ['Try download', true, true]);
 v2Owned = false;
 
 // --------------------------------------------- a paid version, not bought

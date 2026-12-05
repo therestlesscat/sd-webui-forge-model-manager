@@ -32,7 +32,6 @@ from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
 from .civitai import api_key_from_settings, paid_access_info
-from .civitai.ownership import owned_versions
 from .forge_host import DEFAULTS, setting
 from .hashing import HashResult
 from .install import INSTALL_KEY
@@ -722,10 +721,11 @@ class DownloadService:
 
     def paid_refusal(self, version_id: int, version_data: Dict[str, Any]) -> Optional[str]:
         """
-        Why a paid version is not downloaded here, or None: no API key, or
-        Civitai says the key's account has not bought it. Unknown - Civitai
-        not asked - it is tried. Asked by the route before queuing (#223),
-        and at the download's turn, which a restored download still passes.
+        Why a paid version is not downloaded here, or None: no API key. With
+        one it is tried, and Civitai's own refusal ends it - whether the
+        account bought it, no public route says (#474). Asked by the route
+        before queuing (#223), and at the download's turn, which a restored
+        download still passes.
         """
         paid = paid_access_info(version_data)
         if not paid:
@@ -733,12 +733,6 @@ class DownloadService:
         if not api_key_from_settings():
             return ("This version is paid on Civitai. With an API key set (the settings, "
                     "Civitai account), a version you have bought downloads here.")
-        bought = (owned_versions([version_id]) or {}).get(version_id)
-        if bought is False:
-            return (("This version is paid on Civitai" if paid["permanent"] else
-                     f"This version is in early access until {paid['ends_at']}")
-                    + ", and Civitai says your account has not bought it. Just bought it? Civitai's API "
-                    "takes some minutes to know: try again shortly. Otherwise, buy it on its page.")
         return None
 
     def _fetch_job(self, key: int, job: Dict[str, Any]) -> int:
@@ -1699,10 +1693,10 @@ class DownloadService:
     def _refused(self, key: int, job: Dict[str, Any], progress: DownloadProgress, why: str,
                  kept: Optional[str]) -> DownloadProgress:
         """
-        Civitai's answer refuses a download before it fetches: paid and not
-        bought, no files, no address. A resumed one holding its .partial is
-        paused, the answer dropped as Retry drops it, so Resume asks again - a
-        version bought since downloads the rest (#390). Any other: an error.
+        Civitai's answer refuses a download before it fetches: paid with no
+        API key, no files, no address. A resumed one holding its .partial is
+        paused, the answer dropped as Retry drops it, so Resume asks again
+        (#390). Any other: an error.
         """
         if kept:
             job["model_data"] = job["version_data"] = None
@@ -1869,10 +1863,10 @@ class DownloadService:
             # it was paused, and it started over elsewhere, its .partial left.
             # Looked up first, so a refusal below keeps it (#390).
             kept = self._kept_partial(job) if resume else None
-            # A paid version downloads when the API key's account bought it.
-            # One it did not is refused before anything is created: its
-            # download answers 403. Unknown - Civitai not asked - it is
-            # tried, as is one Try download asked for (#436).
+            # A paid version with no API key is refused before anything is
+            # created: Civitai serves it only to an account that bought it.
+            # With a key it is tried, as is one Try download asked for
+            # (#436), and Civitai's 403 says the account has not (#474).
             refused = None if job.get("try_paid") else self.paid_refusal(version_id, version_data)
             if refused:
                 return self._refused(key, job, progress, refused, kept)
@@ -2116,8 +2110,8 @@ class DownloadService:
         page sent until then. Found by its file: the one asked for, else the
         one chosen from the version's files (download_key) - the route names
         it whenever the version's data is not handed in. With `try_paid`, its
-        turn does not ask whether the account bought it (#436): kept by a
-        Retry, not across a restart.
+        turn does not refuse a paid version (#436): kept by a Retry, not
+        across a restart.
         """
         progress = DownloadProgress(version_id=version_id)
         if version_data is None:

@@ -89,7 +89,7 @@ const MODELS = {
     5: { id: 5, name: 'Paid one', type: 'LORA', stats: {}, creator: {}, owned_locally: false, listed_locally: false,
          owned_versions: [],
          modelVersions: [{ id: 50, name: 'v1', images: [], owned_locally: false, owned_files: [],
-                           paid_access: { permanent: true, ends_at: null, owned: false },
+                           paid_access: { permanent: true, ends_at: null },
                            files: [file(51, 'z.safetensors', { primary: true })] }] },
 };
 

@@ -965,9 +965,26 @@ check('with no owned versions', body['model']['owned_versions'], [])
 civitai(model=remote(90040, 90041, paidAccess={'permanent': True}))
 status, body = get('/model-manager/civitai/models/90040')
 check('a paid version is flagged before the user clicks download',
-      body['model']['modelVersions'][0]['paid_access'], {'permanent': True,
-                                                         'ends_at': None, 'owned': None})
-# (owned: whether the API key's account bought it - None here, with no key: ownership_test.py)
+      body['model']['modelVersions'][0]['paid_access'], {'permanent': True, 'ends_at': None})
+
+# 474. Nothing asks whether the account bought a paid version, with an API key
+# too: no public route says. On the code before, that question went through
+# civitai/ownership.py - stood in for here, so the old code's run asks no
+# Civitai - and added `owned` to every paid version.
+try:
+    import model_manager.civitai.ownership as asked_bought
+    real_owned_versions = asked_bought.owned_versions
+    asked_bought.owned_versions = lambda ids, **kw: {}
+except ImportError:
+    asked_bought = None
+key_before = getattr(opts, 'model_manager_civitai_api_key', '')
+opts.model_manager_civitai_api_key = 'test-key'
+status, body = get('/model-manager/civitai/models/90040')
+check('474. with an API key, a paid version is Paid alone: nothing says whether the account bought it',
+      body['model']['modelVersions'][0]['paid_access'], {'permanent': True, 'ends_at': None})
+opts.model_manager_civitai_api_key = key_before
+if asked_bought:
+    asked_bought.owned_versions = real_owned_versions
 
 civitai(model={'id': 90050, 'name': 'No versions'})
 status, body = get('/model-manager/civitai/models/90050')
@@ -1455,11 +1472,12 @@ check('one the library lists but is gone from disk is queued: fetched back at it
       (body.get('already_installed'), downloads.queued[-1][:2]), (None, (90181, None)))
 downloads.places = {}
 
-# Paid and not bought, or no file: queued at once when named by model and
+# Paid with no API key, or no file: queued at once when named by model and
 # version, and said at its turn, as an Error row with Retry (#223). Asking
 # Civitai first - for an image's version that may be gone, or with no model
-# id - they are said before queuing.
-real_owned, key_before = ds.owned_versions, getattr(opts, 'model_manager_civitai_api_key', '')
+# id - they are said before queuing. With a key a paid version is queued:
+# whether the account bought it, Civitai says at its turn (#474).
+key_before = getattr(opts, 'model_manager_civitai_api_key', '')
 civitai(model=remote(90190, 90191, paidAccess={'permanent': True}))
 opts.model_manager_civitai_api_key = ''
 before = len(downloads.queued)
@@ -1469,20 +1487,22 @@ check('a paid version with no API key set: said no, and why; nothing queued',
        len(downloads.queued) - before), (403, False, True, True, 0))
 
 opts.model_manager_civitai_api_key = 'test-key'
-ds.owned_versions = lambda ids: {90191: False}
+# The code before #474 refused it here when the account's answer was "not
+# bought": that answer is set as that code read it, and is harmless once
+# nothing asks.
+real_owned = getattr(ds, 'owned_versions', None)
+if real_owned:
+    ds.owned_versions = lambda ids: {90191: False}
 status, body = post('/model-manager/civitai/download', version_id=90191, model_id=90190, newer_if_gone='true')
-check('one the account has not bought: said no, in the queue\'s words; nothing queued',
-      (status, body.get('paid'), 'has not bought it' in (body.get('error') or ''), len(downloads.queued) - before),
-      (403, True, True, 0))
+check('474. with an API key, a paid version asked about first is queued, not refused: Civitai says at its turn',
+      (status, body['success'], body.get('paid'), downloads.queued[-1][:2], len(downloads.queued) - before),
+      (200, True, None, (90191, 90191), 1))
 status, body = post('/model-manager/civitai/download', version_id=90191, model_id=90190, file_id=90191 * 7)
-check('named by model, version and file, the same one is queued: its turn says no',
-      (status, body['success'], body.get('paid'), len(downloads.queued) - before), (200, True, None, 1))
-
-ds.owned_versions = lambda ids: {90191: True}
-status, body = post('/model-manager/civitai/download', version_id=90191, model_id=90190, newer_if_gone='true')
-check('one the account bought is queued', (body['success'], body.get('paid'), downloads.queued[-1][:2]),
-      (True, None, (90191, 90191)))
-ds.owned_versions, opts.model_manager_civitai_api_key = real_owned, key_before
+check('named by model, version and file, the same one is queued',
+      (status, body['success'], body.get('paid'), len(downloads.queued) - before), (200, True, None, 2))
+if real_owned:
+    ds.owned_versions = real_owned
+opts.model_manager_civitai_api_key = key_before
 
 civitai(model=remote(90195, 90196, files=[]))
 before = len(downloads.queued)
@@ -1562,9 +1582,9 @@ deadline = [{'id': 1, 'modelVersions': [
 annotate_paid_access(deadline)
 paid = [v['paid_access'] for v in deadline[0]['modelVersions']]
 check('a bare deadline is early access', paid[0],
-      {'permanent': False, 'ends_at': '2026-11-01T00:00:00Z', 'owned': None})
+      {'permanent': False, 'ends_at': '2026-11-01T00:00:00Z'})
 check('so is one inside paidAccess', paid[1],
-      {'permanent': False, 'ends_at': '2026-12-01T00:00:00Z', 'owned': None})
+      {'permanent': False, 'ends_at': '2026-12-01T00:00:00Z'})
 check('and a version with neither is free', paid[2], None)
 check('a model with no versions is left alone',
       annotate_paid_access([{'id': 1}]), None)

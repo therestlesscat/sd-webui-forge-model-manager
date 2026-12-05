@@ -18,7 +18,7 @@ const { check, waitFor, done } = checker();
 const file = (id) => ({ id, name: `f${id}.safetensors`, primary: true, sizeKB: 1024 });
 const version = (id, name, publishedAt, baseModel, extra = {}) => ({
     id, name, publishedAt, baseModel, images: [], paid_access: null, files: [file(id * 10)], ...extra });
-const PAID = { permanent: true, ends_at: null, owned: null };
+const PAID = { permanent: true, ends_at: null };
 
 // Listed by its creator oldest first, the newest in the middle.
 const LISTED = {

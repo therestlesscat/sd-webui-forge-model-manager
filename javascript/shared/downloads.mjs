@@ -154,18 +154,20 @@ function downloadButtonState(fileId, tryPaid = false) {
 /** Whether a drawn Download button is a paid version's Try download. */
 const isTryPaid = (button) => button.getAttribute('data-try-paid') === 'true';
 
-/** For a paid version: why it is not known to be bought, or nothing for one that is (#43). */
-function whyNotBought(version) {
-    const bought = version?.paid_access?.owned;
-    if (bought === true) return '';
-    if (bought === false) {
-        return 'Civitai says your account has not bought it. Just bought it? Its API takes some minutes to know: '
-            + 'open this version again shortly';
-    }
+/**
+ * For a paid version: why its button is Try download (#436). Whether the API
+ * key's account bought it, no public route of Civitai's says (#474).
+ */
+function whyNotBought() {
     return apiKeyIsMissing()
-        ? 'Set a Civitai API key in the settings: a version you have bought then downloads here'
-        : 'Civitai could not say whether your account has bought it';
+        ? 'Set a Civitai API key in the settings: a version you have bought then downloads here.'
+        : 'Civitai does not say whether your account bought it.';
 }
+
+/** What Try download does, after why it is offered: with a key, Civitai decides; without one, it asks all the same. */
+const tryDownloadSays = () => (apiKeyIsMissing()
+    ? 'Try download asks Civitai for the file anyway.'
+    : 'Try download asks Civitai for the file: it sends it if your account bought it, and refuses it if not.');
 
 /**
  * The Download button and, when there is a choice, the file picker.
@@ -175,12 +177,10 @@ function whyNotBought(version) {
  * (shared/calls.mjs): `download`, reading data-model-id, data-version-id,
  * data-file-id, the file's data-file-name and data-size-kb - the row's
  * until its turn (#223) - and data-try-paid, set on a Try download; and `selectFile`, the picker's value its file's index.
- * A paid version answers the download URL
- * with 401/403 until it is bought on Civitai, so its Download is offered when
- * Civitai says the API key's account bought it (`paid_access.owned`, see
- * civitai/ownership.py); otherwise the button is Try download, saying why,
- * with its Paid or Early Access label beside it (#436): pressed, the server
- * asks Civitai for the file whatever that check says. While
+ * A paid version's download answers 403 until it is bought on Civitai, and
+ * whether the API key's account bought it no public route says (#474): its
+ * button is Try download, saying why, with its Paid or Early Access label
+ * beside it (#436), and pressed, the server asks Civitai for the file. While
  * the file is downloading - from the click until it is in the library - the
  * button says so and takes no clicks: a second click started it again. It is
  * the file's alone: another file of the version is a download of its own (#374).
@@ -191,7 +191,7 @@ export function renderDownloadControls({ controls, modelId, version, fileIndex, 
     const files = version?.files || [];
     const file = files[fileIndex];
     const paidLabel = paidAccessLabel(version);
-    const notBought = paidLabel ? whyNotBought(version) : '';
+    const notBought = paidLabel ? whyNotBought() : '';
 
     let button = '';
     if (owned) {
@@ -208,10 +208,9 @@ export function renderDownloadControls({ controls, modelId, version, fileIndex, 
         // Another file of the version held is no reason not to fetch this one
         // (#189), nor is a copy in a folder this WebUI does not load (#195).
         const title = notBought
-            ? ` title="${escapeHtml(`${notBought}. Try download asks Civitai for the file anyway.`)}"`
+            ? ` title="${escapeHtml(`${notBought} ${tryDownloadSays()}`)}"`
             : ownedOther ? ' title="You have another file of this version."'
-            : ignoredBecause ? ` title="${escapeHtml(ignoredTag(ignoredBecause).download)}"`
-            : paidLabel ? ' title="Paid on Civitai - your account has bought it"' : '';
+            : ignoredBecause ? ` title="${escapeHtml(ignoredTag(ignoredBecause).download)}"` : '';
         button = `<button class="mm-btn primary" id="${prefix}_download_btn"${title} `
             + `data-download-file="${safeId(file?.id)}" ${state.disabled ? 'disabled' : ''} `
             + `data-action="${escapeHtml(download)}"`
@@ -552,7 +551,7 @@ function createDownloads(scope) {
          * Ask for a version, and follow it. Returns the server's answer, with
          * its HTTP status. `newerIfGone`: the model's newest version if this
          * one is gone from Civitai - what the Resources dialog asks for.
-         * `tryPaid`: a paid version not known to be bought, tried anyway (#436).
+         * `tryPaid`: a paid version, tried whatever this side would refuse (#436).
          */
         start: async function start(modelId, versionId, fileId,
                                     { newerIfGone = false, fileName, sizeKb, tryPaid = false } = {}) {

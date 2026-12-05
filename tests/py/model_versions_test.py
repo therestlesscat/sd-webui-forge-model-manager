@@ -199,7 +199,7 @@ if FastAPI:
           ([v['id'] for v in listed], ids(lv['model_id'])), ([lv['id'], 880001], [lv['id'], 880001]))
     check('    never the sidecar\'s', 770001 in [v['id'] for v in listed], False)
     check('    paid_access is worked out as the Civitai Browser does',
-          [v['paid_access'] for v in listed], [None, {'permanent': True, 'ends_at': None, 'owned': None}])
+          [v['paid_access'] for v in listed], [None, {'permanent': True, 'ends_at': None}])
     check('    and it says Civitai listed them', bool(answer.get('versions_synced_at')), True)
     client.get('/model-manager/models/versions', params={'model_id': lv['model_id']})
     check('11. Civitai was asked once: the list is held after', asked, [('get_model', lv['model_id'])])

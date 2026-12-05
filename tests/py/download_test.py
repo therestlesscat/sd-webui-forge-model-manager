@@ -688,8 +688,9 @@ shutil.rmtree(os.path.join(CKPT_DIR, 'SDXL_1.0'))
 opts.model_manager_civitai_folder_template = ''
 
 # --------------------------------------------------------------- refused early
-# A paid version (#43) downloads when the API key's account bought it - which
-# only Civitai's permissions check says (civitai/ownership.py, faked here).
+# A paid version (#43) is refused before anything is fetched only without an
+# API key. With one it is tried - whether the account bought it, no public
+# route says (#474) - and Civitai's own refusal ends it.
 civitai_says()
 paid = service.download_version(502, CHECKPOINT,
                                 version(paidAccess={'permanent': True}))
@@ -699,35 +700,34 @@ check('and where it is on Civitai', paid.page_url, 'https://civitai.com/models/4
 
 opts.model_manager_civitai_api_key = 'test-key'
 asked_owned = []
-real_owned = ds.owned_versions
+# Gone since #474: nothing asks whether the account bought a version.
+real_owned = getattr(ds, 'owned_versions', None)
 def owned_says(answer):
+    """The account's answer, set where the code before #474 read it - so its
+    run asks no Civitai, and refuses where it did. Nothing reads it since."""
+    if real_owned is None:
+        return
     def owned(ids):
         asked_owned.append(list(ids))
         return answer
     ds.owned_versions = owned
 owned_says({503: False})
-early = service.download_version(503, CHECKPOINT,
-                                 version(earlyAccessDeadline='2026-12-01T00:00:00Z'))
-check('with a key, one the account has not bought is refused, with its date, before downloading',
-      ['2026-12-01T00:00:00Z' in (early.error or ''), 'has not bought it' in (early.error or ''), asked_owned],
-      [True, True, [[503]]])
-check('neither of them asked Civitai for the file', len(FakeSession.asked), 0)
+civitai_says(FakeResponse(error=http_error(403, '{"error":"Early Access","message":"This asset is in Early Access."}')))
+early = service.download_version(503, CHECKPOINT, version(paidAccess={'permanent': True}))
+check('474. with a key, a paid version is tried: Civitai is asked for its file, and its 403 ends it in its own words',
+      [len(FakeSession.asked), early.status, early.error, early.page_url],
+      [1, 'error', 'Civitai refused the download: This asset is in Early Access.',
+       'https://civitai.com/models/42?modelVersionId=503'])
 
-owned_says({509: True})
+owned_says(None)
 civitai_says(FakeResponse([b'bought weights']))
 bought = service.download_version(509, CHECKPOINT, version(id=509, paidAccess={'permanent': True}))
 check('one the account bought downloads like any other', [bought.status, len(FakeSession.asked)], ['complete', 1])
-os.remove(bought.file_path)
-os.remove(os.path.splitext(bought.file_path)[0] + '.civitai.info')
-
-owned_says(None)
-civitai_says(FakeResponse(error=http_error(403, '{"error":"Early Access","message":"This asset is in Early Access."}')))
-unknown = service.download_version(513, CHECKPOINT, version(id=513, paidAccess={'permanent': True}))
-check('one Civitai could not say of is tried; refused, Civitai\'s own reason is said, and its page given',
-      [unknown.status, unknown.error, unknown.page_url],
-      ['error', 'Civitai refused the download: This asset is in Early Access.',
-       'https://civitai.com/models/42?modelVersionId=513'])
-ds.owned_versions = real_owned
+if bought.file_path:
+    os.remove(bought.file_path)
+    os.remove(os.path.splitext(bought.file_path)[0] + '.civitai.info')
+if real_owned:
+    ds.owned_versions = real_owned
 opts.model_manager_civitai_api_key = ''
 
 empty = service.download_version(504, CHECKPOINT, version(files=[]))
@@ -1863,6 +1863,20 @@ check('resumed: the first request asks from part 1\'s own size; only the unfinis
 check('and the file is whole, its SHA-256 Civitai\'s', [on_again.status, on_again.sha256, part_files(704)],
       ['complete', BIG_SHA, []])
 
+# A resumed download in parts that Civitai refuses with a 401 or 403 starts
+# over, as before #474: every part file removed. (One connection's: "a
+# resumed paid download Civitai refuses with a 403", further down.)
+for refused_id, code in ((718, 403), (719, 401)):
+    storage_says(BIG, script=pause_when_half(refused_id, {0, 1}))
+    held = service.download_version(refused_id, CHECKPOINT, in_parts(refused_id, BIG))
+    held_then = [held.status, sizes(refused_id)]
+    storage_says(BIG, script=lambda url, start, end, nth, code=code: http_error(
+        code, '{"error":"Early Access","message":"This asset is in Early Access."}'))
+    refused_parts = service.download_version(refused_id, CHECKPOINT, in_parts(refused_id, BIG), resume=True)
+    check('a resumed download in parts Civitai refuses with a %d: an error, every part file removed' % code,
+          [held_then, refused_parts.status, part_files(refused_id)],
+          [['paused', [75, 75, 37, 37]], 'error', []])
+
 # Turned off while paused: its parts one after another, never two at once.
 storage_says(BIG, script=pause_when_half(705, {0, 1}))
 service.download_version(705, CHECKPOINT, in_parts(705, BIG))
@@ -2448,10 +2462,11 @@ civitai_pkg.CivitaiClient = TurnClient
 check('and with Cancel pressed meanwhile, still nothing removed', os.path.exists(mine), True)
 os.remove(theirs)
 
-# 28, 30. A resumed download Civitai now refuses: paused, its .partial kept,
-# Civitai asked again at the next Resume.
+# 28, 30. A resumed paid download Civitai refuses with a 401 or 403 starts
+# over, as before #474: the refusal removes its .partial and ends it in
+# Civitai's words. One cut short any other way keeps it (the checks above).
 opts.model_manager_civitai_api_key = 'test-key'
-owned_says({1228: False})
+owned_says(None)
 TurnClient.fails, TurnClient.asked = None, []
 TurnClient.model = dict(CHECKPOINT, modelVersions=[whole_version(1228, paidAccess={'permanent': True})])
 target = whole_path(1228)
@@ -2461,21 +2476,16 @@ turns = fresh()
 turns.restore()
 real_template = opts.model_manager_civitai_folder_template
 opts.model_manager_civitai_folder_template = 'moved_{modelId}'
+civitai_says(FakeResponse(error=http_error(403, '{"error":"Early Access","message":"This asset is in Early Access."}')))
 turns.resume(F(1228))
 turns.wait()
 refused_row = turns.get_progress(F(1228))
-check('a resumed download Civitai refuses as not bought: paused, saying why, its .partial kept',
-      [getattr(refused_row, 'status', None), 'has not bought it' in (getattr(refused_row, 'error', '') or ''),
-       bytes_of(target + '.partial'), kept_for(F(1228))], ['paused', True, BODY[:5], [target + '.partial']])
-owned_says({1228: True})
-civitai_says(FakeResponse([BODY[5:]], status_code=206))
-turns.resume(F(1228))
-turns.wait()
-check('bought since: Resume asks Civitai again, then asks for the rest from where it stopped',
-      [len(TurnClient.asked), getattr(turns.get_progress(F(1228)), 'status', None), asked_ranges(), bytes_of(target)],
-      [2, 'complete', ['bytes=5-'], BODY])
+check('a resumed paid download Civitai refuses with a 403: an error in its words, its .partial removed',
+      [getattr(refused_row, 'status', None), getattr(refused_row, 'error', None), os.path.exists(target + '.partial')],
+      ['error', 'Civitai refused the download: This asset is in Early Access.', False])
 opts.model_manager_civitai_folder_template = real_template
-ds.owned_versions = real_owned
+if real_owned:
+    ds.owned_versions = real_owned
 opts.model_manager_civitai_api_key = ''
 
 for version_id, refusal, said in ((1229, {'files': []}, 'No files available for download'),
@@ -2520,17 +2530,21 @@ def tried(q, version_id, **extra):
 
 TurnClient.fails, TurnClient.asked = None, []
 for version_id, key, label, refusal, said in (
-        (1233, 'test-key', 'not bought, by Civitai\'s check', (403, EARLY), SAID),
+        (1233, 'test-key', 'not bought, with a key', (403, EARLY), SAID),
         (1234, '', 'with no API key', (401, LOGIN), SAID_LOGIN)):
     opts.model_manager_civitai_api_key = key
     owned_says({version_id: False})
     asked_owned.clear()
     TurnClient.model = dict(CHECKPOINT, modelVersions=[whole_version(version_id, paidAccess={'permanent': True})])
     turns = fresh()
-    civitai_says()
+    civitai_says(FakeResponse(error=http_error(*refusal)))
     plain = tried(turns, version_id)
-    check('a paid version, %s: refused as ever where Try download was not pressed, the file not asked for' % label,
-          [plain[0], plain[1] != said, len(FakeSession.asked)], ['error', True, 0])
+    if key:
+        check('474. a paid version, %s: tried where Try download was not pressed too, Civitai\'s words the error'
+              % label, [plain, len(FakeSession.asked)], [['error', said], 1])
+    else:
+        check('a paid version, %s: refused as ever where Try download was not pressed, the file not asked for'
+              % label, [plain[0], plain[1] != said, len(FakeSession.asked)], ['error', True, 0])
     asked_owned.clear()
     civitai_says(FakeResponse(error=http_error(*refusal)))
     check('Try download, %s: Civitai is asked for the file once, and its own words are the error' % label,
@@ -2543,7 +2557,8 @@ for version_id, key, label, refusal, said in (
           [getattr(turns.get_progress(F(version_id)), 'status', None), len(FakeSession.asked),
            bytes_of(whole_path(version_id)), asked_owned], ['complete', 1, BODY, []])
 
-# Not kept across a restart: one still waiting comes back unmarked, and is refused.
+# Not kept across a restart: one still waiting comes back unmarked, and is
+# tried as any paid version with a key (#474).
 opts.model_manager_civitai_api_key = 'test-key'
 owned_says({1235: False})
 TurnClient.model = dict(CHECKPOINT, modelVersions=[whole_version(1235, paidAccess={'permanent': True})])
@@ -2555,13 +2570,13 @@ except TypeError:
 waits = [row['file_id'] for row in kept['rows']]
 turns = fresh()
 turns.restore()
-civitai_says()
+civitai_says(FakeResponse(error=http_error(403, EARLY)))
 turns.resume(F(1235))
 turns.wait()
 back = turns.get_progress(F(1235))
-check('a Try download still waiting at a restart: kept, then refused as not bought, the file not asked for',
-      [waits, getattr(back, 'status', None), 'has not bought it' in (getattr(back, 'error', '') or ''),
-       len(FakeSession.asked)], [[F(1235)], 'error', True, 0])
+check('474. a Try download still waiting at a restart: kept, then tried as any paid version with a key',
+      [waits, getattr(back, 'status', None), getattr(back, 'error', None), len(FakeSession.asked)],
+      [[F(1235)], 'error', SAID, 1])
 
 # The folder is made once Civitai sends the file: a refusal leaves none. The
 # one on the way to it, made of a plain file here, is no folder to make it in.
@@ -2585,7 +2600,8 @@ check('a folder that cannot be made: an error row saying so, nothing written',
       [barred.status, bool(barred.error), bytes_of(MADE_ABOVE)], ['error', True, b'not a folder'])
 os.remove(MADE_ABOVE)
 opts.model_manager_civitai_folder_template = real_template
-ds.owned_versions = real_owned
+if real_owned:
+    ds.owned_versions = real_owned
 opts.model_manager_civitai_api_key = ''
 
 TurnClient.model = dict(CHECKPOINT, modelVersions=[whole_version(1230, files=[])])

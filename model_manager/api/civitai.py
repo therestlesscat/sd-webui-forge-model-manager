@@ -353,9 +353,8 @@ def _annotate(models: List[Dict[str, Any]]) -> None:
 
 # Each version's price under Only (#437), as the website's route answered it:
 # version id -> (answer, when asked), at most PRICES_MOST, for PRICE_TTL
-# seconds, for the key they were asked with (hashed): a new key starts anew,
-# as ownership.py keeps the versions an account bought. Not known is never
-# kept - the next ask tries again.
+# seconds, for the key they were asked with (hashed): a new key starts anew.
+# Not known is never kept - the next ask tries again.
 PRICE_TTL = 300.0
 PRICES_MOST = 2000
 _prices: Dict[str, Any] = {"key": None, "answers": Remembered(PRICES_MOST)}
@@ -1081,8 +1080,8 @@ def register(app: FastAPI):
         any file anywhere, a version only the other WebUI holds was never
         downloaded, and its chip asked again for ever (#111).
 
-        try_paid asks Civitai for a paid version's file without first asking
-        whether the account bought it (#436): the press of Try download.
+        try_paid asks Civitai for a paid version's file whatever this side
+        would refuse - no API key (#436): the press of Try download.
 
         Returns:
             progress, and version_id / version_name - the version being

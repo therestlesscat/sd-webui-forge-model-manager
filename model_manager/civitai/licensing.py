@@ -3,7 +3,10 @@ Reading a model's terms.
 
 Civitai gates some versions behind Buzz, and says so in a field that does not
 appear in `availability` - which stays "Public" either way. Downloading one
-without having bought it fails with 401, so it has to be spotted first.
+without having bought it fails with 403 ("Early Access"), so it has to be
+spotted first. Whether the API key's account bought it, no public route says:
+Civitai's permissions check refuses the account's id, and the download
+address records a download each time it answers yes (#474).
 
 And a creator can allow a version only for generating on Civitai's site
 (#229): its `usageControl` is then anything but "Download", and its download
@@ -24,7 +27,7 @@ def paid_access_info(version_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         moment it becomes free
       - permanent: `paidAccess.permanent` is true and it never does
 
-    Downloading either without having bought it returns HTTP 401/403.
+    Downloading either without having bought it answers 403 ("Early Access").
 
     Returns:
         Dict with 'permanent' and 'ends_at', or None when the version is free.

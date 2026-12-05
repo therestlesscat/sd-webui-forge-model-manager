@@ -1989,19 +1989,17 @@ function priceTitle(version) {
         parts.push(generationWords(price));
         if (price.blue_buzz) parts.push('Blue Buzz accepted.');
     }
-    if (version?.paid_access?.owned === true) parts.push('Your account bought it.');
     return parts.filter(Boolean).join(' ');
 }
 
-/** The Access row: its label and price, generating's terms after, and "bought" where the account did. */
+/** The Access row: its label and price, generating's terms after. */
 function accessHtml(version, label) {
     const g = version?.mm_price?.paid ? version.mm_price.generation : null;
     const generating = !g ? ''
         : g.free ? 'generating free'
         : typeof g.price === 'number' ? `generating ${buzz(g.price)}`
         : typeof g.tries === 'number' ? `${g.tries} free ${g.tries === 1 ? 'try' : 'tries'} generating` : '';
-    return [priceHtml(version, label), generating && escapeHtml(generating),
-            version?.paid_access?.owned === true ? 'bought' : ''].filter(Boolean).join(' · ');
+    return [priceHtml(version, label), generating && escapeHtml(generating)].filter(Boolean).join(' · ');
 }
 
 async function askOnSite(versions) {
@@ -2043,7 +2041,7 @@ work.afterUpdate(() => {
 // Tick models on any page of a search, then Download selected (#223): each
 // goes through the Download a press on it uses, one after another, and the
 // server says what became of it - queued, already in the library (#276),
-// paid and not bought, or no file. The page decides nothing about what may
+// paid with no API key, or no file. The page decides nothing about what may
 // be downloaded. The bar is this tab's own, drawn with the classes the other
 // tabs' bars use: what is worth one definition is its look.
 
@@ -2156,7 +2154,7 @@ function batchReport(counts, failure, left) {
 /**
  * Download selected: each tick, in page order, through the Download a press
  * uses, one after another. Each joins the queue at once, and Civitai is asked
- * at its turn (#223) - paid, not bought, or no file, is an Error row there,
+ * at its turn (#223) - paid and refused by Civitai, or no file, is an Error row there,
  * with Retry. A tick the server answers for is cleared; one whose request
  * failed stays, to press again.
  */

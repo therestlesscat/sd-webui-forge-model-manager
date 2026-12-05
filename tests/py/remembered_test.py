@@ -5,8 +5,9 @@ Five caches were dicts of their own, two without a lock though threads share
 them, and none with a bound. What is checked: past its bound the oldest set
 is dropped, and setting one again makes it the newest; without a bound it
 keeps everything; many threads at once leave it whole and within its bound;
-and each of the five is one - bounded, but for file hashes, which are kept
-per file and refreshed when the file changes.
+and each of the four still kept is one - bounded, but for file hashes, which
+are kept per file and refreshed when the file changes. The fifth, the
+versions an account bought, went with that question (#474).
 """
 import os
 import sys
@@ -72,21 +73,15 @@ for t in threads:
     t.join(10)
 check('eight threads at once: no error, and within its bound', (errors, len(shared)), ([], 100))
 
-# ---------------------------------------------------------------- the five
+# ---------------------------------------------------------------- the four
 import model_manager.send_plan as send_plan              # noqa: E402
 import model_manager.resources as resources              # noqa: E402
 import model_manager.api.prompts as prompts              # noqa: E402
 import model_manager.hashing as hashing                  # noqa: E402
-import model_manager.civitai.ownership as ownership      # noqa: E402
-
-# The owned versions are per API key: a first ask with one makes them.
-ownership.owned_versions([1], client_factory=lambda: type('C', (), {
-    'api_key': 'a key', 'whoami': lambda self: {}, 'close': lambda self: None})())
 caches = {
     'send_plan._remembered': send_plan._remembered,
     'resources._MISSING_FILES': resources._MISSING_FILES,
     'api.prompts._sfw_verdicts': prompts._sfw_verdicts,
-    'civitai.ownership owned': ownership._state['owned'],
     'hashing._sha256_seen': hashing._sha256_seen,
 }
 check('each cache is a Remembered', {name: type(c).__name__ for name, c in caches.items()},

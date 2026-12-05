@@ -505,9 +505,6 @@ def register(app: FastAPI):
                  "on_site_only": on_site_only(words.get(v["id"]))}
                 for v in newest_first(listed)
             ]
-            # A paid one the key's account bought can be downloaded.
-            from ..civitai.ownership import mark_owned
-            mark_owned(v for v in civitai_versions if not v["local"])
 
             return JSONResponse({
                 "success": True,
