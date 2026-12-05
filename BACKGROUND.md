@@ -1607,6 +1607,17 @@ See workflow.5.postbuild.8.
 
 - **2.24 Readings of a rule are traced from its value.** On #398 (2026-11-13) two readings of the NSFW filter's unticked mode were offered, both reading the card's level as a set. It is the largest of three numbers, its lower levels partly lost. A third reading (its highest level) and the rule's three earlier changes were found only after the owner: "now am i am not so trusting your judgement here, research again, double check your logic, use side agents if needed". A fresh agent, given the code and not the readings, found the same third reading and the history. Each input of the value is traced, its real shapes counted read-only, and every reading listed with what it does to concrete values; then the code, not the readings, goes to a fresh agent before the choice goes to the owner.
 
+**workflow.2.writeplan.25**
+
+*From the agent's notes, brought here on 2026-12-05:*
+
+- **2.25 Scope words literal.** The owner's words for what a feature covers are taken as said. On #278 they asked for "any version of that model"; my R2 added a filter by base model on my own, and they asked "how was i not clear earlier". An unasked qualifier reads as not listening, and costs a round to undo. If a narrowing seems wise, raise it as a numbered question with its for/against - never write it into the plan as decided.
+- **2.25 "All places", 2026-11-01 (#363):** "i want this to cover all places" was read as including the Civitai Browser's search filters (Include NSFW models, its SFW check); the owner: "i meant nsfw controls for library content, not civitai api calls. i know civitai api calls doesnt have that options." When a scope word could span the library and Civitai's search, ask which.
+
+*Learned on #474, 2026-12-05:*
+
+- **2.25 "At all" read as the issue's part.** While #474's plan was drafted, the owner wrote: "just a note, purpose here is to not to use civitiai website api at all". It was read as "none of the Paid and Early Access switch's parts may ask a website route"; the plan said so, left the prompts' route (`image.getGenerationData`) to #459, and was approved. After the 0.93.2 live check showed a gallery opened still asking that route, Civitai answering 403, the owner: "why we are calling this route still?" The reading was said, not asked; #459 was left for a session of its own.
+
 ### workflow.3.planreview - 3. Plan review
 
 **workflow.3.planreview.1**

@@ -151,6 +151,19 @@ because that would mean the assumption no longer holds.
   never paid answered `paidAccess: null`. No sale was met then; its shape
   was seen once. 30 a request, the prompts' route's measured cap, was
   assumed for it.
+- **Which paid versions an account bought has no public answer** (#474,
+  2026-12-05). `/api/v1/permissions/check` with `userId` - with the key or
+  without - or `userId` alone, answers 403, Cloudflare's block page;
+  `entityIds` alone answers 200 and `false` for every version, two versions
+  the account bought included. The download address
+  (`/api/download/models/{versionId}`), asked with the key and redirects not
+  followed, tells them apart - 307 for two bought versions and a free one,
+  403 `{"error":"Early Access"}` for eight paid ones not bought, four paid
+  for good and four Early Access - but Civitai's source
+  (`[modelVersionId].ts`, `getFileForModelVersion`, read, not run) records a
+  `Download` event and adds to the account's download counter, the one that
+  answers 429, before each 307. It is not a check to ask: 0.93.0 dropped the
+  bought mark rather than ask it.
 - **The lookup by hash can answer a version that does not list the file.**
   A text encoder's SHA-256 was answered with a checkpoint's version, whose
   file list names its diffusion model and a VAE alone (2026-11-30). The sync
