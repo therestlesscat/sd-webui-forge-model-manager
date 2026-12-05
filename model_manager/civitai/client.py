@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 from ..forge_host import setting
 from ..console import say
+from ..remembered import Remembered
 
 
 class CivitaiAPIError(Exception):
@@ -171,6 +172,13 @@ def api_key_from_settings() -> Optional[str]:
     """
     key = str(setting('model_manager_civitai_api_key') or '').strip()
     return key or None
+
+
+# What Civitai says of each version an image's resources name (the 0.92.9
+# fix): version id -> {type, name, modelId, modelVersionName}, or None where it
+# answered 404 - kept for the WebUI's run, so a version is asked once.
+_RESOURCE_DETAILS = Remembered(50000)
+_UNASKED = object()
 
 
 def stamp_now() -> str:
@@ -543,6 +551,71 @@ class CivitaiClient:
         except CivitaiNotFoundError:
             return None
 
+    def resource_details(self, version_ids: Iterable[int], alone: bool = True) -> Dict[int, Optional[Dict[str, Any]]]:
+        """
+        What Civitai says of each version, in the website route's shape for an
+        image's resource - {type, name, modelId, modelVersionName} - or None
+        for a version it answers 404 for. A hundred versions a request
+        (/models?modelVersionIds), each model listing only the versions asked
+        for, with `nsfw` so no NSFW-rated model is left out (models_of_versions);
+        a version the batch still leaves out is asked alone, where only a 404
+        says it is gone. 100 of one gallery's 193 versions: 90 answered in 0.21 s,
+        and the other 10 each answered 404 alone (2026-12-05). Answers kept for
+        the WebUI's run. A 429 is not waited out, and ends the asking: what is
+        not answered now stays unfilled, and is asked at the next fetch. Not
+        `alone`, what the batch leaves out is not asked alone: Send, which the
+        page waits on, asks the batch only.
+        """
+        wanted = list(dict.fromkeys(int(v) for v in version_ids if str(v).isdigit() and int(v) > 0))
+        answers: Dict[int, Optional[Dict[str, Any]]] = {}
+        for v in wanted:
+            kept = _RESOURCE_DETAILS.get(v, _UNASKED)
+            if kept is not _UNASKED:
+                answers[v] = kept
+        ask = [v for v in wanted if v not in answers]
+        local = self.__dict__.setdefault("_local", threading.local())
+        before = getattr(local, "no_rate_wait", False)
+        local.no_rate_wait = True
+        try:
+            batches = range(0, len(ask), self.MODELS_BY_ID_BATCH)
+            for number, start in enumerate(batches, 1):
+                batch = ask[start:start + self.MODELS_BY_ID_BATCH]
+                tell(f"Asking Civitai what {len(ask):,} resource{'' if len(ask) == 1 else 's'} of the images are"
+                     + (f" ({number} of {len(batches)})" if len(batches) > 1 else ""))
+                try:
+                    data = self._request("GET", "/models", {"modelVersionIds": ",".join(str(v) for v in batch),
+                                                            "limit": self.MODELS_BY_ID_BATCH, "nsfw": "true"})
+                except CivitaiAPIError as e:
+                    say(f"Resources of the images could not be asked: {e}")
+                    return answers
+                asked = set(batch)
+                for model in (data or {}).get("items", []) or []:
+                    for version in model.get("modelVersions") or []:
+                        if version.get("id") in asked:
+                            found = {"type": model.get("type"), "name": model.get("name"),
+                                     "modelId": model.get("id"), "modelVersionName": version.get("name")}
+                            answers[version["id"]] = _RESOURCE_DETAILS[version["id"]] = found
+            # What the batch left out, alone: a 404 is gone; an error leaves it to the next fetch.
+            for version_id in [v for v in ask if v not in answers] if alone else []:
+                try:
+                    version = self.get_model_version(version_id)
+                except CivitaiRateLimitError as e:
+                    say(f"Resource versions not asked alone: {e}")
+                    break
+                except CivitaiAPIError as e:
+                    say(f"Resource version {version_id} could not be asked: {e}")
+                    continue
+                if version is None:
+                    answers[version_id] = _RESOURCE_DETAILS[version_id] = None
+                    continue
+                model = version.get("model") or {}
+                found = {"type": model.get("type"), "name": model.get("name"),
+                         "modelId": version.get("modelId"), "modelVersionName": version.get("name")}
+                answers[version_id] = _RESOURCE_DETAILS[version_id] = found
+        finally:
+            local.no_rate_wait = before
+        return answers
+
     def get_model(self, model_id: int) -> Optional[Dict[str, Any]]:
         """
         Get full model info by ID.
@@ -906,6 +979,11 @@ class CivitaiClient:
                 continue
             public = item.get("meta")
             item["meta"] = None
+            # Asked by its id, an image made on Civitai's own generator comes
+            # with its meta one level down, `{id, meta: {...}}`, where its
+            # version's gallery page gives it flat: taken as the page gives it.
+            if isinstance(public, dict) and isinstance(public.get("meta"), dict) and set(public) <= {"id", "meta"}:
+                public = public["meta"]
             if isinstance(public, dict) and public:
                 item["metaPublic"] = public
                 item["metaPublicAt"] = now

@@ -1643,7 +1643,8 @@ function askCivitaiModels(resources) {
                                                                   versionGone: Boolean(answer.version_gone),
                                                                   newest: answer.newest || null,
                                                                   name: answer.name || null,
-                                                                  versionName: answer.version_name || null });
+                                                                  versionName: answer.version_name || null,
+                                                                  type: answer.file_type || null });
                 }
             }
         } catch (error) {
@@ -1696,7 +1697,7 @@ function viewButton(resource) {
 
 /**
  * Civitai's public meta names a resource by its version alone (withMeta=true):
- * a row with no name takes the names the server gave for its version, kept for
+ * a row with no name or type takes the names and the type the server gave for its version, kept for
  * the page, so every dialog naming it - and a row rebuilt once hashes answer -
  * has them. A name the row has stays.
  */
@@ -1710,6 +1711,11 @@ function withKnownNames(resource) {
     }
     if (!resource.versionName && known.versionName) {
         resource.versionName = known.versionName;
+        changed = true;
+    }
+    // Civitai's generator lists a resource by its version alone, its type too.
+    if ((!resource.type || resource.type === 'Unknown') && known.type) {
+        resource.type = known.type;
         changed = true;
     }
     return changed;

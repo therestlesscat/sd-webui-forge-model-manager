@@ -146,7 +146,7 @@ def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Option
     """
     import time
     from .civitai.client import CivitaiClient
-    from .civitai.prompt_filter import apply_generation_data, with_resolved
+    from .civitai.prompt_filter import apply_generation_data, fill_public_resources, with_resolved
     started = time.monotonic()
 
     def turn_wait(requests_left: int) -> float:
@@ -168,6 +168,12 @@ def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Option
                 return None, image_problem("failed", e)
             if image is None:
                 return None, image_problem("gone")
+            # Its resources Civitai's public meta lists by version alone, filled
+            # from what Civitai says of each version (0.92.9): Send finds the
+            # image's checkpoint by its type. The batch alone, in its own turn:
+            # the page waits on the whole fetch.
+            client.turn_timeout = turn_wait(1)
+            fill_public_resources(client, [image], alone=False)
             # Asked with withMeta=true, most images come with their prompt, in
             # their public half (metaPublic): the website's route, which
             # Civitai refuses, is asked only for one that did not.

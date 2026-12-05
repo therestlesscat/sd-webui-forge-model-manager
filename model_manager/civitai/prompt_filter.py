@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from .client import CivitaiClient, CivitaiRateLimitError, stamp_now
-from ..console import say
+from ..console import say, say_failure
 
 FILTER_TOKEN_PREFIX = "mmfilter:"
 
@@ -576,6 +576,53 @@ def with_resolved(record: Dict[str, Any]) -> Dict[str, Any]:
 def resolve_images(images: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Images for a reader - a page, a judge - each with its meta resolved; what is stored is not."""
     return [with_resolved(image) for image in images]
+
+
+# A resource's fields in the website route's shape; `modelVersionId` and
+# `weight` are the entry's own.
+RESOURCE_FIELDS = ("type", "name", "modelId", "modelVersionName")
+
+
+def _unfilled(entry: Any) -> bool:
+    return (isinstance(entry, dict) and str(entry.get("modelVersionId") or "").isdigit()
+            and any(not entry.get(field) for field in RESOURCE_FIELDS))
+
+
+def fill_public_resources(client: Any, images: List[Dict[str, Any]], alone: bool = True) -> int:
+    """
+    Each resource an image's public meta lists without the website route's
+    fields - Civitai's generator writes `{modelVersionId, weight}` alone, so
+    Send found no checkpoint - filled from what Civitai says
+    of its version (client.resource_details): `type`, `name`, `modelId`,
+    `modelVersionName`, where the entry lacks them; what it gives stays.
+    Inside `metaPublic`, in place, at the fetch that stores, shows or sends
+    the images: one request per hundred versions across them all; `alone`, as
+    client.resource_details takes it. A version Civitai no longer has stays as
+    given. An extra, as the website route's prompts are: a failure is said and
+    fills nothing. Returns how many entries were filled.
+    """
+    details_of = getattr(client, "resource_details", None)
+    lists = [image["metaPublic"]["civitaiResources"] for image in images
+             if isinstance(image, dict) and isinstance(image.get("metaPublic"), dict)
+             and isinstance(image["metaPublic"].get("civitaiResources"), list)]
+    wanted = [int(entry["modelVersionId"]) for listed in lists for entry in listed if _unfilled(entry)]
+    if not wanted or details_of is None:
+        return 0
+    try:
+        details = details_of(wanted, alone=alone)
+        filled = 0
+        for listed in lists:
+            for index, entry in enumerate(listed):
+                found = details.get(int(entry["modelVersionId"])) if _unfilled(entry) else None
+                given = {field: found[field] for field in RESOURCE_FIELDS
+                         if isinstance(found, dict) and not entry.get(field) and found.get(field) is not None}
+                if given:
+                    listed[index] = {**entry, **given}
+                    filled += 1
+        return filled
+    except Exception as e:  # noqa: BLE001 - an answer of another shape fills nothing, never fails the fetch
+        say_failure(f"The images' resources could not be filled: {e}")
+        return 0
 
 
 def keep_generation_data(images: List[Dict[str, Any]],

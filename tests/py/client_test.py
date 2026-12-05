@@ -251,6 +251,12 @@ check('asked by version', c.asked[0][1].get('modelVersionId'), 4242)
 check('a version\'s images are asked with their meta', c.asked[0][1].get('withMeta'), 'true')
 c = Stub([{'items': [{'id': 1, 'meta': {'prompt': 'p', 'steps': 20}}, {'id': 2, 'meta': None}]}])
 split = c.get_model_images(4242)['images']
+c2 = Stub([{'items': [{'id': 7, 'meta': {'id': 7, 'meta': {'prompt': 'inner', 'civitaiResources': [{'modelVersionId': 5}]}}}]}])
+check('an image\'s meta Civitai nests one level down, as its id\'s answer does, is taken flat',
+      (c2.get_image(7) or {}).get('metaPublic'), {'prompt': 'inner', 'civitaiResources': [{'modelVersionId': 5}]})
+c3 = Stub([{'items': [{'id': 8, 'meta': {'prompt': 'flat', 'meta': {'a': 1}, 'steps': 3}}]}])
+check('a flat meta that holds a `meta` among other keys is taken as it is',
+      (c3.get_image(8) or {}).get('metaPublic'), {'prompt': 'flat', 'meta': {'a': 1}, 'steps': 3})
 check('its public meta kept apart as metaPublic, `meta` null as the list gave it before',
       [(i.get('meta'), i.get('metaPublic'), bool(i.get('metaPublicAt'))) for i in split],
       [(None, {'prompt': 'p', 'steps': 20}, True), (None, None, False)])
@@ -503,6 +509,96 @@ try:
           (slept, raised), ([7], None))
 finally:
     client_module.time.sleep = real_sleep
+
+
+# The 0.92.9 fill: what Civitai says of each version an image's resources name,
+# a hundred a /models request with nsfw, a version it leaves out asked alone,
+# a 404 kept as gone; kept for the run; a 429 not waited out.
+import model_manager.civitai.client as client_module   # noqa: E402
+client_module._RESOURCE_DETAILS.clear()
+slept = []
+real_sleep = client_module.time.sleep
+client_module.time.sleep = slept.append
+try:
+    client = CivitaiClient('a-key')
+    client.rate_limiter = TokenBucketRateLimiter(1000.0, 100)
+    asked = []
+
+    def answers(method, url, params=None, **kw):
+        asked.append((url.rsplit('/api/v1', 1)[-1], dict(params or {})))
+        if url.endswith('/models'):
+            return Answer(200, {'items': [{'id': 10, 'name': 'Lily', 'type': 'Checkpoint',
+                                           'modelVersions': [{'id': 1, 'name': 'v1'}]}], 'metadata': {}})
+        if url.endswith('/model-versions/2'):
+            return Answer(200, {'id': 2, 'name': 'v2', 'modelId': 20, 'model': {'name': 'Fern', 'type': 'LORA'}})
+        return Answer(404, {})
+    client.session.request = answers
+    got = client.resource_details([1, 2, 3, 1])
+    check('resources: the website route\'s fields from /models, a version left out from its own answer, a 404 as gone',
+          got, {1: {'type': 'Checkpoint', 'name': 'Lily', 'modelId': 10, 'modelVersionName': 'v1'},
+                2: {'type': 'LORA', 'name': 'Fern', 'modelId': 20, 'modelVersionName': 'v2'}, 3: None})
+    check('   asked once with nsfw, so no NSFW-rated model is left out, then each left out alone',
+          [(path, p.get('modelVersionIds'), p.get('nsfw')) for path, p in asked],
+          [('/models', '1,2,3', 'true'), ('/model-versions/2', None, None), ('/model-versions/3', None, None)])
+    asked.clear()
+    check('   kept for the run: asked again, nothing is requested', (client.resource_details([1, 2, 3]), asked)[1], [])
+    client_module._RESOURCE_DETAILS.clear()
+    client.session.request = lambda method, url, **kw: limited({'Retry-After': '3600'}, None)
+    check('   a 429 is not waited out: nothing answered, nothing slept', (client.resource_details([7]), slept), ({}, []))
+
+    # An error asked alone is not kept as gone: asked again at the next fetch.
+    client_module._RESOURCE_DETAILS.clear()
+    asked.clear()
+    client.session.request = lambda method, url, params=None, **kw: (asked.append(url.rsplit('/api/v1', 1)[-1]) or (
+        Answer(200, {'items': [], 'metadata': {}}) if url.endswith('/models') else Answer(500, {'error': 'down'})))
+    client.RETRY_BACKOFF_BASE = 0.0
+    first = client.resource_details([8])
+    second = client.resource_details([8])
+    check('   an error asked alone is not kept as gone: asked again, alone, at the next call',
+          (first, second, asked.count('/model-versions/8') >= 2), ({}, {}, True))
+
+    # A 429 asked alone ends the asking alone.
+    client_module._RESOURCE_DETAILS.clear()
+    asked.clear()
+    client.session.request = lambda method, url, params=None, **kw: (asked.append(url.rsplit('/api/v1', 1)[-1]) or (
+        Answer(200, {'items': [], 'metadata': {}}) if url.endswith('/models') else limited({'Retry-After': '60'}, None)))
+    client.resource_details([11, 12, 13])
+    check('   a 429 asked alone ends the asking alone', [a for a in asked if a.startswith('/model-versions/')], ['/model-versions/11'])
+
+    # Not alone: the batch only.
+    client_module._RESOURCE_DETAILS.clear()
+    asked.clear()
+    client.resource_details([21, 22], alone=False)
+    check('   asked not alone, the batch only', asked, ['/models'])
+
+    # More than a hundred: a batch each hundred; a batch that fails keeps what came before it.
+    client_module._RESOURCE_DETAILS.clear()
+    batches = []
+
+    def by_hundreds(method, url, params=None, **kw):
+        ids = [int(v) for v in (params or {}).get('modelVersionIds', '').split(',') if v]
+        batches.append(len(ids))
+        if len(batches) > 1:
+            return Answer(500, {'error': 'down'})
+        return Answer(200, {'items': [{'id': 9, 'name': 'M', 'type': 'LORA',
+                                       'modelVersions': [{'id': i, 'name': 'v'} for i in ids]}], 'metadata': {}})
+    client.session.request = by_hundreds
+    got = client.resource_details(list(range(1, 102)), alone=False)
+    check('   101 versions: a request of 100, then one of 1 (tried again as any request is); the first batch\'s answers kept when the second fails',
+          (batches[0], sorted(set(batches[1:])), len(got)), (100, [1], 100))
+
+    # The switch put back as it was found, on or off.
+    local = client.__dict__.setdefault('_local', client_module.threading.local())
+    local.no_rate_wait = False
+    client.resource_details([1], alone=False)
+    off_after = getattr(local, 'no_rate_wait', None)
+    local.no_rate_wait = True
+    client.resource_details([1], alone=False)
+    check('   the no-wait switch put back as it was, on or off', (off_after, getattr(local, 'no_rate_wait', None)), (False, True))
+    local.no_rate_wait = False
+finally:
+    client_module.time.sleep = real_sleep
+    client_module._RESOURCE_DETAILS.clear()
 
 
 class NoTurn(object):

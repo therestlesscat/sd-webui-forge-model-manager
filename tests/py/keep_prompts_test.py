@@ -113,6 +113,68 @@ check('resolved: an empty text hides nothing',
 check('resolved: a tie goes to the website half, asked after the public page',
       resolved_meta({'meta': {'prompt': 'site'}, 'metaAt': '2026-12-05T00:00:00Z',
                      'metaPublic': {'prompt': 'public'}, 'metaPublicAt': '2026-12-05T00:00:00Z'})['prompt'], 'site')
+from model_manager.civitai.prompt_filter import fill_public_resources   # noqa: E402
+
+
+class Asked(object):
+    """A client whose resource_details answers from a table, and says what it was asked."""
+
+    def __init__(self, table):
+        self.table, self.asked = table, []
+
+    def resource_details(self, ids, alone=True):
+        self.asked.append(list(ids))
+        return {i: self.table.get(i) for i in ids}
+
+
+asked = Asked({1: {'type': 'Checkpoint', 'name': 'Lily', 'modelId': 10, 'modelVersionName': 'v1'},
+               2: {'type': 'LORA', 'name': 'Fern', 'modelId': 20, 'modelVersionName': 'v2'}, 3: None})
+pages = [{'id': 1, 'metaPublic': {'civitaiResources': [{'modelVersionId': 1, 'weight': 1}, {'modelVersionId': 3}]}},
+         {'id': 2, 'metaPublic': {'civitaiResources': [{'modelVersionId': 2, 'type': 'lora', 'name': 'its own'},
+                                                       {'modelVersionId': 1, 'weight': 0.5}]}},
+         {'id': 3, 'meta': {'civitaiResources': [{'modelVersionId': 2}]}}]
+check('the public halves\' resources filled: one ask for every version they list unfilled, across the images',
+      (fill_public_resources(asked, pages), asked.asked), (3, [[1, 3, 2, 1]]))
+check('   each takes the website route\'s fields; a field it gives stays; a gone version as given',
+      [p['metaPublic']['civitaiResources'] for p in pages[:2]],
+      [[{'modelVersionId': 1, 'weight': 1, 'type': 'Checkpoint', 'name': 'Lily', 'modelId': 10, 'modelVersionName': 'v1'},
+        {'modelVersionId': 3}],
+       [{'modelVersionId': 2, 'type': 'lora', 'name': 'its own', 'modelId': 20, 'modelVersionName': 'v2'},
+        {'modelVersionId': 1, 'weight': 0.5, 'type': 'Checkpoint', 'name': 'Lily', 'modelId': 10, 'modelVersionName': 'v1'}]])
+check('   the website half is not touched', pages[2]['meta']['civitaiResources'], [{'modelVersionId': 2}])
+nothing = Asked({})
+check('   nothing unfilled, nothing asked',
+      (fill_public_resources(nothing, [{'metaPublic': {'civitaiResources': [
+          {'modelVersionId': 5, 'type': 'x', 'name': 'y', 'modelId': 1, 'modelVersionName': 'z'}]}}]), nothing.asked), (0, []))
+
+
+
+class Odd(Asked):
+    def resource_details(self, ids, alone=True):
+        raise AttributeError("'list' object has no attribute 'get'")
+
+
+odd = [{'metaPublic': {'civitaiResources': [{'modelVersionId': 1}]}}]
+try:
+    filled = fill_public_resources(Odd({}), odd)
+except Exception as e:   # noqa: BLE001 - a check fails, not the suite
+    filled = 'raised %s' % type(e).__name__
+check('an answer of another shape fills nothing, and fails no fetch',
+      (filled, odd[0]['metaPublic']['civitaiResources']), (0, [{'modelVersionId': 1}]))
+
+from model_manager.gallery import fetch_gallery   # noqa: E402
+
+
+class Gallery(Asked):
+    def get_model_images(self, version_id, cursor=None, limit=None):
+        return {'images': [{'id': 9, 'meta': None, 'metaPublic': {'civitaiResources': [{'modelVersionId': 1}]}}],
+                'next_cursor': None}
+
+
+gallery = Gallery({1: {'type': 'Checkpoint', 'name': 'Lily', 'modelId': 10, 'modelVersionName': 'v1'}})
+fetched, _ = fetch_gallery(gallery, 77, 10)
+check('a gallery\'s refresh fills them before it is stored',
+      fetched[0]['metaPublic']['civitaiResources'][0].get('type'), 'Checkpoint')
 check('resolved: a record with no public half reads as it always did',
       resolved_meta({'meta': site}), site)
 check('resolved: a version only one half lists stays',

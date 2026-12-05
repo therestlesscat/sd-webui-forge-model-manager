@@ -118,6 +118,10 @@ def fetch_gallery(client, version_id: int, count: int) -> Tuple[List[Dict[str, A
         cursor = result.get("next_cursor") or None
         if not batch or not cursor:
             break
+    # The resources Civitai's public meta lists by version alone, filled from
+    # what Civitai says of each version before they are stored (0.92.9).
+    from .civitai.prompt_filter import fill_public_resources
+    fill_public_resources(client, images)
     return images, cursor
 
 

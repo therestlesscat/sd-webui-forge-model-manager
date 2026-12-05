@@ -629,6 +629,22 @@ check('a resource named by its version alone takes its model\'s and version\'s n
        (panel()?.querySelector('[data-res-name="6101"]')?.textContent || '').includes('v7')],
       ['Thin Model', true]);
 document.querySelector('#mm_meta_modal')?.close();
+// Civitai's generator lists a resource by its version alone, with no type
+// either: the row takes its type from the same answer (the 0.92.9 fix).
+server.missing[6105] = { model_id: 615, name: 'Typeless Model', version_name: 'v2', file_type: 'LORA' };
+await showImageResources({ id: 4347, meta: { prompt: 'a lily field',
+                                             civitaiResources: [{ modelVersionId: 6105, weight: 0.6 }] } }, null);
+await waitFor('the typeless row\'s answer', () => (panel()?.querySelector('[data-res-name="6105"]')?.textContent || '').includes('v2'));
+check('a resource listed with no type takes its type from the server\'s answer',
+      panel()?.querySelector('[data-res-name="6105"] .mm-res-type')?.textContent, 'LoRA');
+document.querySelector('#mm_meta_modal')?.close();
+server.missing[6106] = { model_id: 616, name: 'Given Type', version_name: 'v3', file_type: 'Checkpoint' };
+await showImageResources({ id: 4348, meta: { prompt: 'a reed bank',
+                                             civitaiResources: [{ type: 'LORA', modelVersionId: 6106, weight: 1 }] } }, null);
+await waitFor('the typed row\'s answer', () => (panel()?.querySelector('[data-res-name="6106"]')?.textContent || '').includes('v3'));
+check('   a type the image gives is never replaced by the answer\'s',
+      panel()?.querySelector('[data-res-name="6106"] .mm-res-type')?.textContent, 'LoRA');
+document.querySelector('#mm_meta_modal')?.close();
 
 // The names are kept for the page: a second image naming the same version
 // has them though the version is not asked again.

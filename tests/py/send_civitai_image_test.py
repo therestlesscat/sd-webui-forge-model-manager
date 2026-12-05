@@ -110,8 +110,8 @@ public = with_prompt['meta']
 check('   an image that came with its prompt is sent as it came: its public meta, resolved',
       (bare(got[0]) if isinstance(got, tuple) else got, got[1] if isinstance(got, tuple) else None),
       ({**with_prompt, 'meta': public}, None))
-check('   one request: the website\'s route is not asked',
-      [route for route, _, _ in stand.calls], ['image'])
+check('   the website\'s route is not asked: the image, then its resources\' batch (0.92.9), nothing else',
+      [route for route, _, _ in stand.calls], ['image', 'models'])
 # One whose public half holds no prompt: the website's half asked, and both read as one.
 serve(image={**IMAGE, 'meta': {'clipSkip': 2}})
 got = attempt(lambda: fetch(7101))
@@ -209,6 +209,31 @@ check('a `record` inside the source is never read: the source is what the page s
        len(stand.asked('image'))), ('a lighthouse at dusk', 1))
 for flag, live in ((True, True), ('true', True), ('1', True), (1, True), (False, False), ('', False), (None, False)):
     check('live read as %r: %s' % (flag, live), attempt(lambda: send.is_live({'live': flag})), live)
+
+# The 0.92.9 fix: an image made on Civitai's generator lists its resources by
+# version alone, `{modelVersionId, weight}`; its live record takes each one's
+# fields from what Civitai says of the version - one /models request - so Send
+# finds its checkpoint. Send asks the batch alone, never a version alone: the
+# page waits on the whole fetch. What it leaves out stays as given, as does a
+# field given.
+generator = {**IMAGE, 'meta': {'prompt': 'a lily field', 'civitaiResources': [
+    {'modelVersionId': 4001, 'weight': 1}, {'modelVersionId': 4002, 'weight': 0.6},
+    {'type': 'upscaler', 'modelVersionId': 4003}, {'modelVersionId': 4004, 'weight': 1}]}}
+serve(image=generator, data=None)
+stand.versions.update({4001: {'type': 'Checkpoint', 'name': 'Red Lily', 'modelId': 41, 'modelVersionName': 'v1.0'},
+                       4002: {'type': 'LORA', 'name': 'Fairy', 'modelId': 42, 'modelVersionName': 'V1'},
+                       4003: {'type': 'Upscaler', 'name': 'Remacri', 'modelId': 43, 'modelVersionName': 'Original'}})
+stand.hidden.add(4002)
+got = attempt(lambda: fetch(7101))
+listed = ((got[0] or {}).get('meta') or {}).get('civitaiResources') if isinstance(got, tuple) else got
+check('a live record\'s resources listed by version alone take the website route\'s fields from Civitai',
+      listed, [{'modelVersionId': 4001, 'weight': 1, 'type': 'Checkpoint', 'name': 'Red Lily', 'modelId': 41, 'modelVersionName': 'v1.0'},
+               {'modelVersionId': 4002, 'weight': 0.6},
+               {'type': 'upscaler', 'modelVersionId': 4003, 'name': 'Remacri', 'modelId': 43, 'modelVersionName': 'Original'},
+               {'modelVersionId': 4004, 'weight': 1}])
+check('   in one /models request, nothing asked alone',
+      [(route, asked) for route, asked, _ in stand.calls if route in ('models', 'version')],
+      [('models', [4001, 4002, 4003, 4004])])
 
 stand.restore()
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')

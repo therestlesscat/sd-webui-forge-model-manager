@@ -29,6 +29,11 @@ class Stand(object):
     def __init__(self):
         self.images = {}            # id -> the images route's item
         self.data = {}              # id -> the generation route's `json` for it
+        # version id -> {type, name, modelId, modelVersionName}: what /models
+        # and /model-versions/{id} say of it (the 0.92.9 fill); `hidden` the
+        # versions /models leaves out, as a batch leaves out some, asked alone.
+        self.versions = {}
+        self.hidden = set()
         self.key = 'a key'          # the API key the settings hold; None for none
         self.fail = {}              # 'image' or 'generation' -> an exception the route raises
         self.calls = []             # (route, what was asked, the client's settings at the call)
@@ -39,6 +44,9 @@ class Stand(object):
     def clear(self):
         self.images.clear()
         self.data.clear()
+        self.versions.clear()
+        self.hidden.clear()
+        client_module._RESOURCE_DETAILS.clear()
         self.fail.clear()
         self.delay.clear()
         self.calls.clear()
@@ -89,6 +97,26 @@ class StoodInClient(client_module.CivitaiClient):
             image_id = int((params or {}).get('imageId') or 0)
             return {'items': [self.stand.images[image_id]] if image_id in self.stand.images else [],
                     'metadata': {}}
+        if endpoint == '/models' and (params or {}).get('modelVersionIds'):
+            asked = [int(v) for v in str(params['modelVersionIds']).split(',')]
+            self.stand.calls.append(('models', asked, self._settings()))
+            models = {}
+            for version_id in asked:
+                found = self.stand.versions.get(version_id)
+                if not found or version_id in self.stand.hidden:
+                    continue
+                model = models.setdefault(found['modelId'], {'id': found['modelId'], 'name': found['name'],
+                                                             'type': found['type'], 'modelVersions': []})
+                model['modelVersions'].append({'id': version_id, 'name': found['modelVersionName']})
+            return {'items': list(models.values()), 'metadata': {}}
+        if endpoint.startswith('/model-versions/'):
+            version_id = int(endpoint.rsplit('/', 1)[1])
+            self.stand.calls.append(('version', version_id, self._settings()))
+            found = self.stand.versions.get(version_id)
+            if not found:
+                raise client_module.CivitaiNotFoundError('Not found: %s' % endpoint)
+            return {'id': version_id, 'name': found['modelVersionName'], 'modelId': found['modelId'],
+                    'model': {'name': found['name'], 'type': found['type']}}
         raise AssertionError('not stood in: %s %s' % (endpoint, absolute_url))
 
     def close(self):

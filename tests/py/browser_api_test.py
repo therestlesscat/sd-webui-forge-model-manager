@@ -113,6 +113,13 @@ class Stub:
         Stub.calls.append(('get_generation_data', list(ids)))
         return Stub.generation
 
+    # What Civitai says of each version an image's resources name (0.92.9).
+    resources = {}
+
+    def resource_details(self, ids, alone=True):
+        Stub.calls.append(('resource_details', list(ids)))
+        return {i: Stub.resources.get(i) for i in ids}
+
     def search_tags(self, query=None, limit=None):
         Stub.calls.append(('search_tags', query, limit))
         self._maybe_fail()
@@ -2122,6 +2129,19 @@ shown = (body.get('images') or [{}])[0]
 check('a live image whose prompt is in its public half: shown with it, the halves not handed on',
       ((shown.get('meta') or {}).get('prompt'), sorted(k for k in shown if k.startswith('meta'))), ('a cat', ['meta']))
 check('   its website half not asked for', [c for c in Stub.calls if c[0] == 'get_generation_data'], [])
+
+# Its resources Civitai lists by version alone filled from what Civitai says
+# of each version (0.92.9), so the page finds its checkpoint.
+generated = {'id': 96002, 'url': 'q2', 'browsingLevel': 1, 'meta': None, 'metaPublicAt': '2026-12-05T00:00:00Z',
+             'metaPublic': {**USABLE, 'civitaiResources': [{'modelVersionId': 4001, 'weight': 1}]}}
+Stub.resources = {4001: {'type': 'Checkpoint', 'name': 'Lily', 'modelId': 41, 'modelVersionName': 'v1.0'}}
+Stub.get_model_images = staticmethod(Gallery([generated]))
+Stub.calls = []
+status, body = get('/model-manager/civitai/versions/90191/images')
+shown = (body.get('images') or [{}])[0]
+check('a live image\'s resources listed by version alone: shown with the website route\'s fields',
+      (shown.get('meta') or {}).get('civitaiResources'),
+      [{'modelVersionId': 4001, 'weight': 1, 'type': 'Checkpoint', 'name': 'Lily', 'modelId': 41, 'modelVersionName': 'v1.0'}])
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)
