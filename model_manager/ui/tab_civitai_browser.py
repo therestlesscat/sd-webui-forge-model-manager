@@ -100,11 +100,8 @@ def create_civitai_browser_ui():
                                 </label>
                                 <!-- The paid switch (#385, #437): Show, Hide, Only, the
                                      galleries' segmented control. Each part has its own
-                                     tooltip, as the pointer shows the part's, not the holder's.
-                                     Hidden since 0.92.10: what it reads of Civitai no longer
-                                     works, and while hidden every search shows every model
-                                     (paidMode). -->
-                                <div class="filter-seg" id="cb_paid_switch" hidden>
+                                     tooltip, as the pointer shows the part's, not the holder's. -->
+                                <div class="filter-seg" id="cb_paid_switch">
                                     <span class="filter-seg-name">Paid and Early Access</span>
                                     <div class="mm-settings-seg" role="radiogroup" aria-label="Paid and Early Access models">
                                         <label class="mm-settings-seg-option" id="cb_paid_show_label" title="Shows every model, paid or not, as Civitai lists them.">

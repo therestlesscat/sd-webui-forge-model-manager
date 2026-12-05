@@ -6,12 +6,13 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
-## 0.93 - Paid versions without asking what your account bought
+## 0.93 - The Paid and Early Access switch back, without Civitai's website routes
 
 *5 December 2026*
 
-The extension no longer asks Civitai which paid versions your API key's account bought: Civitai now refuses that question, and the one public address that could answer it would record a download each time it says yes, as Civitai's own code reads. A paid version offers Try download, which asks Civitai for the file. Prices under Only, which only Civitai's website gave, are gone, and a version whose Early Access has ended reads as free (#474).
+The Civitai Browser's Paid and Early Access switch is back: Show, Hide and Only, its searches asking only Civitai's public API. The extension no longer asks Civitai which paid versions your API key's account bought: Civitai now refuses that question, and the one public address that could answer it would record a download each time it says yes, as Civitai's own code reads. A paid version offers Try download, which asks Civitai for the file. Prices under Only, which only Civitai's website gave, are gone, and a version whose Early Access has ended reads as free (#474).
 
+- **0.93.2** (build 897) - The Civitai Browser's Paid and Early Access switch, hidden in 0.92.10, is shown again: Show, Hide and Only search as before, and a saved search's Hide or Only applies again. Its setting, Fill each page with models when keeping only paid ones, is back in the settings window and on Forge's Settings page. Its parts ask only Civitai's public API since 0.93.0 and 0.93.1 (#474).
 - **0.93.1** (build 895) - A paid version's price is no longer asked of Civitai's website or shown - on a card under Only, or in a model's Access row: the badge says Paid or Early Access, and the row and the tooltip say Early Access's end. A version whose Early Access end has passed now reads as free, even where Civitai's data still lists it as Early Access: no badge in either tab, kept by Hide, passed over by Only. Before, only the price the website gave, under Only, took such a badge away; a model's stored version list in the Model Manager showed one as Early Access past its end (#474).
 - **0.93.0** (build 894) - A paid version showed Try download, saying Civitai could not say whether your account had bought it - one you bought too - and every search with a paid version logged "Could not ask Civitai which paid versions are yours": Civitai now refuses that question (403). It is no longer asked. With an API key, a paid version offers Try download, saying Civitai does not say whether your account bought it; Download selected and the Resources dialog try it too, where an answer of "not bought" refused it first. Civitai's own refusal ends a download of one your account did not buy, in its words. Without an API key, a paid version is refused before it starts, as before (#474).
 

@@ -17,9 +17,6 @@ from ..forge_host import DEFAULTS
 from ..gallery import OLD_PAGE_SIZE_SETTING, PAGE_SETTINGS
 from ..generations import GENERATIONS_HIDE_NSFW
 from ..image_sync import FOLDERS_OFF_SETTING, FOLDERS_SETTING
-
-# Put away with the Civitai Browser's paid switch (0.92.10), registered on no page.
-PAID_FILL_SETTING = "model_manager_civitai_paid_fill_page"
 from .. import prompt_levels
 from ..scheduler import QUEUE_ENABLED
 from ..settings_registry import CATEGORY, all_settings, section
@@ -93,11 +90,6 @@ def on_ui_settings():
     hidden = (None, "Model Manager")
     for key in (FOLDERS_SETTING, FOLDERS_OFF_SETTING):
         shared.opts.add_option(key, shared.OptionInfo(default=DEFAULTS[key], label=key, section=hidden))
-    # Put away with the Civitai Browser's Paid and Early Access switch (0.92.10):
-    # it acts only under that switch's Only, which cannot be picked while it is
-    # hidden. Kept registered, so its value reads as before, and on no page.
-    shared.opts.add_option(PAID_FILL_SETTING, shared.OptionInfo(default=DEFAULTS[PAID_FILL_SETTING],
-                                                                label=PAID_FILL_SETTING, section=hidden))
 
 
 COMPONENTS = {"checkbox": gr.Checkbox, "slider": gr.Slider, "number": gr.Number, "dropdown": gr.Dropdown,
