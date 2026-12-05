@@ -385,8 +385,10 @@ function pressedPaid() {
 
 // What a search sends for it: 'hide' or 'only', '' for Show. A draw picks its
 // page from every match; dropping some after would leave it short, so the
-// switch is set aside while drawing.
+// switch is set aside while drawing. Hidden (0.92.10: what it reads of Civitai
+// no longer works), it is Show, whatever a saved search ticked behind it.
 function paidMode() {
+    if (document.getElementById('cb_paid_switch')?.hidden) return '';
     const part = pressedPaid();
     return feelingLucky() || part === 'show' ? '' : part;
 }

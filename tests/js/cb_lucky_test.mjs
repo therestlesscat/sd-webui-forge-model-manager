@@ -7,6 +7,8 @@
 import { ROOT, act, checker, mountTab, startTab, tick } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_civitai_browser.py');
+// The paid switch is hidden since 0.92.10, and a hidden switch is Show: shown here, its code is checked as before.
+document.getElementById('cb_paid_switch').hidden = false;
 const { check, waitFor, done } = checker();
 
 const asked = [];

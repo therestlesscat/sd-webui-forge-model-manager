@@ -60,8 +60,9 @@ from model_manager.forge_host import DEFAULTS             # noqa: E402
 # ------------------------------------------------------------ the registry
 settings = reg.all_settings()
 keys = [s.key for s in settings]
-HIDDEN = {'model_manager_image_folders', 'model_manager_image_folders_off'}    # Sync images' own lists
-check('every setting with a default is in the registry, but the two Sync images keeps out of every page',
+HIDDEN = {'model_manager_image_folders', 'model_manager_image_folders_off',   # Sync images' own lists
+          'model_manager_civitai_paid_fill_page'}   # put away with the Civitai Browser's paid switch (0.92.10)
+check('every setting with a default is in the registry, but the two Sync images keeps out of every page and the paid fill put away with its switch',
       sorted(set(DEFAULTS) - set(keys)), sorted(HIDDEN))
 check('and the registry holds no other', sorted(set(keys) - set(DEFAULTS)), [])
 check('each once', len(keys), len(set(keys)))
@@ -93,11 +94,13 @@ check('the window\'s headings: one tab, its own; several, shared',
 
 # ----------------------------------------------------------- the naming rules
 check('every name keeps the rules', [p for s in settings for p in reg.naming_problems(s)], [])
+# 437's Fill each page under Only, put away with the paid switch (0.92.10): out of
+# the registry - its entry commented where it stood - its default kept, off.
 _paid = reg.by_key().get('model_manager_civitai_paid_fill_page')
-check('437. Fill each page under Only: in What is hidden beside the two other fills, its names, off, not recommended',
-      _paid and (_paid.group, _paid.name, _paid.page_name, DEFAULTS.get(_paid.key), _paid.badges, _paid.tags),
-      ('hidden', 'Fill each page with models when keeping only paid ones',
-       'Fill each page with models when keeping only paid ones', False, ('not_recommended',), ('civitai_browser',)))
+_source = open(os.path.join(ROOT, 'model_manager', 'settings_registry.py'), encoding='utf-8').read()
+check('437. Fill each page under Only: put away with the paid switch - no entry, its entry commented, its default kept off',
+      (_paid, '    # Setting("model_manager_civitai_paid_fill_page", "hidden", "checkbox",' in _source,
+       DEFAULTS.get('model_manager_civitai_paid_fill_page')), (None, True, False))
 base = reg.by_key()['model_manager_page_size']
 BREAKS = {
     'a prefix': replace(base, name='Model Manager: models per page'),
@@ -199,8 +202,8 @@ check('the presets\' explanation heads Send\'s section', (
     page.options['model_manager_modules_explanation'].section,
     list(page.options).index('model_manager_modules_explanation')
     < list(page.options).index('model_manager_modules_flux')), (reg.section(reg.by_key()['model_manager_send_clip_skip']), True))
-check('Sync images\' folder lists kept out of every page', [page.options[k].section for k in sorted(HIDDEN)],
-      [(None, 'Model Manager')] * 2)
+check('Sync images\' folder lists, and the paid fill put away with its switch, kept out of every page',
+      [page.options[k].section for k in sorted(HIDDEN)], [(None, 'Model Manager')] * 3)
 check('the change hooks follow their settings', sorted(k for k in keys if page.options[k].onchange),
       sorted(['model_manager_queue_enabled', 'model_manager_downloads_at_once', 'model_manager_check_updates',
               'model_manager_nsfw_prompt_words', 'model_manager_nsfw_detection',

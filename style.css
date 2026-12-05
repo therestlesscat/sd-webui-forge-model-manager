@@ -3796,6 +3796,11 @@ body.mm-modal-open {
     gap: 8px;
 }
 
+/* A switch put away (the paid one, 0.92.10): its display above would show it. */
+.filter-seg[hidden] {
+    display: none;
+}
+
 .filter-group .filter-seg-name {
     font-size: 0.9em;
     color: var(--body-text-color, #fff);

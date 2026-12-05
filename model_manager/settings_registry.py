@@ -345,19 +345,22 @@ SETTINGS: Tuple[Setting, ...] = (
             "Civitai for the next models until the page is full, at most five requests a page. A page Civitai "
             "answers in full costs nothing more.",
             (CB,)),
-    Setting("model_manager_civitai_paid_fill_page", "hidden", "checkbox",
-            "Fill each page with models when keeping only paid ones",
-            "Fill each page with models when keeping only paid ones",
-            "Used when Paid and Early Access is set to Only in the Civitai Browser, paid and Early Access models "
-            "alike. Normally a page stops after 5 searches, and can come back with fewer than a full page where those"
-            " models are rare - about 2 in 100 LoRAs sorted by Highest Rated. When this is on, it keeps searching "
-            "until the page is full or Civitai has no more models for the search; Hide models in my library and the "
-            "file size range, ticked beside it, search as far. With Only with usable prompts ticked too, a page still"
-            " stops after checking a few dozen models; so does one with Only Show Models with SFW images, unless that"
-            " filter's own Fill each page setting is on. Where those models are rare, a page can take many searches "
-            "and minutes - hundreds of searches where there are almost none - and Search, Next and Prev do nothing "
-            "until it ends. A page still stops when Civitai turns requests away.",
-            (CB,), badges=("not_recommended",)),
+    # Put away with the Civitai Browser's Paid and Early Access switch (0.92.10): it acts only
+    # under its Only, which cannot be picked while the switch is hidden. Registered on no page
+    # (ui/settings.py), its default in forge_host.DEFAULTS; uncommented with the switch.
+    # Setting("model_manager_civitai_paid_fill_page", "hidden", "checkbox",
+    #         "Fill each page with models when keeping only paid ones",
+    #         "Fill each page with models when keeping only paid ones",
+    #         "Used when Paid and Early Access is set to Only in the Civitai Browser, paid and Early Access models "
+    #         "alike. Normally a page stops after 5 searches, and can come back with fewer than a full page where those"
+    #         " models are rare - about 2 in 100 LoRAs sorted by Highest Rated. When this is on, it keeps searching "
+    #         "until the page is full or Civitai has no more models for the search; Hide models in my library and the "
+    #         "file size range, ticked beside it, search as far. With Only with usable prompts ticked too, a page still"
+    #         " stops after checking a few dozen models; so does one with Only Show Models with SFW images, unless that"
+    #         " filter's own Fill each page setting is on. Where those models are rare, a page can take many searches "
+    #         "and minutes - hundreds of searches where there are almost none - and Search, Next and Prev do nothing "
+    #         "until it ends. A page still stops when Civitai turns requests away.",
+    #         (CB,), badges=("not_recommended",)),
     Setting("model_manager_civitai_on_site_marks", "hidden", "checkbox", "Mark on-site-only versions",
             "Mark versions Civitai allows only on its site",
             "Some creators allow a version only for generating on Civitai's site, and Civitai refuses to download "

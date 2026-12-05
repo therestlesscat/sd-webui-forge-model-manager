@@ -15,6 +15,9 @@
 import { checker, mountTab, startTab } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_civitai_browser.py');
+const TAB_MARKUP = (await import('node:fs')).readFileSync(new URL('../../model_manager/ui/tab_civitai_browser.py', import.meta.url), 'utf8');
+// The paid switch is hidden since 0.92.10, and a hidden switch is Show: shown here, its code is checked as before.
+document.getElementById('cb_paid_switch').hidden = false;
 const { check, waitFor, done } = checker();
 
 // The tab showing, so the saved search runs as the tab starts.
@@ -313,5 +316,17 @@ $('cb_save_search_btn').dispatchEvent(new window.Event('click', { bubbles: true 
 await waitFor('the save', () => saves.length > 0);
 check('Save Search keeps the part pressed, and no Hide box',
       [saves[0]?.filters?.paid, 'hide_paid' in (saves[0]?.filters || {})], ['only', false]);
+
+// ------------------------------------------- hidden (0.92.10): always Show
+// What the switch reads of Civitai no longer works: hidden in the tab's markup,
+// and a search then shows every model, whatever is ticked behind it - Only, as a
+// saved search can leave it.
+check('the tab\'s markup hides the switch', /id="cb_paid_switch" hidden/.test(TAB_MARKUP), true);
+$('cb_paid_switch').hidden = true;
+press('only');
+await search();
+check('hidden, with Only ticked behind it: the search asks with no paid filter',
+      [asked[0]?.pathname, asked[0]?.searchParams.get('paid') || ''], ['/model-manager/civitai/models', '']);
+$('cb_paid_switch').hidden = false;
 
 done();
