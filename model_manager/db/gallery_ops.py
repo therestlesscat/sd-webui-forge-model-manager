@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
+from ..civitai.prompt_filter import with_resolved
 from ..console import say_failure
 from ..gallery import ALL, nsfw_kept_sql
 from ..nsfw import LEVEL_PICKS, SFW_MAX, level_pick_sql
@@ -408,7 +409,7 @@ class GalleryOps:
             if row is None:
                 continue
             try:
-                image = json.loads(row[6] or "{}")
+                image = with_resolved(json.loads(row[6] or "{}"))
             except ValueError:
                 image = {}
             if not isinstance(image, dict):

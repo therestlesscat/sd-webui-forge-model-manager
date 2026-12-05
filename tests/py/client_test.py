@@ -245,6 +245,18 @@ images = c.get_model_images(4242, cursor=None, limit=100)
 check('images answer', len(images.get('images', [])), 1)
 check('with a cursor for the next page', images.get('next_cursor'), 'next')
 check('asked by version', c.asked[0][1].get('modelVersionId'), 4242)
+# Civitai's image list answers `meta: null` unless asked withMeta=true; asked so,
+# the prompts come with the images, and the website route Civitai refuses
+# (403, then a 429 asking an hour) is needed only for what is still missing.
+check('a version\'s images are asked with their meta', c.asked[0][1].get('withMeta'), 'true')
+c = Stub([{'items': [{'id': 1, 'meta': {'prompt': 'p', 'steps': 20}}, {'id': 2, 'meta': None}]}])
+split = c.get_model_images(4242)['images']
+check('its public meta kept apart as metaPublic, `meta` null as the list gave it before',
+      [(i.get('meta'), i.get('metaPublic'), bool(i.get('metaPublicAt'))) for i in split],
+      [(None, {'prompt': 'p', 'steps': 20}, True), (None, None, False)])
+c = Stub([{'items': [{'id': 7, 'url': 'u'}]}])
+check('one image is found by its id', (c.get_image(7) or {}).get('id'), 7)
+check('and asked with its meta too', c.asked[0][1].get('withMeta'), 'true')
 
 # ------------------------------------------------------- generation data (tRPC)
 BATCH = [{'result': {'data': {'json': {'meta': {'prompt': 'p1'}}}}},
@@ -447,6 +459,52 @@ for headers, body, want in (
     check('a 429 says what Civitai said and asked (%s)' % (headers or 'no wait'), said, want)
 
 
+# The prompts' route is an extra: a download's Adding to library, a sync's
+# gallery and a gallery page carry on without what it fails to give. A 429
+# there with Retry-After 3600 held every download's Adding to library for an
+# hour, each holding a place in the queue. Its 429 fails the batch at once;
+# every other request still sits out the wait it is asked for.
+import model_manager.civitai.client as client_module   # noqa: E402
+
+slept = []
+real_sleep = client_module.time.sleep
+client_module.time.sleep = slept.append
+try:
+    client = CivitaiClient('a-key')
+    client.rate_limiter = TokenBucketRateLimiter(1000.0, 100)
+    asked = []
+    client.session.request = lambda method, url, **kw: asked.append(url) or limited(
+        {'Retry-After': '3600'}, {'error': 'Too many requests'})
+    errors = {}
+    check('a 429 on the prompts\' route gives no prompts', client.get_generation_data([11, 22], errors=errors), {})
+    check('and does not sit out the hour it asked for', slept, [])
+    check('asked once', len(asked), 1)
+    check('each id named as not known, for its caller', sorted(errors), [11, 22])
+    check('as a rate limit', all(isinstance(e, CivitaiRateLimitError) for e in errors.values()), True)
+
+    # Several batches at once each run on a worker thread of their own: the
+    # rule holds on each, not only on the thread that asked.
+    asked.clear()
+    errors = {}
+    client.get_generation_data(list(range(1, 32)), workers=2, errors=errors)
+    check('two batches on two workers: neither sits out the hour', slept, [])
+    check('   each asked once', len(asked), 2)
+    check('   every id named as not known', len(errors), 31)
+
+    # Another request still waits as asked: the prompts' rule is its own.
+    replies = [limited({'Retry-After': '7'}, None), Answer(200, {'items': [], 'metadata': {}})]
+    client.session.request = lambda method, url, **kw: replies.pop(0)
+    try:
+        client.get_model_images(1, limit=1)
+        raised = None
+    except CivitaiAPIError as e:
+        raised = str(e)
+    check('any other request still waits the Retry-After it is given, and is then answered',
+          (slept, raised), ([7], None))
+finally:
+    client_module.time.sleep = real_sleep
+
+
 class NoTurn(object):
     """A queue whose turn never comes: the two minutes are up at once."""
     tokens_per_second = 6.0
@@ -522,7 +580,8 @@ for label, answer, want in (('the image asked', Answer(200, {'items': [{'id': 7,
     except Exception as e:                               # noqa: BLE001 - a check fails, not the suite
         got = 'raised %s' % type(e).__name__
     check('458. get_image, %s' % label, got, want)
-check('    asked by its id, every level with it', asked_with, [{'imageId': 7, 'nsfw': 'X'}])
+check('    asked by its id, every level and its meta with it', asked_with,
+      [{'imageId': 7, 'nsfw': 'X', 'withMeta': 'true'}])
 
 # ------------------------------------------------------------- tried patiently
 # A sync tries again, at its end, what Civitai failed on: six retries, waiting

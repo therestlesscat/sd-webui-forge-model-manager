@@ -303,7 +303,7 @@ export function renderResource(resource) {
     } else if (type.toLowerCase() === 'vae') {
         typeClass = 'mm-resource-vae';
         typeLabel = 'VAE';
-    } else if (type.toLowerCase() === 'embedding' || type.toLowerCase() === 'ti') {
+    } else if (['embedding', 'embed', 'ti'].includes(type.toLowerCase())) {
         typeClass = 'mm-resource-embed';
         typeLabel = 'Embed';
     }

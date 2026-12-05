@@ -2107,5 +2107,21 @@ status, body = post('/model-manager/civitai/download', version_id=90509, model_i
 check('463. a version gone from its model: the newest published is downloaded instead, not Civitai\'s first',
       (downloads.queued[-1][:2], body.get('version_id'), body.get('substituted')), ((90502, 90502), 90502, True))
 
+# The 0.92.8 download fix: the client keeps Civitai's public meta apart, as
+# metaPublic, `meta` null. A live gallery reads both as one, its website half
+# asked only for an image with no prompt in either, and hands the page the
+# resolved meta, not the halves.
+split = {'id': 96001, 'url': 'q1', 'browsingLevel': 1, 'meta': None,
+         'metaPublic': USABLE, 'metaPublicAt': '2026-12-05T00:00:00Z'}
+shared_opts.model_manager_cb_images_per_page = 2
+Stub.get_model_images = staticmethod(Gallery([split]))
+civitai(generation={})
+Stub.calls = []
+status, body = get('/model-manager/civitai/versions/90190/images')
+shown = (body.get('images') or [{}])[0]
+check('a live image whose prompt is in its public half: shown with it, the halves not handed on',
+      ((shown.get('meta') or {}).get('prompt'), sorted(k for k in shown if k.startswith('meta'))), ('a cat', ['meta']))
+check('   its website half not asked for', [c for c in Stub.calls if c[0] == 'get_generation_data'], [])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

@@ -1615,6 +1615,8 @@ let viewing = null;
  * server keeps Civitai's part: Civitai is not asked again.
  */
 function askCivitaiModels(resources) {
+    // A version answered before - in this dialog or another - names its rows now.
+    for (const resource of resources) if (withKnownNames(resource)) redrawView(resource.versionId, resource);
     const again = (id) => !reaskedVersions.has(id) && Boolean(civitaiModels.get(id)?.versionGone && civitaiModels.get(id).newest);
     const versions = resources.filter((r) => r.versionId && (!civitaiModels.has(r.versionId) || again(r.versionId))
                                              && !askingVersions.has(r.versionId))
@@ -1639,7 +1641,9 @@ function askCivitaiModels(resources) {
                                                                   baseModel: answer.base_model || null,
                                                                   family: answer.family || null,
                                                                   versionGone: Boolean(answer.version_gone),
-                                                                  newest: answer.newest || null });
+                                                                  newest: answer.newest || null,
+                                                                  name: answer.name || null,
+                                                                  versionName: answer.version_name || null });
                 }
             }
         } catch (error) {
@@ -1690,10 +1694,32 @@ function viewButton(resource) {
     return `<button type="button" class="mm-btn secondary mm-btn-small"${viewAttributes(resource)}>View</button>`;
 }
 
+/**
+ * Civitai's public meta names a resource by its version alone (withMeta=true):
+ * a row with no name takes the names the server gave for its version, kept for
+ * the page, so every dialog naming it - and a row rebuilt once hashes answer -
+ * has them. A name the row has stays.
+ */
+function withKnownNames(resource) {
+    const known = resource && civitaiModels.get(resource.versionId);
+    if (!known || known.gone) return false;
+    let changed = false;
+    if ((!resource.name || resource.name === 'Unknown') && known.name) {
+        resource.name = known.name;
+        changed = true;
+    }
+    if (!resource.versionName && known.versionName) {
+        resource.versionName = known.versionName;
+        changed = true;
+    }
+    return changed;
+}
+
 /** A row's name, notes and View again: View's state, its model deleted. */
 function redrawView(versionId, resource) {
     const row = resourcesRows.find((r) => String(r.versionId) === String(versionId)) || resource;
     if (!row) return;
+    withKnownNames(row);
     const cell = document.querySelector(`.mm-resources-modal [data-res-name="${versionId}"]`);
     if (cell) cell.innerHTML = resourceNameHtml(row);
     const open = document.querySelector(`.mm-resources-modal [data-res-open="${versionId}"]`);

@@ -265,5 +265,78 @@ check('   at the current schema version',
       str(SCHEMA_VERSION))
 migrated.close()
 
+# A gallery fetched again with withMeta=true: its images come with a prompt,
+# and name their resources by version alone, or not at all (16 of 20 in one
+# version's page). The stored resources, with their names, stay - and the rows
+# made from them (the 0.92.8 download fix): a fetch took the record whole and
+# dropped them.
+def resources_of(image_id):
+    record = (db.stored_records([image_id]) or [{}])[0]
+    return (record.get('meta') or {}).get('civitaiResources')
+
+
+NAMED = [{'type': 'Checkpoint', 'name': 'Base XL', 'modelId': 300, 'modelVersionId': 4001, 'modelVersionName': 'v1'},
+         {'type': 'LORA', 'name': 'Sea Spray', 'modelId': 301, 'modelVersionId': 4002, 'modelVersionName': 'v2',
+          'weight': 0.8}]
+def public(image_id, meta):
+    return {**made(image_id, None), 'metaPublic': meta, 'metaPublicAt': '2026-12-04T12:00:00Z'}
+
+
+def resolved_resources(image_id):
+    record = (db.filled_records([image_id]) or [{}])[0]
+    return (record.get('meta') or {}).get('civitaiResources')
+
+
+def stored_rows(image_id):
+    with db._cursor() as cursor:
+        cursor.execute('SELECT version_id, name FROM image_resources WHERE image_id = ? ORDER BY position', (image_id,))
+        return [tuple(row) for row in cursor.fetchall()]
+
+
+db.store_images(first, page=2, images=[made(9201, {'prompt': PROMPT, 'civitaiResources': NAMED})])
+db.store_images(first, page=2, images=[public(9201, {'prompt': PROMPT, 'steps': 25})])
+raw = (db.stored_records([9201]) or [{}])[0]
+check('a public fetch leaves the stored website half whole, its public half beside it',
+      (raw.get('meta'), raw.get('metaPublic')), ({'prompt': PROMPT, 'civitaiResources': NAMED}, {'prompt': PROMPT, 'steps': 25}))
+check('   read resolved, its resources are the website half\'s', resolved_resources(9201), NAMED)
+check('   and their rows stay, with their names', stored_rows(9201), [(4001, 'Base XL'), (4002, 'Sea Spray')])
+db.store_images(first, page=2, images=[public(9201, {'prompt': PROMPT, 'civitaiResources': [
+    {'type': 'checkpoint', 'modelVersionId': 4001}, {'type': 'lora', 'modelVersionId': 4002, 'weight': 0.6}]})])
+check('one naming them by version alone: read resolved, the names kept, its own fields winning',
+      resolved_resources(9201), [{**NAMED[0], 'type': 'checkpoint'}, {**NAMED[1], 'type': 'lora', 'weight': 0.6}])
+page_meta = next((i.get('meta') for i in db.get_images(first, page=2) if i.get('id') == 9201), None)
+check('   and so do the gallery\'s pages', (page_meta or {}).get('civitaiResources'),
+      [{**NAMED[0], 'type': 'checkpoint'}, {**NAMED[1], 'type': 'lora', 'weight': 0.6}])
+page_rows = next((i.get('meta') for i in db.get_image_page(first, 0, 500) if i.get('id') == 9201), None)
+check('   and so does a page of the Model Manager\'s gallery', (page_rows or {}).get('civitaiResources'),
+      [{**NAMED[0], 'type': 'checkpoint'}, {**NAMED[1], 'type': 'lora', 'weight': 0.6}])
+tile = next((t['image'] for t in db.gallery_images([(9201, first)])), {})
+check('   and the Civitai Images tab', (tile.get('meta') or {}).get('civitaiResources'),
+      [{**NAMED[0], 'type': 'checkpoint'}, {**NAMED[1], 'type': 'lora', 'weight': 0.6}])
+check('   a reader\'s copy holds the resolved meta alone, not the halves',
+      sorted(k for k in (db.filled_records([9201]) or [{}])[0] if k.startswith('meta')), ['meta'])
+db.store_images(first, page=2, images=[made(9201, None)])
+check('a fetch with no public half keeps the stored one', resolved_resources(9201),
+      [{**NAMED[0], 'type': 'checkpoint'}, {**NAMED[1], 'type': 'lora', 'weight': 0.6}])
+db.store_images(first, page=2, images=[{**made(9202, {'prompt': PROMPT}), 'metaAt': '2026-12-05T00:00:00Z'}])
+db.store_images(first, page=2, images=[made(9202, None)])
+check('a fetch without a website half keeps the stored one\'s time',
+      (db.stored_records([9202]) or [{}])[0].get('metaAt'), '2026-12-05T00:00:00Z')
+db.store_images(first, page=2, images=[public(9302, {'prompt': PROMPT, 'civitaiResources': [
+    {'type': 'lora', 'modelVersionId': 4002, 'weight': 0.5}]})])
+check('an image whose resources only its public half lists: its rows hold them', stored_rows(9302), [(4002, None)])
+db.store_images(first, page=2, images=[public(9301, {'prompt': PROMPT, 'sampler': 'DPM++ 2M', 'steps': 30, 'cfgScale': 5})])
+check('an image with only a public half: its rows are made from it', settings(9301), ('DPM++ 2M', 30, 5.0))
+
+# An image asked with withMeta=true names its resources as Civitai's public
+# meta does - 'checkpoint', 'lora', 'embed' - where the website route's
+# mapping named an embedding 'TextualInversion': both are one role.
+from model_manager.db.images_ops import resource_rows   # noqa: E402
+public = {'meta': {'civitaiResources': [{'type': 'checkpoint', 'modelVersionId': 1},
+                                         {'type': 'lora', 'modelVersionId': 2, 'weight': 0.8},
+                                         {'type': 'embed', 'modelVersionId': 3, 'weight': 1}]}}
+check('an embedding named as the public meta names it is stored as one',
+      [row[1] for row in resource_rows(public)], ['checkpoint', 'lora', 'embedding'])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

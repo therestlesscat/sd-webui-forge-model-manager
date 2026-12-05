@@ -19,6 +19,7 @@ from ..nsfw import SFW_MAX, stamp_levels
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
 from ..civitai import CivitaiClient, enrich_images_with_generation_data
+from ..civitai.prompt_filter import resolve_images
 from ..civitai.images import IMAGE_HOST, is_image_address
 from ..gallery import NSFW, SAFE, filter_images, mm_images_page_size, nsfw_mode
 from .common import failed, gate, streams_status
@@ -252,7 +253,7 @@ def download_more(db, version: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "images": stamp_readings(stamp_levels(
-            new_images, ratings=db.image_ratings([image.get("id") for image in new_images]))),
+            resolve_images(new_images), ratings=db.image_ratings([image.get("id") for image in new_images]))),
         "next_cursor": next_cursor,
         "downloaded_count": len(new_images),
     }

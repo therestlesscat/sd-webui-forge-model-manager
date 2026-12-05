@@ -173,6 +173,11 @@ def api_key_from_settings() -> Optional[str]:
     return key or None
 
 
+def stamp_now() -> str:
+    """When a half of an image's meta came: UTC, to the second, comparable as text."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
 class CivitaiClient:
     """
     Civitai API client with rate limiting and retry logic.
@@ -186,10 +191,12 @@ class CivitaiClient:
 
     BASE_URL = "https://civitai.com/api/v1"
 
-    # Internal tRPC endpoint used by the Civitai website.
-    # The public /api/v1/images endpoint stopped returning image `meta`
-    # (generation parameters) - it is always null. This endpoint still
-    # returns it, supports batching, and requires an API key.
+    # Internal tRPC endpoint used by the Civitai website: an image's `meta`
+    # (generation parameters) and its resources with names, batched, with an
+    # API key. The public /api/v1/images endpoint answers `meta: null` unless
+    # asked withMeta=true; asked so, its meta is kept apart as `metaPublic`
+    # (_public_meta_apart), and this route is asked only for an image with no
+    # prompt in either. Civitai now refuses it (403, then 429 asking an hour).
     # Undocumented: treat failures as non-fatal and degrade gracefully.
     TRPC_BASE_URL = "https://civitai.com/api/trpc/"
     GENERATION_DATA_PROC = "image.getGenerationData"
@@ -401,7 +408,9 @@ class CivitaiClient:
                     asked = int(given) if given.isdigit() else None
                     retry_after = asked if asked is not None else 60
                     said = _civitai_says(response)
-                    if self.wait_on_rate_limit and attempt < retries:
+                    waits = self.wait_on_rate_limit and not getattr(
+                        getattr(self, "_local", None), "no_rate_wait", False)
+                    if waits and attempt < retries:
                         say(f"Rate limited, waiting {retry_after}s...")
                         again(f"Civitai is limiting requests{': ' + said if said else '.'}",
                               retry_after, attempt)
@@ -882,6 +891,26 @@ class CivitaiClient:
             return {}
         return {k: v for k, v in data.items() if isinstance(v, list)}
 
+    @staticmethod
+    def _public_meta_apart(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Each image's `meta`, as the public images list gives it asked withMeta=true,
+        kept as `metaPublic`, with when it came (`metaPublicAt`); `meta` is null,
+        as the list always answered before. `meta` is the website route's half
+        (the 0.92.8 download fix): the two are kept apart in the stored record and
+        resolved where they are read (prompt_filter.resolved_meta).
+        """
+        now = stamp_now()
+        for item in items:
+            if not isinstance(item, dict) or "meta" not in item:
+                continue
+            public = item.get("meta")
+            item["meta"] = None
+            if isinstance(public, dict) and public:
+                item["metaPublic"] = public
+                item["metaPublicAt"] = now
+        return items
+
     def get_model_images(
         self,
         version_id: int,
@@ -902,7 +931,12 @@ class CivitaiClient:
         params = {
             "modelVersionId": version_id,
             "limit": min(limit, 100),  # Use 100 to ensure cursor is returned
-            "nsfw": "X"  # Include all NSFW levels up to X
+            "nsfw": "X",  # Include all NSFW levels up to X
+            # Without it every image comes with `meta: null`, and its prompt
+            # only from the website's route, which Civitai refuses (403, then a
+            # 429 asking an hour). With it, most images come with their meta,
+            # kept apart as `metaPublic` (_public_meta_apart).
+            "withMeta": "true",
         }
 
         if cursor:
@@ -914,7 +948,7 @@ class CivitaiClient:
         except CivitaiNotFoundError:
             return {"images": [], "next_cursor": None}
 
-        items = data.get("items", [])
+        items = self._public_meta_apart(data.get("items", []) or [])
         metadata = data.get("metadata", {}) or {}
 
         # Get next cursor for pagination (None if no more pages)
@@ -928,7 +962,8 @@ class CivitaiClient:
     def get_image(self, image_id: int) -> Optional[Dict[str, Any]]:
         """
         One image by its id, as a page of a version's images gives each:
-        its size, base model, type, level and address, `meta` null (#458).
+        its size, base model, type, level and address, `meta` null and its
+        public meta as `metaPublic` where Civitai has one (#458).
 
         Returns:
             The image, or None where Civitai has no such image: it answers
@@ -937,11 +972,12 @@ class CivitaiClient:
         """
         tell("Asking Civitai for the image...")
         try:
-            data = self._request("GET", "/images", {"imageId": int(image_id), "nsfw": "X"})
+            data = self._request("GET", "/images", {"imageId": int(image_id), "nsfw": "X", "withMeta": "true"})
         except CivitaiNotFoundError:
             return None
         items = (data.get("items") or []) if isinstance(data, dict) else []
-        return next((item for item in items if isinstance(item, dict) and item.get("id") == int(image_id)), None)
+        found = next((item for item in items if isinstance(item, dict) and item.get("id") == int(image_id)), None)
+        return self._public_meta_apart([found])[0] if found is not None else None
 
     def get_generation_data(self, image_ids: List[int], workers: int = 1,
                             errors: Optional[Dict[int, Exception]] = None
@@ -949,9 +985,10 @@ class CivitaiClient:
         """
         Get generation data (prompt, params, resources) for images.
 
-        The public /api/v1/images endpoint returns `meta: null` for every
-        image, so generation parameters come from the website's own tRPC
-        endpoint instead, GENERATION_DATA_BATCH ids per request.
+        The public /api/v1/images endpoint returns `meta: null` unless asked
+        withMeta=true, and then names resources by version alone; the
+        website's own tRPC endpoint gives the rest, GENERATION_DATA_BATCH ids
+        per request - asked only for images with no prompt in either half.
 
         Requires an API key - returns {} without one, so callers fall back
         to whatever the public API gave them.
@@ -986,11 +1023,20 @@ class CivitaiClient:
                 f"{self.TRPC_BASE_URL}{procedures}"
                 f"?batch=1&input={quote(json.dumps(payload))}"
             )
+            # An extra the caller carries on without: a 429 fails the batch at
+            # once rather than sit out its Retry-After - 3600 s held every
+            # download's Adding to library for an hour. On this thread alone:
+            # each worker runs fetch on its own.
+            local = self.__dict__.setdefault("_local", threading.local())
+            before = getattr(local, "no_rate_wait", False)
+            local.no_rate_wait = True
             try:
                 return chunk, self._request("GET", "", absolute_url=url), None
             except CivitaiAPIError as e:
                 say(f"Generation data batch failed: {e}")
                 return chunk, None, e
+            finally:
+                local.no_rate_wait = before
 
         if workers > 1 and len(chunks) > 1:
             # Each in a copy of this context: whoever hears this request's

@@ -9,7 +9,7 @@ import { ROOT, checker } from './harness.mjs';
 
 const { check, done } = checker();
 const { collectResourceChips, toggleChip, promptHasChip, renameLoraTags, chipTag,
-        DEFAULT_LORA_WEIGHT, resourceNames, promptLoras } = await import(`file:///${ROOT}/javascript/shared/chips.mjs`);
+        DEFAULT_LORA_WEIGHT, resourceNames, promptLoras, renderResource } = await import(`file:///${ROOT}/javascript/shared/chips.mjs`);
 
 const lora = { kind: 'lora', name: 'add_detail', weight: 0.5 };
 const embedding = { kind: 'embedding', name: 'easynegative' };
@@ -202,5 +202,10 @@ check('inside a longer word it is no embedding to Forge, and no chip',
 check('a tag naming the LoRA a resource lists is that resource: one chip',
       collectResourceChips(META, FILES).chips.filter((c) => c.kind === 'lora').map((c) => c.name),
       ['add_detail', 'style_locon', 'Not Here - v1']);
+
+// An image asked with withMeta=true names an embedding as Civitai's public meta
+// does, 'embed': its card draws it as one, as the website route's 'embedding'.
+check('an embedding the public meta names \'embed\' is drawn as an Embed',
+      /mm-resource-embed/.test(renderResource({ type: 'embed', name: 'easynegative' })), true);
 
 done();

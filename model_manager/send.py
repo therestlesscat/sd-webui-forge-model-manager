@@ -146,7 +146,7 @@ def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Option
     """
     import time
     from .civitai.client import CivitaiClient
-    from .civitai.prompt_filter import apply_generation_data
+    from .civitai.prompt_filter import apply_generation_data, with_resolved
     started = time.monotonic()
 
     def turn_wait(requests_left: int) -> float:
@@ -168,6 +168,12 @@ def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Option
                 return None, image_problem("failed", e)
             if image is None:
                 return None, image_problem("gone")
+            # Asked with withMeta=true, most images come with their prompt, in
+            # their public half (metaPublic): the website's route, which
+            # Civitai refuses, is asked only for one that did not.
+            resolved = with_resolved(image)
+            if ((resolved or {}).get("meta") or {}).get("prompt"):
+                return resolved, None
             errors: Dict[int, Exception] = {}
             try:
                 client.turn_timeout = turn_wait(1)
@@ -182,6 +188,7 @@ def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Option
             apply_generation_data([record], data)
         except Exception as e:
             return None, image_problem("failed", e)
+        record = with_resolved(record)
         if not record.get("meta"):
             return None, image_problem("no_data")
         return record, None

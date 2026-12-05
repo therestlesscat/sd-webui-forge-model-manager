@@ -616,5 +616,52 @@ check('a row named by its hash: Download and then Retry both carry that hash',
       [firstHash, cell(6005).querySelector('button')?.dataset.hash], ['ffff000099', 'ffff000099']);
 document.querySelector('#mm_meta_modal')?.close();
 
+// An image asked with withMeta=true names its resources as Civitai's public
+// meta does - type, version id and weight, no names. The row takes the model's
+// and the version's names from what the server says of the version.
+const thin = { id: 4343, meta: { prompt: 'a harbour at dawn',
+                                 civitaiResources: [{ type: 'lora', modelVersionId: 6101, weight: 0.8 }] } };
+server.missing[6101] = { model_id: 610, name: 'Thin Model', version_name: 'v7', file_type: 'LORA' };
+await showImageResources(thin, null);
+await waitFor('the thin row\'s answer', () => (panel()?.querySelector('[data-res-name="6101"]')?.textContent || '').includes('v7'));
+check('a resource named by its version alone takes its model\'s and version\'s names from the server',
+      [panel()?.querySelector('[data-res-name="6101"]')?.closest('.mm-res-row')?.querySelector('.mm-res-view, .mm-res-title')?.textContent,
+       (panel()?.querySelector('[data-res-name="6101"]')?.textContent || '').includes('v7')],
+      ['Thin Model', true]);
+document.querySelector('#mm_meta_modal')?.close();
+
+// The names are kept for the page: a second image naming the same version
+// has them though the version is not asked again.
+const thinName = (id) => panel()?.querySelector(`[data-res-name="${id}"]`)?.closest('.mm-res-row')
+    ?.querySelector('.mm-res-view, .mm-res-title')?.textContent;
+await showImageResources({ id: 4344, meta: { prompt: 'a pier at noon',
+                                             civitaiResources: [{ type: 'lora', modelVersionId: 6101 }] } }, null);
+await waitFor('the second dialog\'s row', () => (panel()?.querySelector('[data-res-name="6101"]')?.textContent || '').includes('v7'));
+check('another dialog naming the same version has its names, not asked again', thinName(6101), 'Thin Model');
+document.querySelector('#mm_meta_modal')?.close();
+
+// A row rebuilt once a hash lookup answers keeps its names too.
+server.missing[6102] = { model_id: 611, name: 'Beside A Hash', version_name: 'v3', file_type: 'LORA' };
+resolver.answers = { ...resolver.answers, eeee111122: { version_id: 6103, name: 'Hashed', version_name: 'v1', model_type: 'LORA' } };
+await showImageResources({ id: 4345, meta: { prompt: 'a dune at dusk',
+                                             civitaiResources: [{ type: 'lora', modelVersionId: 6102 }],
+                                             resources: [{ type: 'lora', name: 'hashed_style', hash: 'eeee111122' }] } }, null);
+await waitFor('both rows', () => !!panel()?.querySelector('[data-res-name="6103"]')
+                                 && (panel()?.querySelector('[data-res-name="6102"]')?.textContent || '').includes('v3'));
+check('a row beside one named by its hash keeps its names once the hash answers', thinName(6102), 'Beside A Hash');
+document.querySelector('#mm_meta_modal')?.close();
+
+// A name the image gives is never replaced by the server's.
+server.missing[6104] = { model_id: 612, name: 'Server Name', version_name: 'v9', file_type: 'LORA' };
+await showImageResources({ id: 4346, meta: { prompt: 'a reef at dawn', civitaiResources: [
+    { type: 'lora', modelVersionId: 6104, name: 'Its Own Name', modelVersionName: 'own' }] } }, null);
+await waitFor('the named row', () => !!panel()?.querySelector('[data-res-name="6104"]'));
+await new Promise((resolve) => setTimeout(resolve, 200));
+check('a resource the image names keeps its own names',
+      [thinName(6104), (panel()?.querySelector('[data-res-name="6104"]')?.textContent || '').includes('own'),
+       (panel()?.querySelector('[data-res-name="6104"]')?.textContent || '').includes('v9')],
+      ['Its Own Name', true, false]);
+document.querySelector('#mm_meta_modal')?.close();
+
 check('every Download cell the dialogs drew held a short state, a button or nothing (#451)', [...longCells], []);
 done();

@@ -21,6 +21,7 @@ from ..db import get_models_db
 from ..forge_host import setting
 from ..model_dirs import held_here
 from ..civitai import random_draw
+from ..civitai.prompt_filter import resolve_images
 from ..civitai import (
     CivitaiClient,
     CivitaiRateLimitError,
@@ -969,9 +970,11 @@ def register(app: FastAPI):
                     next_cursor = result.get("next_cursor") or None
                     if not batch or not next_cursor or len(images) >= size:
                         break
-                # /images returns meta: null - the prompts come separately
+                # The public list's meta comes apart (metaPublic): the website's
+                # half only for an image without a prompt in it, then both resolved.
                 enrich_images_with_generation_data(client, images,
                                                    workers=PROMPT_CHECK_WORKERS)
+                images = resolve_images(images)
             finally:
                 client.close()
 

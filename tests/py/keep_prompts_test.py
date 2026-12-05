@@ -64,6 +64,63 @@ check('and what the fresh meta does carry wins over the stored',
 check('an image never stored has nothing to take', fresh[3]['meta'], None)
 check('nothing stored, nothing kept', keep_generation_data([{'id': 9, 'meta': None}], None), 0)
 
+# withMeta=true: the public meta comes apart, as metaPublic, `meta` null
+# (the 0.92.8 download fix). The stored website half stays whole; the fresh
+# public half is kept beside it, and a fresh copy with none keeps the stored.
+from model_manager.civitai.prompt_filter import resolved_meta   # noqa: E402
+named = [{'type': 'LORA', 'name': 'Sea Spray', 'modelId': 301, 'modelVersionId': 4002, 'modelVersionName': 'v2'}]
+site = {'prompt': 'site', 'sampler': 'Euler a', 'civitaiResources': named}
+fresh = [{'id': 5, 'meta': None, 'metaPublic': {'prompt': 'public', 'steps': 30}, 'metaPublicAt': '2026-12-04T12:00:00Z'},
+         {'id': 6, 'meta': None, 'metaPublic': {'prompt': 'public', 'civitaiResources': [
+             {'type': 'lora', 'modelVersionId': 4002}]}, 'metaPublicAt': '2026-12-04T12:00:00Z'},
+         {'id': 7, 'meta': None}]
+stored = [{'id': 5, 'meta': site}, {'id': 6, 'meta': site},
+          {'id': 7, 'meta': site, 'metaPublic': {'prompt': 'kept public'}, 'metaPublicAt': '2026-12-01T00:00:00Z'}]
+keep_generation_data(fresh, stored)
+check('the stored website half stays whole beside the fresh public one',
+      (fresh[0]['meta'], fresh[0]['metaPublic']), (site, {'prompt': 'public', 'steps': 30}))
+check('a fresh copy with no public half keeps the stored one, with its time',
+      (fresh[2].get('metaPublic'), fresh[2].get('metaPublicAt')), ({'prompt': 'kept public'}, '2026-12-01T00:00:00Z'))
+check('resolved: the newer public half wins its keys, the website half fills the rest, resources and all',
+      resolved_meta(fresh[0]), {'prompt': 'public', 'steps': 30, 'sampler': 'Euler a', 'civitaiResources': named})
+check('resolved: a resource named by version alone keeps the names the website half gave',
+      resolved_meta(fresh[1])['civitaiResources'], [{**named[0], 'type': 'lora'}])
+check('resolved: a website half newer than the public one wins',
+      resolved_meta({'meta': {'prompt': 'site'}, 'metaAt': '2026-12-05T00:00:00Z',
+                     'metaPublic': {'prompt': 'public', 'seed': 1}, 'metaPublicAt': '2026-12-04T00:00:00Z'}),
+      {'prompt': 'site', 'seed': 1})
+from model_manager.civitai.prompt_filter import generation_ids_needing_lookup as needing   # noqa: E402
+check('the website route is asked only for an image with no prompt in either half',
+      needing([{'id': 1, 'meta': None, 'metaPublic': {'prompt': 'p'}}, {'id': 2, 'meta': None}]), [2])
+fresh = [{'id': 8, 'meta': None}]
+keep_generation_data(fresh, [{'id': 8, 'meta': {'prompt': 'site'}, 'metaAt': '2026-12-05T00:00:00Z'}])
+check('the stored website half is carried with its time', fresh[0].get('metaAt'), '2026-12-05T00:00:00Z')
+from model_manager.civitai.prompt_filter import apply_generation_data   # noqa: E402
+stamped = [{'id': 9, 'meta': None}]
+apply_generation_data(stamped, {9: {'meta': {'prompt': 'from the website'}}})
+check('the website route\'s half is stamped with when it came', bool(stamped[0].get('metaAt')), True)
+twice = [{'type': 'lora', 'name': 'Sea Spray', 'modelVersionId': 4002, 'weight': 0.3},
+         {'type': 'lora', 'name': 'Sea Spray', 'modelVersionId': 4002, 'weight': 0.7},
+         {'type': 'lora', 'name': 'by name only'}]
+check('resolved: a version listed twice stays twice; an entry without a version matches none',
+      resolved_meta({'meta': {'civitaiResources': twice}, 'metaPublicAt': 'x',
+                     'metaPublic': {'civitaiResources': [{'type': 'lora', 'modelVersionId': 4002, 'weight': 0.3},
+                                                         {'type': 'lora', 'name': 'other'}]}})['civitaiResources'],
+      [{**twice[0], 'type': 'lora'}, {'type': 'lora', 'name': 'other'}, twice[1], twice[2]])
+check('resolved: an empty text hides nothing',
+      resolved_meta({'meta': {'prompt': 'site'}, 'metaPublic': {'prompt': '', 'steps': 3}, 'metaPublicAt': 'x'}),
+      {'prompt': 'site', 'steps': 3})
+check('resolved: a tie goes to the website half, asked after the public page',
+      resolved_meta({'meta': {'prompt': 'site'}, 'metaAt': '2026-12-05T00:00:00Z',
+                     'metaPublic': {'prompt': 'public'}, 'metaPublicAt': '2026-12-05T00:00:00Z'})['prompt'], 'site')
+check('resolved: a record with no public half reads as it always did',
+      resolved_meta({'meta': site}), site)
+check('resolved: a version only one half lists stays',
+      [r['modelVersionId'] for r in resolved_meta({'meta': {'civitaiResources': named},
+                                                    'metaPublic': {'civitaiResources': [{'type': 'checkpoint', 'modelVersionId': 4001}]},
+                                                    'metaPublicAt': 'x'})['civitaiResources']],
+      [4001, 4002])
+
 
 # ------------------------------------------------- a model's Sync, its file
 db, facts = fixtures.build(WORK)

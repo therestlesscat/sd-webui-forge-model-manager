@@ -79,11 +79,13 @@ want_meta = {**DATA['meta'], 'civitaiResources': [
     {'type': 'Checkpoint', 'name': 'Base XL', 'modelId': 300, 'modelVersionId': 4001, 'modelVersionName': 'v1'},
     {'type': 'LORA', 'name': 'Sea Spray', 'modelId': 301, 'modelVersionId': 4002, 'modelVersionName': 'v2',
      'weight': 0.8}]}
+bare = lambda r: {k: v for k, v in (r or {}).items() if k not in ('metaAt', 'metaPublicAt')}
 check('1. one image fetched: the images route\'s item, its generation data applied as a page\'s is',
-      (problem, record), (None, {**IMAGE, 'meta': want_meta}))
+      (problem, bare(record)), (None, {**IMAGE, 'meta': want_meta}))
+check('   sent as a reader takes it: no half\'s time stamp in it', 'metaAt' in (record or {}), False)
 check('   two requests: the image by id, with every level asked, then its generation data',
-      [(route, asked) for route, asked, _ in stand.calls], [('image', {'imageId': 7101, 'nsfw': 'X'}),
-                                                              ('generation', [7101])])
+      [(route, asked) for route, asked, _ in stand.calls],
+      [('image', {'imageId': 7101, 'nsfw': 'X', 'withMeta': 'true'}), ('generation', [7101])])
 check('   each tried once, 7 s at most, a 429 not waited out',
       [{k: v for k, v in settings.items() if k != 'turn_timeout'} for _, _, settings in stand.calls],
       [{'tries': 1, 'timeout': 7.0, 'wait_on_rate_limit': False}] * 2)
@@ -96,6 +98,28 @@ check('   a slow first answer leaves the second request\'s turn less',
       [round(settings.get('turn_timeout', 0), 1) for _, _, settings in stand.calls], [4.0, 10.5])
 check('   its client closed after', [c.closed for c in stand.clients], [True])
 check('   the stood-in data not changed by the fetch', stand.images[7101]['meta'], None)
+
+# An image the images route answers with its prompt (withMeta=true) is sent
+# as Civitai gave it: the website's route, which Civitai refuses (403, then a
+# 429 asking an hour), is not asked, and its failure cannot stop the Send.
+with_prompt = {**IMAGE, 'meta': {'prompt': 'a harbour at dawn', 'civitaiResources': [
+    {'type': 'checkpoint', 'modelVersionId': 4001}]}}
+serve(image=with_prompt, data=None)
+got = attempt(lambda: fetch(7101))
+public = with_prompt['meta']
+check('   an image that came with its prompt is sent as it came: its public meta, resolved',
+      (bare(got[0]) if isinstance(got, tuple) else got, got[1] if isinstance(got, tuple) else None),
+      ({**with_prompt, 'meta': public}, None))
+check('   one request: the website\'s route is not asked',
+      [route for route, _, _ in stand.calls], ['image'])
+# One whose public half holds no prompt: the website's half asked, and both read as one.
+serve(image={**IMAGE, 'meta': {'clipSkip': 2}})
+got = attempt(lambda: fetch(7101))
+check('   an image whose public half has no prompt: the website half asked, the two read as one',
+      ((got[0] or {}).get('meta') or {}).get('prompt') if isinstance(got, tuple) else got,
+      DATA['meta']['prompt'])
+check('   with what only the public half says', (((got[0] or {}).get('meta') or {}).get('clipSkip')
+                                                 if isinstance(got, tuple) else got), 2)
 
 # ------------------------------------------------ 2. what Civitai cannot give
 def problem_of():

@@ -15,7 +15,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from .client import CivitaiClient, CivitaiRateLimitError
+from .client import CivitaiClient, CivitaiRateLimitError, stamp_now
 from ..console import say
 
 FILTER_TOKEN_PREFIX = "mmfilter:"
@@ -495,8 +495,87 @@ def generation_ids_needing_lookup(images: List[Dict[str, Any]]) -> List[int]:
         return []
     return [
         img.get("id") for img in images
-        if img.get("id") and not (img.get("meta") or {}).get("prompt")
+        if img.get("id") and not (resolved_meta(img) or {}).get("prompt")
     ]
+
+
+# The record's two halves of an image's meta (the 0.92.8 download fix): `meta`, the
+# website route's - what every reader reads, and all a record held before -
+# and `metaPublic`, the public images list's, asked withMeta=true, with when
+# each came (`metaAt`, `metaPublicAt`; a website half from before has none,
+# and counts as the older).
+PUBLIC_KEYS = ("metaPublic", "metaPublicAt")
+
+
+def _given(value: Any) -> bool:
+    """A value a half says: not None, and not an empty text, which would hide the other half's."""
+    return value is not None and value != ""
+
+
+def resolved_meta(record: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    The meta a reader sees, from the record's two halves: the newer half's
+    keys win, the older's fill what it lacks or leaves empty; on a tie the
+    website half wins, as it is asked after the public page. `civitaiResources`
+    is joined by version: Civitai's public list names a resource by its version
+    alone and lists few (4 of 20 images in one version's page), the website
+    route's gave every one with names - an entry keeps the names either half
+    gives, the newer's other fields winning; a version listed twice is matched
+    in order, an entry without a version matches none, and what only one half
+    lists stays.
+    """
+    if not isinstance(record, dict):
+        return None
+    site = record.get("meta") if isinstance(record.get("meta"), dict) else None
+    public = record.get("metaPublic") if isinstance(record.get("metaPublic"), dict) else None
+    if not public:
+        return record.get("meta")
+    if not site:
+        return public
+    site_newer = bool(record.get("metaAt")) and str(record.get("metaAt")) >= str(record.get("metaPublicAt") or "")
+    newer, older = (site, public) if site_newer else (public, site)
+    resolved = dict(older)
+    resolved.update({key: value for key, value in newer.items() if _given(value)})
+    new_list, old_list = newer.get("civitaiResources"), older.get("civitaiResources")
+    if isinstance(new_list, list) and isinstance(old_list, list):
+        waiting: Dict[Any, List[int]] = {}
+        for index, entry in enumerate(old_list):
+            if isinstance(entry, dict) and entry.get("modelVersionId") is not None:
+                waiting.setdefault(entry["modelVersionId"], []).append(index)
+        used, joined = set(), []
+        for entry in new_list:
+            version = entry.get("modelVersionId") if isinstance(entry, dict) else None
+            if version is not None and waiting.get(version):
+                index = waiting[version].pop(0)
+                used.add(index)
+                joined.append({**old_list[index], **{k: v for k, v in entry.items() if _given(v)}})
+            else:
+                joined.append(entry)
+        joined.extend(entry for index, entry in enumerate(old_list) if index not in used)
+        resolved["civitaiResources"] = joined
+    return resolved
+
+
+# The halves and their times: kept in the record, not in what a reader takes.
+SPLIT_KEYS = PUBLIC_KEYS + ("metaAt",)
+
+
+def with_resolved(record: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    The record as a reader takes it: its `meta` resolved from both halves, and
+    the halves themselves left out - a page shows every key of an image, and
+    would show its meta twice. Nothing that writes takes it.
+    """
+    if not isinstance(record, dict) or not any(key in record for key in SPLIT_KEYS):
+        return record
+    reader = {key: value for key, value in record.items() if key not in SPLIT_KEYS}
+    reader["meta"] = resolved_meta(record)
+    return reader
+
+
+def resolve_images(images: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Images for a reader - a page, a judge - each with its meta resolved; what is stored is not."""
+    return [with_resolved(image) for image in images]
 
 
 def keep_generation_data(images: List[Dict[str, Any]],
@@ -504,13 +583,16 @@ def keep_generation_data(images: List[Dict[str, Any]],
     """
     Give freshly fetched images the generation data their stored copies had.
 
-    /images returns meta: null. The prompt, the settings and the resources
-    come from a separate lookup, which a sync may skip ("Image prompts"
-    unticked) and which fails without an API key. A gallery replaced with only
-    what /images says therefore lost every prompt it had. So before one is
-    replaced, each image whose fresh copy has no prompt takes the meta its
-    stored copy had; anything the fresh meta does carry wins. Everything else
-    about the image comes from the fresh copy.
+    /images returns meta: null - asked withMeta=true, it gives Civitai's
+    public meta, kept apart as `metaPublic` (resolved_meta). The website
+    route's half - the prompt, the settings and the named resources - comes
+    from a separate lookup, which a sync may skip ("Image prompts" unticked),
+    which fails without an API key, and which Civitai now refuses. A gallery
+    replaced with only what /images says therefore lost every prompt it had.
+    So before one is replaced, each image whose fresh copy has no website half
+    takes the one its stored copy had, with its time; anything the fresh meta
+    does carry wins. A fresh copy with no public half keeps the stored one.
+    Everything else about the image comes from the fresh copy.
 
     Call it before the lookup: what is carried over is not looked up again.
 
@@ -524,18 +606,25 @@ def keep_generation_data(images: List[Dict[str, Any]],
     if not images or not previous:
         return 0
 
-    stored = {img.get("id"): img.get("meta") for img in previous
-              if img.get("id") and img.get("meta")}
+    stored = {img.get("id"): img for img in previous if img.get("id")}
     kept = 0
 
     for img in images:
-        old = stored.get(img.get("id"))
+        record = stored.get(img.get("id"))
+        if not record:
+            continue
+        if not isinstance(img.get("metaPublic"), dict) and isinstance(record.get("metaPublic"), dict):
+            img["metaPublic"] = record["metaPublic"]
+            img["metaPublicAt"] = record.get("metaPublicAt")
+        old = record.get("meta")
         fresh = img.get("meta") or {}
         if not old or fresh.get("prompt"):
             continue
         merged = dict(old)
         merged.update({key: value for key, value in fresh.items() if value is not None})
         img["meta"] = merged
+        if record.get("metaAt") and not img.get("metaAt"):
+            img["metaAt"] = record["metaAt"]
         kept += 1
 
     return kept
@@ -574,6 +663,7 @@ def apply_generation_data(images: List[Dict[str, Any]],
             merged["civitaiResources"] = civitai_resources
 
         img["meta"] = merged
+        img["metaAt"] = stamp_now()
         enriched += 1
 
     return enriched

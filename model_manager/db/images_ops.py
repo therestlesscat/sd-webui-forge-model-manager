@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 from ..comfy_graph import FILLED_KEY, JUDGED_KEY, has_graph, judged_image, judging_filled, switch_from
 from ..nsfw import SFW_MAX, image_level
 from ..prompt_rules import MIN_PROMPT_LENGTH
+from ..civitai.prompt_filter import PUBLIC_KEYS, resolve_images, with_resolved
 from .params_table import IMAGE_COLUMNS, image_params_row, settings_group
 from .prompt_table import PromptTable
 
@@ -28,7 +29,7 @@ IMAGE_PROMPTS = PromptTable("image_prompts", (("images", "prompt_id"), ("images"
 
 # Civitai's resource types, as the grouping reads them; anything else is `other`.
 ROLES = {"checkpoint": "checkpoint", "lora": "lora", "locon": "lora", "dora": "lora",
-         "textualinversion": "embedding", "vae": "vae", "upscaler": "upscaler"}
+         "textualinversion": "embedding", "embed": "embedding", "vae": "vae", "upscaler": "upscaler"}
 
 # A gallery's rows with each image's prompt row, for "worth reading".
 _WITH_PROMPT = (" JOIN images i ON i.id = g.image_id"
@@ -93,9 +94,10 @@ def derived_rows(record: Dict[str, Any], filled: bool) -> Dict[str, Any]:
     worked out, never written. From its data filled from its ComfyUI graph
     when `filled` (#232), Civitai's alone when not; the record itself stays
     Civitai's either way. Storing writes them (insert_images), and so does
-    the Fill notice's job, each its own way.
+    the Fill notice's job, each its own way. From the meta resolved from the
+    record's two halves (prompt_filter.resolved_meta, the 0.92.8 download fix).
     """
-    judged = judged_image(record, filled)
+    judged = judged_image(with_resolved(record), filled)
     return {"prompt": _text(judged, "prompt"), "negative": _text(judged, "negativePrompt"),
             "settings": image_params_row(judged),
             # Already judged: filled again, its graph would be read twice.
@@ -106,18 +108,27 @@ def carry_generation_data(fresh: Dict[str, Any], stored: Optional[Dict[str, Any]
     """
     A fresh copy of an image with the generation data the stored record has,
     where the fresh one has no prompt - keep_generation_data's rule, in the
-    write itself (#283, R2): Civitai's image list carries no prompts, and the
-    lookup that adds them is skipped without "Image prompts" or fails without
-    an API key, so a fetch must never empty the one record every gallery
-    showing the image reads. Anything the fresh meta does carry wins.
+    write itself (#283, R2): Civitai's image list carries no prompts in
+    `meta`, and the lookup that adds them is skipped without "Image prompts",
+    fails without an API key, or is refused, so a fetch must never empty the
+    one record every gallery showing the image reads. Anything the fresh meta
+    does carry wins. The public half (`metaPublic`, the 0.92.8 download fix) the
+    fresh copy lacks is the stored one's.
     """
+    record = fresh
+    if isinstance(stored, dict) and not isinstance(fresh.get("metaPublic"), dict) \
+            and isinstance(stored.get("metaPublic"), dict):
+        record = {**record, **{key: stored.get(key) for key in PUBLIC_KEYS}}
     meta = fresh.get("meta") if isinstance(fresh.get("meta"), dict) else {}
     old = stored.get("meta") if isinstance(stored, dict) else None
     if meta.get("prompt") or not isinstance(old, dict) or not old:
-        return fresh
+        return record
     carried = dict(old)
     carried.update({key: value for key, value in meta.items() if value is not None})
-    return {**fresh, "meta": carried}
+    record = {**record, "meta": carried}
+    if stored.get("metaAt") and not fresh.get("metaAt"):
+        record["metaAt"] = stored["metaAt"]
+    return record
 
 
 def _chunks(ids: Iterable[int]):
@@ -261,7 +272,7 @@ class ImagesOps:
             cursor.execute("DELETE FROM image_resources WHERE image_id = ?", (image_id,))
             cursor.executemany("INSERT INTO image_resources (image_id, position, role, type, model_id, version_id, "
                                "weight, name, version_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                               [(image_id,) + r for r in resource_rows(record)])
+                               [(image_id,) + r for r in resource_rows(with_resolved(record))])
             cursor.execute("INSERT OR REPLACE INTO image_galleries (version_id, image_id, page, position, "
                            "effective_nsfw_level) VALUES (?, ?, ?, ?, ?)",
                            (version_id, image_id, page, position, level))
@@ -321,7 +332,7 @@ class ImagesOps:
             if not data:
                 continue
             try:
-                level = image_level(json.loads(data), filled)
+                level = image_level(with_resolved(json.loads(data)), filled)
             except (ValueError, TypeError):
                 continue
             if level != stored:
@@ -394,7 +405,7 @@ class ImagesOps:
                     # Forge's Python, which Neo's reads; one such record
                     # would fail its whole batch at every press.
                     continue
-                if not isinstance(record, dict) or not has_graph(record.get("meta")):
+                if not isinstance(record, dict) or not has_graph((with_resolved(record) or {}).get("meta")):
                     continue
                 counts["read"] += 1
                 made = derived_rows(record, True)
@@ -406,7 +417,7 @@ class ImagesOps:
                                    (new_prompt, new_negative, image_id))
                     touched.update((prompt_id, negative_id))
                     wrote = True
-                    if new_prompt != prompt_id and not (_text(record, "prompt") or "").strip():
+                    if new_prompt != prompt_id and not (_text(with_resolved(record), "prompt") or "").strip():
                         counts["prompts"] += 1
                 settings = made["settings"]
                 if settings:
@@ -638,7 +649,7 @@ class ImagesOps:
         """
         from ..comfy_graph import fill
         return [{**record, "meta": fill(record["meta"])} if isinstance(record.get("meta"), dict) else record
-                for record in self.stored_records(image_ids)]
+                for record in resolve_images(self.stored_records(image_ids))]
 
     def _gallery(self, version_id: int, page: Optional[int], max_nsfw_level: Optional[int],
                  require_prompt: bool) -> Tuple[str, Tuple]:
@@ -675,7 +686,7 @@ class ImagesOps:
         sql, args = self._gallery(version_id, page, max_nsfw_level, require_prompt)
         with self._cursor() as cursor:
             cursor.execute(f"SELECT r.data{sql} ORDER BY g.page, g.position, g.image_id", args)
-            return [json.loads(row[0]) for row in cursor.fetchall()]
+            return resolve_images([json.loads(row[0]) for row in cursor.fetchall()])
 
     def get_image_page(
         self,
@@ -696,7 +707,7 @@ class ImagesOps:
         with self._cursor() as cursor:
             cursor.execute(f"SELECT r.data{sql} ORDER BY g.page, g.position, g.image_id LIMIT ? OFFSET ?",
                            args + (limit, offset))
-            return [json.loads(row[0]) for row in cursor.fetchall()]
+            return resolve_images([json.loads(row[0]) for row in cursor.fetchall()])
 
     def get_all_images_for_version(
         self,

@@ -20,7 +20,7 @@ from ..civitai import (
     apply_generation_data,
     generation_ids_needing_lookup,
 )
-from ..civitai.prompt_filter import RATE_LIMITED
+from ..civitai.prompt_filter import RATE_LIMITED, with_resolved
 from ..version_order import newest_first
 from ..prompt_rules import usable
 from ..nsfw import SFW_MAX, image_level
@@ -165,7 +165,7 @@ def inspect_models(client, models: List[Dict[str, Any]], *, want_prompts: bool,
     for position, images in samples.items():
         if generation_data:
             apply_generation_data(images, generation_data)
-        if sum(1 for img in images if usable(img, filled=True)) >= min_usable:
+        if sum(1 for img in images if usable(with_resolved(img), filled=True)) >= min_usable:
             continue
         # Too few prompts - unless some were never learned. A lookup that
         # failed says nothing about the model; it used to drop it as promptless.
