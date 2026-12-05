@@ -48,5 +48,12 @@ window.mmSharedVersion ||= (async () => {
     }
 })();
 const sharedVersion = await window.mmSharedVersion;
-const { boot } = await import(new URL(`./shared/loading.mjs${sharedVersion}`, import.meta.url).href);
+// Into the page's map of what it has imported, as every module's shared()
+// asks (#465): the loading module is then asked for once a page.
+const url = new URL(`./shared/loading.mjs${sharedVersion}`, import.meta.url).href;
+const asked = (globalThis.__mmModules ||= new Map());
+if (!asked.has(url)) {
+    asked.set(url, import(url).catch((error) => { asked.delete(url); throw error; }));
+}
+const { boot } = await asked.get(url);
 boot();

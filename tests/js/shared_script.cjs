@@ -14,7 +14,8 @@ const ORDER = ['core', 'calls', 'tabs', 'ui_options', 'nsfw', 'media', 'grid', '
 
 module.exports = function sharedScript() {
     return ORDER.map((name) => fs.readFileSync(path.join(SHARED, `${name}.mjs`), 'utf8')
-        .replace(/^const shared = .*\n/m, '')
+        // The helper, its lines since its asks go through the page's map (#465).
+        .replace(/^const shared = \(name\) => \{\n[\s\S]*?\n\};\n/m, '')
         .replace(/^const \{[^}]*\} = await shared\('[^']+'\);\n/gm, '')
         // A name re-exported (generations' ratingRowHtml, from rating) is declared already.
         .replace(/^export \{[^}]*\};\n/gm, '')

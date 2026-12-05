@@ -4,6 +4,8 @@
 // generations, the update notice, the settings window - had to live on
 // window to be one. Under one version (#53) a shared module runs once, so its
 // state is plain module state, and window keeps only what markup calls.
+// The page's map of what it has imported (globalThis.__mmModules, #465) is
+// the loading mechanism's own, as calls.mjs's map of offered actions is.
 //
 // So every shared module has to be asked for under one URL, the server's
 // version on it - by the tabs, and by the shared modules importing each
@@ -20,9 +22,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { ROOT, checker, mountTab, sharedModule, tabMarkup } from './harness.mjs';
 
 const urls = new Map();         // file name -> the URLs it was asked for under
+const asks = new Map();         // a versioned address under javascript/ -> how many import() calls named it
 registerHooks({
     resolve(specifier, context, nextResolve) {
         const result = nextResolve(specifier, context);
+        const under = result.url.indexOf('/javascript/');
+        if (under >= 0 && result.url.includes('?')) {
+            const address = result.url.slice(under + 1);
+            asks.set(address, (asks.get(address) || 0) + 1);
+        }
         const at = result.url.indexOf('/javascript/shared/');
         if (at >= 0) {
             const name = result.url.slice(at + '/javascript/shared/'.length).split('?')[0];
@@ -55,6 +63,14 @@ await import(`file:///${ROOT}/javascript/loader.mjs`);
 document.dispatchEvent(new window.Event('DOMContentLoaded'));
 await waitFor('the four tabs to start', () => ['queue.start', 'generations.refresh', 'modelManager.selectModel',
                                                 'civitaiBrowser.search'].every((name) => globalThis.__mmOffered?.has(name)));
+
+// WebKit before Safari 27 resolves a second import() of a module still at its
+// top-level awaits before it has finished, and the caller reads exports that do
+// not exist yet: on an iPad no button of any tab worked (#465). So no module is
+// asked for twice - read here, before the suite's own sharedModule() calls,
+// which import outside the page's map.
+check('no module under javascript/ is asked for with import() more than once',
+      [...asks].filter(([, count]) => count > 1).map(([address, count]) => `${address.split('?')[0]} ${count}`), []);
 
 const shared = readdirSync(`${ROOT}/javascript/shared`).filter((name) => name.endsWith('.mjs')).sort();
 check('every shared module is loaded by the tabs', [...urls.keys()].sort(), shared);

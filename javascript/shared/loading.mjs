@@ -27,7 +27,19 @@
 // The other shared modules, under the version this one was asked for under -
 // the copy the tabs loaded. A plain import would be another URL, and another
 // copy of it, with state of its own.
-const shared = (name) => import(new URL(`./${name}${new URL(import.meta.url).search}`, import.meta.url).href);
+// One ask a page for each module: WebKit before Safari 27 resolves a second
+// import() of a module still at its top-level awaits before it has finished,
+// and its exports are read before they exist (#465). A failed ask is dropped,
+// so the next one goes to the browser again, as before.
+// The tabs' scripts and the repairs' are asked for here too.
+function askFor(url) {
+    const asked = (globalThis.__mmModules ||= new Map());
+    if (!asked.has(url)) {
+        asked.set(url, import(url).catch((error) => { asked.delete(url); throw error; }));
+    }
+    return asked.get(url);
+}
+const shared = (name) => askFor(new URL(`./${name}${new URL(import.meta.url).search}`, import.meta.url).href);
 const { TIMING, apiCall, escapeHtml, onReady, once, setText } = await shared('core.mjs');
 const { call, provide, withdraw } = await shared('calls.mjs');
 const { goToTab, panelButton, shownPanel, tabButton, tabShowing } = await shared('tabs.mjs');
@@ -342,7 +354,7 @@ export async function startTab(name) {
     if (now.scope || now.stopped) return now.scope;
     const scope = createScope(name);
     now.scope = scope;
-    const module = await import(new URL(`../tabs/${tab.file}${new URL(import.meta.url).search}`, import.meta.url).href);
+    const module = await askFor(new URL(`../tabs/${tab.file}${new URL(import.meta.url).search}`, import.meta.url).href);
     if (!await useServices(module.STARTS, name)) {
         now.scope = null;
         scope.stop();
@@ -405,7 +417,7 @@ async function startRepairs() {
         const scope = createScope(`repair ${name}`);
         repairs.set(name, { scope, tabs });
         try {
-            const module = await import(new URL(`../repairs/${name}.mjs${new URL(import.meta.url).search}`,
+            const module = await askFor(new URL(`../repairs/${name}.mjs${new URL(import.meta.url).search}`,
                                                 import.meta.url).href);
             await module.start(scope, { count: repair.count });
             started = true;

@@ -96,11 +96,13 @@ for (const f of files) {
 }
 
 // --- 1c. the same, through a file's `shared` helper -------------------------
-// The tabs and the shared modules import javascript/shared/ through one line,
-// `const shared = (name) => import(new URL(\`<folder>${name}<version>\`, ...))`,
-// so each module comes under one version (#93). `await shared('x.mjs')` names
-// a module in that folder, and what is destructured from it has to be there.
-const HELPER = /const shared = \(name\) => import\(new URL\(`([^`$]*)\$\{name\}/;
+// The tabs and the shared modules import javascript/shared/ through a helper
+// that builds `new URL(\`<folder>${name}<version>\`, ...)`, so each module
+// comes under one version (#93). `await shared('x.mjs')` names a module in that
+// folder, and what is destructured from it has to be there. The helper is found
+// by the address it builds, within its first lines: one line until #465, a few
+// since its asks go through the page's map (1d).
+const HELPER = /const shared = \(name\) =>[^;]{0,80}?new URL\(`([^`$]*)\$\{name\}/;
 const VIA_HELPER = /(?:const \{([^}]*)\}\s*=\s*)?await shared\(\s*['"]([^'"]+)['"]\s*\)/g;
 
 for (const f of files) {
@@ -153,6 +155,33 @@ for (const f of files) {
                 failures++;
             }
         }
+    }
+}
+
+// --- 1d. every import() goes through the page's map -------------------------
+// WebKit before Safari 27 resolves a second import() of a module still at its
+// top-level awaits before it has finished, and its exports are read before they
+// exist: on an iPad no button of any tab worked (#465). So a module is asked for
+// once a page: the one import() of each address is kept in the page's map, and
+// every later ask waits on that promise; one that fails is dropped, so the next
+// ask goes to the browser again. Every import() sits in that ask, whole: a map
+// of the file's own, a has() on another map or a failure kept for good would
+// each ask twice, or never again, and none of it shows in a suite but the page's.
+const ASK = new RegExp([
+    'const asked = \\(globalThis\\.__mmModules \\|\\|= new Map\\(\\)\\);',
+    'if \\(!asked\\.has\\(url\\)\\) \\{',
+    'asked\\.set\\(url, import\\(url\\)\\.catch\\(\\(error\\) => \\{ asked\\.delete\\(url\\); throw error; \\}\\)\\);',
+    '\\}',
+    '(?:return asked\\.get\\(url\\);|const \\{ boot \\} = await asked\\.get\\(url\\);)',
+].join('\\s*'), 'g');
+for (const f of files) {
+    const src = stripComments(readFileSync(f, 'utf8'));
+    const calls = [...src.matchAll(/\bimport\s*\(/g)].length;
+    const kept = [...src.matchAll(ASK)].length;
+    if (calls > kept) {
+        console.log(`FAIL ${f.replace(ROOT, '')}: calls import() ${calls - kept} time(s) outside the page's map`
+                    + ' - ask through shared(), whose one import() of an address is kept in globalThis.__mmModules');
+        failures++;
     }
 }
 

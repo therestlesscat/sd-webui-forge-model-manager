@@ -25,7 +25,18 @@
  */
 
 // The shared modules, under the version this script was asked for under (loader.mjs).
-const shared = (name) => import(new URL(`../shared/${name}${new URL(import.meta.url).search}`, import.meta.url).href);
+// One ask a page for each module: WebKit before Safari 27 resolves a second
+// import() of a module still at its top-level awaits before it has finished,
+// and its exports are read before they exist (#465). A failed ask is dropped,
+// so the next one goes to the browser again, as before.
+const shared = (name) => {
+    const url = new URL(`../shared/${name}${new URL(import.meta.url).search}`, import.meta.url).href;
+    const asked = (globalThis.__mmModules ||= new Map());
+    if (!asked.has(url)) {
+        asked.set(url, import(url).catch((error) => { asked.delete(url); throw error; }));
+    }
+    return asked.get(url);
+};
 
 // Asked for all at once, then taken one by one below.
 const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'ui_options.mjs', 'notes.mjs', 'gallery.mjs', 'media.mjs',

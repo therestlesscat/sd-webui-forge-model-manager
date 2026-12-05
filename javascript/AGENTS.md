@@ -136,8 +136,8 @@ the latest press is dropped and asked again (`presses` in
   on any answer without a version once hung four suites, whose fetch
   stand-ins answer `{success: true}`, until their processes were killed.
   A shared module that needs another imports it the same way, under its own
-  `import.meta.url`'s version. Both go through one line, `const shared =
-  (name) => import(...)`, and `await shared('core.mjs')`: a plain `import` is
+  `import.meta.url`'s version. Both go through a helper, `const shared =
+  (name) => ...`, and `await shared('core.mjs')`: a plain `import` is
   a URL without the version, and a second copy (`page_state_test.mjs` records
   every URL a shared module is asked for under, and fails on a second).
   `check_js_references.mjs` holds what is taken through it to what the module
@@ -146,6 +146,23 @@ the latest press is dropped and asked again (`presses` in
   the next was asked for. The check holds the list to the awaits. What it
   uses that has a `start()` it names in `STARTS`, which the loading module
   starts before it (#182).
+- **A module is asked for once a page** (#465). WebKit before Safari 27
+  resolves a second `import()` of a module still at its top-level awaits
+  before it has finished, and the caller reads exports that do not exist
+  yet: on an iPad no button of any tab worked (`Cannot access 'pickLists'
+  before initialization`). The page made 336 `import()` calls for 38
+  modules, `core.mjs` 40 times. So the one `import()` of each address is kept
+  in the page's map, `globalThis.__mmModules` - every `shared()`, the
+  loader's ask for the loading module, and the loading module's for a tab's
+  or a repair's script (`askFor`) - and every later ask waits on that
+  promise; one that fails is dropped, so the next goes to the browser again.
+  The map is on `globalThis`, as `calls.mjs`'s map of offered actions is:
+  a suite that imports a module with no window (`resource_chips_test`)
+  failed on `window.`. `page_state_test.mjs` fails on a module asked for
+  twice while the tabs load, `check_js_references.mjs` on an `import()`
+  outside the map's ask, whole - a map of a file's own, a `has()` on
+  another, a failure kept for good each failed it in the build review. Desktop browsers made a second ask wait already; Node
+  does too, so no suite can show WebKit's early hand-over.
 - Gradio re-renders a `gr.HTML` block wholesale, and inline styles set on
   anything inside it do not survive. Anything set from script has to be
   reasserted from `onAfterUiUpdate`.
