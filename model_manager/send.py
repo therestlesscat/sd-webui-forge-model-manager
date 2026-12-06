@@ -21,7 +21,7 @@ the image's stored record.
 import json
 import os
 import re
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .console import say
 from .db.params_table import (RE_PARAM, image_clip_skip, read_settings_line, record_meta, size_of as _size_of,
@@ -374,7 +374,7 @@ def _picked(db, use_checkpoint: str) -> Optional[str]:
         return None
 
 
-def family_plan(db, path: str, found: Any = None) -> Dict[str, Any]:
+def family_plan(db, path: str, found: Any = None, named: Sequence[str] = ()) -> Dict[str, Any]:
     """
     The VAE / text encoders a checkpoint's family needs, picked from what
     Forge offers as a Civitai image's Send picks them with nothing named
@@ -388,7 +388,11 @@ def family_plan(db, path: str, found: Any = None) -> Dict[str, Any]:
     known - and then nothing of Forge's modules is read: Change's window
     (#406) hands an unread row's family, and reads no file. `found`: what
     the file is, read already (a send_plan.SendModel); without it, the file
-    is read as picked_model reads one.
+    is read as picked_model reads one. `named`: labels Forge lists, each
+    taking its kind's place where the file needs that kind, as an image's
+    named modules do in pick(): a press of several checkpoints hands the
+    selection on screen for a checkpoint whose needs differ from the
+    selected one's (#464).
     """
     from .file_identity import classify_file
     from .forge_host import installed_modules, saved_modules
@@ -402,7 +406,8 @@ def family_plan(db, path: str, found: Any = None) -> Dict[str, Any]:
     installed = installed_modules()
     modules = {label: classify_file(p) for label, p in installed.items()}
     picked = pick(found.model_class, found.preset, found.bundled_text_encoder, found.bundled_vae,
-                  modules, saved_modules(found.preset), preferred_modules(found.preset))
+                  modules, saved_modules(found.preset), preferred_modules(found.preset),
+                  named=[label for label in named if label in modules])
     encoders, vae_kind = NEEDS.get(found.model_class or CLASS_FOR_PRESET.get(found.preset) or "", ((), None))
     answer.update({"target": list(picked["select"]), "missing": list(picked["missing"]),
                    "not_found": list(picked["not_found"]),
@@ -411,13 +416,13 @@ def family_plan(db, path: str, found: Any = None) -> Dict[str, Any]:
     return answer
 
 
-def family_pick(db, path: str, found: Any = None) -> Tuple[List[str], List[str]]:
+def family_pick(db, path: str, found: Any = None, named: Sequence[str] = ()) -> Tuple[List[str], List[str]]:
     """
     family_plan()'s labels to select and kinds Forge offers none of: a press
     of Queue for several checkpoints (#400) refuses to run one without them,
-    where Send names them.
+    where Send names them. `named` as family_plan takes it.
     """
-    answer = family_plan(db, path, found)
+    answer = family_plan(db, path, found, named)
     return answer["target"], answer["missing"]
 
 

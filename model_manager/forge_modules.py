@@ -293,6 +293,21 @@ def _match(name: str, labels) -> Optional[str]:
     return None
 
 
+def needed_kinds(model_class: Optional[str], preset: Optional[str],
+                 bundled_text_encoder: bool, bundled_vae: bool) -> List[str]:
+    """
+    The kinds of module a model must be given from outside: its class's text
+    encoders, then its VAE, less what the file brings itself - the class the
+    preset stands for where none was read. What pick() looks for, and what a
+    press of several checkpoints compares (#464): two checkpoints of one
+    preset can need different kinds, an all-in-one file nothing.
+    """
+    model_class = model_class or CLASS_FOR_PRESET.get(preset or "")
+    encoders, vae = NEEDS.get(model_class or "", ((), None))
+    return ([] if bundled_text_encoder else list(encoders)) \
+        + ([vae] if vae and not bundled_vae else [])
+
+
 def pick(model_class: Optional[str], preset: Optional[str],
          bundled_text_encoder: bool, bundled_vae: bool,
          modules: Dict[str, Tuple[Optional[str], int]],
@@ -331,10 +346,7 @@ def pick(model_class: Optional[str], preset: Optional[str],
         preferred names no installed module has; named_unused: the image's
         modules left out, of a kind not needed here or none known.
     """
-    model_class = model_class or CLASS_FOR_PRESET.get(preset or "")
-    encoders, vae = NEEDS.get(model_class or "", ((), None))
-    needed = ([] if bundled_text_encoder else list(encoders)) \
-        + ([vae] if vae and not bundled_vae else [])
+    needed = needed_kinds(model_class, preset, bundled_text_encoder, bundled_vae)
     hints = NAME_HINTS.get(preset or "", ())
 
     chosen, not_found = [], []

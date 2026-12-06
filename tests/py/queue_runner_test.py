@@ -989,7 +989,9 @@ check('with a strength of 0 the variation seed stays -1',
 
 # A run's inputs as its row takes them (#400): its usual settings, Hires fix
 # following what they set and no more; another family's run Hires fix's
-# checkpoint "Use same" and the refiner off. The press itself is never changed.
+# checkpoint "Use same" and the refiner off; a run of the selected one's family
+# picked for its own needs (#464) Hires fix's VAE / text encoders "Use same"
+# alone. The press itself is never changed.
 PRESS = {'fixed': {'prompt': 'p', 'cfg_scale': 7.0, 'distilled_cfg_scale': 3.5, 'hr_cfg': 6.0, 'hr_distilled_cfg': 3.0,
                    'hr_sampler_name': 'Euler', 'hr_scheduler': 'Karras', 'hr_checkpoint_name': 'hires.safetensors',
                    'hr_additional_modules': ['sdxl_vae.safetensors']},
@@ -1018,6 +1020,11 @@ check('a usual Shift goes to Hires fix\'s one slider for either',
 other = load.for_run('txt2img', PRESS, {'another_family': True})
 check("another family's run: Hires fix's checkpoint Use same and the refiner off, the rest as pressed",
       hires(other), ('Euler', 'Karras', 6.0, 3.0, 'Use same checkpoint', False))
+own = load.for_run('txt2img', PRESS, {'own_modules': True})
+check("464.16 a row of the selected one's family picked for its own needs: Hires fix's VAE / text encoders Use same, "
+      "its checkpoint, sampler, CFG and the refiner as pressed",
+      (own['fixed']['hr_additional_modules'], hires(own)),
+      (['Use same choices'], ('Euler', 'Karras', 6.0, 3.0, 'hires.safetensors', True)))
 check('a row with no settings runs the press as it is', load.for_run('txt2img', PRESS, None), PRESS)
 check('and the press itself is never changed', hires(PRESS), ('Euler', 'Karras', 6.0, 3.0, 'hires.safetensors', True))
 

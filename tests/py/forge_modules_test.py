@@ -221,6 +221,27 @@ check('what nothing installed is, is reported, not guessed at',
 check('with only a preset known, its class is assumed',
       fm.pick(None, 'flux', False, False, MODULES, [])['needed'], ['clip_l', 't5xxl', 'vae_ae'])
 
+# What a model must be given from outside, said once (#464): pick() looks for
+# these, and a press of several checkpoints compares them - two checkpoints
+# of one preset can need different kinds. Written out here, not read back from
+# pick(), which calls the same function: each class with each pair of what
+# its file brings itself (text encoders, VAE), the list in pick()'s order.
+NEEDED = {
+    ('Flux', 'flux'): {(False, False): ['clip_l', 't5xxl', 'vae_ae'], (True, False): ['vae_ae'],
+                       (False, True): ['clip_l', 't5xxl'], (True, True): []},
+    ('Chroma', 'flux'): {(False, False): ['t5xxl', 'vae_ae'], (True, False): ['vae_ae'],
+                         (False, True): ['t5xxl'], (True, True): []},
+    ('Flux2K4B', 'klein'): {(False, False): ['qwen3_4b', 'vae_flux2'], (True, False): ['vae_flux2'],
+                            (False, True): ['qwen3_4b'], (True, True): []},
+    ('Flux2K9B', 'klein'): {(False, False): ['qwen3_8b', 'vae_flux2'], (True, False): ['vae_flux2'],
+                            (False, True): ['qwen3_8b'], (True, True): []},
+    ('SD15', 'sd'): {(False, False): [], (True, False): [], (False, True): [], (True, True): []},
+    (None, 'flux'): {(False, False): ['clip_l', 't5xxl', 'vae_ae'], (True, False): ['vae_ae'],
+                     (False, True): ['clip_l', 't5xxl'], (True, True): []},
+}
+check('needed_kinds: each class, and a preset alone, with what its file brings itself',
+      {key: {pair: fm.needed_kinds(*key, *pair) for pair in pairs} for key, pairs in NEEDED.items()}, NEEDED)
+
 # ---------------------------------------------------- the settings' choice
 # A person names the files a preset should use - an fp8 text encoder where
 # the full one does not fit their card. Named files beat everything else of

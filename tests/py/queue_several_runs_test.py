@@ -10,7 +10,9 @@ uses or none - with its family read from the library's row alone: no
 checkpoint of the list is read, nothing is stored. A name the press would
 refuse says so, in the press's own words, and nothing is raised. "Another
 family" is judged against Forge's selected checkpoint, and not told where the
-row of either is not read at the file's modified time now.
+row of either is not read at the file's modified time now; nor are the two
+files' needs compared then (#464), where a name of the selected one's family
+that needs other kinds is refused for a kind this WebUI lacks.
 
 The one rule: for lists the press accepts, the window's usual settings and
 marks equal the press's rows, both reaching the same usual_settings.usual
@@ -98,12 +100,13 @@ forge_host.installed_modules = lambda: dict(INSTALLED)
 PICKS = {'flux': (['ae.safetensors', 't5xxl.safetensors'], []), 'chroma': (['ae.safetensors'], ['t5xxl'])}
 
 
-def family_pick(db_, path, found=None):
+def family_pick(db_, path, found=None, *named):
     """Send's picks for the family it is handed, or reads from the row, as the real one."""
     preset = found.preset if found is not None else send_plan.row_model(db_, path)[0].preset
     return PICKS.get(preset, ([], []))
 
 
+REAL_FAMILY_PICK = send.family_pick
 send.family_pick = family_pick
 SELECTED = {'checkpoint': 'anime.safetensors', 'modules': [r'F:\models\VAE\sdxl_vae.safetensors']}
 
@@ -300,6 +303,87 @@ for label, names, source, selected in (
     check(f'one rule, {label}: each name\'s usual settings and mark as the press gives its row',
           [(run(window, n)['usual'], run(window, n)['another_family']) for n in names],
           [((r['settings'] or {}).get('usual'), bool((r['settings'] or {}).get('another_family'))) for r in rows_])
+
+# ------------------------------------- 7. needs within one family (#464)
+# A name of the selected one's family that needs other kinds from outside is
+# picked for its own file, and refused where this WebUI lacks a kind - the
+# window as the press. Judged by the real family_pick and pick() over Forge's
+# modules stood in, each one's kind read from its name: the stand-in above
+# picks by family, and cannot refuse a UNet-only Flux for a missing CLIP-L.
+import model_manager.forge_modules as forge_modules     # noqa: E402
+
+MODULES = {'clip_l.safetensors': (r'F:\models\TE\clip_l.safetensors', ('clip_l', 16)),
+           't5xxl.safetensors': (r'F:\models\TE\t5xxl.safetensors', ('t5xxl', 16)),
+           'ae.safetensors': (r'F:\models\VAE\ae.safetensors', ('vae_ae', 16))}
+KINDS = {path: kind for path, kind in MODULES.values()}
+saved_stand_ins = (forge_host.installed_modules, forge_host.saved_modules, forge_modules.preferred_modules)
+
+
+def modules_installed(*left_out):
+    forge_host.installed_modules = lambda: {label: path for label, (path, _k) in MODULES.items()
+                                            if label not in left_out}
+
+
+def by_kinds(call, *args):
+    """The window's answer with each module's kind read from its name, and no checkpoint read (no_reading)."""
+    no_reading(True)
+    file_identity.classify_file = lambda path: KINDS.get(path, (None, 0))
+    try:
+        return call(*args)
+    except AssertionError:
+        return None
+    finally:
+        no_reading(False)
+
+
+def press_kinds(*args):
+    """The press, with each module's kind read from its name."""
+    file_identity.classify_file = lambda path: KINDS.get(path, (None, 0))
+    try:
+        return press(*args)
+    finally:
+        file_identity.classify_file = real_classify
+
+
+forge_host.saved_modules = lambda preset: []
+forge_modules.preferred_modules = lambda preset: []
+send.family_pick = REAL_FAMILY_PICK
+for stem, te_vae, checked in (('aio', True, None), ('unet', False, None), ('aio_changed', True, '2020-01-01T00:00:00')):
+    path = os.path.join(CKPT, stem + '.safetensors')
+    open(path, 'wb').write(b'\0' * 64)
+    FILES[stem + '.safetensors'] = path
+    LISTED.add(stem + '.safetensors')
+    USUAL[stem + '.safetensors'] = {'steps': 8}
+    db.upsert_version({'file_path': path, 'file_name': os.path.basename(path), 'file_size': 64,
+                       'file_extension': '.safetensors', 'file_modified': '2026-01-01T00:00:00',
+                       'has_civitai_data': False, 'nsfw_level': 1})
+    db.set_architecture(path, 'flux', 'Flux', te_vae, te_vae, checked or file_modified(path), file_type='Checkpoint')
+AIO = {'checkpoint': 'aio.safetensors', 'modules': []}
+NAMES = ['aio.safetensors', 'unet.safetensors']
+modules_installed('clip_l.safetensors')
+window = by_kinds(several.runs_preview, db, NAMES, None, AIO)
+check('464.10 a UNet-only Flux after an all-in-one, this WebUI with no CLIP-L: the press\'s refusal, word for word',
+      (run(window, 'unet.safetensors')['problem'], press_kinds(NAMES, None, AIO)),
+      ('unet.safetensors needs CLIP-L, which this WebUI does not have.',) * 2)
+window = by_kinds(several.runs_preview, db, ['aio_changed.safetensors', 'unet.safetensors'], None,
+                  {'checkpoint': 'aio_changed.safetensors', 'modules': []})
+check('464.11 the selected file\'s row not read since it changed: no refusal told - the press reads it and decides',
+      (run(window, 'unet.safetensors')['problem'], run(window, 'unet.safetensors')['how']), (None, 'usual'))
+modules_installed()
+window = by_kinds(several.runs_preview, db, NAMES, None, AIO)
+rows_ = press_kinds(NAMES, None, AIO)
+check('464.12 one rule, the all-in-one selected, every module installed: each name\'s usual settings, mark and '
+      'problem as the press gives its row',
+      [(run(window, n)['usual'], run(window, n)['another_family'], run(window, n)['problem']) for n in NAMES],
+      [((r['settings'] or {}).get('usual'), bool((r['settings'] or {}).get('another_family')), None)
+       for r in rows_] if isinstance(rows_, list) else rows_)
+modules_installed('clip_l.safetensors')
+window = by_kinds(several.runs_preview, db, NAMES, None, AIO)
+refusal = press_kinds(NAMES, None, AIO)
+check('464.12 one rule, no CLIP-L: the press refuses, and the window says it on that name alone',
+      [run(window, n)['problem'] for n in NAMES], [None, refusal if isinstance(refusal, str) else 'no refusal'])
+(forge_host.installed_modules, forge_host.saved_modules, forge_modules.preferred_modules) = saved_stand_ins
+send.family_pick = family_pick
 
 # ------------------------------------------------------------ 8. the route
 from model_manager import api                             # noqa: E402

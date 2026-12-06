@@ -518,9 +518,12 @@ LoRAs from); anything that shows one says whose it is (a whole path).
   delisted stays Unknown; nothing can recover it.
 - Usage history and manual collections are unimplemented.
 - **A several press does not check the files of a checkpoint of the selected
-  family** (#400). Ticked first, a Z-Image checkpoint whose text encoder and
-  VAE a WebUI lacks is queued and its run fails ("You do not have Qwen3 state
-  dict!", 7880, 2026-11-24); Send names them missing. A refusal was planned
+  family that needs what the selected one needs** (#400): one whose needs
+  differ - an all-in-one beside a UNet-only file, Chroma beside Flux - is
+  picked for and checked as another family is since #464. Ticked first, a
+  Z-Image checkpoint whose text encoder and VAE a WebUI lacks is queued and
+  its run fails ("You do not have Qwen3 state dict!", 7880, 2026-11-24); Send
+  names them missing. A refusal was planned
   and left out, the owner's decision: a family told from layer names alone is
   checked against its preset's default model, and a module selected by a path
   Forge no longer lists still loads, so presses that work would be refused

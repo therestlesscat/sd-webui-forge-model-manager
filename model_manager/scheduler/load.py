@@ -268,14 +268,23 @@ def for_run(tab: str, named: Dict[str, Any], settings: Optional[Dict[str, Any]])
     A task's kept press as one of its runs takes it (#400): with the run's
     usual settings and Hires fix following them, and for a checkpoint of
     another family than the one selected when it was queued, Hires fix's
-    checkpoint and VAE / text encoders "Use same" and the refiner off.
-    `settings` is the run's row's: {usual, another_family}, or none.
+    checkpoint and VAE / text encoders "Use same" and the refiner off; for
+    one of that family whose VAE / text encoders were picked for its own
+    needs (#464), Hires fix's VAE / text encoders "Use same" alone - the
+    press's were picked for the other file's.
+    `settings` is the run's row's: {usual, another_family, own_modules}, or
+    none.
     """
     usual = (settings or {}).get("usual")
     if usual:
         named = hires_follows(with_usual(tab, named, usual), usual)
     if (settings or {}).get("another_family"):
         named = for_another_model(tab, named)
+    elif (settings or {}).get("own_modules"):
+        named = copy.deepcopy(named)
+        fixed = named.get("fixed") or {}
+        if "hr_additional_modules" in fixed:
+            fixed["hr_additional_modules"] = list(USE_SAME_MODULES)
     return named
 
 

@@ -5,8 +5,11 @@ the server decides them (scheduler/several.py), and the button's handler.
 Each name Forge must list, or the press is refused, naming it, and nothing
 is saved; a file whose family cannot be read is refused too, and a family
 this WebUI lacks a VAE or text encoder for. A checkpoint of the family of the
-one selected in Forge gets the VAE / text encoders on screen; another family
-what Send picks for it, as paths, and is marked so. Its usual settings are
+one selected in Forge that needs from outside the kinds that one needs gets
+the VAE / text encoders on screen; one of that family that needs other kinds
+what Send picks for its own file, the screen's modules first where it needs
+their kind, marked to run Hires fix's VAE / text encoders as its own (#464);
+another family what Send picks for it, as paths, and is marked so. Its usual settings are
 asked as Send asks them, against the image Send was given - its own
 checkpoint takes none - or, for a list Load to UI loaded, kept from the task
 for a name it held - and, from a task deleted since, asked afresh, which
@@ -76,9 +79,13 @@ forge_host.installed_modules = lambda: dict(INSTALLED)
 order = []
 
 
+# What a file is, class and bundling included, for the files of #464's checks.
+MODELS = {}
+
+
 def picked_model(db_, path):
     order.append(('read', path))
-    return send_plan.SendModel(preset=FAMILY.get(path), source='picked')
+    return MODELS.get(path) or send_plan.SendModel(preset=FAMILY.get(path), source='picked')
 
 
 send_plan.picked_model = picked_model
@@ -93,7 +100,7 @@ FRESH_PRESETS = {}
 handed = {}
 
 
-def family_pick(db_, path, found=None):
+def family_pick(db_, path, found=None, *named):
     handed[path] = found
     if found is None:
         family = None if path in NO_ROW else FAMILY.get(path)
@@ -104,6 +111,7 @@ def family_pick(db_, path, found=None):
     return PICKS.get(path, ([], []))
 
 
+REAL_FAMILY_PICK = send.family_pick
 send.family_pick = family_pick
 
 
@@ -252,6 +260,123 @@ rows = several.checkpoint_rows(db, ['anime.safetensors', 'photo.safetensors', 'f
 check("with Flux selected in Forge, the SDXL rows are another family, the Flux row takes the VAE on screen",
       [(r['modules'], bool((r['settings'] or {}).get('another_family'))) for r in rows],
       [([], True), ([], True), (['on-screen-ae.safetensors'], False)])
+
+# ---------------------------------------- needs within one family (#464)
+# Two files of one family can need different VAE / text encoders from
+# outside: an all-in-one Flux none, a UNet-only Flux CLIP-L, T5-XXL and the
+# Flux VAE, a Chroma T5-XXL and the VAE alone. These run the real family_pick
+# and pick() over Forge's modules stood in, each one's kind read from its
+# name, so a pick is made for the file it is handed and by its modules' kinds:
+# the path-keyed stand-in above cannot tell, within one family, which file's
+# reading it was given.
+import model_manager.forge_modules as forge_modules     # noqa: E402
+
+MODULES = {'clip_l.safetensors': (r'F:\models\TE\clip_l.safetensors', ('clip_l', 16)),
+           't5xxl_fp16.safetensors': (r'F:\models\TE\t5xxl_fp16.safetensors', ('t5xxl', 16)),
+           't5xxl_fp8.safetensors': (r'F:\models\TE\t5xxl_fp8.safetensors', ('t5xxl', 8)),
+           'ae.safetensors': (r'F:\models\VAE\ae.safetensors', ('vae_ae', 16)),
+           'sd_vae.safetensors': (r'F:\models\VAE\sd_vae.safetensors', (None, 0))}
+P = {label: path for label, (path, _kind) in MODULES.items()}
+KINDS = {path: kind for path, kind in MODULES.values()}
+saved_stand_ins = (forge_host.installed_modules, forge_host.saved_modules, forge_modules.preferred_modules,
+                   file_identity.classify_file)
+
+
+def modules_installed(*left_out):
+    forge_host.installed_modules = lambda: {label: path for label, (path, _k) in MODULES.items()
+                                            if label not in left_out}
+
+
+modules_installed()
+forge_host.saved_modules = lambda preset: []
+forge_modules.preferred_modules = lambda preset: []
+file_identity.classify_file = lambda path: KINDS.get(path, (None, 0))
+real_handed = {}
+
+
+def real_family_pick(db_, path, found=None, *named):
+    real_handed[path] = found
+    return REAL_FAMILY_PICK(db_, path, found, *named)
+
+
+send.family_pick = real_family_pick
+NEW = {'aio': ('flux', 'Flux', True, True), 'unet': ('flux', 'Flux', False, False),
+       'unet2': ('flux', 'Flux', False, False), 'chroma_flux': ('flux', 'Chroma', False, False),
+       'sd_with_vae': ('sd', 'SD15', True, True), 'sd_bare': ('sd', 'SD15', True, False)}
+for stem, (preset, cls, te, vae) in NEW.items():
+    path = 'F:\\models\\' + stem + '.safetensors'
+    FILES[stem + '.safetensors'] = path
+    MODELS[path] = send_plan.SendModel(preset=preset, model_class=cls, bundled_text_encoder=te, bundled_vae=vae,
+                                       source='picked')
+
+
+def screen(name, *labels):
+    return {'checkpoint': name, 'modules': [P[label] for label in labels]}
+
+
+order.clear()
+real_handed.clear()
+rows = several.checkpoint_rows(db, ['aio.safetensors', 'unet.safetensors'], None, screen('aio.safetensors'))
+check('464.1 the all-in-one Flux selected, nothing on screen: the UNet-only Flux after it gets Send\'s pick for its '
+      'own file, as paths', rows[1]['modules'],
+      [P['clip_l.safetensors'], P['t5xxl_fp16.safetensors'], P['ae.safetensors']])
+check('464.7 and is not marked another family', 'another_family' in (rows[1]['settings'] or {}), False)
+check('464.15 but marked to run Hires fix\'s VAE / text encoders as its own; the selected one is not',
+      [r['settings'] for r in rows], [None, {'own_modules': True}])
+check('464.8 each file read once, the names\' then the selected one\'s, before the usual settings are asked',
+      order, [('read', FILES['aio.safetensors']), ('read', FILES['unet.safetensors']),
+              ('read', FILES['aio.safetensors']), ('usual', 'unet.safetensors')])
+check('464.9 its pick is handed its own reading, class and bundling included',
+      real_handed, {FILES['unet.safetensors']: MODELS[FILES['unet.safetensors']]})
+rows = several.checkpoint_rows(db, ['unet.safetensors', 'aio.safetensors'], None,
+                               screen('unet.safetensors', 'clip_l.safetensors', 't5xxl_fp16.safetensors',
+                                      'ae.safetensors'))
+check('464.2 the reverse: the all-in-one after a UNet-only Flux runs with its own, as sent alone',
+      (rows[1]['modules'], rows[1]['settings']), ([], {'own_modules': True}))
+rows = several.checkpoint_rows(db, ['chroma_flux.safetensors', 'unet.safetensors'], None,
+                               screen('chroma_flux.safetensors', 't5xxl_fp8.safetensors', 'ae.safetensors'))
+check('464.3 a Chroma selected with a hand-picked T5 and the VAE on screen: the Flux after it keeps both and gets '
+      'CLIP-L', rows[1]['modules'], [P['clip_l.safetensors'], P['t5xxl_fp8.safetensors'], P['ae.safetensors']])
+# The screen's selection is read from Forge's settings, so it can hold a module
+# Forge lists no more, or a path spelt in other letters than its list's.
+GONE = r'F:\models\TE\t5xxl_gone.safetensors'
+
+
+def rows_or_error(names, selected):
+    try:
+        return several.checkpoint_rows(db, names, None, selected)[1]['modules']
+    except Exception as e:                              # a break raising here fails the check, not the suite
+        return repr(e)
+
+
+check('464.3 a module on screen that Forge lists no more is left out, and the rest kept',
+      rows_or_error(['chroma_flux.safetensors', 'unet.safetensors'],
+                    {'checkpoint': 'chroma_flux.safetensors', 'modules': [GONE, P['ae.safetensors']]}),
+      [P['clip_l.safetensors'], P['t5xxl_fp16.safetensors'], P['ae.safetensors']])
+check('464.3 a module on screen spelt in other letters than Forge lists it is the same module',
+      rows_or_error(['chroma_flux.safetensors', 'unet.safetensors'],
+                    {'checkpoint': 'chroma_flux.safetensors',
+                     'modules': [P['t5xxl_fp8.safetensors'].lower(), P['ae.safetensors']]}),
+      [P['clip_l.safetensors'], P['t5xxl_fp8.safetensors'], P['ae.safetensors']])
+modules_installed('clip_l.safetensors')
+check('464.4 a UNet-only Flux on a WebUI with no CLIP-L is refused, naming it, as another family is',
+      refused(['aio.safetensors', 'unet.safetensors'], None, screen('aio.safetensors')),
+      'unet.safetensors needs CLIP-L, which this WebUI does not have.')
+modules_installed()
+rows = several.checkpoint_rows(db, ['unet.safetensors', 'unet2.safetensors', 'photo.safetensors'], None,
+                               screen('unet.safetensors', 'clip_l.safetensors', 't5xxl_fp8.safetensors',
+                                      'ae.safetensors'))
+check('464.5 a checkpoint that needs what the selected one needs takes the selection on screen, hand-picked T5 '
+      'and all', rows[1]['modules'], [P['clip_l.safetensors'], P['t5xxl_fp8.safetensors'], P['ae.safetensors']])
+check('464.15 neither carries own_modules, nor does a row of another family',
+      [sorted((r['settings'] or {})) for r in rows], [[], [], ['another_family', 'usual']])
+rows = several.checkpoint_rows(db, ['sd_with_vae.safetensors', 'sd_bare.safetensors'], None,
+                               screen('sd_with_vae.safetensors', 'sd_vae.safetensors'))
+check('464.6 SD: a file with no VAE of its own after one with it takes the VAE on screen, as before',
+      (rows[1]['modules'], rows[1]['settings']), ([P['sd_vae.safetensors']], None))
+(forge_host.installed_modules, forge_host.saved_modules, forge_modules.preferred_modules,
+ file_identity.classify_file) = saved_stand_ins
+send.family_pick = family_pick
 
 # ------------------------------------------------- a list Load to UI loaded
 task = db.add_task({'install': INSTALL_KEY, 'mode': 'txt2img', 'inputs': {'fixed': {}},

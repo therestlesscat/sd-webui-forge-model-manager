@@ -12,9 +12,13 @@ Every name first, in the order picked:
     cannot be read refuses the press.
 Then each name's row:
   - its VAE / text encoders: the selection on screen for a checkpoint of the
-    family of the one Forge has selected, else what Send picks for its own
-    family (send.family_pick), as paths - a family missing a kind refuses the
-    press rather than run with none;
+    family of the one Forge has selected that needs from outside the kinds
+    that one needs (forge_modules.needed_kinds, #464), else what Send picks
+    for its own file (send.family_pick), as paths - for one of that family
+    the screen's modules first, wherever the file needs their kind, and the
+    row marked to run Hires fix's VAE / text encoders as its own
+    (`own_modules`) - a file missing a kind refuses the press rather than
+    run with none;
   - its usual settings (#378), as Send works them out for one pick
     (usual_settings.chosen): against the image Send was given, its own
     checkpoint or the same file runs as made and takes none; against a task
@@ -127,19 +131,24 @@ def checkpoint_rows(db, names: List[str], source: Optional[Dict[str, Any]],
         if not found[name].preset:
             raise Refused(f"Could not read {os.path.basename(paths[name])}, so its family is not known.")
     plan = plan.selecting(selected)
-    selected_family = _found(db, picked_model, plan.selected_path).preset if plan.selected_path else None
+    selected_found = _found(db, picked_model, plan.selected_path) if plan.selected_path else None
+    selected_family = selected_found.preset if selected_found else None
+    selected_needs = _needs(selected_found) if selected_family else None
 
     rows = []
     for name in names:
         # What each file is, as read here, is what its VAE / text encoders are
         # picked for: read again from the library's row alone, a file no sync
         # has given a row came out as no family, and was queued with none.
-        run = _decide(db, plan, name, paths[name], found[name].preset, selected_family, found[name])
+        run = _decide(db, plan, name, paths[name], found[name].preset, selected_family, found[name],
+                      selected_needs=selected_needs)
         settings: Dict[str, Any] = {}
         if run["usual"]:
             settings["usual"] = run["usual"]
         if not run["same"]:
             settings["another_family"] = True
+        if run["own"]:
+            settings["own_modules"] = True
         rows.append({"checkpoint": name, "modules": run["modules"], "settings": settings or None})
     return rows
 
@@ -188,14 +197,20 @@ class _Plan:
 
 
 def _decide(db, plan: _Plan, name: str, path: str, family: Optional[str],
-            selected_family: Optional[str], found: Any = None, ask: Any = None) -> Dict[str, Any]:
+            selected_family: Optional[str], found: Any = None, ask: Any = None,
+            selected_needs: Optional[List[str]] = None) -> Dict[str, Any]:
     """
     One name's run: its VAE / text encoders - the selection on screen for a
-    checkpoint of the selected one's family, else what Send picks for its own,
-    a family missing a kind refused before anything more is asked - and its
+    checkpoint of the selected one's family that needs from outside what
+    `selected_needs` says the selected one needs, else what Send picks for
+    its own file, the screen's modules first for one of that family (#464),
+    a file missing a kind refused before anything more is asked - and its
     usual settings: none for the one your settings were set up for, what the
-    task held for it, or what Send works out for it. {modules, same, usual,
-    kept}: `kept` "yours" or "held" where the usual settings were not asked.
+    task held for it, or what Send works out for it. {modules, same, own,
+    usual, kept}: `own` for a checkpoint of the selected one's family picked
+    for its own needs; `kept` "yours" or "held" where the usual settings were
+    not asked. Needs are compared only where both are known: `selected_needs`
+    None, or no `found`, keeps the family alone deciding, as before #464.
     `found`: what the file is, read already (a send_plan.SendModel), for
     family_pick to take; without it, family_pick reads it as it always has.
     `ask`: what asks for the usual settings, usual_settings.chosen's way;
@@ -207,10 +222,14 @@ def _decide(db, plan: _Plan, name: str, path: str, family: Optional[str],
     from ..usual_settings import chosen
 
     same = family == selected_family
-    if same:
+    own = same and selected_needs is not None and found is not None and _needs(found) != selected_needs
+    if same and not own:
         modules = list(plan.selected_modules)
     else:
-        labels, missing = family_pick(db, path) if found is None else family_pick(db, path, found)
+        if own:
+            labels, missing = family_pick(db, path, found, _labels(plan.selected_modules))
+        else:
+            labels, missing = family_pick(db, path) if found is None else family_pick(db, path, found)
         if missing:
             raise Refused(f"{name} needs {_listed([_kind_name(kind) for kind in missing])}, "
                           f"which this WebUI does not have.")
@@ -226,7 +245,7 @@ def _decide(db, plan: _Plan, name: str, path: str, family: Optional[str],
         usual, kept = (plan.held_files[file_key] or {}).get("usual"), "held"
     else:
         usual = (ask or chosen)(plan.asked, {**plan.image, "usual": True, "use_checkpoint": name})
-    return {"modules": modules, "same": same, "usual": usual, "kept": kept}
+    return {"modules": modules, "same": same, "own": own, "usual": usual, "kept": kept}
 
 
 def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], against: Any = None) -> Dict[str, Any]:
@@ -304,8 +323,11 @@ def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], ag
         # this name's, is not read at the file's modified time now, or was
         # read and not recognised, the press reads the file again and may
         # find a family: it is not told, and neither is a VAE or text encoder
-        # missing, which only a name of another family can lack - the two are
-        # handed as one family, so _decide picks nothing.
+        # missing - the two are handed as one family, with no needs to
+        # compare, so _decide picks nothing. Only where both rows are read are
+        # their needs compared (#464): a name of the selected one's family
+        # that needs other kinds can lack one too.
+        selected_needs = None
         if selected_state is None:
             entry["another_family"] = True
             compare_with = None if state == READ else family
@@ -313,6 +335,7 @@ def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], ag
             compare_with = family
         else:
             compare_with = selected_family
+            selected_needs = _needs(selected_model)
             entry["another_family"] = family != selected_family
         asked: Dict[str, Any] = {}
 
@@ -334,7 +357,7 @@ def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], ag
             return values
 
         try:
-            run = _decide(db, plan, name, path, family, compare_with, found, ask)
+            run = _decide(db, plan, name, path, family, compare_with, found, ask, selected_needs)
         except Refused as e:
             entry["problem"] = str(e)
             continue
@@ -361,6 +384,18 @@ def _found(db, picked_model, path: str) -> Any:
                           bundled_text_encoder=bool(read.bundled_text_encoder),
                           bundled_vae=bool(read.bundled_vae), source="picked")
     return found
+
+
+def _needs(found: Any) -> List[str]:
+    """What a checkpoint (a send_plan.SendModel) must be given from outside, as pick() looks for it."""
+    from ..forge_modules import needed_kinds
+    return needed_kinds(found.model_class, found.preset, found.bundled_text_encoder, found.bundled_vae)
+
+
+def _labels(paths: List[str]) -> List[str]:
+    """The screen's selection, paths, as the labels Forge lists them under; a path it lists no more left out."""
+    by_path = {os.path.normcase(p): label for label, p in forge_host.installed_modules().items()}
+    return [by_path[key] for key in (os.path.normcase(p) for p in paths if p) if key in by_path]
 
 
 def _kind_name(kind: str) -> str:
