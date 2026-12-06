@@ -14,11 +14,15 @@ import dataclasses
 import json
 import os
 import re
+import secrets
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+import time
+import zipfile
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from fastapi import FastAPI, Form
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from ..prompt_rules import MIN_PROMPT_LENGTH
 from ..db import get_models_db
@@ -610,6 +614,188 @@ def browse_page(db, nsfw: Any, page: int = 1, group: str = "",
     return {"tiles": tiles, "more": more, "state": state, "scope": scope_info}
 
 
+# ------------------------------------------------ several images, one zip
+# Saving a batch, a task or a selection (#130): the page names what was
+# ticked in a POST - a list of any length, which an address past 64 KB would
+# not carry - and the server keeps the files found under a token; the
+# browser's own download then asks for the token's address, and the zip is
+# written as the files are read, so neither the server nor the page holds it.
+
+# How long a token answers, so a resumed download can ask again. Tokens past
+# it are dropped as a new one is kept: no other bound, as only this page's own
+# presses of Save make them, each waiting for the one before.
+SAVE_TOKEN_SECONDS = 600
+SAVE_CHUNK = 1 << 16
+_save_tokens: Dict[str, Dict[str, Any]] = {}
+# The routes run on a thread pool: one lock for the map.
+_save_tokens_lock = threading.Lock()
+
+
+def saved_files(db, image_ids: List[int], generation_ids: List[int]) -> Tuple[List[Tuple[int, str]], int]:
+    """
+    The files these picks come to - each image itself, each generation every
+    image of it, an image of a picked generation once - as (image id, path),
+    and how many of them are not on disk: an image id with no record, an
+    image deleted since the page was drawn, counts as gone. One file two
+    records name - two generations saving over one file - goes in once.
+    """
+    found: Dict[int, Optional[str]] = {}
+    for image_id in image_ids:
+        found.setdefault(image_id, db.get_generation_image_path(image_id))
+    for generation_id in generation_ids:
+        for image in (db.get_generation(generation_id) or {}).get("images") or []:
+            found.setdefault(int(image["id"]), image.get("path"))
+    files, seen, gone = [], set(), 0
+    for image_id, path in found.items():
+        if not path or not os.path.isfile(path):
+            gone += 1
+            continue
+        same = os.path.normcase(os.path.abspath(path))
+        if same not in seen:
+            seen.add(same)
+            files.append((image_id, path))
+    return files, gone
+
+
+def zip_name(image_ids: List[int], generation_ids: List[int], task_id: Optional[int], now: Optional[float] = None) -> str:
+    """
+    What a zip is saved as, said by the server alone: a task's when the page
+    names one, a batch's when one generation alone was picked, else the
+    selection's moment by the server's clock.
+    """
+    if task_id:
+        return f"task-{int(task_id)}.zip"
+    if len(generation_ids) == 1 and not image_ids:
+        return f"generation-{generation_ids[0]}.zip"
+    return time.strftime("generations-%Y-%m-%d-%H%M.zip", time.localtime(now))
+
+
+def keep_save(files: List[Tuple[int, str]], name: str, now: Optional[float] = None) -> str:
+    """
+    The files kept under a new token for SAVE_TOKEN_SECONDS, by the monotonic
+    clock, which a change of the computer's time does not move; the tokens
+    past theirs dropped first. A zip already streaming holds its own list,
+    and is not cut short when its token goes.
+    """
+    now = time.monotonic() if now is None else now
+    token = secrets.token_urlsafe(18)
+    with _save_tokens_lock:
+        for old in [t for t, kept in _save_tokens.items() if now - kept["at"] > SAVE_TOKEN_SECONDS]:
+            del _save_tokens[old]
+        _save_tokens[token] = {"files": [path for _, path in files], "name": name, "at": now}
+    return token
+
+
+def kept_save(token: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """What a token holds while it answers - again and again for its SAVE_TOKEN_SECONDS - else None."""
+    now = time.monotonic() if now is None else now
+    with _save_tokens_lock:
+        kept = _save_tokens.get(token)
+        if kept and now - kept["at"] > SAVE_TOKEN_SECONDS:
+            del _save_tokens[token]
+            kept = None
+        return kept
+
+
+# What a name in the zip may not hold: a folder's separator, or what Windows
+# refuses in a file name, which would make an extractor fail or make folders.
+_ZIP_NAME_REFUSED = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def zip_entry_names(paths: List[str]) -> List[str]:
+    """
+    Each file's own name in the zip, what Windows refuses in a name made
+    `_`; a second of the same name, compared without case as Windows
+    compares names, gets " (2)".
+    """
+    taken, names = set(), []
+    for path in paths:
+        stem, ext = os.path.splitext(_ZIP_NAME_REFUSED.sub("_", os.path.basename(path)))
+        name, n = stem + ext, 1
+        while name.casefold() in taken:
+            n += 1
+            name = f"{stem} ({n}){ext}"
+        taken.add(name.casefold())
+        names.append(name)
+    return names
+
+
+class _Sink:
+    """Where zipfile writes, a stream it cannot seek: what it wrote, taken away as it is sent."""
+    def __init__(self):
+        self.parts: List[bytes] = []
+
+    def write(self, data) -> int:
+        self.parts.append(bytes(data))
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def take(self) -> bytes:
+        data, self.parts = b"".join(self.parts), []
+        return data
+
+
+def zip_chunks(paths: List[str]) -> Iterator[bytes]:
+    """
+    A zip of these files, stored without compression - PNG, JPEG and WebP are
+    compressed already - as it is written. Each file is opened before its
+    entry is written, and one that cannot be opened is left out; a file dated
+    before 1980 is written as 1980.
+    """
+    sink = _Sink()
+    with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_STORED) as archive:
+        for path, name in zip(paths, zip_entry_names(paths)):
+            try:
+                source = open(path, "rb")
+            except OSError as e:
+                say(f"Left out of the zip: {name} ({e})")
+                continue
+            try:
+                info = zipfile.ZipInfo.from_file(path, name, strict_timestamps=False)
+            except OSError as e:
+                source.close()
+                say(f"Left out of the zip: {name} ({e})")
+                continue
+            info.compress_type = zipfile.ZIP_STORED
+            with source, archive.open(info, "w") as entry:
+                while True:
+                    chunk = source.read(SAVE_CHUNK)
+                    if not chunk:
+                        break
+                    entry.write(chunk)
+                    yield sink.take()
+            yield sink.take()
+    yield sink.take()
+
+
+async def stream_zip(paths: List[str], name: str):
+    """
+    The zip's bytes as they are written. Each step waits in a worker thread,
+    the generator itself on the event loop, so a browser stopping cancels it
+    there and the open file is let go at once. A failure once the bytes have
+    started is said, and ends the download cut short.
+    """
+    chunks = zip_chunks(paths)
+    try:
+        while True:
+            chunk = await run_in_threadpool(next, chunks, None)
+            if chunk is None:
+                return
+            if chunk:
+                yield chunk
+    except Exception as e:
+        say(f"Saving {name} stopped partway: {e}")
+        raise
+    finally:
+        try:
+            chunks.close()
+        except ValueError:
+            # Still inside its worker thread's step: nothing asks it for more, and its file is closed when it is collected.
+            pass
+
+
 def register(app: FastAPI):
     """Attach this module's endpoints to the app."""
     _register_sync(app)
@@ -992,6 +1178,55 @@ def _register(app: FastAPI):
         except Exception as e:
             say(f"Rate images error: {e}")
             return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
+    @app.post("/model-manager/generations/save")
+    @gate("generations")
+    def save_many(generation_ids: str = Form(default=""), image_ids: str = Form(default=""),
+                  task_id: str = Form(default="")):
+        """
+        Several of your images saved as one zip (#130): these generations -
+        every image of each - and these images, as Delete takes them; a
+        task's tile sends its generations as drawn, and its task's id to name
+        the zip. The files on disk are kept under a token the browser's
+        download then asks for. No limit on how many, or on the zip's size.
+
+        Returns:
+            token, name, files (how many the zip holds), gone (how many are
+            not on disk); for a pick that comes to one file, `single` - its
+            image id - and no token, as the page saves it alone.
+        """
+        try:
+            images, generations = _ids(image_ids), _ids(generation_ids)
+            files, gone = saved_files(get_models_db(), images, generations)
+            if not files:
+                error = ("The image file is not on disk: deleted or moved" if gone == 1
+                         else f"None of these {gone} image files is on disk" if gone else "Nothing to save")
+                return JSONResponse({"success": False, "gone": gone, "error": error})
+            if len(files) == 1:
+                return JSONResponse({"success": True, "single": files[0][0], "files": 1, "gone": gone})
+            task = int(task_id) if task_id.strip().isdecimal() else None
+            name = zip_name(images, generations, task)
+            return JSONResponse({"success": True, "token": keep_save(files, name), "name": name,
+                                 "files": len(files), "gone": gone})
+        except Exception as e:
+            return failed(e, "Save images error")
+
+    @app.get("/model-manager/generations/save/{token}")
+    @gate("generations")
+    def saved_zip(token: str):
+        """
+        The zip a save's token holds, streamed as an attachment as it is
+        written, saying `Content-Encoding: identity` so Forge's GZip
+        middleware passes it untouched. A token answers again until its
+        10 minutes are up; an unknown or old one, 404.
+        """
+        kept = kept_save(token)
+        if not kept:
+            return JSONResponse({"success": False, "error": "This save has expired: press Save again"},
+                                status_code=404)
+        return StreamingResponse(stream_zip(kept["files"], kept["name"]), media_type="application/zip",
+                                 headers={"Content-Disposition": f'attachment; filename="{kept["name"]}"',
+                                          "Content-Encoding": "identity"})
 
     @app.post("/model-manager/generations/delete-many")
     @gate("generations")

@@ -2,7 +2,7 @@
 Which tabs are on, decided in one place (model_manager/tabs.py, #181): a tab
 switched off has its routes refuse and its startup work left out.
 
-What is checked here: every route naming its area - all 106 held to the table
+What is checked here: every route naming its area - all 108 held to the table
 below, which is the spec; with every tab off, every route but ui-options
 refusing, in the shape every failure answers; an off tab's routes refused
 through the app; the shared areas, on while any of their tabs is; the
@@ -138,6 +138,9 @@ SPEC = {
     ('POST', '/model-manager/generations/images/{image_id}/delete'): 'generations',
     ('POST', '/model-manager/generations/rate'): 'generations',
     ('POST', '/model-manager/generations/delete-many'): 'generations',
+    # Several of your images saved as one zip (#130): the picks, then the token's zip.
+    ('POST', '/model-manager/generations/save'): 'generations',
+    ('GET', '/model-manager/generations/save/{token}'): 'generations',
     ('POST', '/model-manager/generations/{generation_id}/delete'): 'generations',
     ('GET', '/model-manager/generations/sync/folders'): 'generations',
     ('POST', '/model-manager/generations/sync/folders/add'): 'generations',
@@ -223,7 +226,7 @@ SPEC = {
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
 }
-check('the spec holds 106 routes', len(SPEC), 106)
+check('the spec holds 108 routes', len(SPEC), 108)
 
 app = FastAPI()
 api.setup_api(app)
