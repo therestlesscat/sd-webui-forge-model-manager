@@ -1625,6 +1625,12 @@ See workflow.5.postbuild.8.
 
 - **2.25 "At all" read as the issue's part.** While #474's plan was drafted, the owner wrote: "just a note, purpose here is to not to use civitiai website api at all". It was read as "none of the Paid and Early Access switch's parts may ask a website route"; the plan said so, left the prompts' route (`image.getGenerationData`) to #459, and was approved. After the 0.93.2 live check showed a gallery opened still asking that route, Civitai answering 403, the owner: "why we are calling this route still?" The reading was said, not asked; #459 was left for a session of its own.
 
+**workflow.2.writeplan.26**
+
+*Learned on #130, 2026-12-06:*
+
+- **2.26 A cap that bounded nothing new.** #130's plan said, under what it costs, "a token map the server holds in memory (at most 50 entries, each 10 minutes)", and no question asked about it; three plan reviews passed it. The owner read it as a cap on downloads: "there cant be more than 50 downloads within 10mins?", then: "why is 50 limit though? it seems very arbitrary and unnessary". The 10-minute expiry already bounded the map, and the request-origin gate refuses the POST from another site's page, so a token is made only by a press of Save. The cap was removed in the server's commit, its check ("the 51st drops the oldest") replaced, and the change reported on the issue.
+
 ### workflow.3.planreview - 3. Plan review
 
 **workflow.3.planreview.1**
@@ -1794,6 +1800,7 @@ See workflow.2.writeplan.2.
 - **5.2, 5.3, 5.6, 5.11 The plan on its issue.** The owner asked for it on 2026-10-08: the plan's record belongs with the issue, and the repository is public. The comment is the doc as the owner saw it, in markdown, never flattened to plain text, taken from the doc itself, not retyped. Only the final plan: nothing the owner said goes in - no answers ("Yes"), no quotes of comments or chat, no "you asked" or "your answer"; an open question is resolved into the plan as a decision, and one whose answer would change the text goes back to the owner. No person's name, email, account or user name, home or user-folder path. A path is one inside a WebUI's folder, from that folder down (`models\ESRGAN`), the WebUI named in words ("Neo's own `models\ESRGAN`", "the original Forge's `models\Lora`"); never a drive, an install folder or anything above the WebUI (the owner, 2026-10-08, on #195's comment). The export's chips come out as text: the byline's mention becomes the owner's name - dropped, the date kept; "Recommended" becomes "Chosen", "(recommended)" "(chosen)"; the closing questions become a list of decisions; a line pointing at a question ("Question 3 asks about this") goes (#105, 2026-10-09). A change found while building goes in a second comment, never an edit of the first (#179: "post another comment with changes"). Two issues in one plan get one comment, on the first (#197 for #198, #105 for #107). The text is shown, said to be checked for personal information, and posted only on an explicit yes, every time, with `gh.exe issue comment <N> --repo therestlesscat/sd-webui-forge-model-manager --body-file <file>`, therestlesscat confirmed as the active account. On #248 (2026-10-13) the owner said "1 y" to building while posting was a separate question 2, unanswered; the build started, and the plan went up only after the commit. The owner: "final plan meant be posted before u start work. how did you miss that". The post's yes is asked in the same message as the build's; unanswered, it is asked again, and no code starts before the comment is up. On #363 (2026-11-01) build details that kept an old control's behaviour were offered as a second comment; the owner: "no need".
 
 - **5.2 An issue number escaped by the export.** #451's build report (2026-11-26): the export wrote `- \#402` and `- \#452`; GitHub would have shown them as text, with no link. The backslashes were removed before posting.
+- **5.2 A `<` escaped by the export.** #130's build notes (2026-12-06): the export wrote `task-\<id>.zip` inside a quoted notice, outside code; the backslash was removed before posting.
 
 **workflow.5.postbuild.3**
 
@@ -1920,6 +1927,7 @@ See workflow.8.ownersreview.1.
 *From the agent's notes, brought here on 2026-11-26:*
 
 - **5.15 A gap a live check lists is covered or asked about.** On #241 (2026-10-29) three gaps were listed after the 7880 check; the owner: "test 1 and 3 not covered". Batch count 3 was then pressed on 7880, and the original Forge tested on a fresh database. A gap listed and left reads as done; the owner checks the list.
+- **5.15 After the last commit it covers is built.** On #130 (2026-12-06) the owner chose the live check "once, before commit 4". Its setup on 7880 began with commit 4 not yet built; the owner: "wait, do commit 4 first and do live check". Commit 4 was built and staged, then the check ran.
 
 See workflow.2.writeplan.22.
 

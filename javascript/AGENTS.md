@@ -271,6 +271,18 @@ the latest press is dropped and asked again (`presses` in
   browser's `response.json()` throws ("Unexpected non-whitespace character
   after JSON at position 73"). Read the last line, or the page: #363's live
   check lost both answers and read the banners instead.
+- **A download the page starts with `<a download>` passes `page.route` and
+  `page.on('response')` by.** Chromium sends it from the browser process:
+  #130's live check routed the save's address, by glob and by predicate,
+  and caught nothing, and `response` never saw its headers. A failed save
+  is made by changing the address the page's own control hands on (the
+  viewer's `data-save-url`), so the press still runs `saveFile`; the
+  headers are read with Windows' `curl.exe -D -`. Playwright's
+  `download.failure()` reads `canceled` whatever the server answered, and
+  Chromium names the failed file after the address's last segment with
+  `.json` added (`save.json`). `saveFile` ignores a second press of the
+  same address within 2 s: a check saving one image from two places waits
+  past it (2026-12-06).
 
 ## Kept elsewhere, and true here too
 
