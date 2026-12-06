@@ -190,6 +190,13 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   (`raise_server_exceptions=True`): a break that made #456's lookup route
   fail crashed `browser_api_test`, its FAIL lines lost. A check of a route's
   failure asks through `TestClient(app, raise_server_exceptions=False)`.
+  And a stand-in takes every argument the real function can be handed:
+  #464's `family_pick` stand-ins took no `named`, and the plan's break "the
+  window judging needs from a row not read" crashed
+  `queue_several_runs_test` with a `TypeError` ("takes from 2 to 3
+  positional arguments but 4 were given"), hiding the check it was meant
+  for; widened to `*named`, the break failed that check alone (a build
+  review's run, 2026-12-05).
 - **A break that fails nothing is a finding.** Of 0.58.3's breaks, two failed
   nothing: one removed a line that turned out redundant - the line went -
   and one hit a guard a second layer covers (the walk never hands a recorded

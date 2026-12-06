@@ -2001,6 +2001,10 @@ See workflow.6.preparecommit.1.
 
 - **6.3 A count of breaks with no log behind it.** Commit 3's message (0.91.2) said "each of 4 deliberate breaks of the change fails a check". Its build review found no log of those breaks on disk, where commits 1 and 2 had left theirs. The breaks were run again into `tests/work/i458/breaks_c3.log`, 6 of them, each failing a check, and the message was changed to say 6 before the commit.
 
+*Learned on #464, 2026-12-05:*
+
+- **6.3 "The guards passed", not read check by check.** The draft message said the guards passed on the code before the change, from a run whose FAIL lines were read but not its guards; two checks the plan called guards (situation 9, and half of 12) had failed there. The build review found it, and the message took its counts from a fresh run of the final suites on the old code: eleven new checks failed, seven passed.
+
 See workflow.6.preparecommit.1.
 
 **workflow.6.preparecommit.4**
