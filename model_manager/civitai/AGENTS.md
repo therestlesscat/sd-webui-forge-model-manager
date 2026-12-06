@@ -133,6 +133,14 @@ because that would mean the assumption no longer holds.
   (`version_records`' `listed` and `looked_up`) disagree on the name of 717
   of 5,653 listed files. So a match by name in the metadata sync reads the
   stored lookup's names (#375).
+- **The extension asks Civitai's public API alone** (#474, #459): `/api/v1`
+  and `/api/download`, no website route (`civitai.com/api/trpc/...`). On
+  2026-12-05 those routes refused it: `image.getGenerationData` with 403,
+  then 429 asking to wait 3,595 s; `/api/v1/permissions/check` with 403.
+  What only a website route gave - a version's price, the bought mark, the
+  resource lists of images whose public meta lists none - is gone, not
+  worked around. The owner: "purpose here is to not to use civitiai website
+  api at all".
 - **A version's price comes from the website's route alone, and the
   extension no longer asks it** (#474: no website route for the Paid and
   Early Access switch's parts). The public API says Paid or Early Access,

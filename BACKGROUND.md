@@ -1541,6 +1541,13 @@ See workflow.2.writeplan.2.
   plan removed `/model-manager/sync/new-files`, which the root's 7880 rule
   called before every live sync; it was found while building, and went back
   as a question (2026-10-30).
+- **The suites too, the stand-ins with them.** #459's plan listed the suites
+  that call Civitai's website route, not those that reach it through the
+  shared stand-in `tests/civitai_image_stub.py`. Commit 1's first run failed
+  9 suites, 3 of them unlisted (`forge_modules_test`, `img2img_send_test`,
+  `usual_settings_test`), and building stopped for a plan question; commit 3's
+  run failed 3 more unlisted (`toolbar_test`, `checkpoint_type_test`,
+  `mm_gallery_loading_test`). The owner's answer: "ar ar" (2026-12-05).
 
 **workflow.2.writeplan.18**
 

@@ -51,7 +51,17 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   #461's border and ring checks ran inside a loop over the rule they read,
   which the old stylesheet did not have, so on the old code only the rule's
   own check failed and theirs never ran. Each now reads the rule both
-  stylesheets have (2026-12-01).
+  stylesheets have (2026-12-01). And each half of a check of two things
+  fails on its own: #459's "the website route not asked" halves in
+  `civitai_pull_test` and `sync_test` passed a break that put the lookup
+  back, as every stand-in image already had a prompt; run on the old code,
+  they failed only on their other half. One prompt-less image in each made
+  the half fail (2026-12-05).
+- **A rewritten check keeps every direction the old one proved.** #459
+  rewrote the Force-sync check to start from Images unticked, and lost "a
+  ticked Images comes back ticked", which the old test proved: two breaks -
+  always untick on leaving, remember nothing - passed it until the ticked
+  trip went back (2026-12-05).
 - **Make sure the old code is what ran.** In WSL's zsh a swap failed without a
   word - `noclobber` refused `git show HEAD:<file> > <file>`, and an
   interactive `cp` waited for an answer that never came - and the "old code"
