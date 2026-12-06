@@ -144,7 +144,7 @@ memory (9.4).
 - **6.9** A change asked for "only for me" is never committed: copied aside, stripped, `--all` run, committed, copied back. (background: `BACKGROUND.md`, workflow.6.preparecommit.9)
 - **6.10** Temporary code - timer lines, a measuring prototype - comes out of the working tree too, not only out of what is staged. (background: `BACKGROUND.md`, workflow.6.preparecommit.10)
 - **6.11** Text put to the owner for a yes - a commit message, a comment, a changelog line - is quoted whole in the asking message, never handed over as a file or a tab alone. (background: `BACKGROUND.md`, workflow.6.preparecommit.11)
-- **6.12** The message and the changelog line follow 5.4. An issue an outside user opened is named "refs #N", not "Fixes #N", and the ask says so. (background: `BACKGROUND.md`, workflow.6.preparecommit.12)
+- **6.12** The message and the changelog line follow 5.4. An issue an outside user opened is named "refs #N", not "Fixes #N", and the ask says so. An issue the owner opened: "refs #N" on every commit but its last, which says "fixes #N". (background: `BACKGROUND.md`, workflow.6.preparecommit.12)
 - **6.13** Files are never set aside or dropped with git commands that discard or set them aside (`stash`, `checkout -- <path>`, `reset --hard`): they are copied with `cp` into `tests/work/` and removed by name. (background: `BACKGROUND.md`, workflow.6.preparecommit.13)
 - **6.14** A commit put ahead of one already prepared moves its build: `version.json`'s `build` and its changelog line are read again from `git rev-list --count HEAD`, plus one, after each commit made before it. (background: `BACKGROUND.md`, workflow.6.preparecommit.14)
 

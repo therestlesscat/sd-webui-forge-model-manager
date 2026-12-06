@@ -2063,6 +2063,7 @@ See workflow.5.postbuild.7.
 *From the agent's notes, brought here on 2026-11-26:*
 
 - **6.12 An outside user's issue is named with "refs".** The commit for #241 and #364 said "Fixes #241, fixes #364"; the owner: "dont use fixes #364, ref instead" (2026-10-29). #364 is an outside user's report. Why was not said; likely so the issue stays open until its reply is posted after the release, rather than closing when `main` gets the commit.
+- **The owner's issue: "fixes" on its last commit.** #474, which the owner opened, was built in four commits, each saying "refs #474", the last (487be6a, 0.93.2) too: when `main` got them on 2026-12-05, #474 stayed open, while #459's last commit, "fixes #459", closed its issue in the same push. The owner: "why its had refs on it?"; they closed #474 by hand, and a comment named the commit (2026-12-05).
 
 See workflow.5.postbuild.4.
 
