@@ -4,7 +4,9 @@
 // generations, how many of them the NSFW filter hides - in one request. A
 // batch's tick is the whole generation, as its own Delete. Select and Rate
 // are not on together. The server's side: generations_test.py.
-import { ROOT, act, call, checker, mountTab, press, startTab, tick } from './harness.mjs';
+import { ROOT, act, call, checker, mountTab, press, saves, startTab, tick } from './harness.mjs';
+
+const tick_ = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const { window, document } = mountTab('model_manager/ui/tab_generations.py');
 const { check, waitFor, done } = checker();
@@ -91,8 +93,8 @@ pick(0);
 check('a batch\'s tick is the whole generation - its hidden image too', count(), '5 images selected');
 pick(2, true);
 check('shift-click ticks the range', [ticks().map((b) => b.checked), count()], [[true, true, true], '9 images selected']);
-check('the bar\'s buttons do what Select does', buttons().map((b) => b.dataset.action),
-      ['generations.selectAll', 'generations.selectClear', 'generations.deleteSelected']);
+check('the bar\'s buttons do what Select does, Save (#130) before Delete', buttons().map((b) => b.dataset.action),
+      ['generations.selectAll', 'generations.selectClear', 'generations.saveSelected', 'generations.deleteSelected']);
 press(button('Clear'));
 check('Clear unticks them all', [ticks().some((b) => b.checked), count()], [false, '0 images selected']);
 // A click anywhere on a tile's image ticks it: no viewer, and a batch is not opened.
@@ -150,6 +152,13 @@ await waitFor('the groups', () => document.querySelector('#gen_grid .gen-groupin
 check('grouped, the top level is only groups, which have no tick: Select is hidden there, and off',
       [$('gen_select').closest('label').hidden, $('gen_select').checked, ticks().length, bar().hidden],
       [true, false, 0, true]);
+// Nor a Save of its own (#130): a group's images are of any batch, and are saved by opening it.
+if (document.querySelector('#gen_grid [data-action="generations.menu"][data-tile="0"]')) {
+    await act('generations.menu', { tile: 0 });
+}
+check('a group\'s ⋯, if it has one, offers no Save',
+      [...document.querySelectorAll('.gen-menu button')].map((b) => b.textContent.trim()).filter((l) => l.startsWith('Save')), []);
+document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
 tiles = TILES;
 await act('generations.open', { tile: 0 });
 await waitFor('the group opened', () => document.querySelectorAll('#gen_grid .gen-tile').length === 3);
@@ -244,5 +253,91 @@ check('an answer of no tile - every image of it now hidden - takes the tile away
       [document.querySelector('#gen_grid .gen-task'), document.querySelectorAll('#gen_grid .gen-tile').length], [null, 1]);
 globalThis.fetch = fetchBeforeTask;
 tick('generations.rating', false);
+
+// Save (#130): what is ticked, as one zip - an image, a batch whole, a task
+// as the generations its tile showed - one request at a time, then the
+// browser's own download of the token's zip.
+const saveAsks = [];
+// Every request held until released, all at once: a second one let through
+// must not leave the first unanswered, or the suite would wait for ever.
+const heldSaves = [];
+const releaseSave = () => heldSaves.splice(0).forEach((resolve) => resolve());
+let saveAnswer = { success: true, token: 'tok-1', files: 9, gone: 0, name: 'generations-2026-12-05-1432.zip' };
+globalThis.fetch = async (url, init = {}) => {
+    if (String(url).includes('/generations/save')) {
+        saveAsks.push(Object.fromEntries(new URLSearchParams(String(init.body))));
+        await new Promise((resolve) => { heldSaves.push(resolve); });
+        return { ok: true, json: async () => structuredClone(saveAnswer) };
+    }
+    return fetchBeforeTask(url, init);
+};
+const savedPath = (save) => { const at = new URL(save?.href || '', 'http://x'); return at.pathname + at.search; };
+// Pressed only where drawn, so code without Save fails these checks rather than ending the suite.
+const pressSave = () => (button('Save') ? press(button('Save')) : Promise.resolve(false));
+const noticeText = () => [...document.querySelectorAll('.mm-notice')].at(-1)?.textContent.replace(/\s+/g, ' ').trim();
+tiles = [TASK, TILES[0], TILES[1]];
+await act('generations.refresh');
+await waitFor('the task, a batch and an image', () => document.querySelectorAll('#gen_grid .gen-tile').length === 3);
+tick('generations.selecting', true);
+pick(0); pick(1); pick(2);
+check('the bar\'s Save is there once something is ticked', [count(), button('Save')?.disabled], ['10 images selected', false]);
+const firstSave = pressSave();
+await waitFor('the request out', () => saveAsks.length === 1);
+check('it sends the image\'s id and the generations - the task\'s as its tile showed them - and no task to name the zip',
+      [saveAsks[0]?.image_ids, saveAsks[0]?.generation_ids, saveAsks[0]?.task_id], ['21', '52,51,50,3', '']);
+check('while it is asked, Save is greyed', button('Save')?.disabled, true);
+const savesBefore = saves.length;
+const secondSave = button('Save') ? call('generations.saveSelected', {}, button('Save')) : Promise.resolve(false);
+await tick_();
+check('pressed again before the answer: no second request', saveAsks.length, 1);
+releaseSave();
+await firstSave; await secondSave;
+await waitFor('the download', () => saves.length > savesBefore);
+check('answered: the browser downloads the token\'s zip, one download', [saves.slice(savesBefore).map(savedPath)],
+      [['/model-manager/generations/save/tok-1']]);
+check('and a notice says what, how many and of how many generations, and how many the filters hide',
+      noticeText(), 'Saving 9 images of 5 generations as generations-2026-12-05-1432.zip (2 of them hidden by the filters).');
+check('Save is back once answered', button('Save')?.disabled, false);
+
+// A task ticked alone names the zip after it; a pick of one file is saved as that file.
+await press(button('Clear'));
+pick(0);
+saveAnswer = { success: true, token: 'tok-2', files: 3, gone: 1, name: 'task-9.zip' };
+const taskSave = pressSave();
+await waitFor('the task\'s request', () => saveAsks.length === 2);
+releaseSave();
+await taskSave;
+check('a task ticked alone: its id sent, to name the zip', [saveAsks[1]?.generation_ids, saveAsks[1]?.task_id], ['52,51,50', '9']);
+check('a file gone is said, and left out; how many the filters hide is not, as the page cannot tell if it was one of them',
+      noticeText(), 'Saving 3 images of 3 generations as task-9.zip; 1 of the 4 image files is gone (deleted or moved) and is left out.');
+await press(button('Clear'));
+pick(1);
+saveAnswer = { success: true, single: 33, files: 1, gone: 4, name: '' };
+const oneSave = pressSave();
+await waitFor('the batch\'s request', () => saveAsks.length === 3);
+releaseSave();
+await oneSave;
+check('a batch of which one file is on disk: saved as that file, not a zip', savedPath(saves.at(-1)),
+      '/model-manager/generations/images/33/file?download=1');
+saveAnswer = { success: false, error: 'None of these 5 image files is on disk' };
+const noneSave = pressSave();
+await waitFor('the request with nothing on disk', () => saveAsks.length === 4);
+const savesAtRefusal = saves.length;
+releaseSave();
+await noneSave;
+check('refused: nothing downloads, the notice says why in its own sentence, and Save is back',
+      [saves.length - savesAtRefusal, noticeText(), button('Save')?.disabled],
+      [0, 'Nothing was saved: none of these 5 image files is on disk.', false]);
+// A task of one image - a queued run of one: its menu's Save in the singular.
+tiles = [{ ...TASK, task: { ...TASK.task, generations: [52], images: 1 }, matching_count: 1, images: [img(521, 52)] }];
+await act('generations.refresh');
+await waitFor('the task of one', () => document.querySelectorAll('#gen_grid .gen-tile').length === 1);
+if (document.querySelector('#gen_grid [data-action="generations.menu"][data-tile="0"]')) {
+    await act('generations.menu', { tile: 0 });
+}
+check('a task of one image: its ⋯ says Save 1 image', document.querySelector('.gen-menu button')?.textContent.trim(), 'Save 1 image');
+document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
+globalThis.fetch = fetchBeforeTask;
+tick('generations.selecting', false);
 
 done();

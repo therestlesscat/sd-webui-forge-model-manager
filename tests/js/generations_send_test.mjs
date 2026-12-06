@@ -307,7 +307,10 @@ check('an image tile\'s menu starts with Resources and Save image, then the five
 check('Resources greyed for an image whose data names none, saying so',
       document.querySelector('.gen-menu button')?.getAttribute('title'), 'This image\'s data names no resources');
 document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
-check('a batch of several images has none - which image would go? - nor a ⋯ at all here', !!menuOf(3), false);
+if (menuOf(3)) await act('generations.menu', { tile: 3 });
+check('a batch of several images has none - which image would go? - its ⋯ holds Save of them all alone (#130)',
+      menuItems().map(([label]) => label.replace(/\d+/, 'N')), ['Save N images']);
+document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
 await act('generations.menu', { tile: 2 });
 check('a tile whose file is gone has them greyed, Save image too, saying so',
       [JSON.stringify(menuItems().slice(1, 7)) === JSON.stringify([['Save image', true], ...SEND_LABELS.map((l) => [l, true])]),

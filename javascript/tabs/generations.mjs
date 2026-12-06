@@ -67,7 +67,7 @@ const {
 const {
     ratingRowHtml, keptViews, selectBarHtml, bulkDeleteQuestion, deleteManyGenerations, bulkDeleteReport,
     generationImageHtml, requestRating, requestImageDelete, requestGenerationDelete, pickRange,
-    FILE_GONE, generationSaveUrl, generationSaveHtml,
+    FILE_GONE, generationSaveUrl, generationSaveHtml, saveMany,
 } = await shared('generations.mjs');
 
 // The notice of a newer version beside the header's: it draws itself.
@@ -1014,7 +1014,8 @@ function updateSelectBar() {
     if (!bar) return;
     bar.hidden = !selecting;
     bar.innerHTML = selecting ? selectBarHtml(selection().images, { all: 'generations.selectAll',
-        clear: 'generations.selectClear', delete: 'generations.deleteSelected' }) : '';
+        clear: 'generations.selectClear', delete: 'generations.deleteSelected',
+        more: [{ action: 'generations.saveSelected', label: 'Save' }] }) : '';
 }
 
 /** The ticks drawn as the selection is: after a range or Select all. */
@@ -1118,6 +1119,20 @@ function selectClear() {
     showTicks();
 }
 
+/**
+ * Save (#130): what is ticked, as one zip - its images, its batches whole,
+ * a task as the generations its tile showed. A task ticked alone names the
+ * zip after it.
+ */
+function saveSelected(button) {
+    const picked = selection();
+    if (!picked.images) return Promise.resolve(false);
+    const keys = tiles.map(tileKey).filter((key) => key && selected.has(key));
+    const task = keys.length === 1 && keys[0].startsWith('t:') ? Number(keys[0].slice(2)) : null;
+    return saveMany({ imageIds: picked.imageIds, generationIds: picked.generationIds, taskId: task, hidden: picked.hidden,
+                      generations: picked.generations.size }, button);
+}
+
 /** The one Delete: asked once, with how many and the files option. */
 async function deleteSelected() {
     const picked = selection();
@@ -1160,7 +1175,26 @@ async function deleteSelected() {
  * one, and the LoRAs they used.
  */
 function tileMenu(tile) {
-    return [...resourcesItems(tile), ...saveItems(tile), ...img2imgItems(tile), ...menuFor(tile)];
+    return [...saveManyItems(tile), ...resourcesItems(tile), ...saveItems(tile), ...img2imgItems(tile), ...menuFor(tile)];
+}
+
+/**
+ * Save N images (#130), first in the menu of a batch showing several and of
+ * a task's tile: every image, those the filters hide too, counted as Delete
+ * counts them, as one zip.
+ */
+function saveManyItems(tile) {
+    if (tile?.kind === 'task') {
+        const all = tile.task.images || tile.matching_count || 0;
+        return [{ label: `Save ${all} image${all === 1 ? '' : 's'}`,
+                  run: () => saveMany({ generationIds: tile.task.generations, taskId: tile.task.id,
+                                        hidden: Math.max(0, all - (tile.matching_count || 0)),
+                                        generations: tile.task.generations.length }) }];
+    }
+    if (tile?.kind !== 'generation' || singleImage(tile) || !tile.generation?.id) return [];
+    const all = tile.generation.image_count || tile.matching_count || 0;
+    return [{ label: `Save ${all} images`,
+              run: () => saveMany({ generationIds: [tile.generation.id], hidden: Math.max(0, all - (tile.matching_count || 0)) }) }];
 }
 
 /**
@@ -1730,6 +1764,7 @@ work.provide('generations.rateInViewer', ({ level }) => rateInViewer(Number(leve
 work.provide('generations.selectAll', () => selectAll());
 work.provide('generations.selectClear', () => selectClear());
 work.provide('generations.deleteSelected', () => deleteSelected());
+work.provide('generations.saveSelected', (data, button) => saveSelected(button));
 work.provide('generations.back', () => goBack());
 work.provide('generations.open', ({ tile }) => openTile(Number(tile)));
 work.provide('generations.view', ({ tile, image = 0 }) => viewTile(Number(tile), Number(image)));

@@ -69,7 +69,7 @@ def create_generations_ui():
                         <input type="checkbox" id="gen_rate" data-action="generations.rating">
                         Rate
                     </label>
-                    <label class="gen-view-switch" title="Tick batches and images, then delete them all at once. A batch's tick is the whole generation">
+                    <label class="gen-view-switch" title="Tick batches and images, then save or delete them all at once. A batch's tick is the whole generation">
                         <input type="checkbox" id="gen_select" data-action="generations.selecting">
                         Select
                     </label>

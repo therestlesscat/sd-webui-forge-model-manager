@@ -316,18 +316,19 @@ check('its NSFW badge moved to the left, out of ⋯\'s way: the tab\'s styleshee
       /\.gen-media \.mm-nsfw-badge \{[^}]*left: 6px/.test(readFileSync(`${ROOT}/style.css`, 'utf8')), true);
 act('generations.menu', { tile: 0 });
 const items = () => Array.from(menuEl()?.querySelectorAll('button') || []).map((b) => [b.textContent.trim(), b.disabled]);
-check('⋯ opens a menu: the model in the Model Manager and the Civitai Browser, then each LoRA - '
+// First, Save of the batch's every image (#130); its Show items after.
+check('⋯ opens a menu: Save of its images, then the model in the Model Manager and the Civitai Browser, then each LoRA - '
       + 'one the library no longer has greyed, and the Civitai Browser while it has not started',
-      items(), [['Show model in Model Manager', false], ['Show model in Civitai Browser', true],
+      items(), [['Save 5 images', false], ['Show model in Model Manager', false], ['Show model in Civitai Browser', true],
                 ['Show LoRA detail in Model Manager', false], ['Show LoRA gone in Model Manager', true]]);
-check('the greyed one says why', menuEl()?.querySelectorAll('button')[3]?.getAttribute('title'),
+check('the greyed one says why', menuEl()?.querySelectorAll('button')[4]?.getAttribute('title'),
       'gone is not in the library: deleted, moved, or never scanned');
-click(menuEl()?.querySelectorAll('button')[3]);
+click(menuEl()?.querySelectorAll('button')[4]);
 check('and does nothing', [menuEl() !== null, shownVersions, shownFiles], [true, [], []]);
 key('Escape');
 check('Esc closes it', menuEl(), null);
 act('generations.menu', { tile: 0 });
-click(menuEl()?.querySelector('button'));
+click(menuEl()?.querySelectorAll('button')[1]);
 await waitFor('the Model Manager to be asked', () => shownVersions.length);
 check('the model is asked for by its version, not its file', [shownVersions, shownFiles, menuEl()], [[701], [], null]);
 // A menu an item closed at once leaves nothing behind: its click-away
@@ -337,17 +338,17 @@ check('a menu closed by its item leaves nothing behind: the next one opens', Boo
 // Another tab not there: its item greyed, saying why (#184), rather than a
 // click that says so after.
 check('without the Civitai Browser, its item says why',
-      menuEl()?.querySelectorAll('button')[1]?.getAttribute('title'), 'The Civitai Browser tab has not started yet');
+      menuEl()?.querySelectorAll('button')[2]?.getAttribute('title'), 'The Civitai Browser tab has not started yet');
 key('Escape');
 document.body.insertAdjacentHTML('beforeend', tabMarkup('model_manager/ui/tab_civitai_browser.py'));
 await startTab('civitaiBrowser');
 (await tabEntries('civitai_browser.mjs')).showModel = (query) => { civitaiAsked.push(query); };
 act('generations.menu', { tile: 0 });
-click(menuEl()?.querySelectorAll('button')[1]);
+click(menuEl()?.querySelectorAll('button')[2]);
 await waitFor('the Civitai Browser to be asked', () => civitaiAsked.length);
 check('and in the Civitai Browser by its model and version', civitaiAsked, ['model:70 version:701']);
 act('generations.menu', { tile: 0 });
-click(menuEl()?.querySelectorAll('button')[2]);
+click(menuEl()?.querySelectorAll('button')[3]);
 await waitFor('the LoRA to be asked for', () => shownVersions.length > 1);
 check('a LoRA by its own version', shownVersions, [701, 801]);
 
@@ -777,6 +778,25 @@ tick('generations.rating', true);
 check('a rating row on a task tile, as on the batch beside it',
       [!!tileEls()[0].querySelector('.mm-rate-chip'), !!tileEls()[1].querySelector('.mm-rate-chip')], [true, true]);
 tick('generations.rating', false);
+// Save of its every image (#130), first in its ⋯: its generations as the tile showed them, its id naming the zip.
+const saveAsked = [];
+const fetchBeforeSave = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes('/generations/save')) return fetchBeforeSave(url, init);
+    saveAsked.push(Object.fromEntries(new URLSearchParams(String(init.body))));
+    return answer({ success: true, token: 'tok-9', files: 4, gone: 0, name: 'task-9.zip' });
+};
+// Opened only where drawn: a task tile had no ⋯ before, and a missing one fails these checks, not the suite.
+const menuIf = (tile) => { if (tileEls()[tile]?.querySelector('.gen-menu-btn')) act('generations.menu', { tile }); };
+menuIf(0);
+check('a task tile\'s ⋯ opens with Save of its every image', items()[0], ['Save 4 images', false]);
+const savesBeforeTask = saves.length;
+click(menuEl()?.querySelectorAll('button')[0]);
+await waitFor('the task\'s zip', () => saves.length > savesBeforeTask);
+check('pressed: its generations and its id asked of the server, the token\'s zip downloaded',
+      [saveAsked.at(-1)?.generation_ids, saveAsked.at(-1)?.image_ids, saveAsked.at(-1)?.task_id, saves.at(-1)?.href],
+      ['52,51,50', '', '9', 'http://localhost:7860/model-manager/generations/save/tok-9']);
+globalThis.fetch = fetchBeforeSave;
 
 // The viewer walks into the task tile's images, each its own run's.
 await call('generations.view', { tile: 1 });
@@ -968,8 +988,23 @@ act('generations.menu', { tile: 2 });
 check('an image whose file is gone: Save image greyed, saying why, saving nothing',
       [saveItem()?.disabled, saveItem()?.getAttribute('title')], [true, 'The image file is gone: deleted or moved']);
 key('Escape');
-check('a batch showing several: no Save image of one - nor a ⋯, with nothing else to offer',
-      !!tileEls()[3]?.querySelector('.gen-menu-btn'), false);
+menuIf(3);
+check('a batch showing several: no Save image of one; Save of its every image instead (#130)',
+      items().map(([label]) => label), ['Save 2 images']);
+const batchAsked = [];
+const fetchBeforeBatch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes('/generations/save')) return fetchBeforeBatch(url, init);
+    batchAsked.push(Object.fromEntries(new URLSearchParams(String(init.body))));
+    return answer({ success: true, token: 'tok-74', files: 2, gone: 0, name: 'generation-74.zip' });
+};
+from = saves.length;
+click(menuEl()?.querySelectorAll('button')[0]);
+await waitFor('the batch\'s zip', () => saves.length > from);
+check('pressed: its generation asked, no task, the token\'s zip downloaded',
+      [batchAsked.at(-1)?.generation_ids, batchAsked.at(-1)?.image_ids, batchAsked.at(-1)?.task_id, savedSince(from)],
+      ['74', '', '', ['http://localhost:7860/model-manager/generations/save/tok-74']]);
+globalThis.fetch = fetchBeforeBatch;
 
 await call('generations.view', { tile: 0 });
 await settle();

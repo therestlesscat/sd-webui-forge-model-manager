@@ -1,5 +1,19 @@
 [
     {
+        "id": "save-images-0-95-2",
+        "version": "0.95.2",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "model_manager",
+            "civitai_browser",
+            "gallery",
+            "generations"
+        ],
+        "title": "Save images to disk",
+        "text": "Save image, in an image's viewer or a tile's ⋯ menu, saves the image as the browser's own download: a Civitai image or video as Civitai's original, one of your images as its own file. To save several of your images at once, tick them with Select and press Save in its bar, or press Save N images in a batch's or a task's ⋯ menu: they come as one zip."
+    },
+    {
         "id": "browser-send-0-91-2",
         "version": "0.91.2",
         "kind": "feature",

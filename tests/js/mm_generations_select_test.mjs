@@ -2,7 +2,7 @@
 // (generations_select_test.mjs): a tick on every card - its generation whole,
 // as its Delete - shift-click for a range, Select all loaded, and one Delete
 // for all, asked once. Select and Rate are not on together.
-import { ROOT, act, checker, mountTab, startTab, tick, withGalleryPages } from './harness.mjs';
+import { ROOT, act, checker, mountTab, press, saves, startTab, tick, withGalleryPages } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
 const { check, waitFor, done } = checker();
@@ -27,9 +27,16 @@ let cards = [
       images: [image(31, 3)] },
 ];
 const deletes = [];
+const saveAsks = [];
+const heldSaves = [];
 globalThis.fetch = withGalleryPages(async (url, init = {}) => {
     const href = String(url);
     const reply = (body) => ({ ok: true, json: async () => body });
+    if (href.includes('/generations/save')) {
+        saveAsks.push(Object.fromEntries(new URLSearchParams(String(init.body))));
+        await new Promise((resolve) => { heldSaves.push(resolve); });
+        return reply({ success: true, token: 'tok-mm', files: 6, gone: 0, name: 'generations-2026-12-05-1432.zip' });
+    }
     // Deleting takes the files too, to begin with (#107).
     if (href.includes('/model-manager/ui-options')) return reply({ success: true, generations_delete_files: true });
     if (href.includes('/generations/delete-many')) {
@@ -91,6 +98,26 @@ check('a click on a card\'s image ticks the card, and opens no viewer',
       [ticks()[0].checked, count(), !!document.querySelector('.mm-viewer')], [true, '2 images selected', false]);
 act('modelManager.selectAllGenerations');
 check('Select all loaded ticks every card', count(), '6 images selected');
+
+// Save (#130): the ticked cards' generations, every image of each, as one zip.
+const barButtons = () => [...document.querySelectorAll('#mm_images .mm-select-bar button')];
+check('the bar: Select all, Clear, Save, then Delete', barButtons().map((b) => b.textContent.trim()),
+      ['Select all loaded', 'Clear', 'Save', 'Delete...']);
+const savesBefore = saves.length;
+const saveButton = () => barButtons().find((b) => b.dataset.action === 'modelManager.saveGenerations');
+// Pressed only where drawn, so code without it fails these checks rather than ending the suite.
+const saving = saveButton() ? press(saveButton()) : Promise.resolve(false);
+await waitFor('the request out', () => saveAsks.length);
+check('while it is asked, the pressed Save is greyed', saveButton()?.disabled, true);
+heldSaves.splice(0).forEach((resolve) => resolve());
+await saving;
+await waitFor('the zip', () => saves.length > savesBefore);
+check('Save asks for the ticked generations whole, no image and no task, and the browser downloads the token\'s zip',
+      [saveAsks, saves.slice(savesBefore).map((s) => new URL(s.href, 'http://x').pathname)],
+      [[{ image_ids: '', generation_ids: '1,2,3', task_id: '' }], ['/model-manager/generations/save/tok-mm']]);
+check('its notice counts what the filter hides',
+      [...document.querySelectorAll('.mm-notice')].at(-1)?.textContent.replace(/\s+/g, ' ').trim(),
+      'Saving 6 images of 3 generations as generations-2026-12-05-1432.zip (1 of them hidden by the filters).');
 
 const deleting = act('modelManager.deletePickedGenerations');
 await waitFor('the question', () => document.querySelector('.mm-delete-dialog h3'));

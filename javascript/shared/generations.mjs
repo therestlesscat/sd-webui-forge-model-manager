@@ -22,7 +22,8 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { escapeHtml, safeId } = await shared('core.mjs');
+const { escapeHtml, safeId, saveFile } = await shared('core.mjs');
+const { showNotice } = await shared('notices.mjs');
 const { IMAGE_PLACEHOLDER_SVG, mediaFallback } = await shared('media.mjs');
 const { nsfwBadge } = await shared('nsfw.mjs');
 // The rating row, in a module of its own since the Civitai Images tab draws it
@@ -53,6 +54,74 @@ export function generationSaveHtml(image) {
     return image.exists === false
         ? `<button type="button" class="mm-btn secondary mm-btn-small" disabled title="${escapeHtml(FILE_GONE)}">Save image</button>`
         : `<button type="button" class="mm-btn secondary mm-btn-small" data-save-url="${escapeHtml(url)}">Save image</button>`;
+}
+
+/** The browser's download of what a save's token holds (#130): the zip the server writes. */
+function savedZipUrl(token) {
+    return `/model-manager/generations/save/${encodeURIComponent(String(token))}`;
+}
+
+// One save of several out at a time: a second press while the first is
+// asked does nothing (#130).
+let savingMany = false;
+
+/**
+ * Save several of your images as one zip (#130): what was ticked - images,
+ * and generations, every image of each, as Delete takes them; a task's tile
+ * as the generations it showed, with its task's id to name the zip - sent
+ * to the server, which finds the files and keeps them under a token; the
+ * browser's own download then asks for the token's zip. A pick that comes
+ * to one file is saved as that file. `hidden` is how many of them the
+ * filters hide, `generations` how many generations were picked, for the
+ * notice; `button` is greyed while the server is asked. Returns whether a
+ * save started.
+ */
+export async function saveMany({ imageIds = [], generationIds = [], taskId = null, hidden = 0, generations = 0 } = {},
+                               button = null) {
+    if (savingMany) return false;
+    savingMany = true;
+    if (button) button.disabled = true;
+    try {
+        let data;
+        try {
+            const response = await fetch('/model-manager/generations/save', {
+                method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({ image_ids: imageIds.join(','), generation_ids: generationIds.join(','),
+                                            task_id: safeId(taskId) === null ? '' : String(safeId(taskId)) }) });
+            data = await response.json();
+        } catch {
+            // No answer, or one that is no JSON - an error page: nothing of it is worth showing.
+            data = null;
+        }
+        if (!data?.success) {
+            const why = String(data?.error || 'the server did not answer').replace(/\.$/, '');
+            showNotice(`Nothing was saved: ${why.charAt(0).toLowerCase()}${why.slice(1)}.`);
+            return false;
+        }
+        if (data.single) saveFile(generationSaveUrl({ id: data.single }));
+        else saveFile(savedZipUrl(data.token));
+        showNotice(savedManyText({ ...data, hidden, generations }), { info: true });
+        return true;
+    } finally {
+        savingMany = false;
+        if (button) button.disabled = false;
+    }
+}
+
+/**
+ * What a save of several says, from what the server found: "Saving 37 images
+ * of 12 generations as generations-2026-12-05-1432.zip", how many the filters
+ * hide, and how many files are gone and left out. The hidden count is the
+ * page's, of what was picked: said only while every picked file is saved, as
+ * the page cannot tell whether a file gone was one of them.
+ */
+export function savedManyText({ files = 0, gone = 0, name = '', single = null, hidden = 0, generations = 0 }) {
+    const of = generations > 1 ? ` of ${plural(generations, 'generation')}` : '';
+    const saving = single ? 'Saving 1 image' : `Saving ${plural(files, 'image')}${of} as ${name}`;
+    const hid = hidden && !gone && !single ? ` (${hidden} of them hidden by the filters)` : '';
+    const left = gone ? `; ${gone} of the ${files + gone} image files ${gone === 1 ? 'is' : 'are'} gone (deleted or moved)`
+        + ` and ${gone === 1 ? 'is' : 'are'} left out` : '';
+    return `${saving}${hid}${left}.`;
 }
 
 // ------------------------------------------------------ selecting to delete

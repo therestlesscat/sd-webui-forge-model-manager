@@ -374,6 +374,10 @@ click(pickBox(13), true);
 const bar = () => document.getElementById('queue_history_select_bar').textContent.replace(/\s+/g, ' ').trim();
 check('a shift-click ticks the range', [[15, 14, 13].map((id) => pickBox(id).checked), bar().startsWith('3 tasks selected')],
       [[true, true, true], true]);
+// The select bar is shared with the tabs of your generations: their Save (#130) is theirs, never the Queue's.
+check("History's bar keeps its own buttons, and no Save",
+      [...document.querySelectorAll('#queue_history_select_bar button')].map((b) => b.textContent.trim()),
+      ['Select all on this page', 'Clear', 'Retry...', 'Unhide', 'Delete...']);
 asked.length = 0;
 await new Promise((resolve) => setTimeout(resolve, 150));
 check("a tick does not open the task's details",

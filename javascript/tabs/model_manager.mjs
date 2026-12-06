@@ -65,6 +65,7 @@ const {
 const {
     selectBarHtml, bulkDeleteQuestion, deleteManyGenerations, bulkDeleteReport, ratingRowHtml, keptViews,
     generationImageHtml, requestRating, requestImageDelete, requestGenerationDelete, pickRange, generationSaveHtml,
+    saveMany,
 } = await shared('generations.mjs');
 const {
     paidAccessLabel, isPaid, onSiteOnly, ON_SITE_ONLY, primaryFileIndex, renderDownloadControls, showChosenFile, downloads,
@@ -2279,7 +2280,7 @@ function imagesHeaderHtml(countText = '') {
         ? `<label class="mm-rate-switch" title="Rate each image's NSFW level: a row of levels on every card">
                <input type="checkbox" id="mm_rate_generations" ${rateGenerations ? 'checked' : ''}
                       data-action="modelManager.rateGenerations"> Rate</label>
-           <label class="mm-rate-switch" title="Tick generations, then delete them all at once. A tick is the whole generation">
+           <label class="mm-rate-switch" title="Tick generations, then save or delete them all at once. A tick is the whole generation">
                <input type="checkbox" id="mm_select_generations" ${selectingGenerations ? 'checked' : ''}
                       data-action="modelManager.selectGenerations"> Select</label>
            ${selectingGenerations ? `<span class="mm-select-bar">${selectBarHtml(pickedSummary().images, PICK_ACTIONS)}</span>` : ''}
@@ -2357,7 +2358,9 @@ let selectingGenerations = false;
 const pickedGenerations = new Set();
 let lastPickedCard = -1;
 const PICK_ACTIONS = { all: 'modelManager.selectAllGenerations', clear: 'modelManager.clearGenerationPicks',
-                       delete: 'modelManager.deletePickedGenerations' };
+                       delete: 'modelManager.deletePickedGenerations',
+                       // Save (#130): the ticked cards' generations, every image of each, as one zip.
+                       more: [{ action: 'modelManager.saveGenerations', label: 'Save' }] };
 
 function clearPickedGenerations() {
     pickedGenerations.clear();
@@ -3701,6 +3704,11 @@ work.provide('modelManager.loadMoreImages', () => loadMoreImages());
 work.provide('modelManager.selectAllGenerations', () => selectAllGenerations());
 work.provide('modelManager.clearGenerationPicks', () => clearGenerationPicks());
 work.provide('modelManager.deletePickedGenerations', () => deletePickedGenerations());
+work.provide('modelManager.saveGenerations', (data, button) => {
+    const picked = pickedSummary();
+    return picked.images ? saveMany({ generationIds: picked.ids, hidden: picked.hidden, generations: picked.ids.length }, button)
+        : Promise.resolve(false);
+});
 work.provide('modelManager.rateInViewer', ({ level }) => rateInViewer(Number(level)));
 work.provide('modelManager.rateGeneration', ({ generation, level, image }) =>
     rateGeneration(Number(generation), Number(level), image ? Number(image) : null));
