@@ -64,7 +64,7 @@ const {
 } = await shared('media.mjs');
 const {
     selectBarHtml, bulkDeleteQuestion, deleteManyGenerations, bulkDeleteReport, ratingRowHtml, keptViews,
-    generationImageHtml, requestRating, requestImageDelete, requestGenerationDelete, pickRange,
+    generationImageHtml, requestRating, requestImageDelete, requestGenerationDelete, pickRange, generationSaveHtml,
 } = await shared('generations.mjs');
 const {
     paidAccessLabel, isPaid, onSiteOnly, ON_SITE_ONLY, primaryFileIndex, renderDownloadControls, showChosenFile, downloads,
@@ -2778,6 +2778,7 @@ const generationViewerSource = {
             <button type="button" class="mm-btn secondary mm-btn-small" data-gen-send-as
                     title="${escapeHtml(why || 'Pick the checkpoint to send with')}"${why ? ' disabled' : ''}>Send as…</button>
             ${label ? `<button type="button" class="mm-btn secondary mm-btn-small" data-gen-resources>${label}</button>` : ''}
+            ${generationSaveHtml(image)}
             <button type="button" class="mm-btn danger mm-btn-small" data-gen-delete>Delete</button>`;
     },
     views: (index) => keptViews((generationViewerImages()[index] || {}).image),

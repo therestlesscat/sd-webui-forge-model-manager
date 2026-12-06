@@ -9,7 +9,7 @@
 // files only when asked. Each tile says when it was made, in its corner. The
 // grid loads on as it is scrolled; only the NSFW switch applies.
 import { readFileSync } from 'node:fs';
-import { ROOT, act, call, checker, mountTab, startTab, tabEntries, tabMarkup, tick } from './harness.mjs';
+import { ROOT, act, call, checker, mountTab, saves, startTab, tabEntries, tabMarkup, tick } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_generations.py');
 // The page first: the registry listens to it when it loads.
@@ -377,9 +377,9 @@ check('Open full size is a button, and opens the file (#144)',
 // menu (#267); Resources only for an image whose data names any.
 const viewerButtons = () => Array.from(viewer()?.querySelectorAll('.mm-viewer-actions > button') || [])
     .map((b) => b.textContent.trim().replace(/ \(.*\)$/, ''));
-check('Send, Delete, then Resources and Show model below the image - no ⋯',
+check('Send, Save image (#130), Delete, then Resources and Show model below the image - no ⋯',
       [viewerButtons().filter((b) => b !== 'Resources'), viewer().querySelector('[data-gen-menu]')],
-      [['Send to txt2img', 'Delete', 'Show model'], null]);
+      [['Send to txt2img', 'Save image', 'Delete', 'Show model'], null]);
 const resourcesButton = viewer().querySelector('[data-gen-resources]');
 check('Resources, for an image whose data names its LoRAs', /^Resources/.test(resourcesButton?.textContent.trim() || ''), true);
 resourcesButton?.dispatchEvent(new window.Event('click', { bubbles: true }));
@@ -922,6 +922,83 @@ check('fields that only look alike are listed, under their own names',
       ['model_x', '5', '7', 'Use same checkpoint']);
 check('no file size known: the stored Size, once',
       await panelOf(6, () => [countOf('Size'), field('Size')]), [1, '832x1216']);
+globalThis.fetch = answerBefore;
+
+// ------------------------------------------------------- Save image (#130)
+// One of your images saved as its own file, from the route that serves it:
+// in the ⋯ menu of a tile that stands for one image - an image, or a batch
+// whose shown images come to one, as its tick picks it - and in the viewer,
+// the image itself whichever of its kept views shows; greyed where its file
+// is gone. A batch showing several saves as one zip, in a later commit.
+const savedTile = (kind, images, extra = {}) => ({
+    kind, matching_count: images.length, images, loras: [], checkpoint_path: null, checkpoint: null, level: 1,
+    user_level: null, generation: { id: images[0].generation_id, mode: 'txt2img', created_at: '2026-10-02T10:00:00',
+                                    image_count: images.length }, ...extra });
+const SAVE_TILES = [
+    savedTile('image', [{ ...img(71, 71, 0), inputs: { source: '/model-manager/generations/71/input/source' } }]),
+    // A batch of three, two of them hidden by the filters: its tile shows one.
+    savedTile('generation', [img(72, 72, 0)], { generation: { id: 72, mode: 'txt2img', created_at: '2026-10-02T10:00:00',
+                                                              image_count: 3 } }),
+    savedTile('image', [{ ...img(73, 73, 0), exists: false }]),
+    savedTile('generation', [img(74, 74, 0), img(75, 74, 1)]),
+];
+globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes('/generations/browse')) return answerBefore(url, init);
+    return answer({ success: true, more: false, state: { ...taskState, total: 5, filtered: 5 }, scope: { count: 5 },
+                    tiles: SAVE_TILES });
+};
+await act('generations.refresh');
+await waitFor('the tiles to save', () => tileEls().length === SAVE_TILES.length);
+const saveItem = () => Array.from(menuEl()?.querySelectorAll('button') || []).find((b) => b.textContent.trim() === 'Save image');
+const savedSince = (from) => saves.slice(from).map(({ href }) => href);
+const FILE = (id) => `http://localhost:7860/model-manager/generations/images/${id}/file?download=1`;
+
+act('generations.menu', { tile: 0 });
+check('an image tile\'s ⋯: Resources, then Save image, then its sends into img2img',
+      items().slice(0, 3).map(([label]) => label), ['Resources', 'Save image', 'Send to img2img']);
+let from = saves.length;
+click(saveItem());
+check('Save image in it: the browser asks for that image\'s own file, as an attachment, and the menu closes',
+      [savedSince(from), menuEl()], [[FILE(71)], null]);
+act('generations.menu', { tile: 1 });
+from = saves.length;
+click(saveItem());
+check('a batch of three showing one: Save image saves that one, as its tick picks it', savedSince(from), [FILE(72)]);
+act('generations.menu', { tile: 2 });
+check('an image whose file is gone: Save image greyed, saying why, saving nothing',
+      [saveItem()?.disabled, saveItem()?.getAttribute('title')], [true, 'The image file is gone: deleted or moved']);
+key('Escape');
+check('a batch showing several: no Save image of one - nor a ⋯, with nothing else to offer',
+      !!tileEls()[3]?.querySelector('.gen-menu-btn'), false);
+
+await call('generations.view', { tile: 0 });
+await settle();
+const viewerSave = () => viewer()?.querySelector('.mm-viewer-actions [data-save-url]');
+check('the viewer: Save image, for the image shown', viewerSave()?.getAttribute('data-save-url'),
+      '/model-manager/generations/images/71/file?download=1');
+click(viewer()?.querySelector('[data-view="1"]'));
+await settle();
+check('its kept Source shown: Save image still saves the image itself, not the source',
+      [viewer()?.querySelector('.mm-viewer-image')?.getAttribute('src')?.includes('/input/source'),
+       viewerSave()?.getAttribute('data-save-url')], [true, '/model-manager/generations/images/71/file?download=1']);
+key('Escape');
+// Pressed on an image not saved this moment - the menu just saved 71, and a
+// second save of one address within 2 s is the first one's (core.mjs saveFile).
+await call('generations.view', { tile: 3 });
+await settle();
+from = saves.length;
+click(viewerSave());
+check('pressed: the browser asks for the image\'s own file, the viewer staying open',
+      [savedSince(from), !!viewer()], [[FILE(74)], true]);
+key('Escape');
+await call('generations.view', { tile: 2 });
+await settle();
+const goneSave = Array.from(viewer()?.querySelectorAll('.mm-viewer-actions > button') || [])
+    .find((b) => b.textContent.trim() === 'Save image');
+check('the viewer on an image whose file is gone: Save image greyed, saying why',
+      [goneSave?.disabled, goneSave?.getAttribute('title'), goneSave?.hasAttribute('data-save-url')],
+      [true, 'The image file is gone: deleted or moved', false]);
+key('Escape');
 globalThis.fetch = answerBefore;
 
 done();

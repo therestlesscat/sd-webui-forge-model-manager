@@ -22,13 +22,38 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { escapeHtml } = await shared('core.mjs');
+const { escapeHtml, safeId } = await shared('core.mjs');
 const { IMAGE_PLACEHOLDER_SVG, mediaFallback } = await shared('media.mjs');
 const { nsfwBadge } = await shared('nsfw.mjs');
 // The rating row, in a module of its own since the Civitai Images tab draws it
 // too (#361): it imports no module of your generations' (#283).
 const { ratingRowHtml } = await shared('rating.mjs');
 export { ratingRowHtml };
+
+// ------------------------------------------------------------------ saving
+// Save image (#130): one of your images saved as its own file, from the route
+// that serves it, as an attachment under its own name.
+
+/** Why Save image is greyed for an image whose file is gone. */
+export const FILE_GONE = 'The image file is gone: deleted or moved';
+
+/** Where one of your images is saved from: '' for an image with no id. */
+export function generationSaveUrl(image) {
+    const id = safeId(image?.id);
+    return id === null ? '' : `/model-manager/generations/images/${id}/file?download=1`;
+}
+
+/**
+ * A viewer's Save image for one of your images - the image itself, whichever
+ * of its kept views shows (keptViews) - greyed, saying why, where its file is gone.
+ */
+export function generationSaveHtml(image) {
+    const url = generationSaveUrl(image);
+    if (!url) return '';
+    return image.exists === false
+        ? `<button type="button" class="mm-btn secondary mm-btn-small" disabled title="${escapeHtml(FILE_GONE)}">Save image</button>`
+        : `<button type="button" class="mm-btn secondary mm-btn-small" data-save-url="${escapeHtml(url)}">Save image</button>`;
+}
 
 // ------------------------------------------------------ selecting to delete
 // "Select", beside "Rate", where your generations are shown (the Generations

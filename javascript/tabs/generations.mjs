@@ -47,7 +47,7 @@ const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_
     'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs', 'notices.mjs', 'tiles.mjs', 'previous_position.mjs', 'resources.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
-const { TIMING, apiCall, escapeHtml, setText } = await shared('core.mjs');
+const { TIMING, apiCall, escapeHtml, saveFile, setText } = await shared('core.mjs');
 const { ready, call } = await shared('calls.mjs');
 const { tabWork, available, open, unavailableReason } = await shared('loading.mjs');
 const { showTab } = await shared('tabs.mjs');
@@ -67,6 +67,7 @@ const {
 const {
     ratingRowHtml, keptViews, selectBarHtml, bulkDeleteQuestion, deleteManyGenerations, bulkDeleteReport,
     generationImageHtml, requestRating, requestImageDelete, requestGenerationDelete, pickRange,
+    FILE_GONE, generationSaveUrl, generationSaveHtml,
 } = await shared('generations.mjs');
 
 // The notice of a newer version beside the header's: it draws itself.
@@ -1154,12 +1155,25 @@ async function deleteSelected() {
 // under its ⋯ - which is not drawn when there is nothing in it.
 
 /**
- * What a tile's menu offers: an image's Resources (#362) and its sends into
- * img2img (#299), then its checkpoint, if its images share one, and the LoRAs
- * they used.
+ * What a tile's menu offers: an image's Resources (#362), Save image (#130)
+ * and its sends into img2img (#299), then its checkpoint, if its images share
+ * one, and the LoRAs they used.
  */
 function tileMenu(tile) {
-    return [...resourcesItems(tile), ...img2imgItems(tile), ...menuFor(tile)];
+    return [...resourcesItems(tile), ...saveItems(tile), ...img2imgItems(tile), ...menuFor(tile)];
+}
+
+/**
+ * Save image (#130) on a tile that stands for one image - its tick picks
+ * that image too: the file itself, under its own name; greyed while the file
+ * is gone.
+ */
+function saveItems(tile) {
+    const image = singleImage(tile);
+    const url = generationSaveUrl(image);
+    if (!url) return [];
+    return [image.exists === false ? { label: 'Save image', disabled: true, title: FILE_GONE }
+        : { label: 'Save image', run: () => saveFile(url) }];
 }
 
 /** The one image a tile stands for - an image, or a batch of one - or null: which of several would it be? */
@@ -1185,7 +1199,7 @@ function resourcesItems(tile) {
 function img2imgItems(tile) {
     const image = singleImage(tile);
     if (!image) return [];
-    const gone = image.exists === false ? 'The image file is gone: deleted or moved' : '';
+    const gone = image.exists === false ? FILE_GONE : '';
     return IMG2IMG_SENDS.map(({ mode, label }) => (gone ? { label, disabled: true, title: gone }
         : { label, run: () => sendInto(tile, image, mode) }));
 }
@@ -1282,6 +1296,7 @@ const viewerSource = {
         const mode = generationOf(tile, image).mode === 'img2img' ? 'img2img' : 'txt2img';
         return `${ratingRowHtml(image, 'generations.rateInViewer')}
             ${sendHtml(image, mode, 'data-gen-send')}Send to ${mode}</button>
+            ${generationSaveHtml(image)}
             <button type="button" class="mm-btn danger mm-btn-small" data-gen-delete>Delete</button>
             ${viewerResourcesHtml(image)}${viewerModelHtml(image)}`;
     },

@@ -300,17 +300,17 @@ const SEND_LABELS = ['Send to img2img', 'Send to Sketch', 'Send to Inpaint', 'Se
                      'Send to Inpaint upload'];
 try {
 // Resources first (#362), as the viewer offers it: greyed, saying why, for an
-// image whose data names none.
-check('an image tile\'s menu starts with Resources, then the five sends into img2img, in Forge\'s order',
-      (await act('generations.menu', { tile: 0 }), menuItems().slice(0, 6)),
-      [['Resources', true], ...SEND_LABELS.map((l) => [l, false])]);
+// image whose data names none. Then Save image (#130).
+check('an image tile\'s menu starts with Resources and Save image, then the five sends into img2img, in Forge\'s order',
+      (await act('generations.menu', { tile: 0 }), menuItems().slice(0, 7)),
+      [['Resources', true], ['Save image', false], ...SEND_LABELS.map((l) => [l, false])]);
 check('Resources greyed for an image whose data names none, saying so',
       document.querySelector('.gen-menu button')?.getAttribute('title'), 'This image\'s data names no resources');
 document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
 check('a batch of several images has none - which image would go? - nor a ⋯ at all here', !!menuOf(3), false);
 await act('generations.menu', { tile: 2 });
-check('a tile whose file is gone has them greyed, saying so',
-      [menuItems().slice(1, 6).every(([, off]) => off),
+check('a tile whose file is gone has them greyed, Save image too, saying so',
+      [JSON.stringify(menuItems().slice(1, 7)) === JSON.stringify([['Save image', true], ...SEND_LABELS.map((l) => [l, true])]),
        document.querySelectorAll('.gen-menu button')[1]?.getAttribute('title')], [true, 'The image file is gone: deleted or moved']);
 document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
 // An image whose data names its LoRAs: its Resources opens the dialog on them.

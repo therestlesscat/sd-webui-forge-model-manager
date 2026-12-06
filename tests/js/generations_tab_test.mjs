@@ -7,7 +7,7 @@
 // one whose file is gone says so and opens nothing. Send pastes the
 // generation's own infotext, as Forge's PNG Info does, and Delete removes the
 // record - and the files only with the box beside it ticked.
-import { ROOT, act, checker, mountTab, startTab, tick, withGalleryPages } from './harness.mjs';
+import { ROOT, act, checker, mountTab, saves, startTab, tick, withGalleryPages } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
 const { check, waitFor, done } = checker();
@@ -88,7 +88,8 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
                        state: { ...STATE, generation_count: cards.length, stored_generations: cards.length } });
     }
     if (href.match(/\/model-manager\/generations\/2\/images/)) {
-        return reply({ success: true, images: [21, 22, 23, 24, 25, 26].map((id) => image(id, 2)) });
+        // Image 22's file is gone, as on the card.
+        return reply({ success: true, images: [21, 22, 23, 24, 25, 26].map((id) => image(id, 2, id === 22 ? { exists: false } : {})) });
     }
     if (href.includes('/model-manager/resolve-hashes')) {
         return reply({ success: true, deferred: [], resolved: {
@@ -212,10 +213,22 @@ cards()[0].querySelector('img[data-view-generation-image]').dispatchEvent(new wi
 check('a click on an image opens the viewer on it',
       [!!viewer(), viewer()?.querySelector('.mm-viewer-image')?.getAttribute('src')],
       [true, 'http://localhost:7860/model-manager/generations/images/11/file']);
-check('with its own Send, Send as… (#377), Resources and Delete, and its rating row, below it',
+check('with its own Send, Send as… (#377), Resources, Save image (#130) and Delete, and its rating row, below it',
       [Array.from(viewer().querySelectorAll('.mm-viewer-actions > button')).map((b) => b.textContent.trim()),
        viewer().querySelectorAll('.mm-viewer-actions .mm-rate-chip').length],
-      [['Send to txt2img', 'Send as…', 'Resources (1)', 'Delete'], 5]);
+      [['Send to txt2img', 'Send as…', 'Resources (1)', 'Save image', 'Delete'], 5]);
+// Save image (#130): the image shown, as its own file; the cards themselves draw no Save.
+check('Save image saves the image shown, its own file, as an attachment',
+      viewer().querySelector('.mm-viewer-actions [data-save-url]')?.getAttribute('data-save-url'),
+      '/model-manager/generations/images/11/file?download=1');
+const savedFrom = saves.length;
+viewer().querySelector('.mm-viewer-actions [data-save-url]')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+check('pressed: the browser asks for that image\'s own file, the viewer staying open',
+      [saves.slice(savedFrom).map(({ href }) => href), !!viewer()],
+      [['http://localhost:7860/model-manager/generations/images/11/file?download=1'], true]);
+check('the cards draw no Save', [!!document.querySelector('#mm_images .mm-generation-card [data-save-url]'),
+                                 Array.from(document.querySelectorAll('#mm_images .mm-generation-card .mm-image-actions > button'))
+                                     .some((b) => b.textContent.trim().startsWith('Save'))], [false, false]);
 press(viewer().querySelector('[data-gen-send-as]'));
 await waitFor('the dialog from the viewer', () => document.querySelector('.mm-resources-modal [data-action="resources.chooseTick"]'));
 await new Promise((resolve) => setTimeout(resolve, 20));
@@ -242,6 +255,14 @@ check('Open full size is a button, and opens the file (#144)',
       ['BUTTON', [['http://localhost:7860/model-manager/generations/images/11/file', '_blank', 'noopener']]]);
 document.dispatchEvent(Object.assign(new window.Event('keydown'), { key: 'ArrowRight' }));
 check('→ the next card\'s images', viewer()?.querySelector('.mm-viewer-where')?.textContent, '1 of 6 in this generation');
+// Its second image's file is gone: Save image greyed, saying why (#130).
+document.dispatchEvent(Object.assign(new window.Event('keydown'), { key: 'ArrowRight' }));
+const goneSave = Array.from(viewer()?.querySelectorAll('.mm-viewer-actions > button') || [])
+    .find((b) => b.textContent.trim() === 'Save image');
+check('130. an image whose file is gone: Save image greyed, saying why, saving nothing',
+      [viewer()?.querySelector('.mm-viewer-where')?.textContent, goneSave?.disabled, goneSave?.getAttribute('title'),
+       goneSave?.hasAttribute('data-save-url')],
+      ['2 of 6 in this generation', true, 'The image file is gone: deleted or moved', false]);
 document.dispatchEvent(Object.assign(new window.Event('keydown'), { key: 'Escape' }));
 check('and Esc closes it', viewer(), null);
 // Its Send saves where the gallery was when the viewer opened, for "Previous

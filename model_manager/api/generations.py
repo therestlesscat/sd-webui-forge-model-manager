@@ -842,11 +842,18 @@ def _register(app: FastAPI):
 
     @app.get("/model-manager/generations/images/{image_id}/file")
     @gate("generations")
-    def get_generation_image_file(image_id: int):
-        """A generated image, by its record: only what was recorded is served."""
+    def get_generation_image_file(image_id: int, download: bool = False):
+        """
+        A generated image, by its record: only what was recorded is served.
+        With `download`, as an attachment under the file's own name - Save
+        image (#130) - saying `Content-Encoding: identity`, so Forge's GZip
+        middleware, first in both WebUIs, passes it whole, its length kept.
+        """
         path = get_models_db().get_generation_image_path(image_id)
         if not path or not os.path.isfile(path):
             return JSONResponse({"success": False, "error": "Image not found"}, status_code=404)
+        if download:
+            return FileResponse(path, filename=os.path.basename(path), headers={"Content-Encoding": "identity"})
         return FileResponse(path)
 
     @app.get("/model-manager/generations/{generation_id}/input/{name}")
