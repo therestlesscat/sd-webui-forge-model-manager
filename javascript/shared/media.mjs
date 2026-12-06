@@ -19,7 +19,7 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { escapeHtml } = await shared('core.mjs');
+const { escapeHtml, safeId } = await shared('core.mjs');
 const { imagesAtOnce } = await shared('ui_options.mjs');
 
 // Shared across both tabs - only one tab renders images at a time
@@ -278,6 +278,16 @@ export function start(scope) {
     });
     scope.listen(document, 'error', (event) => { if (!fallBack(event.target)) settle(event.target); }, true);
     scope.listen(document, 'load', (event) => settle(event.target), true);
+}
+
+/**
+ * Where a Civitai image's original is saved from (#130): this server's route,
+ * asked by the image's id alone - the server finds its address and streams
+ * it on from Civitai. '' for an image with no id.
+ */
+export function civitaiSaveUrl(img) {
+    const id = safeId(img?.id);
+    return id === null ? '' : `/model-manager/images/save?image_id=${id}`;
 }
 
 /**

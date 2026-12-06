@@ -393,6 +393,7 @@ export function answerQuestions(pick) {
  */
 export function mountTab(tabFile) {
     const { window } = parseHTML(`<!doctype html><html><body>${tabMarkup(tabFile)}</body></html>`);
+    standInDownloads(window);
 
     globalThis.window = window;
     globalThis.document = window.document;
@@ -465,6 +466,28 @@ export function mountTab(tabFile) {
     });
 
     return { window, document: window.document };
+}
+
+/**
+ * The downloads the page started (#130), oldest first: each anchor with a
+ * `download` clicked, as the browser would save it - the address it asks,
+ * the name it was given ('' for the server's), whether it sat in an open
+ * dialog and which, and the anchor itself, to see it taken away after.
+ */
+export const saves = [];
+
+/** linkedom has no download: an anchor's click is recorded in `saves`, then dispatched as any click. */
+function standInDownloads(window) {
+    const anchorProto = Object.getPrototypeOf(window.document.createElement('a'));
+    anchorProto.click = function click() {
+        const save = this.hasAttribute('download')
+            ? { href: this.getAttribute('href'), name: this.getAttribute('download'),
+                inDialog: !!this.parentElement?.closest('dialog[open]'),
+                dialog: this.parentElement?.closest('dialog[open]')?.id || null, anchor: this }
+            : null;
+        this.dispatchEvent(new window.Event('click', { bubbles: true }));
+        if (save) saves.push(save);
+    };
 }
 
 /**

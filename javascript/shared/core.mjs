@@ -319,8 +319,49 @@ export function sanitizeHtml(html) {
     return doc.body.innerHTML;
 }
 
+// Saving a file (#130): only from this page's own server, under the
+// extension's routes, which name what they send.
+const SAVE_PATH = '/model-manager/';
+// A second press of the same address this soon is the first one's.
+const SAVE_AGAIN_MS = 2000;
+const savesStarted = new Map();
+
 /**
- * Copying and opening, without putting data inside an onclick.
+ * Save what `url` answers as the browser's own download: the browser asks
+ * for it, shows its progress, and names it as the server's answer says.
+ * Only an address of this page's own origin under /model-manager/ - read
+ * with the page's own address, never through safeUrl, which reads a
+ * relative one against Civitai. The anchor goes inside the dialog open on
+ * top, if one is - a modal dialog leaves the page behind it inert - else in
+ * the page, and is taken away once pressed. Returns whether a save started.
+ */
+export function saveFile(url) {
+    if (typeof document === 'undefined' || !url) return false;
+    let address;
+    try {
+        address = new URL(String(url), window.location.origin);
+    } catch (e) {
+        return false;
+    }
+    if (address.origin !== window.location.origin || !address.pathname.startsWith(SAVE_PATH)) return false;
+    const now = Date.now();
+    if (now - (savesStarted.get(address.href) ?? -Infinity) < SAVE_AGAIN_MS) return false;
+    savesStarted.set(address.href, now);
+    const anchor = document.createElement('a');
+    anchor.href = address.href;
+    anchor.setAttribute('download', '');
+    anchor.hidden = true;
+    // Its click is the browser's download alone: no listener of the page's hears it.
+    anchor.addEventListener('click', (event) => event.stopPropagation());
+    const dialogs = document.querySelectorAll('dialog[open]');
+    (dialogs[dialogs.length - 1] || document.body).appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    return true;
+}
+
+/**
+ * Copying, opening and saving (#130), without putting data inside an onclick.
  *
  * Buttons that used to carry the text in their handler -
  * `writeText(\`${prompt}\`)` ran any ${...} in a prompt - now carry it in a
@@ -336,9 +377,14 @@ export function start(scope) {
     scope.onStop(() => { globalThis.__mmDelegatedClicks = false; });
     scope.listen(document, 'click', (event) => {
         const target = event.target && event.target.closest
-            ? event.target.closest('[data-copy], [data-open-url]')
+            ? event.target.closest('[data-copy], [data-open-url], [data-save-url]')
             : null;
         if (!target) return;
+
+        if (target.hasAttribute('data-save-url')) {
+            saveFile(target.getAttribute('data-save-url'));
+            return;
+        }
 
         if (target.hasAttribute('data-open-url')) {
             const url = safeUrl(target.getAttribute('data-open-url'));

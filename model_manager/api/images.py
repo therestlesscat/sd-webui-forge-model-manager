@@ -7,20 +7,24 @@ refreshed on its own schedule, and its endpoints are about pictures rather
 than about the model they belong to.
 """
 
+import re
+from urllib.parse import urljoin
+
 import requests
 from fastapi import FastAPI, Form
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from ..db import get_models_db
 from ..forge_host import setting
 from ..nsfw import SFW_MAX, stamp_levels
-from ..send import stamp_readings
+from ..send import LIVE_TIMEOUT, stamp_readings
 from ..comfy_graph import fill_images
 from ..civitai import CivitaiClient
 from ..civitai.prompt_filter import fill_public_resources, resolve_images
-from ..civitai.images import IMAGE_HOST, is_image_address
+from ..civitai.images import IMAGE_HOST, is_image_address, is_public_address
 from ..gallery import NSFW, SAFE, filter_images, mm_images_page_size, nsfw_mode
 from .common import failed, gate, streams_status
 from ..console import say
@@ -151,6 +155,156 @@ def still_answer(url: str, head=requests.head):
         return RedirectResponse(url, status_code=302,
                                 headers={"Cache-Control": f"private, max-age={STILL_IMAGE_SECONDS}"})
     return Response(status_code=404, headers={"Cache-Control": f"private, max-age={STILL_NONE_SECONDS}"})
+
+
+# ------------------------------------------------- saving a Civitai image
+# An image's original, fetched from Civitai and streamed on as the browser's
+# own download (#130): asked for by the image's id alone, so the route can be
+# made to fetch nothing but a Civitai image.
+
+# The types a saved file is named and typed by; any other image or video is
+# saved as bytes of no known kind, never typed as Civitai said.
+SAVED_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
+               "video/mp4": "mp4", "video/webm": "webm"}
+# How long Civitai may send nothing before a save ends. No limit on size: a
+# long video is saved whole, however long it takes (#130, Question 12).
+SAVE_STALL_SECONDS = 30
+# image.civitai.com answers with one redirect, to its storage.
+SAVE_REDIRECTS = 3
+SAVE_CHUNK = 1 << 16
+# The segment before a Civitai image address's file name, which says what to
+# send - as media.mjs's CIVITAI_OPTIONS reads it.
+_ADDRESS_OPTIONS = re.compile(r"/[a-z]+=[^/]*/([^/]+)$", re.IGNORECASE)
+
+
+class SaveFailed(Exception):
+    """Why a save could not start: said on the console, and in the answer."""
+
+
+def original_address(url: str) -> str:
+    """A Civitai image address asking for the upload as it was (`original=true`), as media.mjs's originalMediaUrl."""
+    return _ADDRESS_OPTIONS.sub(r"/original=true/\1", url) if is_image_address(url) else url
+
+
+def saved_image_address(image_id: int, db=None, client_factory: Optional[Callable] = None) -> Optional[str]:
+    """
+    Where image `image_id` is on Civitai's image server: its stored record's
+    address, else Civitai's answer for the image - one request, for its
+    address alone, whatever its data holds (a Civitai Browser image the
+    library does not hold). None where neither knows it. Raises SaveFailed
+    when Civitai cannot be asked.
+    """
+    try:
+        record = next(iter((db or get_models_db()).filled_records([int(image_id)])), None)
+    except Exception as e:
+        raise SaveFailed(f"could not read the library's record of the image: {e}")
+    if record and record.get("url"):
+        return record["url"]
+    client = None
+    try:
+        client = (client_factory or CivitaiClient.from_settings)()
+        # As Send asks for a Civitai Browser image: no waiting out a rate
+        # limit, a short limit on the request (send.fetch_civitai_image).
+        client.wait_on_rate_limit = False
+        client.REQUEST_TIMEOUT = LIVE_TIMEOUT
+        client.turn_timeout = LIVE_TIMEOUT
+        with client.once():
+            image = client.get_image(int(image_id))
+    except Exception as e:
+        raise SaveFailed(f"could not ask Civitai for the image: {e}")
+    finally:
+        if client is not None:
+            client.close()
+    return (image or {}).get("url") or None
+
+
+def open_original(url: str, get: Callable = requests.get, public: Callable = is_public_address):
+    """
+    Civitai's answer for `url`, streaming, asked with no encoding so the
+    bytes come as stored, and its redirects followed by hand: at most
+    SAVE_REDIRECTS, each to an https host whose address is public. Any host,
+    so a move of Civitai's storage is followed (model_manager/civitai/AGENTS.md,
+    "image.civitai.com answers each address with one redirect"); never a
+    machine on the WebUI's own network. Raises SaveFailed.
+    """
+    if not is_image_address(url):
+        raise SaveFailed("the address is not Civitai's image server")
+    address, hops = url, 0
+    while True:
+        try:
+            response = get(address, stream=True, allow_redirects=False, timeout=SAVE_STALL_SECONDS,
+                           headers={"Accept-Encoding": "identity"})
+        except Exception as e:
+            raise SaveFailed(f"no answer from Civitai: {e}")
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        response.close()
+        if hops == SAVE_REDIRECTS:
+            raise SaveFailed(f"Civitai redirected more than {SAVE_REDIRECTS} times")
+        hops += 1
+        address = urljoin(address, response.headers.get("Location") or "")
+        if not public(address):
+            raise SaveFailed("Civitai redirected to an address that is not public")
+
+
+async def stream_body(response, image_id: int = 0):
+    """
+    Civitai's bytes as they come, its connection closed whether they ended,
+    failed or the browser stopped. Each read waits in a worker thread, the
+    generator itself on the event loop, so a browser stopping cancels it
+    there and its `finally` runs at once: a plain generator is held by the
+    worker thread that last read it - in the original Forge's Starlette 0.27,
+    until that thread's next job. A failure once the bytes have started -
+    Civitai silent for SAVE_STALL_SECONDS, a cut connection - is said, and
+    ends the download cut short, which the browser lists as failed.
+    """
+    chunks = response.iter_content(SAVE_CHUNK)
+    try:
+        while True:
+            chunk = await run_in_threadpool(next, chunks, None)
+            if chunk is None:
+                return
+            if chunk:
+                yield chunk
+    except Exception as e:
+        say(f"Saving image {image_id} stopped partway: {e}")
+        raise
+    finally:
+        response.close()
+
+
+def save_answer(image_id: int, get: Callable = requests.get, lookup: Callable = saved_image_address,
+                public: Callable = is_public_address):
+    """
+    The response for /model-manager/images/save: image `image_id`'s original
+    as an attachment, `civitai-<id>.<ext>` by the type Civitai sends, streamed
+    on as it comes. `Content-Encoding: identity`, so Forge's GZip middleware -
+    first in both WebUIs - passes it untouched, its length kept. Any failure
+    before the first byte is said on the console and answered as an error: a
+    failed download shows the browser no body.
+    """
+    try:
+        url = lookup(image_id)
+        if not url:
+            say(f"Could not save image {image_id}: Civitai has no such image")
+            return JSONResponse({"success": False, "error": f"Civitai has no image {image_id}"}, status_code=404)
+        response = open_original(original_address(url), get=get, public=public)
+        kind = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if response.status_code != 200 or not kind.startswith(("image/", "video/")):
+            response.close()
+            raise SaveFailed(f"Civitai answered {response.status_code} with {kind or 'no type'}, not the image")
+    except SaveFailed as e:
+        say(f"Could not save image {image_id}: {e}")
+        return JSONResponse({"success": False, "error": str(e)}, status_code=502)
+    extension = SAVED_TYPES.get(kind)
+    headers = {"Content-Disposition": f'attachment; filename="civitai-{int(image_id)}.{extension or "bin"}"',
+               "Content-Encoding": "identity", "X-Content-Type-Options": "nosniff"}
+    length = response.headers.get("Content-Length") or ""
+    # A length only for the bytes as stored: an encoded answer is decoded on the way.
+    if length.isdigit() and not response.headers.get("Content-Encoding"):
+        headers["Content-Length"] = length
+    return StreamingResponse(stream_body(response, image_id), media_type=kind if extension else "application/octet-stream",
+                             headers=headers)
 
 
 def gallery_state(db, version_id: int, nsfw: Any, hide_promptless: bool) -> Dict[str, Any]:
@@ -311,3 +465,14 @@ def register(app: FastAPI):
         it waits on Civitai.
         """
         return still_answer(url)
+
+    @app.get("/model-manager/images/save")
+    @gate("any")
+    def save_image(image_id: int):
+        """
+        A Civitai image's original, saved as the browser's own download
+        (#130): found by its id alone - in the library's stored record, else
+        by asking Civitai - and streamed on from Civitai as it comes. A plain
+        def: it waits on Civitai.
+        """
+        return save_answer(image_id)

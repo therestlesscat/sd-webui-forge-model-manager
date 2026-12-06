@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.95 - Save images to disk
+
+*5 December 2026*
+
+An image the extension shows can be saved to disk as the browser's own download. A Civitai image or video is saved as Civitai's original, from the image viewer or a tile's ⋯ menu (#130).
+
+- **0.95.0** (build 906) - Save image in the Model Manager's and the Civitai Browser's image viewers, and in the Civitai Images tab's ⋯ menu and viewer, saves a Civitai image or video as the browser's own download: Civitai's original, named `civitai-<image id>` with the extension of the type Civitai sends - a PNG Civitai serves under a .jpeg address is saved as .png. The WebUI fetches it from Civitai, following Civitai's redirects only to public addresses, and passes it on as it comes, so the browser shows its progress. The cards' own buttons are unchanged (#130).
+
 ## 0.94 - Civitai's images from its public API alone, with or without an API key
 
 *5 December 2026*

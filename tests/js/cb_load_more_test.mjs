@@ -161,7 +161,9 @@ const viewer = () => document.querySelector('.mm-viewer');
 cards()[0].querySelector('img[data-view-index]').dispatchEvent(new window.Event('click', { bubbles: true }));
 check('a click on an image opens the viewer, with the card\'s own buttons below it',
       [!!viewer(), Array.from(viewer()?.querySelectorAll('.mm-viewer-actions > *') || []).map((b) => b.textContent.trim())],
-      [true, Array.from(cards()[0].querySelectorAll('.mm-image-actions > *')).map((b) => b.textContent.trim())]);
+      // Then Save image, the viewer's alone (#130).
+      [true, [...Array.from(cards()[0].querySelectorAll('.mm-image-actions > *')).map((b) => b.textContent.trim()),
+              'Save image']]);
 document.dispatchEvent(Object.assign(new window.Event('keydown'), { key: 'ArrowRight' }));
 check('→ the next card\'s image', viewer()?.querySelector('.mm-viewer-image')?.getAttribute('src'),
       cards()[1].querySelector('.mm-image-left').getAttribute('data-viewer-url'));

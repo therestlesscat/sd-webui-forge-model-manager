@@ -82,9 +82,11 @@ check('its id, as the card shows it', viewer()?.querySelector('.mm-image-id')?.t
 check('the resources its data lists, as the card shows them',
       viewer()?.querySelector('.mm-image-resources')?.textContent.includes('sea_spray_v1'), true);
 check('its prompt, as before', viewer()?.querySelector('.mm-image-prompt')?.textContent.includes('a lighthouse at dusk'), true);
-check('the card\'s buttons, in its order, and Show model',
+check('the card\'s buttons, in its order, Save image after View on Civitai (#130), and Show model',
       buttons().map((b) => b.replace(/ \(.*\)$/, '')),
-      ['Send to txt2img', 'Copy Prompt', 'Show All', 'View on Civitai', 'Resources', 'Show model']);
+      ['Send to txt2img', 'Copy Prompt', 'Show All', 'View on Civitai', 'Save image', 'Resources', 'Show model']);
+check('Save image asks this server for the image\'s original, by its id alone',
+      button('Save image')?.getAttribute('data-save-url'), '/model-manager/images/save?image_id=9001');
 check('Resources with its count', /^Resources \(\d+\+?\)$|^Resources$/.test(button('Resources')?.textContent.trim() || ''), true);
 check('Copy Prompt copies the prompt', button('Copy Prompt')?.getAttribute('data-copy'), 'a lighthouse at dusk');
 check('View on Civitai opens the image there', button('View on Civitai')?.getAttribute('data-open-url'),
@@ -97,7 +99,7 @@ document.querySelector('#mm_meta_modal .mm-modal-close')?.dispatchEvent(new wind
 viewer()?.querySelector('.mm-viewer-next')?.dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the second image', () => viewer()?.querySelector('.mm-image-id')?.textContent.includes('9002'));
 check('an image whose data names no resource offers no Resources', buttons(),
-      ['Send to txt2img', 'Copy Prompt', 'Show All', 'View on Civitai', 'Show model']);
+      ['Send to txt2img', 'Copy Prompt', 'Show All', 'View on Civitai', 'Save image', 'Show model']);
 
 // No generation data, in a checkpoint's gallery: Send disabled on the tile
 // and in the viewer, saying why - it was pressable, and threw (#266).

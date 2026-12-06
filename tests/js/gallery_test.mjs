@@ -181,9 +181,17 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 cards()[0].querySelector('img[data-view-index]').dispatchEvent(new window.Event('click', { bubbles: true }));
 check('a click on an image opens the viewer on it, at full size, instead of a new tab',
       [!!viewer(), shown()], [true, 'https://example.invalid/1.jpeg']);
-check('with the card\'s own buttons below it',
+// Then Save image (#130), the viewer's alone: the card's own row is unchanged.
+const cardRow = Array.from(cards()[0].querySelectorAll('.mm-image-actions > *')).map((b) => b.textContent.trim());
+check('with the card\'s own buttons below it, then Save image',
       Array.from(viewer().querySelectorAll('.mm-viewer-actions > *')).map((b) => b.textContent.trim()),
-      Array.from(cards()[0].querySelectorAll('.mm-image-actions > *')).map((b) => b.textContent.trim()));
+      [...cardRow, 'Save image']);
+check('Save image asks this server for that image\'s original, by its id alone',
+      viewer().querySelector('.mm-viewer-actions [data-save-url]')?.getAttribute('data-save-url'),
+      `/model-manager/images/save?image_id=${cards()[0].querySelector('.mm-image-left').getAttribute('data-image-id')}`);
+check('the card itself draws no Save', [cardRow.includes('Save image'), !!cards()[0].querySelector('[data-save-url]'),
+                                         !!cards()[0].querySelector('.mm-image-left').getAttribute('data-image-id')],
+      [false, false, true]);
 check('and the card\'s text beside it, its prompt included',
       viewer().querySelector('.mm-viewer-info')?.textContent.includes('prompt 1'), true);
 key('ArrowRight'); await settle();

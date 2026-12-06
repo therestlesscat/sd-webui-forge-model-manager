@@ -16,7 +16,7 @@
 // place - or the tile goes (#361). Its eye hides the image: its tile goes,
 // and the banner says "hidden by you" (#440).
 import { readFileSync } from 'node:fs';
-import { ROOT, act, call, checker, mountTab, press, sendLoaders, sharedModule, startTab, tabEntries, tabMarkup,
+import { ROOT, act, call, checker, mountTab, press, saves, sendLoaders, sharedModule, startTab, tabEntries, tabMarkup,
          tick } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_gallery.py');
@@ -916,8 +916,8 @@ check('its × empties it, and shows everything again: no search asked', lastBrow
 // when it does not. Each block reports what is missing as a failure.
 const menuEl = () => document.querySelector('.gen-menu');
 const menuButton = (index) => tileEls()[index]?.querySelector('.gen-menu-btn');
-// Show All and Resources first (#362), then the five sends into img2img (#299), then the Show items.
-const TOP = 2;
+// Show All and Resources first (#362), Save image (#130), then the five sends into img2img (#299), then the Show items.
+const TOP = 3;
 const SENDS = 5;
 const buttons = () => [...(menuEl()?.querySelectorAll('button') || [])];
 const items = () => buttons().slice(TOP + SENDS).map((b) => [b.textContent.trim(), b.disabled]);
@@ -946,9 +946,9 @@ check('then the menu: a held checkpoint in the Model Manager; a LoRA it lacks in
 check('each saying why, and an item its version\'s name',
       titles(), ['v7', 'The Civitai Browser tab has not started yet', 'Civitai\'s record names no model for it']);
 check('and ⋯ ready again', [menuButton(0)?.disabled, menuButton(0)?.getAttribute('title')], [false, 'More']);
-check('first in it, Show All and Resources (#362): Resources greyed for an image whose data names none, saying so',
+check('first in it, Show All and Resources (#362): Resources greyed for an image whose data names none, saying so; then Save image (#130)',
       [buttons().slice(0, TOP).map((b) => [b.textContent.trim(), b.disabled]), buttons()[1]?.getAttribute('title')],
-      [[['Show All', false], ['Resources', true]], 'This image\'s data names no resources']);
+      [[['Show All', false], ['Resources', true], ['Save image', false]], 'This image\'s data names no resources']);
 const shownBefore = shownVersions.length;
 showItem(0).dispatchEvent(new window.Event('click', { bubbles: true }));
 // Read at once: the stand-in Model Manager is no tab Gradio can show, and the place is let go after.
@@ -1072,7 +1072,7 @@ check('under the progress popup while it fetched, closed once the send ended', p
 const asksBefore299 = menuAsks.length;
 act('gallery.menu', { tile: 2 });
 await waitFor('the menu of an image with no Show items', () => menuEl());
-check('an image the server says has no Show items: Show All, Resources and its five sends at once, nothing asked',
+check('an image the server says has no Show items: Show All, Resources, Save image and its five sends at once, nothing asked',
       [buttons().length, menuAsks.length - asksBefore299], [TOP + SENDS, 0]);
 loaded = loads.length;
 sendItem('Send to Inpaint').dispatchEvent(new window.Event('click', { bubbles: true }));
@@ -1205,9 +1205,14 @@ const videoTile = tileEls().findIndex((el) => el.querySelector('video'));
 check('a video\'s tile has ⋯', [videoTile >= 0, !!menuButton(videoTile)], [true, true]);
 act('gallery.menu', { tile: videoTile });
 await waitFor('the video\'s menu', () => menuEl());
-check('with Show All and Resources, and no sends into img2img', buttons().map((b) => b.textContent.trim()),
-      ['Show All', 'Resources']);
-document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
+check('with Show All, Resources and Save image, and no sends into img2img', buttons().map((b) => b.textContent.trim()),
+      ['Show All', 'Resources', 'Save image']);
+// Save image (#130): the browser's own download of this server's route, by the image's id alone.
+const savedBefore = saves.length;
+buttons().find((b) => b.textContent.trim() === 'Save image')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+check('Save image in the menu: the browser asks this server for that image\'s original, by its id, and the menu closes',
+      [saves.slice(savedBefore).map((s) => s.href), menuEl()],
+      [[`http://localhost:7860/model-manager/images/save?image_id=6`], null]);
 
 // A video's tile says so (#438): a mark on its still, as a model card's, and
 // none on an image's tile, which holds its picture alone (no badge under R).

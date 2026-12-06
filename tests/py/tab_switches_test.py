@@ -2,7 +2,7 @@
 Which tabs are on, decided in one place (model_manager/tabs.py, #181): a tab
 switched off has its routes refuse and its startup work left out.
 
-What is checked here: every route naming its area - all 105 held to the table
+What is checked here: every route naming its area - all 106 held to the table
 below, which is the spec; with every tab off, every route but ui-options
 refusing, in the shape every failure answers; an off tab's routes refused
 through the app; the shared areas, on while any of their tabs is; the
@@ -206,6 +206,8 @@ SPEC = {
     ('POST', '/model-manager/database/compact/cancel'): 'any',
     ('POST', '/model-manager/database/backups/delete'): 'any',
     ('GET', '/model-manager/video-still'): 'any',
+    # A Civitai image's original saved (#130): every tab that shows Civitai images.
+    ('GET', '/model-manager/images/save'): 'any',
     ('GET', '/model-manager/asset-version'): 'always',
     ('POST', '/model-manager/restart'): 'always',
     ('GET', '/model-manager/ui-options'): 'always',
@@ -221,7 +223,7 @@ SPEC = {
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
 }
-check('the spec holds 105 routes', len(SPEC), 105)
+check('the spec holds 106 routes', len(SPEC), 106)
 
 app = FastAPI()
 api.setup_api(app)

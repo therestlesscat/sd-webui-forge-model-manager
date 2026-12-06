@@ -44,7 +44,7 @@ const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'ui_options.mjs', 'notes.mjs'
     'tiles.mjs', 'previous_position.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs', 'rating.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
-const { apiCall, escapeHtml, safeId } = await shared('core.mjs');
+const { apiCall, escapeHtml, safeId, saveFile } = await shared('core.mjs');
 const { tabWork, open } = await shared('loading.mjs');
 const {
     galleryDefaults, nsfwModelNoteHtml, asUploaded, CHOOSE_CHECKPOINT_SETTING,
@@ -53,7 +53,7 @@ const { showNotes } = await shared('notes.mjs');
 const { nsfwSwitch, renderFilterBanner } = await shared('gallery.mjs');
 const {
     setupLazyMedia, sizedMediaUrl, IMAGE_PLACEHOLDER_SVG, isVideoUrl, videoPosterUrl, originalMediaUrl,
-    mediaFallback, mediaShape, viewerVideoUrl,
+    mediaFallback, mediaShape, viewerVideoUrl, civitaiSaveUrl,
 } = await shared('media.mjs');
 const { nsfwBadge, NSFW_LEVELS } = await shared('nsfw.mjs');
 const { imageDetailsHtml, showImageMeta } = await shared('image_card.mjs');
@@ -1274,13 +1274,15 @@ async function openTileMenu(index, button) {
     if (!tile || tile.kind !== 'image' || !button || button.disabled) return;
     const asked = ++menuAsked;
     closeMenu();
-    // Show All and Resources first, as the viewer offers them (#362); a
-    // video goes into no img2img mode.
+    // Show All and Resources first, as the viewer offers them (#362), then
+    // Save image (#130); a video goes into no img2img mode.
     const image = tile.image;
+    const save = civitaiSaveUrl(image);
     const top = [{ label: 'Show All', run: () => showImageMeta(image) },
                  resourcesMenuItem(image, tile.version?.id,
                                    { leaving: () => previousPlace.remember(placeOf(tile, image)),
-                                     send: () => sendLineOf(tile, image) })];
+                                     send: () => sendLineOf(tile, image) }),
+                 ...(save ? [{ label: 'Save image', run: () => saveFile(save) }] : [])];
     const first = [...top, ...(isVideoUrl({ url: image.url, type: image.type }) ? []
         : IMG2IMG_SENDS.map(({ mode, label }) => ({ label, run: () => sendTile(tile, mode) })))];
     if (!tile.menu) {
@@ -1371,6 +1373,7 @@ const viewerSource = {
             <button type="button" class="mm-btn secondary mm-btn-small" data-copy="${escapeHtml(image.meta?.prompt || '')}">Copy Prompt</button>
             <button type="button" class="mm-btn secondary mm-btn-small" data-gal-show-all>Show All</button>
             ${image.id ? `<button type="button" class="mm-btn secondary mm-btn-small" data-open-url="https://civitai.com/images/${safeId(image.id)}">View on Civitai</button>` : ''}
+            ${civitaiSaveUrl(image) ? `<button type="button" class="mm-btn secondary mm-btn-small" data-save-url="${escapeHtml(civitaiSaveUrl(image))}">Save image</button>` : ''}
             ${resources ? `<button type="button" class="mm-btn secondary mm-btn-small" data-gal-resources>${escapeHtml(resources)}</button>` : ''}
             ${tile ? '<button type="button" class="mm-btn secondary mm-btn-small" data-gal-model>Show model</button>' : ''}`;
     },

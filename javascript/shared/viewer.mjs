@@ -47,6 +47,7 @@ const shared = (name) => {
 const { escapeHtml, holdPage } = await shared('core.mjs');
 const { fetchUiOptions } = await shared('ui_options.mjs');
 const { ask, dialogShowing, openDialog } = await shared('dialog.mjs');
+const { civitaiSaveUrl } = await shared('media.mjs');
 
 // The details panel folded away, or not: remembered in this browser.
 const PANEL_KEY = 'mm_viewer_panel_closed';
@@ -349,7 +350,13 @@ export function cardSource({ cards, more, loadMore, videoUrl }) {
         },
         // What a video plays, from its media and the frame's size; its url when not given.
         videoUrl: videoUrl ? (media, box) => videoUrl(media.url, media, box) : null,
-        buttons: (index) => card(index)?.querySelector('.mm-image-actions')?.innerHTML || '',
+        // The card's own buttons, then Save image (#130): the viewer's alone,
+        // so the cards keep their row. Only for an image with an id.
+        buttons: (index) => {
+            const row = card(index)?.querySelector('.mm-image-actions')?.innerHTML || '';
+            const save = civitaiSaveUrl({ id: card(index)?.querySelector('.mm-image-left')?.getAttribute('data-image-id') });
+            return save ? `${row}<button type="button" class="mm-btn secondary" data-save-url="${escapeHtml(save)}">Save image</button>` : row;
+        },
         details: (index) => {
             const text = card(index)?.querySelector('.mm-image-right')?.cloneNode(true);
             text?.querySelector('.mm-image-actions')?.remove();

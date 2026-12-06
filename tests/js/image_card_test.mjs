@@ -9,7 +9,7 @@
 // Here one image is drawn in both tabs: the card says the same in each, and
 // Show All opens the same window - the table, with a Copy JSON button.
 import { readFileSync } from 'node:fs';
-import { ROOT, act, browserGalleryAnswer, checker, mountTab, sharedModule, startTab, tabMarkup } from './harness.mjs';
+import { ROOT, act, browserGalleryAnswer, checker, mountTab, saves, sharedModule, startTab, tabMarkup } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_civitai_browser.py');
 const { check, waitFor, done } = checker();
@@ -165,6 +165,45 @@ check('31. the tabs\' boxes\' setting on: the Model Manager\'s Send of a Civitai
       !!document.querySelector('.mm-resources-modal'), false);
 chooseSetting = false;
 document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+
+// ------------------------------------------------------- Save image (#130)
+// The viewer's alone: the cards keep their row. The Civitai Browser's viewer
+// adds it after the card's own buttons, by the image's id.
+browserCard()?.querySelector('img[data-view-index]')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the Civitai Browser\'s viewer', () => viewer());
+const viewerLabels = Array.from(viewer()?.querySelectorAll('.mm-viewer-actions > button') || []).map((b) => b.textContent.trim());
+check('130. the Civitai Browser\'s viewer: the card\'s buttons, then Save image; the card itself has none',
+      [viewerLabels, labels(browserCard()).includes('Save image')], [[...labels(browserCard()), 'Save image'], false]);
+const viewerSave = viewer()?.querySelector('.mm-viewer-actions [data-save-url]');
+check('    by the image\'s id alone', viewerSave?.getAttribute('data-save-url'), '/model-manager/images/save?image_id=4242');
+let savedFrom = saves.length;
+viewerSave?.dispatchEvent(new window.Event('click', { bubbles: true }));
+// The viewer is no <dialog> (openViewer): the anchor goes in the page, which it leaves live.
+check('    pressed: the browser asks this server for it, the viewer staying open',
+      [saves.slice(savedFrom).map(({ href, dialog }) => [href, dialog]), !!viewer()],
+      [[['http://localhost:7860/model-manager/images/save?image_id=4242', null]], true]);
+// Copy Prompt and View on Civitai act as before: the listener's new branch takes neither's click.
+const opened = [];
+window.open = (url) => opened.push(url);
+savedFrom = saves.length;
+const viewerButton = (label) => Array.from(viewer()?.querySelectorAll('.mm-viewer-actions > button') || [])
+    .find((b) => b.textContent.trim() === label);
+viewerButton('View on Civitai')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+const copyButton = viewerButton('Copy Prompt');
+copyButton?.dispatchEvent(new window.Event('click', { bubbles: true }));
+check('    View on Civitai opens Civitai\'s page, Copy Prompt copies, and neither saves',
+      [opened, copyButton?.textContent.trim(), saves.length - savedFrom],
+      [['https://civitai.com/images/4242'], 'Copied!', 0]);
+(await sharedModule('viewer.mjs')).closeViewer();
+// An image with no id: no Save image, as no View on Civitai.
+const { cardSource } = await sharedModule('viewer.mjs');
+const noId = document.createElement('div');
+noId.innerHTML = renderImageCard({ url: 'https://example.invalid/0.jpeg', meta: {} }, 0, {
+    width: 300, exclude: null, actions: { showAll: 'civitaiBrowser.showImageMeta', resources: 'civitaiBrowser.showResources' } });
+const noIdButtons = cardSource({ cards: () => [noId.firstElementChild], more: () => false, loadMore: async () => {} }).buttons(0);
+check('    an image with no id: no Save image in its viewer, as no View on Civitai',
+      [noIdButtons.includes('Save image'), noIdButtons.includes('View on Civitai'), noIdButtons.includes('Show All')],
+      [false, false, true]);
 
 // ------------------------------------------------------------ Show All
 const shown = () => document.querySelector('#mm_meta_modal');

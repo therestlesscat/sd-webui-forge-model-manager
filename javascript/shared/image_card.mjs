@@ -196,7 +196,8 @@ export function renderImageCard(img, index, { width, exclude, actions, sendBlock
         <div class="mm-image-card" data-index="${index}">
             <div class="mm-image-left" data-viewer-url="${escapeHtml(src ? originalMediaUrl(src) : '')}"
                  data-viewer-video="${isVideo}" data-viewer-width="${Number(img.width) || ''}"
-                 data-viewer-height="${Number(img.height) || ''}">
+                 data-viewer-height="${Number(img.height) || ''}"${
+                     safeId(img.id) ? ` data-image-id="${safeId(img.id)}"` : ''}>
                 ${mediaHtml}
                 ${nsfwLevel ? `<span class="mm-nsfw-badge">${escapeHtml(nsfwLevel)}</span>` : ''}
             </div>
