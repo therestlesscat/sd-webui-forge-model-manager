@@ -55,9 +55,10 @@ class Client:
     """Civitai, failing as often as it is told to - and saying, of each
     request, whether it was asked patiently."""
 
-    def __init__(self, by_hash=None, models=None, fail_images=0, fail_hash=0, refuse=False):
+    def __init__(self, by_hash=None, models=None, fail_images=0, fail_hash=0, refuse=False, prompt='a prompt'):
         self.by_hash = by_hash or {}
         self.models = models or {}
+        self.prompt = prompt        # the images' prompt; None for none, as Civitai gives some
         self.fail_images = fail_images
         self.fail_hash = fail_hash
         self.refuse = refuse
@@ -99,10 +100,16 @@ class Client:
         if self.fail_images:
             self.fail_images -= 1
             raise CivitaiAPIError(OVERLOADED)
-        return {'images': [{'id': version_id * 10 + 1, 'url': 'https://image.civitai.com/x/%d.jpeg' % version_id,
-                            'nsfwLevel': 1, 'meta': {'prompt': 'a prompt'}}], 'next_cursor': None}
+        # A prompt-less image has an id of its own: one stored with a prompt
+        # would be carried over, and never need a lookup.
+        return {'images': [{'id': version_id * 10 + (1 if self.prompt else 2),
+                            'url': 'https://image.civitai.com/x/%d.jpeg' % version_id,
+                            'nsfwLevel': 1, 'meta': {'prompt': self.prompt} if self.prompt else None}],
+                'next_cursor': None}
 
     def get_generation_data(self, ids, workers=1, errors=None):
+        # The website route: a tripwire since #459, nothing asks it.
+        self.asked.append(('generation', self.patient()))
         return {}
 
     def get_checkpoint_types(self, ids):
@@ -224,6 +231,17 @@ progress = sync.sync_metadata(model_paths=[G], include_images=True, include_prom
 check('failing twice, it keeps its stored gallery, and is one error',
       (images_of(8701), progress.errors, progress.error_messages[-1:]),
       (before, 1, ['retry_g.safetensors: images: ' + OVERLOADED]))
+
+# Prompt-less images, "Image prompts" ticked: neither the chunk's pooled
+# lookup nor the patient try at the end asks Civitai's website route (#459).
+H, by_hash_h, model_h = model_file('retry_h.safetensors', b'h', 8800)
+service(by_hash=by_hash_h, models=model_h).sync_all(model_paths=[H], force=True)
+sync = service(models={**model, **model_h}, fail_images=1, prompt=None)
+progress = sync.sync_metadata(model_paths=[G, H], include_images=True, include_prompts=True)
+check('a metadata sync with prompt-less images, one gallery failing first: the website route never asked',
+      (sorted(a for a in sync.client.asked if a[0] == 'images'), progress.errors,
+       [a for a in sync.client.asked if a[0] == 'generation']),
+      ([('images', False), ('images', False), ('images', True)], 0, []))
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

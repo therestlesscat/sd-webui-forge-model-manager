@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.94 - Civitai's images from its public API alone, with or without an API key
+
+*5 December 2026*
+
+Civitai's images - their prompts, settings and resources - now come from Civitai's public API alone. The website route the extension asked for a prompt the public answer lacked is no longer asked: Civitai refuses it. Without an API key, a Civitai Browser image can be sent too, as the public answer is the same with or without one (#459).
+
+- **0.94.0** (build 899) - The extension no longer asks Civitai's website for an image's prompt. Opening a model's gallery in the Civitai Browser, Load More, Only with usable prompts and a Civitai Browser image's Send asked it for the images whose public answer had no prompt; Civitai answered 403, then 429 asking to wait an hour, a request and a console line each time. They now ask only Civitai's public API, as a sync's images and a download's Adding to library do. Without an API key, a Civitai Browser image's Send no longer refuses: Civitai's public answer gives the same prompt and settings with or without one, and the banners no longer say image prompts cannot be fetched without a key (#459).
+
 ## 0.93 - The Paid and Early Access switch back, without Civitai's website routes
 
 *5 December 2026*

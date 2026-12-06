@@ -194,7 +194,7 @@ payload = {'id': version, 'modelId': 60, 'name': 'v1', 'files': [{'name': os.pat
 
 
 class Civitai:
-    """Knows the file; answers /images with the stored ids at a new url; generation data as told."""
+    """Knows the file; answers /images with the stored ids at a new url. Its website route a tripwire: nothing asks it since #459."""
 
     images_fail = False
     generation = {}
@@ -235,12 +235,12 @@ def sync():
         return False
 
 
-Civitai.generation = None            # the lookup fails
+Civitai.generation = None            # the website route would fail: it is not asked
 opts.model_manager_sync_images_per_version = 50
 worked = sync()
 opts.model_manager_sync_images_per_version = 100
 check('a sync asks for the first page at the sync\'s size set', Civitai.limits, [50])
-check('a sync whose prompt lookup fails still succeeds', worked, True)
+check('a sync keeps every stored prompt, and succeeds', worked, True)
 after = {img['id']: img for img in db.get_images(version)}
 check('and every image keeps the prompt it had',
       {i: after[i]['meta'] for i in before}, before)

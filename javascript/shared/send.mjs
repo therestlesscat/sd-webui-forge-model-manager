@@ -1378,7 +1378,6 @@ const CHECKPOINT_WAITS = {
     unsupported: 'No UI preset of Forge\'s is for the checkpoint\'s family.',
     // A Civitai Browser image the server could not fetch (#458): no wait mends these.
     image_gone: 'Civitai no longer has this image.',
-    image_no_key: 'Sending a Civitai Browser image needs your Civitai API key.',
     image_no_data: 'Civitai gave no generation data for this image.',
     image_failed: 'Could not fetch this image from Civitai: press Check again.',
 };

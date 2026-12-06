@@ -25,10 +25,9 @@ const { TIMING, settingLink } = await shared('core.mjs');
 /**
  * Show a tab's "no Civitai API key" banner, once both halves exist.
  *
- * Without a key the rate limit is 0.5 requests a second rather than 6, the
- * tRPC endpoint carrying image prompts refuses outright, and some models will
- * not download - so most of what this extension does either crawls or quietly
- * fails, and both tabs need to say so.
+ * Without a key the rate limit is 0.5 requests a second rather than 6, and
+ * some models will not download - so most of what this extension does
+ * crawls, and some of it fails, and both tabs need to say so.
  *
  * Nothing orders the two things this needs. The answer comes from a fetch
  * a tab starts as its script runs, from a <script type="module"> in the

@@ -1,14 +1,15 @@
 """
 A Civitai Browser image's record, fetched for a Send (#458): the Browser's
 images are never stored, so a Send of one (`live`) asks Civitai for it by id
-- the images route, then the generation-data route - once for the request,
-with one try, a short time limit and no wait on a 429, and keeps nothing.
-What it answers is the record a stored copy would be; where Civitai cannot
-give one, why: gone, no API key, no data, or failed.
+- the images route with its public meta, then its resources' details - once
+for the request, with one try, a short time limit and no wait on a 429, and
+keeps nothing. With or without an API key, and never Civitai's website route
+(#459). What it answers is the record a stored copy would be; where Civitai
+cannot give one, why: gone, no data, or failed.
 
 Civitai is stood in (civitai_image_stub): the client's own get_image,
-get_generation_data and once() run over its answers. Each check fails on
-code without the fetch.
+resource_details and once() run over its answers. Each check fails on code
+without the fetch.
 """
 import os
 import sys
@@ -50,7 +51,9 @@ record_of = getattr(send, 'image_record', None)
 stand = civitai_image_stub.install()
 
 # The images route's item, as Civitai answers one (the stored records'
-# fields, `meta` null), and its generation data as the tRPC route gives it.
+# fields), and its generation data, which the stand-in gives in the item's
+# public meta (civitai_image_stub.public_meta); what Civitai says of each
+# version its resources name, as /models gives it.
 IMAGE = {'id': 7101, 'url': 'https://image.civitai.com/x/7101.jpeg', 'hash': 'U00', 'width': 832, 'height': 1216,
          'nsfwLevel': 'None', 'browsingLevel': 1, 'nsfw': False, 'type': 'image', 'baseModel': 'SDXL 1.0',
          'createdAt': '2026-11-30T10:00:00.000Z', 'postId': 55, 'username': 'someone', 'modelVersionIds': [4001],
@@ -63,12 +66,17 @@ DATA = {'type': 'image', 'onSite': False, 'meta': {'prompt': 'a lighthouse at du
                        'versionName': 'v2', 'strength': 0.8}]}
 
 
+VERSIONS = {4001: {'type': 'Checkpoint', 'name': 'Base XL', 'modelId': 300, 'modelVersionName': 'v1'},
+            4002: {'type': 'LORA', 'name': 'Sea Spray', 'modelId': 301, 'modelVersionName': 'v2'}}
+
+
 def serve(image=IMAGE, data=DATA):
     stand.clear()
     if image is not None:
         stand.images[image['id']] = dict(image)
     if data is not None:
         stand.data[(image or IMAGE)['id']] = data
+    stand.versions.update(VERSIONS)
 
 
 # --------------------------------------------- 1. the record, one fetch
@@ -76,16 +84,16 @@ serve()
 got = attempt(lambda: fetch(7101))
 record, problem = got if isinstance(got, tuple) else (got, 'not fetched')
 want_meta = {**DATA['meta'], 'civitaiResources': [
-    {'type': 'Checkpoint', 'name': 'Base XL', 'modelId': 300, 'modelVersionId': 4001, 'modelVersionName': 'v1'},
-    {'type': 'LORA', 'name': 'Sea Spray', 'modelId': 301, 'modelVersionId': 4002, 'modelVersionName': 'v2',
-     'weight': 0.8}]}
+    {'modelVersionId': 4001, 'type': 'Checkpoint', 'name': 'Base XL', 'modelId': 300, 'modelVersionName': 'v1'},
+    {'modelVersionId': 4002, 'weight': 0.8, 'type': 'LORA', 'name': 'Sea Spray', 'modelId': 301,
+     'modelVersionName': 'v2'}]}
 bare = lambda r: {k: v for k, v in (r or {}).items() if k not in ('metaAt', 'metaPublicAt')}
-check('1. one image fetched: the images route\'s item, its generation data applied as a page\'s is',
+check('1. one image fetched: the images route\'s item, its public meta read as a page\'s is, its resources filled',
       (problem, bare(record)), (None, {**IMAGE, 'meta': want_meta}))
-check('   sent as a reader takes it: no half\'s time stamp in it', 'metaAt' in (record or {}), False)
-check('   two requests: the image by id, with every level asked, then its generation data',
+check('   sent as a reader takes it: no half\'s time stamp in it', 'metaPublicAt' in (record or {}), False)
+check('   two requests: the image by id, with every level asked and its meta, then its resources\' versions',
       [(route, asked) for route, asked, _ in stand.calls],
-      [('image', {'imageId': 7101, 'nsfw': 'X', 'withMeta': 'true'}), ('generation', [7101])])
+      [('image', {'imageId': 7101, 'nsfw': 'X', 'withMeta': 'true'}), ('models', [4001, 4002])])
 check('   each tried once, 7 s at most, a 429 not waited out',
       [{k: v for k, v in settings.items() if k != 'turn_timeout'} for _, _, settings in stand.calls],
       [{'tries': 1, 'timeout': 7.0, 'wait_on_rate_limit': False}] * 2)
@@ -112,14 +120,13 @@ check('   an image that came with its prompt is sent as it came: its public meta
       ({**with_prompt, 'meta': public}, None))
 check('   the website\'s route is not asked: the image, then its resources\' batch (0.92.9), nothing else',
       [route for route, _, _ in stand.calls], ['image', 'models'])
-# One whose public half holds no prompt: the website's half asked, and both read as one.
+# One whose public half holds no prompt: sent with what it holds, the
+# website's route not asked (#459).
 serve(image={**IMAGE, 'meta': {'clipSkip': 2}})
 got = attempt(lambda: fetch(7101))
-check('   an image whose public half has no prompt: the website half asked, the two read as one',
-      ((got[0] or {}).get('meta') or {}).get('prompt') if isinstance(got, tuple) else got,
-      DATA['meta']['prompt'])
-check('   with what only the public half says', (((got[0] or {}).get('meta') or {}).get('clipSkip')
-                                                 if isinstance(got, tuple) else got), 2)
+check('   an image whose public half has no prompt: sent with its public half alone, the website not asked',
+      ((got[0] or {}).get('meta') if isinstance(got, tuple) else got, [c[0] for c in stand.calls]),
+      ({'clipSkip': 2}, ['image']))
 
 # ------------------------------------------------ 2. what Civitai cannot give
 def problem_of():
@@ -141,26 +148,32 @@ stand.fail['image'] = CivitaiNotFoundError('Not found: /images')
 check('   a 404 from the images route: gone too', reason_of(problem_of()), 'gone')
 serve()
 stand.key = None
-check('   no API key: no_key, and Civitai asked nothing',
-      (problem_of(), stand.calls),
-      ({'reason': 'no_key', 'message': 'Sending a Civitai Browser image needs your Civitai API key: Civitai '
-                                       'gives an image\'s generation data only with one.'}, []))
+out = attempt(lambda: fetch(7101))
+check('   no API key: fetched and sent all the same, Civitai asked as with one (#459)',
+      ((out[1], (out[0] or {}).get('meta', {}).get('prompt')) if isinstance(out, tuple) else out,
+       [c[0] for c in stand.calls]),
+      ((None, DATA['meta']['prompt']), ['image', 'models']))
 serve(data=None)
-check('   the generation route answering an error for the id: no_data',
+check('   an image Civitai gives no meta for: no_data',
       problem_of(), {'reason': 'no_data',
                      'message': 'Civitai gave no generation data for this image, so there is nothing to send.'})
-serve(data={'meta': {}, 'resources': DATA['resources']})
-check('   data with an empty meta, resources alone: no_data', reason_of(problem_of()), 'no_data')
-serve(data={'meta': {'steps': 30, 'seed': 9}})
+serve(data={'meta': {}, 'resources': DATA['resources'][:1]})
 out = attempt(lambda: fetch(7101))
-check('   data with no prompt but other fields: a record, sent as its card allows',
+check('   an image whose public meta lists only its resources: a record of them, as a stored one is sent (#459)',
+      (out[1], [r.get('name') for r in ((out[0] or {}).get('meta') or {}).get('civitaiResources') or []])
+      if isinstance(out, tuple) else out, (None, ['Base XL']))
+serve(data={'meta': {'steps': 30, 'seed': 9}})
+# Civitai's website refusing its route, as it does (#459): not asked, so no matter.
+stand.fail['generation'] = CivitaiAuthError(403)
+out = attempt(lambda: fetch(7101))
+check('   data with no prompt but other fields: a record, sent as its card allows, the website refusing',
       (out[1], (out[0] or {}).get('meta')) if isinstance(out, tuple) else out, (None, {'steps': 30, 'seed': 9}))
 for label, where, error, words in (
-        ('limited (a 429 raised, not waited out)', 'generation',
+        ('limited (a 429 raised, not waited out)', 'image',
          CivitaiRateLimitError('Civitai is limiting requests. Civitai gave no wait time; tried 1 time.'),
          'Could not fetch this image from Civitai (Civitai is limiting requests. Civitai gave no wait time; '
          'tried 1 time). Press Send again to try once more.'),
-        ('the key refused', 'generation', CivitaiAuthError(401), None),
+        ('the key refused', 'image', CivitaiAuthError(401), None),
         ('timing out', 'image', CivitaiAPIError('Request timed out'),
          'Could not fetch this image from Civitai (Request timed out). Press Send again to try once more.'),
         ('any other failure of the images route', 'image', RuntimeError('boom'),

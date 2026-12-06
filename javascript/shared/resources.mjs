@@ -779,9 +779,9 @@ function sendStatus() {
     }
     // In the library, not there (#418): Check again from the start, hidden
     // only while its own press asks. So for a Civitai Browser image whose
-    // fetch failed, or that waits for an API key (#458): the next press may
-    // go through. One Civitai no longer has, or gave no data for, is said alone.
-    if (isAway(reason) || ['image_failed', 'image_no_key'].includes(reason)) {
+    // fetch failed (#458): the next press may go through. One Civitai no
+    // longer has, or gave no data for, is said alone.
+    if (isAway(reason) || reason === 'image_failed') {
         return { text: why, again: !resourcesSend.checking };
     }
     if (reason === 'missing') {

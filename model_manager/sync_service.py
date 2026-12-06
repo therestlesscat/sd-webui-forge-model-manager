@@ -14,9 +14,6 @@ from .civitai import (
     CivitaiAPIError,
     CivitaiAuthError,
     CivitaiNotFoundError,
-    apply_generation_data,
-    enrich_images_with_generation_data,
-    generation_ids_needing_lookup,
     keep_generation_data,
 )
 from .hashing import HashResult, ModelHasher, changed_since_read, fingerprint, hash_key, read_hashes
@@ -668,8 +665,8 @@ class SyncService:
     def _fetch_gallery(self, version_id: int, name: str) -> Tuple[int, bool]:
         """
         Replace a version's stored gallery with Civitai's first page of it,
-        at the size the sync was asked for (refresh_size), its prompts kept
-        and the rest looked up. Raises CivitaiAPIError when the images cannot
+        at the size the sync was asked for (refresh_size), the prompts it
+        has stored kept. Raises CivitaiAPIError when the images cannot
         be fetched: the stored gallery then stays as it is.
 
         Returns how many images came, and whether Civitai has more.
@@ -679,12 +676,11 @@ class SyncService:
         stored = db.count_images_by_version([version_id]).get(version_id, 0)
         images, next_cursor = fetch_gallery(self.client, version_id,
                                             refresh_size(stored, self.keep_image_count))
-        # /images returns meta: null - generation data comes from a
-        # separate endpoint. Keep what is stored, then look up the
-        # rest; without both, a re-sync replaced prompts with nulls. Kept from
-        # the image's record whatever gallery holds it (#283).
+        # The page brings each image's public meta (withMeta=true); the
+        # website route's half stored before is kept, as nothing asks that
+        # route any more (#459). Kept from the image's record whatever
+        # gallery holds it (#283).
         keep_generation_data(images, db.stored_records(img.get("id") for img in images))
-        enrich_images_with_generation_data(self.client, images)
         db.replace_first_page(version_id, images, next_cursor)
         return len(images), next_cursor is not None
 
@@ -1421,10 +1417,9 @@ class SyncService:
             include_images: Also refetch each version's gallery. This is the
                 expensive half: images cannot be batched, and the existing
                 rows for a version are replaced.
-            include_prompts: Look up the generation data behind those images.
-                Civitai's public endpoint returns meta: null, so without this
-                the galleries arrive without prompts - and with it, they cost
-                a request per thirty images, which is most of a full sync.
+            include_prompts: No longer read: the galleries come with each
+                image's public meta, and the website route this asked for is
+                asked no more (#459).
             synced_before: Only refresh models last refreshed before this ISO
                 timestamp, for "everything I have not touched in a week".
             downloaded_after: Only refresh versions downloaded since this ISO
@@ -1811,31 +1806,15 @@ class SyncService:
                 for future in as_completed([executor.submit(fetch, v) for v in chunk]):
                     future.result()
 
-            # Prompts already stored stay, whether or not this sync looks any
-            # up - and are then not looked up again.
+            # Prompts already stored stay: the pages bring each image's public
+            # meta, and the website route's half stored before is kept (#459).
             for version_id, images, _ in galleries:
                 keep_generation_data(images, db.stored_records(img.get("id") for img in images))
-
-            # One pooled lookup for the whole chunk, then hand each gallery
-            # back the rows that belong to it.
-            pooled: List[int] = []
-            if include_prompts:
-                for _, images, _ in galleries:
-                    pooled.extend(generation_ids_needing_lookup(images))
-
-            generation_data: Dict[int, Dict[str, Any]] = {}
-            if pooled:
-                try:
-                    generation_data = self.client.get_generation_data(pooled)
-                except Exception as e:
-                    say(f"Generation data lookup failed: {e}")
 
             with self._progress_lock:
                 self._progress.processed += len(chunk) - len(galleries)
 
             for version_id, images, next_cursor in galleries:
-                if generation_data:
-                    apply_generation_data(images, generation_data)
                 try:
                     # A gallery that failed to load says nothing about what
                     # the version has, so the stored one stays as it is. It
@@ -1874,8 +1853,6 @@ class SyncService:
                     images, next_cursor = fetch_gallery(self.client, version["id"],
                                                         sizes.get(version["id"], page_size))
                     keep_generation_data(images, db.stored_records(img.get("id") for img in images))
-                    if include_prompts:
-                        enrich_images_with_generation_data(self.client, images)
                 db.replace_first_page(version["id"], images, next_cursor)
                 say(f"{name}: {len(images)} images, at the second try")
             except CivitaiAPIError as e:

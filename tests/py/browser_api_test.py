@@ -1109,8 +1109,8 @@ forget()
 status, body = get('/model-manager/civitai/versions/90081/images')
 check('a page larger than Civitai gives is asked for 100, then the rest',
       (gallery.asked, body['page']['count']), ([(None, 100), ('100', 50)], 150))
-check('and its prompts looked up in one go, not one request per part',
-      [c[0] for c in Stub.calls].count('get_generation_data'), 1)
+check('and its prompt-less images shown as they came: Civitai\'s website route not asked (#459)',
+      [c[0] for c in Stub.calls].count('get_generation_data'), 0)
 shared_opts.model_manager_cb_images_per_page = 100
 
 # The switches: which of the page's images are shown, and its counts.
@@ -1638,7 +1638,7 @@ check('474. moment reads Z, +0000 and a three-digit fraction as one moment, a da
       [True, '2026-12-20 00:00:00+00:00'])
 
 # ------------------------------- a ComfyUI graph fills what Civitai left out (#232)
-# Filled after Civitai's prompt lookup, and judged filled: Civitai's live
+# Filled from what Civitai's public answer gave, and judged filled: Civitai's live
 # images are never stored, so nothing about them waits for the Fill notice -
 # an image whose prompt is only in its graph is shown with it, and kept by
 # "hide images with no prompt".
@@ -1669,10 +1669,10 @@ check('232. a Browser image whose prompt is only in its graph: shown with it, Ci
       [{k: (by_id.get(96000) or {}).get('meta', {}).get(k) for k in ('prompt', 'steps', 'sampler', 'Read from')},
        bool((by_id.get(96000) or {}).get('mm_sampler'))],
       [{'prompt': 'a fox at dusk', 'steps': 20, 'sampler': 'euler', 'Read from': 'Civitai, workflow'}, True])
-check('232. and one Civitai\'s lookup gives a prompt for: Civitai\'s, asked for as before, not the graph\'s',
+check('232. and one Civitai\'s website would give a prompt for: its graph\'s, the website not asked (#459)',
       ((by_id.get(96001) or {}).get('meta', {}).get('prompt'),
        96001 in [i for c in Stub.calls if c[0] == 'get_generation_data' for i in c[1]]),
-      ('civitai own prompt', True))
+      ('a fox at dusk', False))
 status, body = get('/model-manager/civitai/versions/90200/images', hide_promptless_images='true')
 check('232. with "hide images with no prompt": kept, judged by its graph\'s prompt',
       (sorted(i['id'] for i in body.get('images') or []), body['page'].get('hidden_promptless')), ([96000, 96001], 0))

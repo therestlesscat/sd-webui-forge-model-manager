@@ -5,16 +5,17 @@ Train the NSFW prompt model from Civitai directly, rather than from a library.
     python tools/train_nsfw_from_civitai.py train <data.db> [--out <file>] [--clean 2] [--evaluate <models.db>]
     python tools/train_nsfw_from_civitai.py evaluate <model file> <models.db>
 
-Run it with the WebUI's Python. A Civitai API key is needed - prompts come
-from an endpoint that answers only with one - in CIVITAI_API_KEY or --api-key.
+Run it with the WebUI's Python. A Civitai API key is needed - with one,
+Civitai serves 6 requests a second rather than 0.5, and a pull asks for
+thousands - in CIVITAI_API_KEY or --api-key.
 
 pull: the models with the most images (Civitai's "Most Images" sort, which
 it accepts but does not document), and each model's images with the most
 reactions, version by version, newest first - asking for a whole model's
 images at once runs 20 s on Civitai and comes back empty - at every rating, because the model learns the difference between
 explicit and safe prompts and has nothing to learn from one side alone. The
-image list comes without prompts; they are fetched 30 images at a time. It
-is all kept in data.db, never in a library, and a model fully fetched is not
+image list is asked with withMeta=true, so each image comes with its prompts
+(#459). It is all kept in data.db, never in a library, and a model fully fetched is not
 fetched again: a pull that is stopped carries on where it was.
 
 train: as tools/train_nsfw_model.py trains from a library, from the same
@@ -40,8 +41,6 @@ import train_nsfw_model as trainer                        # noqa: E402
 from model_manager import nsfw                            # noqa: E402
 from model_manager.civitai import CivitaiClient           # noqa: E402
 from model_manager.civitai.client import CivitaiNotFoundError  # noqa: E402
-from model_manager.civitai.prompt_filter import (         # noqa: E402
-    apply_generation_data, generation_ids_needing_lookup)
 
 DEFAULT_OUT = os.path.join(ROOT, "tests", "work", "nsfw_from_civitai", "model.json.gz")
 
@@ -116,8 +115,8 @@ def adaptive_requests(client, limiter, max_throttles=30, max_errors=5):
     """
     Replace the client's requests with ones paced by `limiter` and that never
     give a throttled request up: the client's own would, after three tries,
-    and its prompt lookup drops a failed batch without a word - images stored
-    with no prompt. Server errors and timeouts are retried with backoff.
+    and a page given up is a model fetched short. Server errors and timeouts
+    are retried with backoff.
     """
     session = client.session
 
@@ -188,17 +187,16 @@ def _fetch_images(client, versions, wanted):
     for version_id in versions:
         cursor = None
         while len(images) < wanted:
-            params = {"modelVersionId": version_id, "limit": 100, "nsfw": "X", "sort": "Most Reactions"}
+            # Each image's prompts come in its public meta, flat in `meta` on
+            # a version's page, where kept() reads them (#459).
+            params = {"modelVersionId": version_id, "limit": 100, "nsfw": "X", "sort": "Most Reactions",
+                      "withMeta": "true"}
             if cursor:
                 params["cursor"] = cursor
             data = client._request("GET", "/images", params)
             items = (data.get("items") or [])[:wanted - len(images)]
             if not items:
                 break
-            ids = generation_ids_needing_lookup(items)
-            batch = client.GENERATION_DATA_BATCH
-            for start in range(0, len(ids), batch):
-                apply_generation_data(items, client.get_generation_data(ids[start:start + batch]))
             images.extend(items)
             cursor = (data.get("metadata") or {}).get("nextCursor")
             if not cursor:

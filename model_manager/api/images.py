@@ -18,7 +18,7 @@ from ..forge_host import setting
 from ..nsfw import SFW_MAX, stamp_levels
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
-from ..civitai import CivitaiClient, enrich_images_with_generation_data
+from ..civitai import CivitaiClient
 from ..civitai.prompt_filter import fill_public_resources, resolve_images
 from ..civitai.images import IMAGE_HOST, is_image_address
 from ..gallery import NSFW, SAFE, filter_images, mm_images_page_size, nsfw_mode
@@ -218,10 +218,9 @@ def download_more(db, version: Dict[str, Any]) -> Dict[str, Any]:
                 break
             cursor = next_cursor
         # The resources Civitai's public meta lists by version alone, filled
-        # before they are stored (0.92.9); then the website route, for an image
-        # still without a prompt.
+        # before they are stored (0.92.9). The public meta is all there is:
+        # the website route is asked no more (#459).
         fill_public_resources(client, new_images)
-        enrich_images_with_generation_data(client, new_images)
     finally:
         client.close()
 

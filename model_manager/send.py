@@ -114,8 +114,6 @@ LIVE_DEADLINE = 18.0
 LIVE_TIMEOUT = 7.0
 LIVE_PROBLEMS = {
     "gone": "Civitai no longer has this image, so it cannot be sent.",
-    "no_key": ("Sending a Civitai Browser image needs your Civitai API key: Civitai gives an image's "
-               "generation data only with one."),
     "no_data": "Civitai gave no generation data for this image, so there is nothing to send.",
     "failed": "Could not fetch this image from Civitai ({error}). Press Send again to try once more.",
 }
@@ -135,18 +133,17 @@ def image_problem(reason: str, error: Any = None) -> Dict[str, str]:
 def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, str]]]:
     """
     A Civitai image's record from Civitai, as a stored one is made: the image
-    by id, then its generation data applied (`apply_generation_data`). Read
-    through the generation data's own errors: `enrich_images_with_generation_data`
-    swallows them, and a refused key or a 429 would read as no data.
+    by id, with its public meta (withMeta=true), its resources filled. With or
+    without an API key: the public meta is the same either way, and the
+    website route that needed one is asked no more (#459).
 
     Returns:
-        (record, None), or (None, problem): `gone`, `no_key` (asked nothing),
-        `no_data` (its `meta` empty once applied, what the page's Send reads),
-        `failed`.
+        (record, None), or (None, problem): `gone`, `no_data` (its `meta`
+        empty, what the page's Send reads), `failed`.
     """
     import time
     from .civitai.client import CivitaiClient
-    from .civitai.prompt_filter import apply_generation_data, fill_public_resources, with_resolved
+    from .civitai.prompt_filter import fill_public_resources, with_resolved
     started = time.monotonic()
 
     def turn_wait(requests_left: int) -> float:
@@ -156,8 +153,6 @@ def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Option
 
     client = CivitaiClient.from_settings()
     try:
-        if not client.api_key:
-            return None, image_problem("no_key")
         client.wait_on_rate_limit = False
         client.REQUEST_TIMEOUT = LIVE_TIMEOUT
         with client.once():
@@ -174,27 +169,9 @@ def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Option
             # the page waits on the whole fetch.
             client.turn_timeout = turn_wait(1)
             fill_public_resources(client, [image], alone=False)
-            # Asked with withMeta=true, most images come with their prompt, in
-            # their public half (metaPublic): the website's route, which
-            # Civitai refuses, is asked only for one that did not.
-            resolved = with_resolved(image)
-            if ((resolved or {}).get("meta") or {}).get("prompt"):
-                return resolved, None
-            errors: Dict[int, Exception] = {}
-            try:
-                client.turn_timeout = turn_wait(1)
-                data = client.get_generation_data([image_id], errors=errors)
-            except Exception as e:
-                return None, image_problem("failed", e)
-        if errors:
-            return None, image_problem("failed", next(iter(errors.values())))
-        record = dict(image)
-        try:
-            # An answer of another shape than Civitai's would raise here.
-            apply_generation_data([record], data)
-        except Exception as e:
-            return None, image_problem("failed", e)
-        record = with_resolved(record)
+        # Its public half (metaPublic) is what Civitai gives: an image with
+        # settings and no prompt is sent with its settings.
+        record = with_resolved(image)
         if not record.get("meta"):
             return None, image_problem("no_data")
         return record, None

@@ -1,18 +1,22 @@
 """
-Civitai's two answers for one image, stood in for a suite (#458): the public
-images route asked with `imageId`, and the generation-data route asked per
-id - each answered as Civitai answers it (`tests/AGENTS.md`, "Proving a
-change": a stand-in answers each route as Civitai does): an id it does not know is an
-empty page, not an error, and an id the generation route cannot answer is an
-error entry in its batch, the others answered.
+Civitai's answer for one image, stood in for a suite (#458): the public
+images route asked with `imageId` - answered as Civitai answers it
+(`tests/AGENTS.md`, "Proving a change": a stand-in answers each route as
+Civitai does): an id it does not know is an empty page, not an error.
+
+An image's generation data (`stand.data`) comes as Civitai's public answer
+gives it, asked withMeta=true: in the item's `meta`, its resources as the
+public meta lists them, by version and weight (#459). The website route
+that once gave it is asked no more; its stand-in stays only until the code
+asking it is removed.
 
 The client's own methods run over them: only `_request` and `close` are the
-stand-in's, so `get_image`, `get_generation_data` and `once` are
-CivitaiClient's, and what a fetch set on its client - the time limit, the
-tries, the wait on a 429 - is recorded with each call.
+stand-in's, so `get_image` and `once` are CivitaiClient's, and what a fetch
+set on its client - the time limit, the tries, the wait on a 429 - is
+recorded with each call.
 
     stand = civitai_image_stub.install()
-    stand.images[7] = {'id': 7, 'width': 512, ...}
+    stand.images[7] = {'id': 7, 'width': 512, ..., 'meta': None}
     stand.data[7] = {'meta': {...}, 'resources': [...]}
     ... stand.calls, stand.restore()
 """
@@ -28,7 +32,7 @@ class Stand(object):
 
     def __init__(self):
         self.images = {}            # id -> the images route's item
-        self.data = {}              # id -> the generation route's `json` for it
+        self.data = {}              # id -> its generation data: `meta`, and `resources` in the website's shape
         # version id -> {type, name, modelId, modelVersionName}: what /models
         # and /model-versions/{id} say of it (the 0.92.9 fill); `hidden` the
         # versions /models leaves out, as a batch leaves out some, asked alone.
@@ -95,8 +99,12 @@ class StoodInClient(client_module.CivitaiClient):
             if self.stand.fail.get('image'):
                 raise self.stand.fail['image']
             image_id = int((params or {}).get('imageId') or 0)
-            return {'items': [self.stand.images[image_id]] if image_id in self.stand.images else [],
-                    'metadata': {}}
+            if image_id not in self.stand.images:
+                return {'items': [], 'metadata': {}}
+            item = dict(self.stand.images[image_id])
+            if (params or {}).get('withMeta') == 'true' and item.get('meta') is None and image_id in self.stand.data:
+                item['meta'] = public_meta(self.stand.data[image_id])
+            return {'items': [item], 'metadata': {}}
         if endpoint == '/models' and (params or {}).get('modelVersionIds'):
             asked = [int(v) for v in str(params['modelVersionIds']).split(',')]
             self.stand.calls.append(('models', asked, self._settings()))
@@ -121,6 +129,21 @@ class StoodInClient(client_module.CivitaiClient):
 
     def close(self):
         self.closed = True
+
+
+def public_meta(data):
+    """
+    An image's generation data as the public images route gives it, asked
+    withMeta=true: its `meta`, with its resources as that list names them -
+    by version, with the weight the website called strength - or None where
+    it has nothing, as Civitai answers then.
+    """
+    meta = dict(data.get('meta') or {})
+    listed = [{'modelVersionId': r['versionId'], **({'weight': r['strength']} if r.get('strength') is not None else {})}
+              for r in data.get('resources') or [] if r.get('versionId')]
+    if listed:
+        meta['civitaiResources'] = listed
+    return meta or None
 
 
 def install():

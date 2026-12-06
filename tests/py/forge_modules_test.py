@@ -829,8 +829,8 @@ live_plan = client.get('/model-manager/send/plan',
                        params={'kind': 'civitai', 'image': 990010, 'live': 'true', **asked}).json()
 check('458. a Browser image\'s plan: the stored copy\'s, its weight question (#315) included',
       live_plan, refused_plan)
-check('    Civitai asked once for the request - the image, then its data - the weight check included',
-      [c[0] for c in stand.calls], ['image', 'generation'])
+check('    Civitai asked once for the request - the image, with its data (#459) - the weight check included',
+      [c[0] for c in stand.calls], ['image'])
 stand.calls.clear()
 live_text = client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990010, 'text': 1,
                                                            'live': 'true', 'usual': 'true',
@@ -840,7 +840,7 @@ stored_text = client.get('/model-manager/send/plan', params={'kind': 'civitai', 
                                                              'use_checkpoint': 'flux.safetensors [abcd1234]'}).json()
 check('    its text for Forge\'s paste button: the stored copy\'s', live_text, stored_text)
 check('    Civitai asked once for it, a pick\'s usual settings asking nothing more',
-      [c[0] for c in stand.calls], ['image', 'generation'])
+      [c[0] for c in stand.calls], ['image'])
 stand.calls.clear()
 check('    a stored image\'s Send reads the database, though Civitai holds other data for its id (guard)',
       (client.get('/model-manager/send/plan', params={'kind': 'civitai', 'image': 990004, **asked}).json(),

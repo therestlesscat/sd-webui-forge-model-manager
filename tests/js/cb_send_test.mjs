@@ -293,9 +293,8 @@ check('    Check again in a stop\'s dialog: the line says it, asked once, Send w
        Boolean(dialog()?.querySelector('[data-action="resources.checkAgain"]'))],
       ['Could not fetch this image from Civitai: press Check again.', 1, true, true]);
 // Each reason's words on the line, and Check again only where a press may
-// change the answer: a failed fetch, a key not set yet.
+// change the answer: a failed fetch. A Send needs no API key (#459).
 for (const [reason, words, again] of [['gone', 'Civitai no longer has this image.', false],
-                                      ['no_key', 'Sending a Civitai Browser image needs your Civitai API key.', true],
                                       ['no_data', 'Civitai gave no generation data for this image.', false]]) {
     imageReason = reason;
     await call('resources.checkAgain');
@@ -431,20 +430,21 @@ const storedLine = gallerySendLine({ img: IMAGE, model: { id: 1, base_model: 'SD
 check('23. a stored gallery\'s Send line: no live in its usual settings\' source, nor on the line',
       ['live' in (storedLine?.usualSource || {}), Boolean(storedLine?.live)], [false, false]);
 
-// ----------------- no API key: every image comes without data, and says why
-// Civitai gives an image's generation data only with a key: the disabled
-// Send names the key, not the image.
+// ----------------- no API key: an image without data says so, not the key
+// Civitai gives an image's generation data with or without a key (#459): the
+// disabled Send names the image, as with a key.
 hasKey = false;
 const options = await sharedModule('ui_options.mjs');
 options.refreshUiOptions();
 await options.apiKeyStatus();
 closeDialogs();
+const drawnBefore = cardButton(1, '.mm-send-btn');
 await act('civitaiBrowser.openModel', { index: 0 });
-const NO_KEY = 'Sending needs your Civitai API key: without one, Civitai gives no image\'s prompt and settings.';
-await waitFor('the cards drawn again', () => cardButton(1, '.mm-send-btn')?.getAttribute('title') === NO_KEY);
-check('no API key: an image with no data says Send needs the key, Send as… too',
+const NO_DATA = 'Civitai gave this image no generation data: nothing to send.';
+await waitFor('the cards drawn again', () => cardButton(1, '.mm-send-btn') && cardButton(1, '.mm-send-btn') !== drawnBefore);
+check('no API key: an image with no data says Civitai gave it none, Send as… too - not that a key is needed',
       [cardButton(1, '.mm-send-btn')?.disabled, cardButton(1, '.mm-send-btn')?.getAttribute('title'),
-       cardButton(1, '.mm-send-as-btn')?.getAttribute('title')], [true, NO_KEY, NO_KEY]);
+       cardButton(1, '.mm-send-as-btn')?.getAttribute('title')], [true, NO_DATA, NO_DATA]);
 check('    an image with data, the key missing all the same: both enabled, as before (guard)',
       [cardButton(0, '.mm-send-btn')?.disabled, cardButton(0, '.mm-send-btn')?.getAttribute('title'),
        cardButton(0, '.mm-send-as-btn')?.disabled], [false, null, false]);

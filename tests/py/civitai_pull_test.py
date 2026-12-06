@@ -3,9 +3,9 @@ The Civitai pull for the NSFW model: paced to stay just under Civitai's limit.
 
 tools/train_nsfw_from_civitai.py fetches with many workers at a rate that
 climbs until Civitai answers "too many requests", then backs off. The client
-it replaces requests for gave a throttled request up after three tries, and
-its prompt lookup dropped a failed batch without a word - images stored with
-no prompt. A real 429 is not something to provoke on purpose, so a fake
+it replaces requests for gave a throttled request up after three tries - a
+page given up, a model fetched short. Each page is asked with withMeta=true,
+its images' prompts in it (#459). A real 429 is not something to provoke on purpose, so a fake
 session plays Civitai here.
 """
 import os
@@ -48,11 +48,12 @@ class Response:
 class Session:
     """Answers in turn from `script`, then with `then` for ever."""
     def __init__(self, script, then):
-        self.script, self.then, self.asked = list(script), then, []
+        self.script, self.then, self.asked, self.params = list(script), then, [], []
         self.headers = {}
 
     def request(self, method, url, params=None, timeout=None):
         self.asked.append(url)
+        self.params.append(dict(params or {}))
         return self.script.pop(0) if self.script else self.then
 
 
@@ -135,16 +136,18 @@ check('6. a throttle that never lifts is given up in the end, not waited on for 
       (raised, len(client.session.asked)), ('HTTP 429', 31))
 
 # ------------------------------------------ prompts are not lost to a throttle
-gen = [{'result': {'data': {'json': {'meta': {'prompt': 'a lighthouse %d' % i}}}}} for i in range(2)]
-images = {'items': [{'id': 1}, {'id': 2}], 'metadata': {}}
-# Four throttles in a row: the client's own requests give up after three,
-# and its prompt lookup then drops the batch.
-client = client_with([Response(200, images)] + [Response(429, headers={'Retry-After': '0'})] * 4,
-                     Response(200, gen), pull.AdaptiveRate(10))
+# A page as Civitai gives it asked withMeta=true: each image's prompts in its
+# `meta`. Four throttles in a row: the client's own requests give up after three.
+images = {'items': [{'id': i, 'meta': {'prompt': 'a lighthouse %d' % i}} for i in range(2)]
+          + [{'id': 2, 'meta': None}], 'metadata': {}}      # one Civitai gives no meta
+client = client_with([Response(429, headers={'Retry-After': '0'})] * 4, Response(200, images), pull.AdaptiveRate(10))
 in_flight = pull.InFlight()
 model_id, got, seconds = pull.fetch_model(client, 7, [70], 10, in_flight)
-check('7. a prompt lookup that is throttled is sent again - no image is kept without its prompt',
-      [((i.get('meta') or {}).get('prompt')) for i in got], ['a lighthouse 0', 'a lighthouse 1'])
+check('7. a page that is throttled is sent again - no image is kept without its prompt',
+      [((i.get('meta') or {}).get('prompt')) for i in got], ['a lighthouse 0', 'a lighthouse 1', None])
+check('9. the page asked with withMeta=true, the website\'s prompt route never (#459)',
+      ([p.get('withMeta') for p in client.session.params], [u for u in client.session.asked if 'trpc' in u]),
+      (['true'] * 5, []))
 
 check('8. a fetched model says how long it took, and leaves nothing in flight',
       (isinstance(seconds, float), in_flight.count), (True, 0))

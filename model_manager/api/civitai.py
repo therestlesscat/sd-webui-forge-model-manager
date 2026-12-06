@@ -24,7 +24,6 @@ from ..civitai import (
     CivitaiClient,
     CivitaiRateLimitError,
     decode_filter_token,
-    enrich_images_with_generation_data,
     iter_models_with_usable_prompts,
     iter_random_models,
     paid_access_info,
@@ -848,12 +847,9 @@ def register(app: FastAPI):
                     if not batch or not next_cursor or len(images) >= size:
                         break
                 # The public list's meta comes apart (metaPublic), its resources
-                # filled from what Civitai says of each version (0.92.9): the
-                # website's half only for an image without a prompt in it, then
-                # both resolved.
+                # filled from what Civitai says of each version (0.92.9), then
+                # resolved; the website route is asked no more (#459).
                 fill_public_resources(client, images)
-                enrich_images_with_generation_data(client, images,
-                                                   workers=PROMPT_CHECK_WORKERS)
                 images = resolve_images(images)
             finally:
                 client.close()

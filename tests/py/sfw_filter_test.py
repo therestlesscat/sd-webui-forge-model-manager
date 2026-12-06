@@ -63,13 +63,18 @@ check('no images, none of them NSFW', has_nsfw_image([]), False)
 
 # ------------------------------------------------------------ one model
 class Civitai:
-    """Answers /images and generation data, and counts what it was asked."""
+    """
+    Answers /images, as the client gives them asked withMeta=true: an image in
+    `generation` comes with a usable prompt in its public meta (metaPublic).
+    Counts what it was asked - the website route's lookup a tripwire: nothing
+    asks it since #459.
+    """
 
     def __init__(self, galleries, generation=None, rate_limited=False, lookup_fails=None):
         self.galleries = galleries          # version id -> images
         self.generation = generation or {}
         self.rate_limited = rate_limited
-        self.lookup_fails = lookup_fails    # an exception every lookup batch fails with
+        self.lookup_fails = lookup_fails    # an exception every lookup batch would fail with
         self.images_asked = []
         self.generation_asked = []
 
@@ -77,7 +82,8 @@ class Civitai:
         if self.rate_limited:
             raise CivitaiRateLimitError(60)
         self.images_asked.append(version_id)
-        return {'images': [dict(i) for i in self.galleries.get(version_id, [])],
+        return {'images': [{**i, 'metaPublic': dict(USABLE)} if i.get('id') in self.generation else dict(i)
+                           for i in self.galleries.get(version_id, [])],
                 'next_cursor': None}
 
     def get_generation_data(self, ids, workers=1, errors=None):
@@ -137,7 +143,7 @@ check('a model that passes it goes on to the prompt check',
       inspect_model(civitai, model(70), **both), None)
 check('which reuses the images the SFW check fetched: one request per model',
       civitai.images_asked, [60, 70])
-check('fills in their generation data', len(civitai.generation_asked), 1)
+check('its prompts read from the images\' public meta: the website route not asked', civitai.generation_asked, [])
 
 # Nothing is kept of the images: the prompt check asks again each time. It
 # used to read a cache of them - every cached image, not the first 20, so a
@@ -145,10 +151,10 @@ check('fills in their generation data', len(civitai.generation_asked), 1)
 civitai.images_asked, civitai.generation_asked = [], []
 inspect_model(civitai, model(70), **both)
 check('a model checked again is fetched again, its SFW verdict still remembered',
-      (civitai.images_asked, len(civitai.generation_asked)), ([70], 1))
+      (civitai.images_asked, len(civitai.generation_asked)), ([70], 0))
 
 
-# A chunk of models at once: their lookups pooled into one.
+# A chunk of models at once, each by its own images' public meta.
 def gallery(base, levels, prompted):
     return [{'id': base + n, 'browsingLevel': level, 'meta': None}
             for n, level in enumerate(levels)], {base + n: True for n in prompted}
@@ -165,20 +171,16 @@ check('a chunk is answered model by model, in order',
       inspect_models(civitai, chunk, **both), [None, 'nsfw', 'prompt', None, 'nsfw'])
 check('with one /images request each for those with a version',
       sorted(civitai.images_asked), [101, 201, 301, 401])
-check('and one lookup for all their images, less those the SFW check ruled out',
-      [sorted(ids) for ids in civitai.generation_asked], [[100, 101, 300, 301, 400]])
+check('and no lookup for any of their images', civitai.generation_asked, [])
 
-# A lookup that fails says nothing about a model's prompts. It used to be
-# swallowed, and the model dropped as promptless.
+# A model short of prompts is left out for them, whatever the website route
+# would answer: it is not asked (#459). A refused lookup once made it
+# "failed", and a 429 there stopped the page at it.
 prompts.forget_sfw_verdicts()
-civitai = Civitai({101: g1, 301: g3}, generation={**p1, **p3}, lookup_fails=RuntimeError('500'))
-check('a model whose prompts could not be looked up has failed, not been found promptless',
-      inspect_models(civitai, [model(101), model(301)], want_prompts=True, want_sfw=False),
-      ['failed', 'failed'])
-civitai = Civitai({101: g1}, generation=p1, lookup_fails=CivitaiRateLimitError(60))
-check('and one Civitai refused to look up is rate-limited, so the page stops at it',
-      inspect_models(civitai, [model(101)], want_prompts=True, want_sfw=False),
-      [pf.RATE_LIMITED])
+civitai = Civitai({101: g1, 301: g3}, generation={**p1, **p3}, lookup_fails=CivitaiRateLimitError(60))
+check('a model with too few prompts is left out for them, the next one checked, the website not asked',
+      (inspect_models(civitai, [model(301), model(101)], want_prompts=True, want_sfw=False),
+       civitai.generation_asked), (['prompt', None], []))
 
 prompts.forget_sfw_verdicts()
 civitai = Civitai({80: [img(1)]}, rate_limited=True)

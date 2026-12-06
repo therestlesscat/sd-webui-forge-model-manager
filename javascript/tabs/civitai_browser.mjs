@@ -41,7 +41,7 @@ const { showTab, tabShowing } = await shared('tabs.mjs');
 const { tabWork, linkTo, open } = await shared('loading.mjs');
 const {
     showApiKeyBanner, loadNsfwDetection, nsfwModelNoteHtml, galleryDefaults, refreshUiOptions, uiOptions, asUploaded, cardVideos,
-    ignoredTag, onSiteMarks, combineLoraKinds, apiKeyIsMissing,
+    ignoredTag, onSiteMarks, combineLoraKinds,
 } = await shared('ui_options.mjs');
 const { showNotes } = await shared('notes.mjs');
 const {
@@ -1665,13 +1665,11 @@ let galleryWidth = null;
 // gallery is of.
 const IMAGE_ACTIONS = { send: 'civitaiBrowser.sendImage', sendAs: 'civitaiBrowser.sendImageAs',
                         showAll: 'civitaiBrowser.showImageMeta', resources: 'civitaiBrowser.showResources' };
-// Civitai gives an image's generation data only with an API key: without
-// one, every image here comes with none, and its Send says what to do.
-const NO_KEY_SEND = 'Sending needs your Civitai API key: without one, Civitai gives no image\'s prompt and settings.';
+// Civitai gives an image's generation data with or without an API key
+// (#459): an image it gave none says so alone.
 function renderImageCard(img, index) {
-    const blocked = cannotSend(img);
     return sharedImageCard(img, index, { width: galleryWidth, exclude: galleryVersionId(), actions: IMAGE_ACTIONS,
-                                         sendBlocked: blocked && apiKeyIsMissing() ? NO_KEY_SEND : blocked,
+                                         sendBlocked: cannotSend(img),
                                          asUploaded: asUploaded().gallery });
 }
 

@@ -55,7 +55,7 @@ your own, with a checkpoint you pick where the image names none.
 **Send from the Civitai Browser (0.91).** A model's images in the Civitai Browser have Send
 to txt2img and Send as…, as in the Model Manager: try a model's examples with one of your
 checkpoints before you download it. The image's data is fetched from Civitai when you
-press, which needs your Civitai API key.
+press.
 
 Every change, version by version, is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -201,7 +201,7 @@ Search Civitai without leaving the WebUI, and download into the right model fold
   selected**: each one's newest version joins the downloads queue
 - A model's images are read live from Civitai, a page at a time, with Load More, and have
   **Send to txt2img** and **Send as…**, which fetch the image's data from Civitai when you
-  press and need your Civitai API key
+  press
 - **Mark on-site-only versions**, a setting, marks the versions Civitai refuses to
   download on the cards and in a model's panel
 

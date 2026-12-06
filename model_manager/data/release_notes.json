@@ -8,7 +8,7 @@
             "civitai_browser"
         ],
         "title": "Send from the Civitai Browser",
-        "text": "A model's images in the Civitai Browser have Send to txt2img and Send as…, as the Model Manager's have: try a model's examples with one of your checkpoints before you download it. Send as… opens the Resources dialog with your checkpoints to pick from. The image's data is fetched from Civitai when you press, which needs your Civitai API key."
+        "text": "A model's images in the Civitai Browser have Send to txt2img and Send as…, as the Model Manager's have: try a model's examples with one of your checkpoints before you download it. Send as… opens the Resources dialog with your checkpoints to pick from. The image's data is fetched from Civitai when you press."
     },
     {
         "id": "rate-hide-0-87-6",
@@ -1122,7 +1122,7 @@
       "civitai_browser"
     ],
     "title": "Find and download models",
-    "text": "Search Civitai by name, type, base model and more. Open a model to see its versions, files and example images; Download saves it in the right folder and adds it to your library. A Civitai API key, in the settings, gives six requests a second instead of one every two seconds, fetches image prompts, and is needed for some downloads.",
+    "text": "Search Civitai by name, type, base model and more. Open a model to see its versions, files and example images; Download saves it in the right folder and adds it to your library. A Civitai API key, in the settings, gives six requests a second instead of one every two seconds, and is needed for some downloads.",
     "action": {
       "id": "settings",
       "label": "Open settings",

@@ -286,9 +286,11 @@ sync, client = service(
     by_hash={fresh_hashes.sha256: version_payload(70011, 70010)},
     model=model_payload(70010, [70011, 70012]),
     images={'images': [{'id': 1, 'url': 'u1', 'meta': {'prompt': 'p'}},
-                       {'id': 2, 'url': 'u2', 'meta': None}],
+                       {'id': 2, 'url': 'u2', 'meta': None, 'metaPublic': {'steps': 20}}],
             'next_cursor': 'more'},
-    types={70010: 'Merge'})
+    types={70010: 'Merge'},
+    # What the website route would answer: since #459 it is not asked.
+    generation={2: {'meta': {'prompt': 'from the website'}}})
 opts.model_manager_sync_images_per_version = 40
 result = sync.sync_model(FRESH)
 opts.model_manager_sync_images_per_version = 100
@@ -314,6 +316,9 @@ check('marked as identified', row['has_civitai_data'], True)
 check('with the hashes that found it', row['file_hashes']['sha256'], fresh_hashes.sha256)
 check('its trigger words', row['trained_words'], ['trigger'])
 check('and the images are stored', len(db.get_images(70011)), 2)
+check('one with no prompt in its public meta stored with that meta alone, the website route not asked (#459)',
+      ({img['id']: img['meta'] for img in db.get_images(70011)}.get(2),
+       [a for a in client.asked if a[0] == 'generation']), ({'steps': 20}, []))
 check('fetched at the sync\'s size set, as a download is synced this way',
       client.limits, [40])
 check('and it was asked whether it was trained or merged',
@@ -615,15 +620,16 @@ rows = [db.get_version(p) for p in TWO_PATHS]
 sync, client = service(
     models=payloads(rows),
     images=lambda version_id: {
-        'images': [{'id': version_id, 'url': 'u%d' % version_id, 'meta': None}],
+        'images': [{'id': version_id, 'url': 'u%d' % version_id, 'meta': None,
+                    'metaPublic': {'prompt': 'fetched'} if version_id == rows[0]['id'] else {'steps': 20}}],
         'next_cursor': None},
-    generation={r['id']: {'meta': {'prompt': 'fetched'}} for r in rows})
+    generation={r['id']: {'meta': {'prompt': 'from the website'}} for r in rows})
 progress = sync.sync_metadata(model_paths=TWO_PATHS, include_images=True)
 check('with images, the bar counts both passes', progress.total, 4)
 check('a gallery is fetched per version',
       len([a for a in client.asked if a[0] == 'images']), 2)
-check('and the prompts behind them in one pooled request',
-      len([a for a in client.asked if a[0] == 'generation']), 1)
+check('and the prompts come in each page\'s public meta: the website route not asked (#459)',
+      len([a for a in client.asked if a[0] == 'generation']), 0)
 
 # A gallery's first page is fetched at the size it is paged in, so opening
 # the model after a sync needs no request of its own. It was always 100.
@@ -650,8 +656,8 @@ check('a page size above what Civitai gives is asked for in batches of 100', cli
 opts.model_manager_sync_images_per_version = 100
 stored = db.get_images(rows[0]['id'])
 check('the gallery replaced what was there', len(stored), 1)
-check('with the prompt that was looked up',
-      stored[0]['meta']['prompt'], 'fetched')
+check('with the prompt its first page brought',
+      (stored[0]['meta'] or {}).get('prompt'), 'fetched')
 
 # Where Civitai's next page starts is kept, as a sync of one model keeps it.
 # Without it "Download More Images" asked for this first page again, and
@@ -685,13 +691,17 @@ def gallery(url):
         'next_cursor': None}
 
 
-# A sync with prompts first, so there are prompts stored to lose.
-sync, client = service(models=KEEP_MODELS, images=gallery('u'),
-                       generation={r['id']: {'meta': {'prompt': 'fetched'}} for r in keep_rows})
+# A sync whose pages bring a prompt first, so there are prompts stored to
+# lose: the first image's public meta holds one, the second's none.
+def with_prompt(url):
+    pages = gallery(url)
+    return lambda version_id: {**pages(version_id), 'images': [
+        {**image, 'metaPublic': {'prompt': 'fetched'}} if image['id'] == version_id else image
+        for image in pages(version_id)['images']]}
+
+
+sync, client = service(models=KEEP_MODELS, images=with_prompt('u'))
 sync.sync_metadata(model_paths=KEEP_PATHS, include_images=True)
-check('a sync with prompts stores the prompt looked up',
-      {img['id']: (img['meta'] or {}).get('prompt') for img in db.get_images(first)},
-      {first: 'fetched', first + 50000: None})
 
 sync, client = service(models=KEEP_MODELS, images=gallery('fresh'))
 progress = sync.sync_metadata(model_paths=KEEP_PATHS, include_images=True,
@@ -704,18 +714,6 @@ check('but the prompt already stored stays with its image',
 check('while everything else about the image is replaced by the fresh copy',
       stored[first]['url'], 'fresh%d' % first)
 check('and an image with no prompt stored still has none', stored[first + 50000]['meta'], None)
-
-# With the prompts wanted, only what is still missing is looked up.
-sync, client = service(models=KEEP_MODELS, images=gallery('again'),
-                       generation={r['id'] + 50000: {'meta': {'prompt': 'looked up'}}
-                                   for r in keep_rows})
-progress = sync.sync_metadata(model_paths=KEEP_PATHS, include_images=True)
-asked_for = sorted(i for a in client.asked if a[0] == 'generation' for i in a[1])
-check('the lookup asks only about images with no prompt yet',
-      asked_for, sorted(r['id'] + 50000 for r in keep_rows))
-stored = {img['id']: (img['meta'] or {}).get('prompt') for img in db.get_images(first)}
-check('and both end up with theirs',
-      (stored[first], stored[first + 50000]), ('fetched', 'looked up'))
 
 held = sorted(img['id'] for img in db.get_images(kept['id']))
 sync, client = service(

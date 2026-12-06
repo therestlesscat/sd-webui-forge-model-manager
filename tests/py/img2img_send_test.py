@@ -256,8 +256,8 @@ values, answer = asked(source={'kind': 'civitai', 'image': 71, 'live': True, 'us
                                'use_checkpoint': 'pick.safetensors', 'record': {'meta': {'prompt': 'from the page'}}})
 check('458. a Browser image\'s source: its text built from its record fetched from Civitai, and pasted',
       [(pasted or [''])[-1].split('\n')[0], answer.get('pasted')], ['a fetched castle', True])
-check('    Civitai asked once - the image, then its data - the usual settings asking nothing more, '
-      'the source\'s record never read', [c[0] for c in stand.calls], ['image', 'generation'])
+check('    Civitai asked once - the image, with its data (#459) - the usual settings asking nothing more, '
+      'the source\'s record never read', [c[0] for c in stand.calls], ['image'])
 stand.calls.clear()
 values, answer = asked(source={'kind': 'civitai', 'image': 72, 'live': True})
 gone_words = 'Civitai no longer has this image, so it cannot be sent.'

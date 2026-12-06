@@ -831,6 +831,31 @@ finally:
     images_api.CivitaiClient = real_client
 
 
+class MorePromptless(MoreImages):
+    """A page whose image has no prompt in its public meta; the website route a tripwire (#459)."""
+    asked = []
+
+    def get_model_images(self, version_id, cursor=None, limit=100):
+        return {'images': [{'id': i, 'url': 'm%d' % i, 'browsingLevel': 1, 'meta': None,
+                            'metaPublic': {'steps': 20}} for i in self.ids], 'next_cursor': None}
+
+    def get_generation_data(self, ids, workers=1, errors=None):
+        MorePromptless.asked.append(list(ids))
+        return {i: {'meta': {'prompt': 'from the website'}} for i in ids}
+
+
+try:
+    images_api.CivitaiClient = type('Stub', (), {'from_settings': staticmethod(
+        lambda: MorePromptless([92003]))})
+    db.update_version_images_state(LARGE, 'a-cursor')
+    images_api.download_more(db, db.get_version_by_id(LARGE))
+    check('459. Load More stores an image with no prompt in its public meta as it came, the website route not asked',
+          ([i['meta'] for i in db.get_images(LARGE) if i['id'] == 92003], MorePromptless.asked),
+          ([{'steps': 20}], []))
+finally:
+    images_api.CivitaiClient = real_client
+
+
 # A version a bulk sync stored had no cursor, so "Download More Images" asked
 # for the first page again: the images already stored. They were stored again
 # under a new page number, and the click showed nothing new until a second.

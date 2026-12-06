@@ -3,23 +3,19 @@ Deciding whether a model is worth opening.
 
 The browser can filter to models whose example images carry a usable prompt,
 or to models whose example images are all safe for work. Civitai can answer
-neither, so each candidate has to be looked at: its first images, and for the
-prompt check, the prompts behind them.
+neither, so each candidate has to be looked at: its first images, which come
+with their public meta (withMeta=true) - the prompts the prompt check reads.
 
 Nothing is kept of the images. The SFW check remembers its verdict for a few
-hours; the prompt check asks again each time. What makes that affordable is
-checking a chunk of models at once and pooling their prompt lookups: 20
-images each, up to 30 ids per lookup, so 8 models cost 8 + 6 requests, not 16.
+hours; the prompt check asks again each time. A chunk of models is checked at
+once, one /images request each: the website route that once pooled their
+prompt lookups is asked no more (#459).
 """
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..civitai import (
-    CivitaiRateLimitError,
-    apply_generation_data,
-    generation_ids_needing_lookup,
-)
+from ..civitai import CivitaiRateLimitError
 from ..civitai.prompt_filter import RATE_LIMITED, with_resolved
 from ..version_order import newest_first
 from ..prompt_rules import usable
@@ -32,9 +28,9 @@ from ..console import say
 PROMPT_SAMPLE_SIZE = 20
 
 # Models checked at once, and requests in flight. The client's rate limiter
-# paces them whatever this says, so past a few it only decides how many
-# prompt lookups one chunk can pool. Measured on 40 models at 6 requests/s:
-# 4 workers 13.8 s, 16 workers 11.6 s - the rate limit, not this, is the cap.
+# paces them whatever this says. Measured on 40 models at 6 requests/s, with
+# the prompt lookups pooled then: 4 workers 13.8 s, 16 workers 11.6 s - the
+# rate limit, not this, is the cap.
 PROMPT_CHECK_WORKERS = 8
 
 
@@ -82,10 +78,10 @@ def inspect_models(client, models: List[Dict[str, Any]], *, want_prompts: bool,
                    workers: int = PROMPT_CHECK_WORKERS) -> List[Any]:
     """
     Run the costly checks on a chunk of models, spending at most one /images
-    request on each, and one set of prompt lookups for the whole chunk.
+    request on each: the images come with their public meta, which is all the
+    prompt check reads (#459).
 
-    The SFW check goes first: it needs no generation data, so a model it rules
-    out never costs a lookup. The images it fetched serve the prompt check too.
+    The SFW check goes first. The images it fetched serve the prompt check too.
 
     A model with no images fails both: the SFW check, since nothing shows it
     does not generate NSFW, and the prompt check, which needs prompts to reuse.
@@ -94,8 +90,8 @@ def inspect_models(client, models: List[Dict[str, Any]], *, want_prompts: bool,
 
     Returns:
         One verdict per model, in order: None to keep it, why it was left out
-        ("nsfw" or "prompt"), "failed" when Civitai could not say, or
-        RATE_LIMITED when it refused to - which the filter loop stops on, so
+        ("nsfw" or "prompt"), "failed" when Civitai could not give its images,
+        or RATE_LIMITED when it refused to - which the filter loop stops on, so
         the model is checked again on the next page rather than dropped.
     """
     verdicts: List[Any] = [None] * len(models)
@@ -148,33 +144,8 @@ def inspect_models(client, models: List[Dict[str, Any]], *, want_prompts: bool,
         if want_prompts:
             samples[position] = images
 
-    if not samples:
-        return verdicts
-
-    pooled = [image_id for images in samples.values()
-              for image_id in generation_ids_needing_lookup(images)]
-    errors: Dict[int, Exception] = {}
-    generation_data: Dict[int, Dict[str, Any]] = {}
-    if pooled:
-        try:
-            generation_data = client.get_generation_data(pooled, workers=workers, errors=errors)
-        except Exception as e:
-            say(f"Generation data lookup failed: {e}")
-            errors = {image_id: e for image_id in pooled}
-
     for position, images in samples.items():
-        if generation_data:
-            apply_generation_data(images, generation_data)
-        if sum(1 for img in images if usable(with_resolved(img), filled=True)) >= min_usable:
-            continue
-        # Too few prompts - unless some were never learned. A lookup that
-        # failed says nothing about the model; it used to drop it as promptless.
-        lost = [errors[img.get("id")] for img in images if img.get("id") in errors]
-        if any(isinstance(e, CivitaiRateLimitError) for e in lost):
-            verdicts[position] = RATE_LIMITED
-        elif lost:
-            verdicts[position] = "failed"
-        else:
+        if sum(1 for img in images if usable(with_resolved(img), filled=True)) < min_usable:
             verdicts[position] = "prompt"
 
     return verdicts
