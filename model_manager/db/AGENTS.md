@@ -163,8 +163,8 @@ and its level - on each gallery row, as every filter by level starts from a
 gallery and the grid asks each version's worst level at once. The newest fetch
 is the record for every gallery, except that a fetch without generation data
 keeps the stored record's (`carry_generation_data`): Civitai's image list
-carries no prompts, and the lookup that adds them is skipped or fails, so a
-fetch for one gallery would have emptied every other's. A gallery replaced or
+carried no prompts, and the website route that added them is asked no more
+(#459), so a fetch for one gallery would have emptied every other's. A gallery replaced or
 cleared takes only the images no other gallery shows (`forget_unshown`). The
 Civitai Images tab reads a level once, into a temporary table in memory, as
 the Generations tab does (`GalleryOps.level`).

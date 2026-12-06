@@ -120,8 +120,8 @@ def adaptive_requests(client, limiter, max_throttles=30, max_errors=5):
     """
     session = client.session
 
-    def request(method, endpoint, params=None, absolute_url=None):
-        url = absolute_url or f"{client.BASE_URL}{endpoint}"
+    def request(method, endpoint, params=None):
+        url = f"{client.BASE_URL}{endpoint}"
         throttles = errors = 0
         while True:
             limiter.acquire()

@@ -21,11 +21,8 @@ from .client import (
 )
 from .licensing import paid_access_info
 from .prompt_filter import (
-    apply_generation_data,
     decode_filter_token,
     encode_filter_token,
-    enrich_images_with_generation_data,
-    generation_ids_needing_lookup,
     iter_models_with_usable_prompts,
     keep_generation_data,
     search_models_with_usable_prompts,
@@ -37,8 +34,7 @@ __all__ = [
     "CivitaiAPIError", "CivitaiAuthError", "CivitaiClient", "CivitaiNotFoundError",
     "CivitaiRateLimitError", "TokenBucketRateLimiter", "api_key_from_settings",
     "paid_access_info",
-    "apply_generation_data", "decode_filter_token", "encode_filter_token",
-    "enrich_images_with_generation_data", "generation_ids_needing_lookup",
+    "decode_filter_token", "encode_filter_token",
     "keep_generation_data",
     "iter_models_with_usable_prompts", "search_models_with_usable_prompts",
     "iter_random_models",

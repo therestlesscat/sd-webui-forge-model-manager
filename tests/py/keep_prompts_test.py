@@ -89,16 +89,9 @@ check('resolved: a website half newer than the public one wins',
       resolved_meta({'meta': {'prompt': 'site'}, 'metaAt': '2026-12-05T00:00:00Z',
                      'metaPublic': {'prompt': 'public', 'seed': 1}, 'metaPublicAt': '2026-12-04T00:00:00Z'}),
       {'prompt': 'site', 'seed': 1})
-from model_manager.civitai.prompt_filter import generation_ids_needing_lookup as needing   # noqa: E402
-check('the website route is asked only for an image with no prompt in either half',
-      needing([{'id': 1, 'meta': None, 'metaPublic': {'prompt': 'p'}}, {'id': 2, 'meta': None}]), [2])
 fresh = [{'id': 8, 'meta': None}]
 keep_generation_data(fresh, [{'id': 8, 'meta': {'prompt': 'site'}, 'metaAt': '2026-12-05T00:00:00Z'}])
 check('the stored website half is carried with its time', fresh[0].get('metaAt'), '2026-12-05T00:00:00Z')
-from model_manager.civitai.prompt_filter import apply_generation_data   # noqa: E402
-stamped = [{'id': 9, 'meta': None}]
-apply_generation_data(stamped, {9: {'meta': {'prompt': 'from the website'}}})
-check('the website route\'s half is stamped with when it came', bool(stamped[0].get('metaAt')), True)
 twice = [{'type': 'lora', 'name': 'Sea Spray', 'modelVersionId': 4002, 'weight': 0.3},
          {'type': 'lora', 'name': 'Sea Spray', 'modelVersionId': 4002, 'weight': 0.7},
          {'type': 'lora', 'name': 'by name only'}]
@@ -194,10 +187,9 @@ payload = {'id': version, 'modelId': 60, 'name': 'v1', 'files': [{'name': os.pat
 
 
 class Civitai:
-    """Knows the file; answers /images with the stored ids at a new url. Its website route a tripwire: nothing asks it since #459."""
+    """Knows the file; answers /images with the stored ids at a new url."""
 
     images_fail = False
-    generation = {}
     limits = []
     api_key = 'a-key'
     rate_limiter = TokenBucketRateLimiter(1000.0, 100)
@@ -218,11 +210,6 @@ class Civitai:
         return {'images': [{'id': i, 'url': 'fresh', 'meta': None} for i in before]
                 + [{'id': 777777, 'url': 'fresh', 'meta': None}], 'next_cursor': None}
 
-    def get_generation_data(self, ids, workers=1, errors=None):
-        if Civitai.generation is None:
-            raise RuntimeError('no API key')
-        return Civitai.generation
-
     def close(self):
         pass
 
@@ -235,7 +222,6 @@ def sync():
         return False
 
 
-Civitai.generation = None            # the website route would fail: it is not asked
 opts.model_manager_sync_images_per_version = 50
 worked = sync()
 opts.model_manager_sync_images_per_version = 100

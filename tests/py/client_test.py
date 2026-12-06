@@ -264,29 +264,13 @@ c = Stub([{'items': [{'id': 7, 'url': 'u'}]}])
 check('one image is found by its id', (c.get_image(7) or {}).get('id'), 7)
 check('and asked with its meta too', c.asked[0][1].get('withMeta'), 'true')
 
-# ------------------------------------------------------- generation data (tRPC)
-BATCH = [{'result': {'data': {'json': {'meta': {'prompt': 'p1'}}}}},
-         {'result': {'data': {'json': {'meta': {'prompt': 'p2'}}}}}]
-c = Stub([BATCH])
-got = c.get_generation_data([11, 22])
-check('two ids come back', len(got), 2)
-check('with their prompts', got[11]['meta']['prompt'], 'p1')
-check('in one batched request', len(c.asked), 1)
-
-MIXED = [{'error': {'message': 'gone'}},
-         {'result': {'data': {'json': {'meta': {}}}}}]
-c = Stub([MIXED])
-got = c.get_generation_data([11, 22])
-check('the entry that errored is skipped', 11 in got, False)
-check('and the one beside it is kept', 22 in got, True)
-
-c = Stub([{'not': 'a list'}])
-check('an unexpected shape yields nothing', c.get_generation_data([1]), {})
-
-c = Stub()
-c.api_key = None
-check('without a key it does not even ask', c.get_generation_data([1, 2]), {})
-check('and made no request', c.asked, [])
+# ---------------------------------------- no website route (#459)
+# Civitai's website route for prompts (trpc image.getGenerationData) is
+# refused, and the extension asks only Civitai's public API.
+check('the client has no way to ask the website\'s prompts route', hasattr(CivitaiClient, 'get_generation_data'), False)
+import inspect   # noqa: E402
+check('nor a request with an address of its own, outside the public API\'s',
+      'absolute_url' in inspect.signature(CivitaiClient._request).parameters, False)
 
 # ------------------------------------------------------------ from settings
 webui_stub.install(model_manager_civitai_api_key='  spaced-key  ',
@@ -418,11 +402,7 @@ for headers, body, want in (
     check('a 429 says what Civitai said and asked (%s)' % (headers or 'no wait'), said, want)
 
 
-# The prompts' route is an extra: a download's Adding to library, a sync's
-# gallery and a gallery page carry on without what it fails to give. A 429
-# there with Retry-After 3600 held every download's Adding to library for an
-# hour, each holding a place in the queue. Its 429 fails the batch at once;
-# every other request still sits out the wait it is asked for.
+# A request sits out the wait a 429 asks for, and is then answered.
 import model_manager.civitai.client as client_module   # noqa: E402
 
 slept = []
@@ -431,26 +411,6 @@ client_module.time.sleep = slept.append
 try:
     client = CivitaiClient('a-key')
     client.rate_limiter = TokenBucketRateLimiter(1000.0, 100)
-    asked = []
-    client.session.request = lambda method, url, **kw: asked.append(url) or limited(
-        {'Retry-After': '3600'}, {'error': 'Too many requests'})
-    errors = {}
-    check('a 429 on the prompts\' route gives no prompts', client.get_generation_data([11, 22], errors=errors), {})
-    check('and does not sit out the hour it asked for', slept, [])
-    check('asked once', len(asked), 1)
-    check('each id named as not known, for its caller', sorted(errors), [11, 22])
-    check('as a rate limit', all(isinstance(e, CivitaiRateLimitError) for e in errors.values()), True)
-
-    # Several batches at once each run on a worker thread of their own: the
-    # rule holds on each, not only on the thread that asked.
-    asked.clear()
-    errors = {}
-    client.get_generation_data(list(range(1, 32)), workers=2, errors=errors)
-    check('two batches on two workers: neither sits out the hour', slept, [])
-    check('   each asked once', len(asked), 2)
-    check('   every id named as not known', len(errors), 31)
-
-    # Another request still waits as asked: the prompts' rule is its own.
     replies = [limited({'Retry-After': '7'}, None), Answer(200, {'items': [], 'metadata': {}})]
     client.session.request = lambda method, url, **kw: replies.pop(0)
     try:
@@ -458,7 +418,7 @@ try:
         raised = None
     except CivitaiAPIError as e:
         raised = str(e)
-    check('any other request still waits the Retry-After it is given, and is then answered',
+    check('a request sits out the Retry-After it is given, and is then answered',
           (slept, raised), ([7], None))
 finally:
     client_module.time.sleep = real_sleep

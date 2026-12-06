@@ -163,10 +163,8 @@ check('   an image whose public meta lists only its resources: a record of them,
       (out[1], [r.get('name') for r in ((out[0] or {}).get('meta') or {}).get('civitaiResources') or []])
       if isinstance(out, tuple) else out, (None, ['Base XL']))
 serve(data={'meta': {'steps': 30, 'seed': 9}})
-# Civitai's website refusing its route, as it does (#459): not asked, so no matter.
-stand.fail['generation'] = CivitaiAuthError(403)
 out = attempt(lambda: fetch(7101))
-check('   data with no prompt but other fields: a record, sent as its card allows, the website refusing',
+check('   data with no prompt but other fields: a record, sent as its card allows',
       (out[1], (out[0] or {}).get('meta')) if isinstance(out, tuple) else out, (None, {'steps': 30, 'seed': 9}))
 for label, where, error, words in (
         ('limited (a 429 raised, not waited out)', 'image',

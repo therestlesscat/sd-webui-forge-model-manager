@@ -87,9 +87,6 @@ class Civitai:
             Civitai.galleries.append(version_id)
         return {'images': [{'id': 7, 'url': 'u7', 'browsingLevel': 1}], 'next_cursor': 'next'}
 
-    def get_generation_data(self, ids, workers=1, errors=None):
-        return {}
-
     def get_checkpoint_types(self, ids):
         return {}
 

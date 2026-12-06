@@ -109,9 +109,9 @@ def carry_generation_data(fresh: Dict[str, Any], stored: Optional[Dict[str, Any]
     A fresh copy of an image with the generation data the stored record has,
     where the fresh one has no prompt - keep_generation_data's rule, in the
     write itself (#283, R2): Civitai's image list carries no prompts in
-    `meta`, and the lookup that adds them is skipped without "Image prompts",
-    fails without an API key, or is refused, so a fetch must never empty the
-    one record every gallery showing the image reads. Anything the fresh meta
+    `meta`, and the website route that added them is asked no more (#459),
+    so a fetch must never empty the one record every gallery showing the
+    image reads. Anything the fresh meta
     does carry wins. The public half (`metaPublic`, the 0.92.8 download fix) the
     fresh copy lacks is the stored one's.
     """
@@ -623,7 +623,7 @@ class ImagesOps:
         """
         The stored records of these images, whatever galleries show them: what
         a sync carries generation data over from (keep_generation_data), so an
-        image another gallery already has a prompt for is not looked up again.
+        image another gallery already has a prompt for keeps it.
         """
         found = []
         with self._cursor() as cursor:

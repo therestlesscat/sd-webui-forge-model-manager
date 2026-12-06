@@ -69,7 +69,7 @@ def check(label, got, want=True):
 # thread start under one lock, whichever thread asks).
 BLOCKING = (
     'get_model', 'get_models_by_ids', 'get_model_by_hash', 'get_model_images',
-    'get_generation_data', 'get_checkpoint_types', 'get_enums',
+    'get_checkpoint_types', 'get_enums',
     'search_models', 'search_tags',
     'sync_model', 'sync_all', 'sync_metadata', 'walk_library',
 )

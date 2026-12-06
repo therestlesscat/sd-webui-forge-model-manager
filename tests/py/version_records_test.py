@@ -194,9 +194,6 @@ class Client(Lookup):
     def get_model_images(self, version_id, cursor=None, limit=None):
         return {'items': [], 'metadata': {}}
 
-    def get_generation_data(self, ids, workers=1, errors=None):
-        return {}
-
     def get_checkpoint_types(self, ids):
         return {}
 

@@ -182,11 +182,11 @@ with db._cursor() as cursor:
     cursor.execute('SELECT image_id, effective_nsfw_level FROM image_galleries WHERE image_id IN (9101, 9103)')
     restamped = dict(cursor.fetchall())
 check('232. switch off: judged again (the restamp), from Civitai\'s data', restamped, stored_levels)
-from model_manager.civitai.prompt_filter import generation_ids_needing_lookup, keep_generation_data  # noqa: E402
+from model_manager.civitai.prompt_filter import keep_generation_data  # noqa: E402
 fresh = [image(9101, {'comfy': graph(), 'steps': 20})]
 keep_generation_data(fresh, db.stored_records([9101]))
-check('232. a sync\'s fresh copy, carried over from the stored record: no prompt, still looked up for Civitai\'s',
-      ('prompt' in fresh[0]['meta'], generation_ids_needing_lookup(fresh)), (False, [9101]))
+check('232. a sync\'s fresh copy, with the stored record\'s data: no prompt written in from its graph',
+      'prompt' in fresh[0]['meta'], False)
 
 # ------------------------------------------------------- where it is shown
 from model_manager.api.images import gallery_page   # noqa: E402
@@ -217,9 +217,6 @@ import model_manager.api.images as images_api      # noqa: E402
 class MoreImages:
     def get_model_images(self, version_id=None, cursor=None, limit=None):
         return {'images': [image(9201, {'comfy': graph('a heron at dawn'), 'steps': 30})], 'next_cursor': None}
-
-    def get_generation_data(self, ids, workers=1, errors=None):
-        return {}
 
     def close(self):
         pass
@@ -259,9 +256,6 @@ class GraphOnly:
 
     def get_model_images(self, version_id, cursor=None, limit=None):
         return {'images': [copy.deepcopy(ONLY_GRAPH), copy.deepcopy(EXPLICIT_GRAPH)]}
-
-    def get_generation_data(self, ids, workers=1, errors=None):
-        return {}
 
 
 check('232. switch off: the Browser\'s check for models with too few prompts counts the graph\'s, judged filled',
@@ -389,8 +383,8 @@ check('232. switch on: the stored records still Civitai\'s, as given',
       sorted((r['id'], json.dumps(r['meta'], sort_keys=True)) for r in given))
 fresh = [image(9101, {'comfy': graph(), 'steps': 20})]
 keep_generation_data(fresh, db.stored_records([9101]))
-check('232. switch on: a sync\'s fresh copy still has no prompt, still looked up for Civitai\'s',
-      ('prompt' in fresh[0]['meta'], generation_ids_needing_lookup(fresh)), (False, [9101]))
+check('232. switch on: a sync\'s fresh copy still has no prompt written in from its graph',
+      'prompt' in fresh[0]['meta'], False)
 
 comfy_graph.reads = 0
 with comfy_graph._answers_lock:

@@ -3,13 +3,11 @@ Civitai API client with rate limiting and retry logic.
 """
 import contextlib
 import contextvars
-import json
 import time
 import threading
 import requests
-from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, List, Dict, Any, Callable, Iterable, Iterator, Set, Tuple
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from ..forge_host import setting
 from ..console import say
@@ -199,19 +197,9 @@ class CivitaiClient:
 
     BASE_URL = "https://civitai.com/api/v1"
 
-    # Internal tRPC endpoint used by the Civitai website: an image's `meta`
-    # (generation parameters) and its resources with names, batched, with an
-    # API key. The public /api/v1/images endpoint answers `meta: null` unless
-    # asked withMeta=true; asked so, its meta is kept apart as `metaPublic`
-    # (_public_meta_apart), and this route is asked only for an image with no
-    # prompt in either. Civitai now refuses it (403, then 429 asking an hour).
-    # Undocumented: treat failures as non-fatal and degrade gracefully.
-    TRPC_BASE_URL = "https://civitai.com/api/trpc/"
-    GENERATION_DATA_PROC = "image.getGenerationData"
-    # Civitai's tRPC endpoint accepts at most 30 procedures per request:
-    # 31 is rejected with HTTP 400, 30 is not. The rate limiter charges
-    # one token per request whatever the batch holds, so the difference
-    # between 20 and 30 is a third off every gallery refresh.
+    # Images per request of the website route that once gave prompts
+    # (image.getGenerationData, asked no more since #459): the Sync dialog's
+    # estimate still counts its "Image prompts" by it, until that tick goes.
     GENERATION_DATA_BATCH = 30
     # Civitai's bulk lookup by hash takes at most this many (its own limit).
     VERSIONS_BY_HASH_BATCH = 100
@@ -328,7 +316,6 @@ class CivitaiClient:
         method: str,
         endpoint: str,
         params: Optional[Any] = None,
-        absolute_url: Optional[str] = None,
         json_body: Optional[Any] = None
     ) -> Any:
         """
@@ -338,12 +325,11 @@ class CivitaiClient:
             method: HTTP method (GET, POST, etc.)
             endpoint: API endpoint (e.g., "/models/123")
             params: Query parameters, or a query string already encoded
-            absolute_url: Full URL to use instead of BASE_URL + endpoint.
             json_body: A body sent as JSON (the bulk lookup by hash). A
                 request without one is sent as it always was.
 
         Returns:
-            Parsed JSON response (dict for the v1 API, list for tRPC batches).
+            Parsed JSON response.
 
         Raises:
             CivitaiNotFoundError: If resource not found (404)
@@ -352,18 +338,13 @@ class CivitaiClient:
             CivitaiRateLimitError: If rate limited and retries exhausted
             CivitaiAPIError: For other API errors
         """
-        url = absolute_url or f"{self.BASE_URL}{endpoint}"
+        url = f"{self.BASE_URL}{endpoint}"
         last_error = None
 
         # Log auth status on first request
         auth_header = self.session.headers.get("Authorization", "")
         has_auth = bool(auth_header)
-        if absolute_url and absolute_url.startswith(self.TRPC_BASE_URL):
-            # Batched tRPC calls repeat the procedure name once per item
-            procedures = absolute_url[len(self.TRPC_BASE_URL):].split("?")[0].split(",")
-            label = f"trpc/{procedures[0]} x{len(procedures)}"
-        else:
-            label = endpoint or url.split("?")[0]
+        label = endpoint or url.split("?")[0]
         say(f"Request: {method} {label} (auth={'yes' if has_auth else 'no'})")
 
         steps = self._backoff_steps()
@@ -1036,99 +1017,6 @@ class CivitaiClient:
         items = (data.get("items") or []) if isinstance(data, dict) else []
         found = next((item for item in items if isinstance(item, dict) and item.get("id") == int(image_id)), None)
         return self._public_meta_apart([found])[0] if found is not None else None
-
-    def get_generation_data(self, image_ids: List[int], workers: int = 1,
-                            errors: Optional[Dict[int, Exception]] = None
-                            ) -> Dict[int, Dict[str, Any]]:
-        """
-        Get generation data (prompt, params, resources) for images.
-
-        The public /api/v1/images endpoint returns `meta: null` unless asked
-        withMeta=true, and then names resources by version alone; the
-        website's own tRPC endpoint gives the rest, GENERATION_DATA_BATCH ids
-        per request - asked only for images with no prompt in either half.
-
-        Requires an API key - returns {} without one, so callers fall back
-        to whatever the public API gave them.
-
-        Args:
-            image_ids: Civitai image IDs to look up.
-            workers: Requests in flight at once. The rate limiter still paces
-                them, so this only saves waiting on Civitai: a gallery page's
-                four requests took 0.38 s one after another.
-            errors: Filled with each id whose request failed, and why, for a
-                caller that treats "no prompt" and "not known" differently.
-
-        Returns:
-            Dict mapping image ID to its generation data. IDs that could not
-            be resolved are simply absent.
-        """
-        if not self.api_key:
-            return {}
-
-        ids = [int(i) for i in image_ids if i]
-        if not ids:
-            return {}
-
-        chunks = [ids[start:start + self.GENERATION_DATA_BATCH]
-                  for start in range(0, len(ids), self.GENERATION_DATA_BATCH)]
-        tell(f"Asking Civitai for the prompts of {len(ids)} images...")
-
-        def fetch(chunk):
-            procedures = ",".join([self.GENERATION_DATA_PROC] * len(chunk))
-            payload = {str(i): {"json": {"id": image_id}} for i, image_id in enumerate(chunk)}
-            url = (
-                f"{self.TRPC_BASE_URL}{procedures}"
-                f"?batch=1&input={quote(json.dumps(payload))}"
-            )
-            # An extra the caller carries on without: a 429 fails the batch at
-            # once rather than sit out its Retry-After - 3600 s held every
-            # download's Adding to library for an hour. On this thread alone:
-            # each worker runs fetch on its own.
-            local = self.__dict__.setdefault("_local", threading.local())
-            before = getattr(local, "no_rate_wait", False)
-            local.no_rate_wait = True
-            try:
-                return chunk, self._request("GET", "", absolute_url=url), None
-            except CivitaiAPIError as e:
-                say(f"Generation data batch failed: {e}")
-                return chunk, None, e
-            finally:
-                local.no_rate_wait = before
-
-        if workers > 1 and len(chunks) > 1:
-            # Each in a copy of this context: whoever hears this request's
-            # waits hears the workers' too (tell).
-            with ThreadPoolExecutor(max_workers=min(workers, len(chunks))) as executor:
-                futures = [executor.submit(contextvars.copy_context().run, fetch, chunk) for chunk in chunks]
-                answers = [future.result() for future in futures]
-        else:
-            answers = [fetch(chunk) for chunk in chunks]
-
-        results: Dict[int, Dict[str, Any]] = {}
-        for chunk, data, error in answers:
-            if error is not None:
-                if errors is not None:
-                    errors.update((image_id, error) for image_id in chunk)
-                continue
-
-            # tRPC batch responses are a list positionally matching the input
-            if not isinstance(data, list):
-                say("Unexpected generation data response shape")
-                continue
-
-            for index, entry in enumerate(data):
-                if index >= len(chunk) or not isinstance(entry, dict):
-                    continue
-                # Per-entry errors are isolated - skip just that image
-                if entry.get("error"):
-                    continue
-                result = entry.get("result") or {}
-                gen_data = (result.get("data") or {}).get("json") or {}
-                if gen_data:
-                    results[chunk[index]] = gen_data
-
-        return results
 
     def close(self):
         """Close the session."""

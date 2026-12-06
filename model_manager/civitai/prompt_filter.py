@@ -15,7 +15,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from .client import CivitaiClient, CivitaiRateLimitError, stamp_now
+from .client import CivitaiClient, CivitaiRateLimitError
 from ..console import say, say_failure
 
 FILTER_TOKEN_PREFIX = "mmfilter:"
@@ -422,83 +422,6 @@ def iter_models_with_usable_prompts(
     }
 
 
-def _map_civitai_resources(resources: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-    """
-    Convert generation-data resources into the `civitaiResources` shape the UI
-    expects (type / name / modelVersionId, used for View + Download links).
-    """
-    mapped = []
-
-    for resource in resources or []:
-        if not isinstance(resource, dict):
-            continue
-
-        version_id = resource.get("versionId") or resource.get("modelVersionId")
-        entry = {
-            "type": resource.get("modelType") or "Unknown",
-            "name": resource.get("modelName") or resource.get("versionName") or "Unknown",
-            "modelId": resource.get("modelId"),
-            "modelVersionId": version_id,
-            "modelVersionName": resource.get("versionName"),
-        }
-
-        if resource.get("strength") is not None:
-            entry["weight"] = resource.get("strength")
-
-        mapped.append(entry)
-
-    return mapped
-
-
-def enrich_images_with_generation_data(
-    client: CivitaiClient,
-    images: List[Dict[str, Any]],
-    workers: int = 1,
-) -> int:
-    """
-    Fill in missing generation metadata on images, in place.
-
-    Only images that lack a usable prompt are looked up. Failures are logged
-    and swallowed - images are left as-is rather than breaking the caller.
-
-    Args:
-        client: Civitai client to use for the lookup.
-        images: Image dicts from the /images endpoint (modified in place).
-        workers: Lookup requests in flight at once (get_generation_data).
-
-    Returns:
-        Number of images that were enriched.
-    """
-    needs_lookup = generation_ids_needing_lookup(images)
-    if not needs_lookup:
-        return 0
-
-    try:
-        generation_data = client.get_generation_data(needs_lookup, workers=workers)
-    except Exception as e:
-        say(f"Generation data lookup failed: {e}")
-        return 0
-
-    return apply_generation_data(images, generation_data)
-
-
-def generation_ids_needing_lookup(images: List[Dict[str, Any]]) -> List[int]:
-    """
-    The image ids whose generation data still has to be fetched.
-
-    Split out from enrich_images_with_generation_data() so a caller holding
-    several galleries can pool their ids into one set of batches. The lookup
-    costs one request per 30 ids however they are grouped, so a batch filled
-    from a single gallery is mostly half-empty - see SyncService.
-    """
-    if not images:
-        return []
-    return [
-        img.get("id") for img in images
-        if img.get("id") and not (resolved_meta(img) or {}).get("prompt")
-    ]
-
-
 # The record's two halves of an image's meta (the 0.92.8 download fix): `meta`, the
 # website route's - what every reader reads, and all a record held before -
 # and `metaPublic`, the public images list's, asked withMeta=true, with when
@@ -516,7 +439,7 @@ def resolved_meta(record: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """
     The meta a reader sees, from the record's two halves: the newer half's
     keys win, the older's fill what it lacks or leaves empty; on a tie the
-    website half wins, as it is asked after the public page. `civitaiResources`
+    website half wins, as it was asked after the public page. `civitaiResources`
     is joined by version: Civitai's public list names a resource by its version
     alone and lists few (4 of 20 images in one version's page), the website
     route's gave every one with names - an entry keeps the names either half
@@ -598,8 +521,7 @@ def fill_public_resources(client: Any, images: List[Dict[str, Any]], alone: bool
     Inside `metaPublic`, in place, at the fetch that stores, shows or sends
     the images: one request per hundred versions across them all; `alone`, as
     client.resource_details takes it. A version Civitai no longer has stays as
-    given. An extra, as the website route's prompts are: a failure is said and
-    fills nothing. Returns how many entries were filled.
+    given. An extra: a failure is said and fills nothing. Returns how many entries were filled.
     """
     details_of = getattr(client, "resource_details", None)
     lists = [image["metaPublic"]["civitaiResources"] for image in images
@@ -632,16 +554,13 @@ def keep_generation_data(images: List[Dict[str, Any]],
 
     /images returns meta: null - asked withMeta=true, it gives Civitai's
     public meta, kept apart as `metaPublic` (resolved_meta). The website
-    route's half - the prompt, the settings and the named resources - comes
-    from a separate lookup, which a sync may skip ("Image prompts" unticked),
-    which fails without an API key, and which Civitai now refuses. A gallery
-    replaced with only what /images says therefore lost every prompt it had.
-    So before one is replaced, each image whose fresh copy has no website half
-    takes the one its stored copy had, with its time; anything the fresh meta
-    does carry wins. A fresh copy with no public half keeps the stored one.
+    route's half - the prompt, the settings and the named resources - came
+    from a separate lookup, which Civitai refused and which is asked no more
+    (#459): the halves stored before are all there will be. So before a
+    gallery is replaced, each image whose fresh copy has no website half takes
+    the one its stored copy had, with its time; anything the fresh meta does
+    carry wins. A fresh copy with no public half keeps the stored one.
     Everything else about the image comes from the fresh copy.
-
-    Call it before the lookup: what is carried over is not looked up again.
 
     Args:
         images: The fresh images, changed in place.
@@ -675,42 +594,3 @@ def keep_generation_data(images: List[Dict[str, Any]],
         kept += 1
 
     return kept
-
-
-def apply_generation_data(images: List[Dict[str, Any]],
-                          generation_data: Dict[int, Dict[str, Any]]) -> int:
-    """
-    Write looked-up generation data onto `images`, in place.
-
-    The other half of enrich_images_with_generation_data(): it takes what the
-    lookup returned rather than performing it, so one pooled lookup can be
-    spread back over the galleries its ids came from.
-    """
-    if not generation_data:
-        return 0
-
-    enriched = 0
-
-    for img in images:
-        data = generation_data.get(img.get("id"))
-        if not data:
-            continue
-
-        meta = data.get("meta") or {}
-        if not meta:
-            continue
-
-        # Keep anything the existing meta had that the new one lacks
-        merged = dict(meta)
-        for key, value in (img.get("meta") or {}).items():
-            merged.setdefault(key, value)
-
-        civitai_resources = _map_civitai_resources(data.get("resources"))
-        if civitai_resources:
-            merged["civitaiResources"] = civitai_resources
-
-        img["meta"] = merged
-        img["metaAt"] = stamp_now()
-        enriched += 1
-
-    return enriched

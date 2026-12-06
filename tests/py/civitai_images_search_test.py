@@ -45,7 +45,7 @@ from model_manager.api import gallery as gallery_api      # noqa: E402
 from model_manager.api import setup_api                  # noqa: E402
 from model_manager.db.gallery_ops import Scope           # noqa: E402
 from model_manager.db.images_ops import IMAGE_PROMPTS    # noqa: E402
-from model_manager.civitai.prompt_filter import generation_ids_needing_lookup, keep_generation_data  # noqa: E402
+from model_manager.civitai.prompt_filter import keep_generation_data  # noqa: E402
 
 fails = []
 def check(label, got, want=True):
@@ -446,8 +446,8 @@ def prompts_in(version):
 fresh = [dict(IMAGES[1006], meta=None), dict(IMAGES[1001], meta=None)]
 carried = attempt('the stored records of a sync\'s images, whatever gallery holds them',
                   lambda: keep_generation_data(fresh, db.stored_records([i['id'] for i in fresh])), 0)
-check('a sync carries the prompt over from another gallery\'s image, so no lookup asks for it',
-      (carried >= 1, 1001 in generation_ids_needing_lookup(fresh)), (True, False))
+check('a sync carries the prompt over from another gallery\'s image',
+      (carried >= 1, bool((fresh[1].get('meta') or {}).get('prompt'))), (True, True))
 attempt('replacing gallery V2', lambda: db.replace_first_page(V2, [dict(IMAGES[1001], meta=None)], None))
 check('a fetch without prompts keeps the one record\'s: both galleries show it',
       (attempt('V0', lambda: prompts_in(V0).get(1001)), attempt('V2', lambda: prompts_in(V2).get(1001))),

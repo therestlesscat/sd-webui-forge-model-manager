@@ -70,9 +70,6 @@ class Civitai:
     def get_model_images(self, version_id, cursor=None, limit=100):
         return Civitai.answer
 
-    def get_generation_data(self, ids, workers=1, errors=None):
-        return {}
-
     def get_checkpoint_types(self, ids):
         return {}
 

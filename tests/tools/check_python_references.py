@@ -2,7 +2,7 @@
 Pass 1: every cross-module reference resolves.
 
 pyflakes checks names within a module. It does not check that
-`from .civitai import apply_generation_data` names something the package
+`from .civitai import keep_generation_data` names something the package
 actually exports, that a facade method delegates to a method the ops class
 has, or that a call site matches the signature it is calling. Those are the
 mistakes that survive a move or a rename, so they get their own pass.
@@ -146,9 +146,7 @@ WATCHED = {
     'estimate_metadata_sync': 'model_manager.sync_estimates',
     'sync_window_counts': 'model_manager.sync_estimates',
     'window_cutoff': 'model_manager.sync_estimates',
-    'apply_generation_data': 'model_manager.civitai.prompt_filter',
-    'generation_ids_needing_lookup': 'model_manager.civitai.prompt_filter',
-    'enrich_images_with_generation_data': 'model_manager.civitai.prompt_filter',
+    'keep_generation_data': 'model_manager.civitai.prompt_filter',
     'model_level': 'model_manager.nsfw',
     'model_level_sql': 'model_manager.nsfw',
 }

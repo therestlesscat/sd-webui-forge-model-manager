@@ -7,8 +7,7 @@ Civitai does): an id it does not know is an empty page, not an error.
 An image's generation data (`stand.data`) comes as Civitai's public answer
 gives it, asked withMeta=true: in the item's `meta`, its resources as the
 public meta lists them, by version and weight (#459). The website route
-that once gave it is asked no more; its stand-in stays only until the code
-asking it is removed.
+that once gave it is asked no more.
 
 The client's own methods run over them: only `_request` and `close` are the
 stand-in's, so `get_image` and `once` are CivitaiClient's, and what a fetch
@@ -20,9 +19,7 @@ recorded with each call.
     stand.data[7] = {'meta': {...}, 'resources': [...]}
     ... stand.calls, stand.restore()
 """
-import json
 import time
-from urllib.parse import unquote
 
 from model_manager.civitai import client as client_module
 
@@ -39,9 +36,9 @@ class Stand(object):
         self.versions = {}
         self.hidden = set()
         self.key = 'a key'          # the API key the settings hold; None for none
-        self.fail = {}              # 'image' or 'generation' -> an exception the route raises
+        self.fail = {}              # 'image' -> an exception the route raises
         self.calls = []             # (route, what was asked, the client's settings at the call)
-        self.delay = {}             # 'image' or 'generation' -> seconds the route takes
+        self.delay = {}             # 'image' -> seconds the route takes
         self.clients = []
         self._real = None
 
@@ -83,16 +80,7 @@ class StoodInClient(client_module.CivitaiClient):
         return {'tries': len(self._backoff_steps()) + 1, 'timeout': self.REQUEST_TIMEOUT,
                 'wait_on_rate_limit': self.wait_on_rate_limit, 'turn_timeout': self.turn_timeout}
 
-    def _request(self, method, endpoint, params=None, absolute_url=None, json_body=None):
-        if absolute_url and absolute_url.startswith(self.TRPC_BASE_URL):
-            asked = json.loads(unquote(absolute_url.split('input=', 1)[1]))
-            ids = [asked[str(n)]['json']['id'] for n in range(len(asked))]
-            self.stand.calls.append(('generation', ids, self._settings()))
-            time.sleep(self.stand.delay.get('generation', 0))
-            if self.stand.fail.get('generation'):
-                raise self.stand.fail['generation']
-            return [{'result': {'data': {'json': self.stand.data[i]}}} if i in self.stand.data
-                    else {'error': {'json': {'message': 'Not found'}}} for i in ids]
+    def _request(self, method, endpoint, params=None, json_body=None):
         if endpoint == '/images':
             self.stand.calls.append(('image', dict(params or {}), self._settings()))
             time.sleep(self.stand.delay.get('image', 0))
@@ -125,7 +113,7 @@ class StoodInClient(client_module.CivitaiClient):
                 raise client_module.CivitaiNotFoundError('Not found: %s' % endpoint)
             return {'id': version_id, 'name': found['modelVersionName'], 'modelId': found['modelId'],
                     'model': {'name': found['name'], 'type': found['type']}}
-        raise AssertionError('not stood in: %s %s' % (endpoint, absolute_url))
+        raise AssertionError('not stood in: %s' % endpoint)
 
     def close(self):
         self.closed = True

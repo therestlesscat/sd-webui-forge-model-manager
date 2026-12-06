@@ -20,8 +20,7 @@ webui_stub.install()
 
 from model_manager.civitai import prompt_filter as pf    # noqa: E402
 from model_manager.civitai.prompt_filter import (        # noqa: E402
-    apply_generation_data, decode_filter_token, encode_filter_token,
-    enrich_images_with_generation_data, generation_ids_needing_lookup,
+    decode_filter_token, encode_filter_token,
 )
 from model_manager.prompt_rules import usable as image_usable   # noqa: E402
 
@@ -44,55 +43,6 @@ check('and an empty string too', decode_filter_token(''), (None, 0))
 check('a first position needs no token', encode_filter_token(None, 0), None)
 check('but a position inside a batch does',
       decode_filter_token(encode_filter_token(None, 5)), (None, 5))
-
-# ------------------------------------------------------------- enrichment
-images = [
-    {'id': 1, 'meta': {'prompt': 'already here'}},
-    {'id': 2, 'meta': None},
-    {'id': 3, 'meta': {'Size': '512x512'}},
-    {'id': None},
-]
-check('only the ones without a prompt need looking up',
-      generation_ids_needing_lookup(images), [2, 3])
-check('and an empty list needs nothing', generation_ids_needing_lookup([]), [])
-
-applied = apply_generation_data(images, {
-    2: {'meta': {'prompt': 'fetched two'}},
-    3: {'meta': {'prompt': 'fetched three'},
-        'resources': [{'modelVersionId': 9, 'modelName': 'M', 'versionName': 'v1',
-                       'modelType': 'LORA', 'strength': 0.8}]},
-})
-check('both are filled in', applied, 2)
-check('the one that had a prompt is untouched', images[0]['meta']['prompt'], 'already here')
-check('and an existing field survives the merge', images[2]['meta']['Size'], '512x512')
-check('resources are carried across',
-      images[2]['meta']['civitaiResources'][0]['modelVersionId'], 9)
-check('applying nothing changes nothing', apply_generation_data(images, {}), 0)
-
-
-class Client:
-    def __init__(self, answer=None, blow_up=False):
-        self.answer = answer or {}
-        self.blow_up = blow_up
-        self.asked = []
-
-    def get_generation_data(self, ids, workers=1, errors=None):
-        self.asked.append(list(ids))
-        if self.blow_up:
-            raise RuntimeError('nope')
-        return self.answer
-
-
-one = [{'id': 9, 'meta': {}}]
-check('the one-shot path fills in',
-      enrich_images_with_generation_data(Client({9: {'meta': FULL}}), one), 1)
-check('and it landed', one[0]['meta']['prompt'], 'a cat')
-check('nothing to do means no call',
-      enrich_images_with_generation_data(Client(), []), 0)
-check('a lookup that fails is swallowed',
-      enrich_images_with_generation_data(Client(blow_up=True), [{'id': 1, 'meta': {}}]), 0)
-check('and one that answers nothing changes nothing',
-      enrich_images_with_generation_data(Client({}), [{'id': 1, 'meta': {}}]), 0)
 
 # --------------------------------------------------------------- the paging
 def model(model_id, prompts, bare=0):

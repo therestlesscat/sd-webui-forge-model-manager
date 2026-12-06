@@ -70,9 +70,6 @@ class Civitai(object):
     # The client's own, over the answers above (#262).
     get_models_or_gone = CivitaiClient.get_models_or_gone
 
-    def get_generation_data(self, ids, workers=1, errors=None):
-        return {}
-
     def get_checkpoint_types(self, ids):
         return {}
 

@@ -136,23 +136,6 @@ check('a request waiting a second or more for its turn at the rate says so, and 
       [(e['text'], 1.0 <= e['wait'] <= 1.3) for e in waits],
       [('Waiting for a turn: Civitai is asked at most 0.8 times a second', True)])
 
-# ------------------------------------------- the prompts, on worker threads
-client = quick('a-key')
-replies = {}
-
-
-def trpc(method, url, **kw):
-    # Each batch fails once, then answers: told from the worker threads.
-    first = url not in replies
-    replies[url] = True
-    return Answer(503, {'error': 'busy'}) if first else Answer(200, [])
-client.session.request = trpc
-said = heard(lambda: client.get_generation_data(list(range(1, 2 * client.GENERATION_DATA_BATCH + 1)), workers=2))
-check('the prompts\' step is said', texts(said)[0],
-      'Asking Civitai for the prompts of %d images...' % (2 * client.GENERATION_DATA_BATCH))
-check('and their retries, from the threads that fetch them',
-      sum(1 for e in said if e['text'].startswith('Civitai: busy')), 2)
-
 # ---------------------------------------------------------- nobody listening
 client = quick()
 client.session.request = answers(Answer(503, {'error': OVERLOADED}), Answer(200, {'items': [], 'metadata': {}}))
@@ -187,9 +170,6 @@ class Talking(object):
         tell('Civitai: overloaded. Trying again (1 of 3)', wait=2)
         return {'images': [{'id': 1, 'url': 'https://example.invalid/1.jpeg', 'nsfwLevel': 1,
                             'meta': {'prompt': 'a lighthouse by the sea at dusk'}}], 'next_cursor': None}
-
-    def get_generation_data(self, ids, workers=1, errors=None):
-        return {}
 
     def close(self):
         pass
