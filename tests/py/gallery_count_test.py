@@ -106,7 +106,7 @@ def stored_gallery(count):
 
 def metadata_sync(civitai, **options):
     sync = SyncService(client=civitai)
-    sync.sync_metadata(model_paths=[LINKED], include_images=True, include_prompts=False, **options)
+    sync.sync_metadata(model_paths=[LINKED], include_images=True, **options)
     return db.get_images(VERSION)
 
 
@@ -132,7 +132,7 @@ except TypeError as e:
 
 # ----------------------------------------------------------- the estimate
 stored_gallery(350)
-estimate = estimate_metadata_sync(model_paths=[LINKED], include_images=True, include_prompts=False)
+estimate = estimate_metadata_sync(model_paths=[LINKED], include_images=True)
 options = estimate.get('image_options') or {}
 check('the estimate costs both: the first page one request, as many as it has four',
       ((options.get('first') or {}).get('requests'), (options.get('kept') or {}).get('requests')), (1, 4))

@@ -150,7 +150,7 @@ check('the estimate counts the extra requests', e['requests']['checkpoints'] > 0
 check('and includes them in the total',
       e['requests']['total'],
       e['requests']['metadata'] + e['requests']['checkpoints']
-      + e['requests']['images'] + e['requests']['prompts'])
+      + e['requests']['images'])
 check('two per hundred checkpoints',
       e['requests']['checkpoints'] % 2, 0)
 

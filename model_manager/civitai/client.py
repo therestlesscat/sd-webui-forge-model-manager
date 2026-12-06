@@ -197,10 +197,6 @@ class CivitaiClient:
 
     BASE_URL = "https://civitai.com/api/v1"
 
-    # Images per request of the website route that once gave prompts
-    # (image.getGenerationData, asked no more since #459): the Sync dialog's
-    # estimate still counts its "Image prompts" by it, until that tick goes.
-    GENERATION_DATA_BATCH = 30
     # Civitai's bulk lookup by hash takes at most this many (its own limit).
     VERSIONS_BY_HASH_BATCH = 100
 

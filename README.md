@@ -101,8 +101,8 @@ cards a page holds, and their size.
 
 - **Sync** reads your model folders - adding the files you have put there, forgetting the
   ones you have deleted - identifies new files by their hash, and fetches their Civitai
-  details. Its dialog chooses which models to refresh, and how much of each - metadata,
-  images, image prompts - and estimates what that will cost before you start. It can read
+  details. Its dialog chooses which models to refresh, and how much of each - metadata and
+  images - and estimates what that will cost before you start. It can read
   every file's header again, and move files sitting in another type's folder into their
   own. A drive, a network share or a folder the sync cannot see keeps its files until it
   is back, unless you tick the box to forget them

@@ -220,24 +220,24 @@ check('with its details stored, and its gallery kept', (row(F).get('id'), images
 G, by_hash, model = model_file('retry_g.safetensors', b'g', 8700)
 service(by_hash=by_hash, models=model).sync_all(model_paths=[G], force=True)
 sync = service(models=model, fail_images=1)
-progress = sync.sync_metadata(model_paths=[G], include_images=True, include_prompts=False)
+progress = sync.sync_metadata(model_paths=[G], include_images=True)
 check('a gallery an "All models" sync fails on is fetched again at its end, patiently',
       ([a for a in sync.client.asked if a[0] == 'images'], images_of(8701), progress.errors),
       ([('images', False), ('images', True)], [87011], 0))
 db.store_images(8701, 2, [{'id': 997, 'url': 'https://image.civitai.com/x/kept.jpeg'}])
 before = images_of(8701)
 sync = service(models=model, fail_images=2)
-progress = sync.sync_metadata(model_paths=[G], include_images=True, include_prompts=False)
+progress = sync.sync_metadata(model_paths=[G], include_images=True)
 check('failing twice, it keeps its stored gallery, and is one error',
       (images_of(8701), progress.errors, progress.error_messages[-1:]),
       (before, 1, ['retry_g.safetensors: images: ' + OVERLOADED]))
 
-# Prompt-less images, "Image prompts" ticked: neither the chunk's pooled
+# Prompt-less images: neither the chunk's pooled
 # lookup nor the patient try at the end asks Civitai's website route (#459).
 H, by_hash_h, model_h = model_file('retry_h.safetensors', b'h', 8800)
 service(by_hash=by_hash_h, models=model_h).sync_all(model_paths=[H], force=True)
 sync = service(models={**model, **model_h}, fail_images=1, prompt=None)
-progress = sync.sync_metadata(model_paths=[G, H], include_images=True, include_prompts=True)
+progress = sync.sync_metadata(model_paths=[G, H], include_images=True)
 check('a metadata sync with prompt-less images, one gallery failing first: the website route never asked',
       (sorted(a for a in sync.client.asked if a[0] == 'images'), progress.errors,
        [a for a in sync.client.asked if a[0] == 'generation']),

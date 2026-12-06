@@ -1,11 +1,12 @@
 """
 Replacing a gallery keeps the prompts it already had.
 
-/images returns meta: null; the prompt, settings and resources come from a
-separate lookup, which a sync can skip and which fails without an API key.
-Every path that replaced a stored gallery wrote it back with only what
-/images said, so a sync without "Image prompts", or a lookup that failed,
-erased every prompt the gallery held. Resync Images (gone since) also cleared the gallery
+/images returned meta: null; the prompt, settings and resources came from a
+separate lookup on Civitai's website, which a sync could skip and which
+failed without an API key (asked no more since #459: each image now brings
+its public meta). Every path that replaced a stored gallery wrote it back
+with only what /images said, so a sync without "Image prompts", or a lookup
+that failed, erased every prompt the gallery held. Resync Images (gone since) also cleared the gallery
 before fetching, so a fetch that failed left the model with no images.
 
 Now the fresh images replace everything but the generation data, which each

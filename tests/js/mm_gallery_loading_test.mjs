@@ -47,8 +47,8 @@ globalThis.fetch = async (url, init) => {
         estimates.push(new URL(href).searchParams);
         // This model's gallery, refetched either way (#103).
         return reply({ success: true, estimate: { versions: 1, image_options: {
-            page: 100, first: { requests: 1, prompts: 4, images: 100 },
-            kept: { requests: 4, prompts: 12, images: 350 }, deletes: { images: 250, versions: 1 } } } });
+            page: 100, first: { requests: 1, images: 100 },
+            kept: { requests: 4, images: 350 }, deletes: { images: 250, versions: 1 } } } });
     }
     if (streamNext && href.includes('/images/gallery-page')) {
         const gate = streamNext;
@@ -157,7 +157,7 @@ await waitFor('the question', () => !!question());
 check('Sync asks how many images come back, each way costed, as many as each has chosen',
       [choice('kept')?.checked, Array.from(question().querySelectorAll('.mm-dialog-cost')).map((c) => c.textContent),
        question().querySelector('[data-value="true"]')?.textContent.trim()],
-      [true, ['~16 req', '~5 req'], 'Sync']);
+      [true, ['~4 req', '~1 req'], 'Sync']);
 // By the model, as its Sync goes: the server reads its files (#355).
 check('over the model\'s files, by its id and no path',
       [estimates.at(-1)?.get('model_id'), estimates.at(-1)?.has('paths')], ['4001', false]);

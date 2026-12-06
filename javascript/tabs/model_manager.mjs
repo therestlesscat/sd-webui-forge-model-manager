@@ -1919,7 +1919,7 @@ async function forceSyncModel() {
     let options = null;
     try {
         const costs = await apiCall({ endpoint: '/model-manager/sync/estimate', params: {
-            include_images: true, include_prompts: true, model_id: modelId } });
+            include_images: true, model_id: modelId } });
         options = costs?.success ? costs.estimate?.image_options : null;
     } catch (error) {
         console.error('[ModelManager] Sync estimate failed:', error);

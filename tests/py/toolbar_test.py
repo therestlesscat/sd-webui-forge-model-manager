@@ -150,17 +150,13 @@ check('all three are the same kind of control',
 # depth: metadata is compulsory, the rest are choices
 check('metadata cannot be turned off', '<input type="checkbox" checked disabled>' in dialog)
 # Include is only about what data to fetch now; which files is a scope.
-for control in ('mm_sync_images', 'mm_sync_prompts'):
-    check('the dialog offers %s' % control, 'id="%s"' % control in dialog)
+check('the dialog offers mm_sync_images', 'id="mm_sync_images"' in dialog)
+check('459. and no Image prompts: a sync with images brings them', 'mm_sync_prompts' in dialog, False)
 for gone in ('mm_sync_rehash', 'mm_sync_force_row'):
     check('%s is no longer a depth option' % gone, gone in dialog, False)
-check('prompts start disabled, waiting on images',
-      'id="mm_sync_prompts" disabled' in dialog)
-check('and unticked, since a locked tick would promise what cannot happen',
-      'id="mm_sync_prompts" checked' in dialog, False)
 include = block(dialog, '<div class="mm-dialog-section">', 1)
-check('the Include section is three lines',
-      include.count('type="checkbox"'), 3)
+check('the Include section is two lines: metadata and images',
+      include.count('type="checkbox"'), 2)
 # What the walk every sync starts with does besides, above what it costs.
 files = block(dialog, '<div class="mm-dialog-section">', 2)
 check('the Files section has its two boxes',

@@ -226,7 +226,6 @@ check('and says so', body['message'], 'Metadata sync started')
 name, asked = Job.asked[0]
 check('it is the no-hashing sync that runs', name, 'sync_metadata')
 check('images are left out by default', asked['include_images'], False)
-check('but prompts are looked up', asked['include_prompts'], True)
 check('with no staleness window', asked['synced_before'], None)
 check('and no download window', asked['downloaded_after'], None)
 check('its walk reading headers only for new or changed files, and moving nothing',
@@ -241,12 +240,15 @@ check('the Files section\'s boxes reach the metadata sync too',
       (True, True, True))
 
 reset()
+# A page from before 0.94.1 still sends include_prompts: nothing reads it,
+# and the sync starts as asked (#459).
 status, body = post('/model-manager/sync/metadata', include_images='true',
-                    include_prompts='false')
+                    include_prompts='true')
 finished()
 check('asking for images gets them', Job.asked[0][1]['include_images'], True)
 check('and the message says so', body['message'], 'Metadata sync started (with images)')
-check('while prompts can be declined', Job.asked[0][1]['include_prompts'], False)
+check('459. an include_prompts from an older page starts the sync all the same, and reaches nothing',
+      (status, 'include_prompts' in Job.asked[0][1]), (200, False))
 
 reset()
 post('/model-manager/sync/metadata', stale_days=7, downloaded_days=30)
@@ -318,12 +320,11 @@ check('counting the versions it would refresh',
 check('and the models behind them', estimate['models'], fixtures.MODELS)
 check('the requests are broken down by what they are for',
       sorted(estimate['requests']),
-      ['checkpoints', 'images', 'lookups', 'metadata', 'prompts', 'total'])
+      ['checkpoints', 'images', 'lookups', 'metadata', 'total'])
 check('metadata is a hundred models a request', estimate['requests']['metadata'], 1)
 check('checkpoints cost two more, being inferred from two queries',
       estimate['requests']['checkpoints'], 2)
-check('nothing is spent on images unless they are asked for',
-      (estimate['requests']['images'], estimate['requests']['prompts']), (0, 0))
+check('nothing is spent on images unless they are asked for', estimate['requests']['images'], 0)
 check('and the total is the sum', estimate['requests']['total'], 3)
 check('what all of them would cost is reported whatever the scope',
       estimate['all_versions'], fixtures.LINKED_VERSIONS)
@@ -342,12 +343,12 @@ status, with_images = get('/model-manager/sync/estimate', include_images='true')
 check('adding images costs a request per version',
       with_images['estimate']['requests']['images'], fixtures.LINKED_VERSIONS)
 
-status, with_prompts = get('/model-manager/sync/estimate', include_images='true',
-                           include_prompts='true')
-check('and looking up the prompts behind them costs more again',
-      with_prompts['estimate']['requests']['prompts'] > 0, True)
+check('459. and nothing more for their prompts, which come with them: no prompts in the requests',
+      ('prompts' in with_images['estimate']['requests'],
+       with_images['estimate']['requests']['total'] - with_images['estimate']['requests']['images']),
+      (False, estimate['requests']['total']))
 check('costed against the images that are actually there',
-      with_prompts['estimate']['images'],
+      with_images['estimate']['images'],
       fixtures.LINKED_VERSIONS * fixtures.IMAGES_PER_VERSION)
 
 status, narrow = get('/model-manager/sync/estimate', scope='results', **FILTERS)

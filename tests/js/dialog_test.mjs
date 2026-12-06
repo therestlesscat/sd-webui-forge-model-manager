@@ -118,16 +118,16 @@ const ESTIMATE = {
         versions: 747, all_versions: 747, models: 633, images: 67230,
         // As the server sends it: the checkpoint trained/merged check is its
         // own figure, counted in the total.
-        requests: { metadata: 7, checkpoints: 10, images: 745, prompts: 2245, total: 3007 },
+        requests: { metadata: 7, checkpoints: 10, images: 745, total: 762 },
         // Both ways of refetching the images (#103): the first page each, or
         // as many as each has - and what the first would delete.
-        image_options: { page: 100, first: { requests: 745, prompts: 2245, images: 67230 },
-                         kept: { requests: 1187, prompts: 2539, images: 76050 },
+        image_options: { page: 100, first: { requests: 745, images: 67230 },
+                         kept: { requests: 1187, images: 76050 },
                          deletes: { images: 8820, versions: 40 } },
     },
     // A force sync's, over the files it would read.
-    force_images: { page: 100, first: { requests: 1193, prompts: 0, images: 0 },
-                    kept: { requests: 1635, prompts: 0, images: 0 },
+    force_images: { page: 100, first: { requests: 1193, images: 0 },
+                    kept: { requests: 1635, images: 0 },
                     deletes: { images: 8820, versions: 40 } },
     windows: [
         { label: '1 day', days: 1, versions: 0 },
@@ -251,7 +251,7 @@ const change = (el) => el.dispatchEvent(new window.Event('change', { bubbles: tr
  * the stand-in answers at once, so the answer is drawn before the next look.
  * Called straight after the step, with nothing awaited between: the request
  * waited for is then the step's own. A value read instead - the request saying
- * include_prompts=false - was already true of the request before it.
+ * keep_image_count=false - was already true of the request before it.
  */
 const estimated = (what) => {
     const before = lastEstimateQuery;
@@ -350,34 +350,31 @@ check('the button opens the dialog', $('mm_sync_dialog').open, true);
 // shown ticked and unticked-able.
 check('metadata is compulsory', $('mm_sync_dialog')
     .querySelector('input[type="checkbox"][disabled]:not([id])').checked, true);
-check('prompts wait on images', $('mm_sync_prompts').disabled, true);
-// A locked box must not sit there ticked, or it claims something will happen
-// that cannot.
-check('and are unticked while they cannot happen', $('mm_sync_prompts').checked, false);
-check('and are visibly muted', $('mm_sync_prompts_row').className.includes('mm-dialog-muted'), true);
+// A sync with images brings each image's prompt and settings with it: there
+// is no "Image prompts" to choose, nor a cost of its own (#459).
+check('459. the dialog draws no Image prompts tick, nor its cost line',
+    [$('mm_sync_prompts'), $('mm_sync_prompts_row'), $('mm_cost_prompts')], [null, null, null]);
 check('force sync is a scope, not a depth option',
     [$('mm_sync_rehash'), $('mm_sync_force_row')], [null, null]);
 
 // Requests, not minutes - the count is the same on every machine, the
 // duration is not. Waited for, not settled: a fixed wait read "Estimating..." once.
 await waitFor('the estimate', () => $('mm_sync_estimate').textContent.includes(' - '));
-check('the estimate counts requests, approximately while it includes prompts, and says what a sync '
+check('459. the estimate counts requests exactly, with no prompts\' share to estimate, and says what a sync '
       + 'reads besides, with no count of it',
-    $('mm_sync_estimate').textContent, '747 models - ~3,007 requests to Civitai. Any file new to the '
+    $('mm_sync_estimate').textContent, '747 models - 762 requests to Civitai. Any file new to the '
       + 'library, or changed since it was read, is read in full and looked up too.');
 check('opening the dialog asks the server to walk no folder for a count', newFilesAsked, 0);
 check('and says nothing about time',
     /\bmin\b|\bhours?\b|\bs\b|req\/s/.test($('mm_sync_estimate').textContent), false);
-check('each line carries its own count, metadata with the checkpoint check in it, '
-      + 'and the prompt estimate marked as one',
-    [$('mm_cost_metadata').textContent, $('mm_cost_images').textContent,
-     $('mm_cost_prompts').textContent],
-    ['17 req', '745 req', '~2,245 req']);
+check('each line carries its own count, metadata with the checkpoint check in it',
+    [$('mm_cost_metadata').textContent, $('mm_cost_images').textContent],
+    ['17 req', '745 req']);
 // What was wrong: the total counted the checkpoint check and no line did, so
 // the lines on screen came to 10 less than the total beneath them.
 const shown = (text) => Number((text.match(/[\d,]+/) || ['0'])[0].replace(/,/g, ''));
 check('so the lines on screen add up to the total on screen',
-    ['mm_cost_metadata', 'mm_cost_images', 'mm_cost_prompts']
+    ['mm_cost_metadata', 'mm_cost_images']
         .reduce((sum, id) => sum + shown($(id).textContent), 0),
     shown($('mm_sync_estimate').textContent.split(' - ')[1]));
 check('windows carry their counts',
@@ -408,35 +405,12 @@ check('and is visibly muted',
     resultsRadioEarly.closest('.mm-dialog-option').className.includes('mm-dialog-muted'), true);
 check('and carries no count', $('mm_scope_results').textContent, '');
 
-// asking for images unlocks the prompts beneath them
+// Asking for images: the estimate is asked with them, and nothing of prompts (#459).
 $('mm_sync_images').checked = true;
 change($('mm_sync_images'));
 await estimated('the estimate with images');
-check('images unlock prompts', $('mm_sync_prompts').disabled, false);
-check('and tick them, since that is the useful default', $('mm_sync_prompts').checked, true);
-
-// Unticking prompts must stick - the dependency rule runs on every change and
-// must not keep re-ticking it.
-$('mm_sync_prompts').checked = false;
-change($('mm_sync_prompts'));
-await estimated('the estimate without prompts');
-check('unticking prompts sticks', $('mm_sync_prompts').checked, false);
-check('and is sent as such', lastEstimateQuery.get('include_prompts'), 'false');
-
-// Images off again: prompts go with them, unticked as well as locked.
-$('mm_sync_images').checked = false;
-change($('mm_sync_images'));
-await estimated('the estimate without images');
-check('prompts lock again with images', $('mm_sync_prompts').disabled, true);
-check('and untick', $('mm_sync_prompts').checked, false);
-
-$('mm_sync_images').checked = true;
-change($('mm_sync_images'));
-await estimated('the estimate with images again');
-check('turning images back on offers prompts again', $('mm_sync_prompts').checked, true);
-check('and the request says so',
-    [lastEstimateQuery.get('include_images'), lastEstimateQuery.get('include_prompts')],
-    ['true', 'true']);
+check('459. ticking images asks the estimate with images, and sends no include_prompts',
+    [lastEstimateQuery.get('include_images'), lastEstimateQuery.has('include_prompts')], ['true', false]);
 
 // How many images come back (#103): as many as each model has, by default -
 // nothing deleted - or the first page, which deletes what was stored past it.
@@ -464,7 +438,11 @@ check('and is asked for so', lastEstimateQuery.get('keep_image_count'), 'false')
 countChoice('kept').checked = true;
 change(countChoice('kept'));
 
-// Force sync is a scope, not a depth: it names which files to read.
+// Force sync is a scope, not a depth: it names which files to read. Images
+// unticked first, so that Force sync's ticking it shows.
+$('mm_sync_images').checked = false;
+change($('mm_sync_images'));
+await estimated('the estimate without images');
 const imagesBefore = $('mm_sync_images').checked;
 const forceRadio = window.document.querySelector('input[name="mm_sync_scope"][value="force"]');
 check('the modes carry their counts',
@@ -485,9 +463,8 @@ check('and claims no duration',
     /hours|minutes/.test($('mm_sync_estimate').textContent), false);
 
 // identifying fetches everything, so the depth is not a choice meanwhile
-check('every depth option is on', [$('mm_sync_images').checked, $('mm_sync_prompts').checked],
-    [true, true]);
-check('and locked', [$('mm_sync_images').disabled, $('mm_sync_prompts').disabled], [true, true]);
+check('459. Force sync ticks Images, unticked before it, and locks it',
+    [imagesBefore, $('mm_sync_images').checked, $('mm_sync_images').disabled], [false, true, true]);
 check('but how many images come back is still a choice, costed over the files',
     [$('mm_sync_images_count').hidden, countChoice('kept').disabled, countChoice('first').disabled,
      $('mm_cost_images_kept').textContent, $('mm_cost_images_first').textContent, notice().hidden],
@@ -528,11 +505,41 @@ const allRadio = window.document.querySelector('input[name="mm_sync_scope"][valu
 allRadio.checked = true;
 change(allRadio);
 await estimated('the estimate of all models');
-// Images is usable again; prompts follow images, as they always do.
-check('leaving the scope unlocks the depth',
-    [$('mm_sync_images').disabled, $('mm_sync_prompts').disabled],
-    [false, !imagesBefore]);
-check('and restores what was chosen before', $('mm_sync_images').checked, imagesBefore);
+// Images is usable again, as it was before.
+check('leaving the scope unlocks Images', $('mm_sync_images').disabled, false);
+check('459. and puts back what Images was before Force sync: unticked',
+    [imagesBefore, $('mm_sync_images').checked], [false, false]);
+$('mm_sync_images').checked = true;
+change($('mm_sync_images'));
+await estimated('the estimate with images again');
+// And the other way: ticked before Force sync, ticked again after it.
+forceRadio.checked = true;
+change(forceRadio);
+await estimated('the force sync\'s estimate, from images ticked');
+allRadio.checked = true;
+change(allRadio);
+await estimated('the estimate of all models again');
+check('459. and Images ticked before Force sync is ticked, and free, after it',
+    [$('mm_sync_images').checked, $('mm_sync_images').disabled], [true, false]);
+// Leaving Force sync by touching a window, not the scope's own radio: the
+// window picks its scope, and Images comes back as it was. It stayed ticked
+// and locked, and a Start synced images unticked before Force sync.
+$('mm_sync_images').checked = false;
+change($('mm_sync_images'));
+await estimated('the estimate without images, before Force sync');
+forceRadio.checked = true;
+change(forceRadio);
+await estimated('the force sync\'s estimate, from images unticked');
+$('mm_sync_stale_days').value = '7';
+change($('mm_sync_stale_days'));
+await estimated('the estimate of a staleness window, from Force sync');
+check('459. leaving Force sync by a window: its scope picked, Images back unticked and free, the estimate without',
+    [window.document.querySelector('input[name="mm_sync_scope"]:checked').value, $('mm_sync_images').checked,
+     $('mm_sync_images').disabled, lastEstimateQuery.get('include_images')],
+    ['stale', false, false, 'false']);
+$('mm_sync_images').checked = true;
+change($('mm_sync_images'));
+await estimated('the estimate with images, once more');
 
 // the download scope runs the other way, and the two never both apply
 $('mm_sync_downloaded_days').value = '2';
@@ -590,7 +597,7 @@ check('with their filters in the address, as the grid is asked',
     [...posted.searchParams], filtersOf(resultsQuery));
 check('and no file named', body.has('paths'), false);
 check('with images', body.get('include_images'), 'true');
-check('with prompts', body.get('include_prompts'), 'true');
+check('459. and no include_prompts: the images bring their prompts', body.has('include_prompts'), false);
 check('as many images as each has', body.get('keep_image_count'), 'true');
 check('and no window, since the scope is results', body.get('stale_days'), '0');
 check('nor a download window', body.get('downloaded_days'), '0');

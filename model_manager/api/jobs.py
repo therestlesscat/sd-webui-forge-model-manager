@@ -127,7 +127,6 @@ def register(app: FastAPI):
     @gate("model_manager")
     async def start_metadata_sync(
         include_images: str = Form(default="false"),
-        include_prompts: str = Form(default="true"),
         stale_days: int = Form(default=0),
         downloaded_days: int = Form(default=0),
         scope: str = Form(default=""),
@@ -147,10 +146,9 @@ def register(app: FastAPI):
         the ids we hold - fetched a hundred models per request.
 
         Args:
-            include_images: Also refetch each version's gallery ("true"/"false").
-            include_prompts: Look up the generation data behind those images.
-                It costs a request per thirty images, which is most of a full
-                sync, so the dialog lets it be left out.
+            include_images: Also refetch each version's gallery ("true"/"false"),
+                each image with its prompt and settings. A page from before
+                0.94.1 also sends include_prompts, which nothing reads (#459).
             stale_days: Only models last refreshed longer ago than this many
                 days. 0 means every model, however recently it was refreshed.
             downloaded_days: Only versions downloaded within this many days.
@@ -172,7 +170,6 @@ def register(app: FastAPI):
         if paths:
             return _old_page()
         with_images = str(include_images).lower() in ('true', '1', 'yes')
-        with_prompts = str(include_prompts).lower() in ('true', '1', 'yes')
         synced_before = window_cutoff(stale_days) if stale_days > 0 else None
         downloaded_after = window_cutoff(downloaded_days) if downloaded_days > 0 else None
         scoped = _scoped(scope)
@@ -181,7 +178,6 @@ def register(app: FastAPI):
                       lambda sync: sync.sync_metadata(model_paths=(filter_files(get_models_db(), grid)[0]
                                                                    if scoped else None),
                                                       include_images=with_images,
-                                                      include_prompts=with_prompts,
                                                       synced_before=synced_before,
                                                       downloaded_after=downloaded_after,
                                                       keep_image_count=_yes(keep_image_count),
@@ -194,7 +190,6 @@ def register(app: FastAPI):
     @gate("model_manager")
     def get_sync_estimate(
         include_images: str = "false",
-        include_prompts: str = "true",
         stale_days: int = 0,
         downloaded_days: int = 0,
         scope: str = "",
@@ -208,7 +203,7 @@ def register(app: FastAPI):
         What a metadata sync would cost, before anyone starts one.
 
         The dialog asks for this as its controls change, so the choice between
-        "metadata only" and "with images and prompts" is made against minutes
+        "metadata only" and "with images" is made against minutes
         and requests rather than against a guess. Counts come out of the same
         code that does the batching, so they cannot drift from it.
 
@@ -226,7 +221,6 @@ def register(app: FastAPI):
             return _old_page()
         try:
             with_images = str(include_images).lower() in ('true', '1', 'yes')
-            with_prompts = str(include_prompts).lower() in ('true', '1', 'yes')
             db = get_models_db()
             if _scoped(scope):
                 model_paths = filter_files(db, grid)[0]
@@ -241,7 +235,6 @@ def register(app: FastAPI):
                 synced_before=window_cutoff(stale_days) if stale_days > 0 else None,
                 downloaded_after=window_cutoff(downloaded_days) if downloaded_days > 0 else None,
                 include_images=with_images,
-                include_prompts=with_prompts,
                 keep_image_count=_yes(keep_image_count),
             )
             unidentified = get_models_db().count_unidentified()
@@ -250,7 +243,7 @@ def register(app: FastAPI):
                 db = get_models_db()
                 ids = ([v["id"] for v in db.get_linked_versions() if v.get("id")]
                        if force_mode != "unidentified" else [])
-                force_images = gallery_refresh_options(db, ids, include_prompts=False)
+                force_images = gallery_refresh_options(db, ids)
                 # A file not identified yet has no gallery stored: its first
                 # page, either way.
                 extra = unidentified.get("unidentified", 0) if force_mode != "identified" else 0

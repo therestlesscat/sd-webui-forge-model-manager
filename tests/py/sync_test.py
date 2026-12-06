@@ -667,7 +667,7 @@ sync, client = service(
     images=lambda version_id: {
         'images': [{'id': version_id, 'url': 'u%d' % version_id, 'meta': None}],
         'next_cursor': 'after-%d' % version_id})
-sync.sync_metadata(model_paths=TWO_PATHS, include_images=True, include_prompts=False)
+sync.sync_metadata(model_paths=TWO_PATHS, include_images=True)
 kept = db.get_version(TWO_PATHS[0])
 check('the sync keeps the cursor to the next page of each gallery',
       kept['next_images_cursor'], 'after-%d' % kept['id'])
@@ -704,10 +704,7 @@ sync, client = service(models=KEEP_MODELS, images=with_prompt('u'))
 sync.sync_metadata(model_paths=KEEP_PATHS, include_images=True)
 
 sync, client = service(models=KEEP_MODELS, images=gallery('fresh'))
-progress = sync.sync_metadata(model_paths=KEEP_PATHS, include_images=True,
-                              include_prompts=False)
-check('declining the prompts asks for none',
-      [a for a in client.asked if a[0] == 'generation'], [])
+progress = sync.sync_metadata(model_paths=KEEP_PATHS, include_images=True)
 stored = {img['id']: img for img in db.get_images(first)}
 check('but the prompt already stored stays with its image',
       stored[first]['meta'], {'prompt': 'fetched'})

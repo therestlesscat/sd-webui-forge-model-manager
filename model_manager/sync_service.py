@@ -1385,7 +1385,6 @@ class SyncService:
         self,
         model_paths: Optional[List[str]] = None,
         include_images: bool = False,
-        include_prompts: bool = True,
         synced_before: Optional[str] = None,
         downloaded_after: Optional[str] = None,
         callback: Optional[Callable[[SyncProgress], None]] = None,
@@ -1417,9 +1416,6 @@ class SyncService:
             include_images: Also refetch each version's gallery. This is the
                 expensive half: images cannot be batched, and the existing
                 rows for a version are replaced.
-            include_prompts: No longer read: the galleries come with each
-                image's public meta, and the website route this asked for is
-                asked no more (#459).
             synced_before: Only refresh models last refreshed before this ISO
                 timestamp, for "everything I have not touched in a week".
             downloaded_after: Only refresh versions downloaded since this ISO
@@ -1493,8 +1489,7 @@ class SyncService:
 
         # The files the refresh hands back to be asked about by hash again (#460).
         self._recheck: List[str] = []
-        if versions and not self._refresh_metadata(versions, include_images, include_prompts,
-                                                   callback, max_workers):
+        if versions and not self._refresh_metadata(versions, include_images, callback, max_workers):
             # Civitai did not answer: a file looked up now would be taken for
             # one it does not know - nor any lookup by hash made.
             self._progress.total -= self._lookups_reserved
@@ -1539,7 +1534,6 @@ class SyncService:
         return self._progress
 
     def _refresh_metadata(self, versions: List[Dict[str, Any]], include_images: bool,
-                          include_prompts: bool,
                           callback: Optional[Callable[[SyncProgress], None]],
                           max_workers: int) -> bool:
         """
@@ -1687,15 +1681,13 @@ class SyncService:
             kept = [v for v in versions if os.path.normcase(v["file_path"]) not in asked and v["id"] not in left]
             with self._progress_lock:
                 self._progress.total -= len({v["id"] for v in versions}) - len({v["id"] for v in kept})
-            self._refresh_galleries(kept, callback, max_workers, include_prompts)
+            self._refresh_galleries(kept, callback, max_workers)
         return True
 
-    # Galleries are refreshed a chunk of versions at a time, not one by one.
-    # The generation data behind them is fetched by id, 30 ids per request,
-    # and a batch filled from one gallery is mostly half-empty: 90 images
-    # means three full requests and one carrying ten. Pooling a chunk's ids
-    # fills every batch but the last, which over this library is ~470 fewer
-    # requests - and the rate limiter charges one token per request.
+    # Galleries are refreshed a chunk of versions at a time, not one by one:
+    # each chunk's galleries are fetched at once, then stored, and a cancel
+    # takes effect between chunks. (It once also pooled the chunk's lookups
+    # on Civitai's website route for prompts, asked no more since #459.)
     GALLERY_CHUNK = 40
 
     def _workers_for_rate(self) -> int:
@@ -1750,8 +1742,7 @@ class SyncService:
     def _refresh_galleries(self,
                            versions: List[Dict[str, Any]],
                            callback: Optional[Callable[[SyncProgress], None]],
-                           max_workers: int,
-                           include_prompts: bool = True) -> None:
+                           max_workers: int) -> None:
         """
         Replace each version's cached gallery with a fresh one (refresh_size):
         once a version, however many of its files are in `versions`.

@@ -266,7 +266,6 @@ let syncEstimateTimer = null;
 let syncResultFilters = null;   // the filter bar as the dialog opened, for the "these results" scope
 let syncResultPaths = null;     // resolved lazily, for that scope's count
 let syncDepthBeforeRehash = null;   // restored when the scope leaves "force"
-let syncImagesWereOn = false;       // to tell "just switched on" from "still on"
 let syncUnidentified = null;        // {unidentified, never_asked, asked_not_found, identified}
 
 /**
@@ -329,7 +328,6 @@ function syncDialogChoice() {
             ? parseInt(document.getElementById('mm_sync_downloaded_days')?.value || '0', 10)
             : 0,
         images: document.getElementById('mm_sync_images')?.checked || false,
-        prompts: document.getElementById('mm_sync_prompts')?.checked || false,
         // As many images as each model has, unless the first page is chosen (#103).
         keepImageCount: document.querySelector('input[name="mm_sync_images_count"]:checked')?.value !== 'first',
         // What the walk every sync starts with does besides (walk_library).
@@ -398,7 +396,6 @@ function refreshSyncEstimate() {
         try {
             const params = {
                 include_images: choice.images,
-                include_prompts: choice.images && choice.prompts,
                 keep_image_count: choice.keepImageCount,
                 stale_days: choice.staleDays,
                 downloaded_days: choice.downloadedDays,
@@ -412,19 +409,12 @@ function refreshSyncEstimate() {
 
             // Requests, not minutes: how long they take depends on the rate
             // limit, the round trip and any retries - none of which this knows,
-            // and two of which differ from one machine to the next.
-            //
-            // The prompt count is an estimate - a gallery's size is only known
-            // once it is fetched, so the server works from the ones already
-            // cached - and says so with a ~, as does a total that includes it.
-            // The rest are exact counts of the requests the sync will make.
-            const cost = (id, count, approximate = false) => {
+            // and two of which differ from one machine to the next. None is
+            // marked approximate: the images' prompts come with them, with no
+            // requests of their own to estimate (#459).
+            const cost = (id, count) => {
                 const el = document.getElementById(id);
-                if (el) {
-                    el.textContent = count
-                        ? `${approximate ? '~' : ''}${count.toLocaleString()} req`
-                        : '-';
-                }
+                if (el) el.textContent = count ? `${count.toLocaleString()} req` : '-';
             };
             // The checkpoint trained/merged check is part of fetching metadata
             // (two requests per hundred checkpoints). The total always counted
@@ -432,9 +422,7 @@ function refreshSyncEstimate() {
             // the lookup by hash of each model's versions (#229).
             cost('mm_cost_metadata', requests.metadata + (requests.checkpoints || 0) + (requests.lookups || 0));
             cost('mm_cost_images', requests.images);
-            cost('mm_cost_prompts', requests.prompts, true);
             showImageOptions(choice.images ? estimate.image_options : null, choice.keepImageCount);
-            const totalApproximate = requests.prompts > 0;
 
             syncUnidentified = data.unidentified || null;
             updateForceModeLabels();
@@ -458,7 +446,7 @@ function refreshSyncEstimate() {
             if (estimateEl) {
                 estimateEl.textContent = estimate.versions
                     ? `${estimate.versions.toLocaleString()} models`
-                      + ` - ${totalApproximate ? '~' : ''}${requests.total.toLocaleString()}`
+                      + ` - ${requests.total.toLocaleString()}`
                       + ' requests to Civitai. Any file new to the library, or changed since it was read,'
                       + ' is read in full and looked up too.'
                     : 'No models to refresh. The sync reads your model folders, and reads in full and looks up'
@@ -512,12 +500,12 @@ export function imageCountNotice(options, keep, { one = false } = {}) {
 /**
  * The question a model's Sync asks first (#103): as many images as each of
  * its versions has - chosen to start with - or the first page of each;
- * each costed in requests, the images' and their prompts', with the notice
+ * each costed in requests, with the notice
  * of what the choice does. Resolves to { keep }, or null for Cancel.
  * `options` is the estimate's image_options over the model's files.
  */
 export async function askImageCount(options) {
-    const cost = (option) => `~${((option?.requests || 0) + (option?.prompts || 0)).toLocaleString()} req`;
+    const cost = (option) => `~${(option?.requests || 0).toLocaleString()} req`;
     const answer = await ask({
         className: 'mm-image-count-dialog',
         title: 'Sync this model',
@@ -579,47 +567,26 @@ async function syncDialogResultsScope() {
     if (label) label.textContent = `(${paths.length})`;
 }
 
-/** Prompts only mean anything once the images they belong to are refetched. */
+/** Images are not a choice while a Force sync identifies files. */
 function syncDialogDependencies() {
     const images = document.getElementById('mm_sync_images');
-    const prompts = document.getElementById('mm_sync_prompts');
-    const promptsRow = document.getElementById('mm_sync_prompts_row');
     const imagesRow = images && images.closest('.mm-dialog-option');
     const scope = document.querySelector('input[name="mm_sync_scope"]:checked');
     const hashing = !!(scope && scope.value === 'force');
 
-    // Identifying a file fetches its metadata, its gallery and the prompts
-    // behind it - sync_model() does all three - so the depth is not a choice
-    // while it is on. Whatever was chosen before comes back afterwards.
-    if (hashing && images && prompts) {
-        if (!syncDepthBeforeRehash) {
-            syncDepthBeforeRehash = { images: images.checked, prompts: prompts.checked };
-        }
+    // Identifying a file fetches its metadata and its gallery - sync_model()
+    // does both - so the depth is not a choice while it is on. Whatever was
+    // chosen before comes back afterwards.
+    if (hashing && images) {
+        if (!syncDepthBeforeRehash) syncDepthBeforeRehash = { images: images.checked };
         images.checked = true;
-        prompts.checked = true;
-    } else if (!hashing && syncDepthBeforeRehash && images && prompts) {
+    } else if (!hashing && syncDepthBeforeRehash && images) {
         images.checked = syncDepthBeforeRehash.images;
-        prompts.checked = syncDepthBeforeRehash.prompts;
         syncDepthBeforeRehash = null;
     }
 
-    // A disabled box must not sit there ticked: that reads as "this will
-    // happen", when the whole point of disabling it is that it cannot. So
-    // prompts follow images on the way down, and are offered again - ticked,
-    // since that is the useful default - when images come back.
-    if (!hashing && images && prompts) {
-        if (!images.checked) {
-            prompts.checked = false;
-        } else if (!syncImagesWereOn) {
-            prompts.checked = true;
-        }
-    }
-    if (images) syncImagesWereOn = images.checked;
-
     if (images) images.disabled = hashing;
-    if (prompts) prompts.disabled = hashing || !images.checked;
     if (imagesRow) imagesRow.classList.toggle('mm-dialog-muted', hashing);
-    if (promptsRow) promptsRow.classList.toggle('mm-dialog-muted', hashing || !images.checked);
 
     updateForceModeLabels();
 }
@@ -691,7 +658,6 @@ async function startSyncFromDialog() {
 
     startMetadataSync({
         includeImages: choice.images,
-        includePrompts: choice.images && choice.prompts,
         keepImageCount: choice.keepImageCount,
         staleDays: choice.staleDays,
         downloadedDays: choice.downloadedDays,
@@ -700,7 +666,7 @@ async function startSyncFromDialog() {
     });
 }
 
-async function startMetadataSync({ includeImages = false, includePrompts = true, keepImageCount = false,
+async function startMetadataSync({ includeImages = false, keepImageCount = false,
                                    staleDays = 0, downloadedDays = 0,
                                    filters = null, rereadHeaders = false, moveMisplaced = false,
                                    forgetUnseen = false } = {}) {
@@ -715,7 +681,6 @@ async function startMetadataSync({ includeImages = false, includePrompts = true,
     try {
         const body = new URLSearchParams({
             include_images: String(includeImages),
-            include_prompts: String(includePrompts),
             keep_image_count: String(keepImageCount),
             stale_days: String(staleDays),
             downloaded_days: String(downloadedDays),
@@ -917,10 +882,6 @@ export function bindJobControls() {
     const syncDialog = document.getElementById('mm_sync_dialog');
     if (syncDialog) {
         syncDialog.addEventListener('change', (e) => {
-            if (e.target.id === 'mm_sync_images' || e.target.name === 'mm_sync_scope'
-                    || e.target.id === 'mm_sync_force_mode') {
-                syncDialogDependencies();
-            }
             if (e.target.id === 'mm_sync_move') showMoveDetails();
             // Touching a window picks the scope it belongs to, so the two
             // do not have to be set in the right order.
@@ -934,6 +895,11 @@ export function bindJobControls() {
                 const radio = syncDialog.querySelector(
                     `input[name="mm_sync_scope"][value="${scope}"]`);
                 if (radio) radio.checked = true;
+            }
+            // After the scope a window picks: run before it, leaving Force
+            // sync by a window kept Images ticked and locked (#459).
+            if (scope || e.target.id === 'mm_sync_images' || e.target.name === 'mm_sync_scope') {
+                syncDialogDependencies();
             }
             refreshSyncEstimate();
         });
