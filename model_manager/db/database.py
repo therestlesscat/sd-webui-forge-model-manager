@@ -41,7 +41,7 @@ from ..console import say
 
 
 # The schema this code expects. Bumping it means adding a migration.
-SCHEMA_VERSION = 50
+SCHEMA_VERSION = 51
 
 # How long a call waits for another's write before "database is locked".
 BUSY_SECONDS = 30.0
@@ -862,6 +862,36 @@ class ModelsDatabase:
     def task_checkpoint_counts(self, task_ids: List[int]) -> Dict[int, int]:
         """How many checkpoints each task holds (#401)."""
         return self._tasks.checkpoint_counts(task_ids)
+
+    def keep_task_place(self, task_id: int, place: int, done: int, seed: Optional[int],
+                        subseed: Optional[int], generation_id: Optional[int] = None) -> None:
+        """Where a task's run stands (#168). See TasksOps.keep_place()."""
+        self._tasks.keep_place(task_id, place, done, seed, subseed, generation_id)
+
+    def task_place(self, task_id: int) -> Optional[Dict[str, Any]]:
+        """The place of a task's first unfinished run that has one (#168). See TasksOps.place_of()."""
+        return self._tasks.place_of(task_id)
+
+    def clear_task_place(self, task_id: int, place: int) -> None:
+        """Forget a run's place (#168)."""
+        self._tasks.clear_place(task_id, place)
+
+    def set_run_next(self, install: str, task_ids: List[int]) -> None:
+        """Run next's order, kept whole (#168, #169). See TasksOps.set_run_next()."""
+        self._tasks.set_run_next(install, task_ids)
+
+    def run_next_order(self, install: str) -> List[int]:
+        """Run next's order as kept: this install's pending tasks it names, first first."""
+        return self._tasks.run_next_order(install)
+
+    def save_queue_state(self, install: str, state: str, only: bool = False,
+                         alone: Optional[List[int]] = None) -> None:
+        """This install's queue as it stands (#168). See TasksOps.save_queue_state()."""
+        self._tasks.save_queue_state(install, state, only, alone)
+
+    def queue_state(self, install: str) -> Optional[Dict[str, Any]]:
+        """This install's queue as last kept, or None (#168)."""
+        return self._tasks.queue_state(install)
 
     def task_files_in_use(self, paths: List[str]) -> List[str]:
         """Which of these files a task's inputs still name (#161)."""

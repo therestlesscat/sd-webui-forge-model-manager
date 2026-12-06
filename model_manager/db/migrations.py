@@ -3018,6 +3018,51 @@ def _migrate_to_v50(cursor):
     print("[ModelManager] Migration to v50 complete")
 
 
+# v51's columns, by table: added where missing, so a run again, or a suite's
+# partial database, changes only what is not there.
+_V51_COLUMNS = {
+    # A task's place (#168): where a run paused in the middle stands - its
+    # batches done, the seed and variation seed its next batch starts at, and
+    # the generation its batches are recorded into. The seeds as text: a
+    # seed of 2^63 or more is no SQLite integer, and none is lost.
+    "task_checkpoints": (("done", "INTEGER"), ("next_seed", "TEXT"), ("next_subseed", "TEXT"),
+                         ("generation_id", "INTEGER")),
+    # Run next's order (#169), kept across a restart: 1 first, NULL for a
+    # task Run next did not ask for.
+    "tasks": (("run_next", "INTEGER"),),
+}
+
+
+def _migrate_to_v51(cursor):
+    """
+    The queue keeps across a restart what it kept in memory (#168): a
+    task's place on its checkpoint row, Run next's order on the task, and
+    the queue's own state in `task_queue`, a row per install - running,
+    paused or stopped, whether it was started for Run next's tasks alone,
+    and the tasks a Generate for several checkpoints started it for. New
+    columns and a new table, empty: no row is read or changed.
+    """
+    print("[ModelManager] Migrating to v51: the queue's place kept across a restart...")
+    tables = {row[0] for row in cursor.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for table, columns in _V51_COLUMNS.items():
+        if table not in tables:
+            continue
+        held = {row[1] for row in cursor.execute(f'PRAGMA table_info("{table}")')}
+        for name, kind in columns:
+            if name not in held:
+                cursor.execute(f'ALTER TABLE "{table}" ADD COLUMN {name} {kind}')
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS task_queue (
+            install TEXT PRIMARY KEY,
+            state TEXT NOT NULL,
+            only INTEGER NOT NULL DEFAULT 0,
+            alone TEXT,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    print("[ModelManager] Migration to v51 complete")
+
+
 def run_migrations(cursor, from_version: int, to_version: int,
                    db_path: str, db_dir: str, progress=None):
     """
@@ -3050,6 +3095,7 @@ def run_migrations(cursor, from_version: int, to_version: int,
         48: lambda c: _migrate_to_v48(c, progress),
         49: lambda c: _migrate_to_v49(c, db_path),
         50: _migrate_to_v50,
+        51: _migrate_to_v51,
     }
     # Each step is committed with its version (#391): a run that fails keeps
     # every step before the one that failed, and the next start goes on from

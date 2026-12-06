@@ -21,6 +21,11 @@ A task's status:
   failed      Forge reported an error, or a file it names is missing
   cancelled   taken out of the queue before it ran (#177)
 
+What the queue keeps across a restart (v51, #168): a run's place on its
+checkpoint row - its batches done, the seeds its next batch starts at, the
+generation its batches go into - Run next's order on the task (`run_next`),
+and the queue's own state, a row per install in `task_queue`.
+
 Active is pending and running, in run order; History the rest, newest first.
 Every list is one install's: another WebUI sharing the database cannot run
 its tasks.
@@ -45,6 +50,18 @@ _JSON_COLUMNS = {"inputs"}
 # an empty list: a press with no VAE / text encoders named sent [].
 _CHECKPOINT_COLUMNS = ("checkpoint", "modules", "settings")
 _CHECKPOINT_JSON = {"modules", "settings"}
+
+
+# What the queue can be, as kept across a restart (#168).
+QUEUE_STATES = ("running", "paused", "stopped")
+
+
+def _seed_text(seed: Optional[int]) -> Optional[str]:
+    return None if seed is None else str(int(seed))
+
+
+def _seed_number(text: Optional[str]) -> Optional[int]:
+    return None if text is None else int(text)
 
 
 def _now() -> str:
@@ -356,6 +373,80 @@ class TasksOps:
             cursor.execute(f"SELECT task_id, COUNT(*) FROM task_checkpoints WHERE task_id IN ({_marks(task_ids)}) "
                            f"GROUP BY task_id", list(task_ids))
             return {row[0]: row[1] for row in cursor.fetchall()}
+
+    # -------------------------------------------- kept across a restart (#168)
+
+    def keep_place(self, task_id: int, place: int, done: int, seed: Optional[int],
+                   subseed: Optional[int], generation_id: Optional[int] = None) -> None:
+        """
+        Where a task's run stands, on its checkpoint row: its batches done,
+        the seed and variation seed its next batch starts at, and the
+        generation its batches are recorded into. The seeds kept as text, so
+        a seed of 2^63 or more is kept whole.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("UPDATE task_checkpoints SET done = ?, next_seed = ?, next_subseed = ?, "
+                           "generation_id = ? WHERE task_id = ? AND place = ?",
+                           (done, _seed_text(seed), _seed_text(subseed), generation_id, task_id, place))
+
+    def place_of(self, task_id: int) -> Optional[Dict[str, Any]]:
+        """
+        The place of a task's first run not yet finished that has one:
+        {place, done, seed, subseed, generation_id}; None when no run has one.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("SELECT place, done, next_seed, next_subseed, generation_id FROM task_checkpoints "
+                           "WHERE task_id = ? AND status IS NULL AND done IS NOT NULL ORDER BY place LIMIT 1",
+                           (task_id,))
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        return {"place": row[0], "done": row[1], "seed": _seed_number(row[2]), "subseed": _seed_number(row[3]),
+                "generation_id": row[4]}
+
+    def clear_place(self, task_id: int, place: int) -> None:
+        """Forget a run's place: its row is finished, or its task ended."""
+        with self._cursor() as cursor:
+            cursor.execute("UPDATE task_checkpoints SET done = NULL, next_seed = NULL, next_subseed = NULL, "
+                           "generation_id = NULL WHERE task_id = ? AND place = ?", (task_id, place))
+
+    def set_run_next(self, install: str, task_ids: List[int]) -> None:
+        """
+        Run next's order, whole (#169): these of this install's tasks first,
+        in this order, 1 first, and no other of its tasks named. Written as a
+        whole, so it cannot keep a task the order has dropped.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("UPDATE tasks SET run_next = NULL WHERE install = ? AND run_next IS NOT NULL", (install,))
+            cursor.executemany("UPDATE tasks SET run_next = ? WHERE id = ? AND install = ?",
+                               [(n, task_id, install) for n, task_id in enumerate(task_ids, start=1)])
+
+    def run_next_order(self, install: str) -> List[int]:
+        """Run next's order as kept: this install's pending tasks it names, first first."""
+        with self._cursor() as cursor:
+            cursor.execute("SELECT id FROM tasks WHERE install = ? AND status = 'pending' AND run_next IS NOT NULL "
+                           "ORDER BY run_next, id", (install,))
+            return [row[0] for row in cursor.fetchall()]
+
+    def save_queue_state(self, install: str, state: str, only: bool = False,
+                         alone: Optional[List[int]] = None) -> None:
+        """This install's queue as it stands: running, paused or stopped, and what it was started for."""
+        if state not in QUEUE_STATES:
+            raise ValueError(f"a queue cannot be {state!r}")
+        with self._cursor() as cursor:
+            cursor.execute("INSERT OR REPLACE INTO task_queue (install, state, only, alone, updated_at) "
+                           "VALUES (?, ?, ?, ?, ?)",
+                           (install, state, 1 if only else 0,
+                            json.dumps(sorted(alone)) if alone is not None else None, _now()))
+
+    def queue_state(self, install: str) -> Optional[Dict[str, Any]]:
+        """This install's queue as last kept - {state, only, alone} - or None when none was."""
+        with self._cursor() as cursor:
+            cursor.execute("SELECT state, only, alone FROM task_queue WHERE install = ?", (install,))
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        return {"state": row[0], "only": bool(row[1]), "alone": json.loads(row[2]) if row[2] is not None else None}
 
     def files_in_use(self, paths: List[str]) -> List[str]:
         """

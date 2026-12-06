@@ -193,7 +193,8 @@ check('a new database is made without raising', raised, None)
 raw = sqlite3.connect(os.path.join(NEW, 'models.db'))
 check('a new database is made at this version, its tasks without the two columns, its table there',
       (version(raw), [c for c in MOVED if c in columns(raw, 'tasks')], columns(raw, 'task_checkpoints')),
-      (str(SCHEMA_VERSION), [], ['task_id', 'place', 'checkpoint', 'modules', 'settings', 'status', 'error']))
+      (str(SCHEMA_VERSION), [], ['task_id', 'place', 'checkpoint', 'modules', 'settings', 'status', 'error',
+                                   'done', 'next_seed', 'next_subseed', 'generation_id']))
 check('and backed up nothing: it had no task', backups(NEW), [])
 raw.close()
 

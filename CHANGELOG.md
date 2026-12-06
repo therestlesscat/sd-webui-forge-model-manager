@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.96 - Pause in the middle of a task
+
+*6 December 2026*
+
+Pause in the Queue tab stops after the batch being made, and Resume makes the rest of the task with the seeds it would have had: a long task no longer holds Forge until its end. The queue keeps its place across a restart - it comes back paused, and Resume goes on - and Run next's order with it (#168).
+
+- **0.96.0** (build 911) - The database gains room for what the queue keeps across a restart: a task's place, Run next's order and the queue's own state. Nothing uses it yet. If two WebUIs share one database, update the extension in both before starting either: an older copy refuses the database once this one has opened it (#168).
+
 ## 0.95 - Save images to disk
 
 *5 December 2026*

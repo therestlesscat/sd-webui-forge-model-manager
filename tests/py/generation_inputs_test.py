@@ -511,12 +511,13 @@ conn.commit()
 
 
 # What a later migration changes, which v44 does not touch: v46's column on
-# models (#262), v47's key on downloads (#374), and the two columns v49 moves
-# out of tasks (#400). Such a table is compared by its other columns, not its
-# SQL. v48's two settings tables (#378), v49's task_checkpoints and v50's
-# image_ratings (#361) are new, and not compared.
-LATER = {'models': {'civitai_gone_at'}, 'downloads': set(), 'tasks': {'checkpoint', 'modules'}}
-LATER_TABLES = ('image_params', 'generation_params', 'task_checkpoints', 'image_ratings')
+# models (#262), v47's key on downloads (#374), the two columns v49 moves
+# out of tasks (#400), and v51's Run next column on tasks (#168). Such a table
+# is compared by its other columns, not its SQL. v48's two settings tables
+# (#378), v49's task_checkpoints, v50's image_ratings (#361) and v51's
+# task_queue (#168) are new, and not compared.
+LATER = {'models': {'civitai_gone_at'}, 'downloads': set(), 'tasks': {'checkpoint', 'modules', 'run_next'}}
+LATER_TABLES = ('image_params', 'generation_params', 'task_checkpoints', 'image_ratings', 'task_queue')
 
 
 def dump(path):
