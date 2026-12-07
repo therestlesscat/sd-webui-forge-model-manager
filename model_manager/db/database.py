@@ -827,6 +827,10 @@ class ModelsDatabase:
         """A paused task carried on (#168). See TasksOps.resume_task()."""
         return self._tasks.resume_task(task_id)
 
+    def repoint_task_modules(self, old: str, new: str, install: str) -> int:
+        """This install's waiting and paused tasks' module paths naming a moved file, pointed at its new path (#470)."""
+        return self._tasks.repoint_modules(old, new, install)
+
     def paused_tasks(self, install: str) -> List[int]:
         """This install's paused tasks, oldest first (#168)."""
         return self._tasks.paused_tasks(install)

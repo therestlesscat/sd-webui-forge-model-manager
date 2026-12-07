@@ -160,7 +160,29 @@ def retried(task: Dict[str, Any], seed: str) -> Dict[str, Any]:
     # Its checkpoints as queued; how each run ended is the original's.
     checkpoints = [{column: copy.deepcopy(row.get(column)) for column in ("checkpoint", "modules", "settings")}
                    for row in task.get("checkpoints") or []]
+    for row in checkpoints:
+        if isinstance(row.get("modules"), list):
+            row["modules"] = _found_again(row["modules"])
     return {**copied, "inputs": inputs, "checkpoints": checkpoints, "retry_of": task["id"]}
+
+
+def _found_again(modules: List[Any]) -> List[Any]:
+    """
+    A finished task's VAE / text encoder paths, each no longer on disk looked up by its file name in Forge's
+    own list, as Forge's control does (#470): a move of a folder's models leaves a finished task naming the
+    old place, and its Retry would stop on a file that only moved. One Forge does not list stays as it was,
+    and the retried task says which file is not there.
+    """
+    from .. import forge_host
+    listed = None
+    found = []
+    for path in modules:
+        if isinstance(path, str) and not os.path.exists(path):
+            if listed is None:
+                listed = forge_host.installed_modules()
+            path = listed.get(os.path.basename(path), path)
+        found.append(path)
+    return found
 
 
 def delete_inputs(paths: List[str]) -> Tuple[int, List[Dict[str, str]]]:

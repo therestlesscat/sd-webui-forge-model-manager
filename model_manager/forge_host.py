@@ -810,6 +810,65 @@ def _say_once(message: str) -> None:
         say(message)
 
 
+def _same_path(one: str, other: str) -> bool:
+    return os.path.normcase(os.path.abspath(one)) == os.path.normcase(os.path.abspath(other))
+
+
+def repoint_saved_modules(old: str, new: str) -> List[str]:
+    """
+    Forge's saved VAE / text encoder choice pointed at a module's new path
+    (#470): `forge_additional_modules`, and in Neo each UI preset's copy
+    (`forge_additional_modules_<preset>`), each entry naming the old path.
+    Written into Forge's options and saved to this WebUI's config.json at
+    once, so a restart keeps it. The keys changed; none where Forge cannot
+    be asked, said once.
+    """
+    changed: List[str] = []
+    try:
+        from modules import shared
+        for key in [k for k in list(shared.opts.data) if k.startswith("forge_additional_modules")]:
+            value = shared.opts.data.get(key)
+            if not isinstance(value, list) or not any(isinstance(p, str) and _same_path(p, old) for p in value):
+                continue
+            shared.opts.data[key] = [new if isinstance(p, str) and _same_path(p, old) else p for p in value]
+            changed.append(key)
+    except Exception as e:
+        _say_once(f"Could not point Forge's saved modules at a moved file: {type(e).__name__}: {e}")
+        return []
+    if changed:
+        try:
+            shared.opts.save(shared.config_filename)
+        except Exception as e:
+            # Pointed for this run, not saved: --freeze-settings, say, refuses the save.
+            say(f"Forge's saved modules point at {new}, but config.json could not be saved: {type(e).__name__}: {e}")
+    return changed
+
+
+def rebuild_model_lists(moved: List[str]) -> Dict[str, bool]:
+    """
+    After a move (#470): Forge's checkpoint list and its VAE / text encoder
+    list rebuilt (`main_entry.refresh_models`, both WebUIs), so a queued
+    task run in the background and Send find the moved files; and where
+    Forge's next load names a moved file - the checkpoint or a module - its
+    loading parameters rebuilt from the selection, which loads the model
+    again at the next generation. What it did; nothing where Forge cannot be
+    asked, said once.
+    """
+    done = {"lists": False, "next_load": False}
+    try:
+        from modules_forge import main_entry
+        main_entry.refresh_models()
+        done["lists"] = True
+        params = loading_parameters() or {}
+        named = [getattr(params.get("checkpoint_info"), "filename", None)] + list(params.get("additional_modules") or [])
+        if any(isinstance(p, str) and any(_same_path(p, m) for m in moved) for p in named):
+            main_entry.refresh_model_loading_parameters()
+            done["next_load"] = True
+    except Exception as e:
+        _say_once(f"Could not have Forge list the moved files again: {type(e).__name__}: {e}")
+    return done
+
+
 def loading_parameters():
     """
     What Forge will load for the next image: its loading parameters,

@@ -587,5 +587,156 @@ try:
 finally:
     ds.get_download_service, forge_host.forge_jobs, runner.working = real_service, real_forge_jobs, real_working
 
+# ---------------------------------------- 40. what a move points at the new place (the plan's 30)
+import json as _json                                     # noqa: E402
+import webui_stub as _stub                               # noqa: E402
+fresh()
+VAE_A, VAE_B = os.path.join(WORK, 'vae_a'), os.path.join(WORK, 'vae_b')
+for folder in (VAE_A, VAE_B):
+    os.makedirs(folder, exist_ok=True)
+shared.cmd_opts.vae_dirs = [VAE_A, VAE_B]
+from model_manager.install import INSTALL_KEY           # noqa: E402
+vae = place(VAE_A, 'ae.safetensors', sidecars=())
+# The library's and Forge's spellings of one path differ in case and separators: matched all the same.
+vae_spelled = vae.upper().replace('\\', '/')
+elsewhere_vae = os.path.join(WORK, 'kept', 'clip_l.safetensors')
+
+
+def task(install=INSTALL_KEY, modules=None):
+    return db.add_task({'install': install, 'mode': 'txt2img', 'inputs': {'fixed': {}},
+                        'checkpoints': [{'checkpoint': 'c', 'modules': modules or [vae_spelled, elsewhere_vae]}]})
+
+
+task_open, task_paused, task_other, task_done = task(), task(), task(install='the other WebUI'), task(modules=[vae])
+db.finish_task(task_done, 'completed')
+raw_ = sqlite3.connect(facts['db_path'])
+raw_.execute("UPDATE tasks SET status = 'paused' WHERE id = ?", (task_paused,))
+raw_.commit()
+raw_.close()
+saves, forge_calls = [], []
+
+
+class SavedOptions(_stub.DataOptions):
+    def save(self, filename):
+        saves.append(filename)
+
+
+real_opts = shared.opts
+shared.opts = SavedOptions({'forge_additional_modules': [vae_spelled], 'forge_additional_modules_flux': [elsewhere_vae, vae],
+                            'forge_additional_modules_xl': [elsewhere_vae]})
+shared.config_filename = 'config.json'
+main_entry = types.ModuleType('modules_forge.main_entry')
+main_entry.refresh_models = lambda: forge_calls.append('lists')
+main_entry.refresh_model_loading_parameters = lambda: forge_calls.append('next load')
+modules_forge = types.ModuleType('modules_forge')
+modules_forge.main_entry = main_entry
+sd_models = types.ModuleType('modules.sd_models')
+sd_models.model_data = types.SimpleNamespace(forge_loading_parameters={
+    'checkpoint_info': types.SimpleNamespace(filename=os.path.join(WORK, 'kept', 'model.safetensors')),
+    'additional_modules': [vae]})
+saved_modules = {k: sys.modules.get(k) for k in ('modules_forge', 'modules_forge.main_entry', 'modules.sd_models')}
+sys.modules.update({'modules_forge': modules_forge, 'modules_forge.main_entry': main_entry,
+                    'modules.sd_models': sd_models})
+sys.modules['modules'].sd_models = sd_models
+
+
+def task_modules(task_id):
+    raw = sqlite3.connect(facts['db_path'])
+    try:
+        return _json.loads(raw.execute('SELECT modules FROM task_checkpoints WHERE task_id = ?', (task_id,)).fetchone()[0])
+    finally:
+        raw.close()
+
+
+try:
+    move, p = run(VAE_A, VAE_B)
+    moved_vae = os.path.join(VAE_B, 'ae.safetensors')
+    check('40. a VAE moved: this WebUI\'s waiting and paused tasks pointed at it, whatever the spelling; '
+          'a finished task and the other WebUI\'s kept',
+          (p.moved, task_modules(task_open), task_modules(task_paused), task_modules(task_other),
+           task_modules(task_done), getattr(p, 'tasks_pointed', None)),
+          ([vae], [moved_vae, elsewhere_vae], [moved_vae, elsewhere_vae], [vae_spelled, elsewhere_vae], [vae], 2))
+    check('40. Forge\'s saved choice and each preset\'s copy pointed at it, the others kept, and saved',
+          (shared.opts.data['forge_additional_modules'], shared.opts.data['forge_additional_modules_flux'],
+           shared.opts.data['forge_additional_modules_xl'], sorted(getattr(p, 'forge_pointed', [])), saves),
+          ([moved_vae], [elsewhere_vae, moved_vae], [elsewhere_vae],
+           ['forge_additional_modules', 'forge_additional_modules_flux'], ['config.json']))
+    check('40. Forge\'s lists rebuilt, and its next load told, as it named the moved VAE',
+          (forge_calls, getattr(p, 'forge', None)), (['lists', 'next load'], {'lists': True, 'next_load': True}))
+    # Moved back, with Forge's next load naming neither the file nor anything moved: the lists alone.
+    forge_calls.clear()
+    sd_models.model_data.forge_loading_parameters = {
+        'checkpoint_info': types.SimpleNamespace(filename=os.path.join(WORK, 'kept', 'model.safetensors')),
+        'additional_modules': [elsewhere_vae]}
+    move, p = run(VAE_B, VAE_A)
+    check('40. its next load naming no moved file: the lists rebuilt, the next load not told', forge_calls, ['lists'])
+    # The checkpoint counts too: Forge's next load naming the moved file as its checkpoint.
+    forge_calls.clear()
+    sd_models.model_data.forge_loading_parameters = {
+        'checkpoint_info': types.SimpleNamespace(filename=vae), 'additional_modules': []}
+    move, p = run(VAE_A, VAE_B)
+    check('40. its next load naming the moved file as its checkpoint: told', forge_calls, ['lists', 'next load'])
+    # Pointed file by file: cancelled after the first of two, the first's task names its new place, the
+    # second's its old, and Forge's lists are rebuilt for the one that moved.
+    fresh_vae = [place(VAE_B, n, sidecars=()) for n in ('a_first.safetensors', 'b_second.safetensors')]
+    per_file = [task(modules=[fresh_vae[0]]), task(modules=[fresh_vae[1]])]
+    forge_calls.clear()
+    cancelling = fm.FolderMove(db, VAE_B, VAE_A)
+    real_one = cancelling._one
+
+    def one_then_cancel(path, size):
+        done = real_one(path, size)
+        cancelling.cancel()
+        return done
+    cancelling._one = one_then_cancel
+    cancelling.run()
+    check('40. cancelled after one file: that file\'s task points at it, the other\'s stays; Forge\'s lists rebuilt',
+          (len(cancelling.progress.moved), task_modules(per_file[0]) != [fresh_vae[0]], task_modules(per_file[1]),
+           forge_calls[:1]), (1, True, [fresh_vae[1]], ['lists']))
+    # A repoint that fails is said, and the move goes on.
+    real_repoint = getattr(db, 'repoint_task_modules', None)
+
+    def failing(*a):
+        raise sqlite3.OperationalError('database is locked')
+    db.repoint_task_modules = failing
+    try:
+        move, p = run(VAE_B, VAE_A)
+    except Exception:
+        p = None                                         # the failure stopped the move: the check below fails
+    finally:
+        if real_repoint is not None:
+            db.repoint_task_modules = real_repoint
+        else:
+            del db.repoint_task_modules
+    check('40. a task repoint that fails: the move goes on, nothing failed',
+          (p is not None and len(p.moved) > 0, p.failed if p else None), (True, []))
+    # Nothing moved: Forge is not asked to list anything again.
+    empty_a = os.path.join(WORK, 'empty_vae_a')
+    os.makedirs(empty_a, exist_ok=True)
+    shared.cmd_opts.vae_dirs = [VAE_A, VAE_B, empty_a]
+    forge_calls.clear()
+    move, p = run(empty_a, VAE_B)
+    check('40. nothing moved: Forge\'s lists not rebuilt', (p.moved, forge_calls), ([], []))
+    # Retry of a task finished before the move (the owner's choice): a module no longer on disk is found again
+    # by its file name in Forge's list; one Forge does not list stays, and one still on disk is kept as it is.
+    from model_manager.scheduler.tasks import retried    # noqa: E402
+    moved_here = os.path.join(VAE_B, 'ae.safetensors')
+    on_disk = place(VAE_A, 'still_here.safetensors', sidecars=())
+    main_entry.module_list = {'ae.safetensors': moved_here,
+                              'still_here.safetensors': os.path.join(VAE_B, 'still_here.safetensors')}
+    finished = {'id': 1, 'install': INSTALL_KEY, 'mode': 'txt2img', 'inputs': {}, 'first_seed': 5,
+                'checkpoints': [{'checkpoint': 'c', 'modules': [os.path.join(WORK, 'moved_away', 'ae.safetensors'),
+                                                                elsewhere_vae, on_disk]}]}
+    check('40. Retry of a task finished before the move: the moved module found by its name, the others kept',
+          retried(finished, 'first')['checkpoints'][0]['modules'], [moved_here, elsewhere_vae, on_disk])
+finally:
+    shared.opts = real_opts
+    shared.cmd_opts.vae_dirs = []
+    for name, module in saved_modules.items():
+        if module is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = module
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

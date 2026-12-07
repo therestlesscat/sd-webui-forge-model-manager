@@ -196,6 +196,9 @@ class MoveProgress:
         self.file_name = ""
         self.file_bytes = self.file_done = 0
         self.moved: List[str] = []
+        self.tasks_pointed = 0                    # unfinished tasks' module rows pointed at a moved file
+        self.forge_pointed: List[str] = []        # Forge's saved-choice keys pointed at a moved file
+        self.forge: Dict[str, bool] = {}          # Forge's lists rebuilt, its next load told
         self.left: List[Tuple[str, str]] = []     # (path, why) - left where it was
         self.failed: List[Tuple[str, str]] = []   # (path, why) - could not move
         self.error: Optional[str] = None
@@ -209,6 +212,8 @@ class MoveProgress:
                 "done_files": self.done_files, "done_bytes": self.done_bytes,
                 "file_name": self.file_name, "file_bytes": self.file_bytes, "file_done": self.file_done,
                 "moved": list(self.moved), "left": [list(x) for x in self.left],
+                "tasks_pointed": self.tasks_pointed, "forge_pointed": list(self.forge_pointed),
+                "forge": dict(self.forge),
                 "failed": [list(x) for x in self.failed], "error": self.error}
 
 
@@ -254,17 +259,25 @@ class FolderMove:
                 say(f"Move not started: {p.error}")
                 return p
         p.phase = "moving"
-        for path, size in files:
-            if self._cancelled.is_set():
-                break
-            p.file_name, p.file_bytes, p.file_done = os.path.basename(path), size, 0
-            start = p.done_bytes
-            if self._one(path, size):
-                p.done_files += 1
-                p.done_bytes = start + size        # counted once, whatever became of the file
-            else:
-                p.done_bytes = start               # cancelled mid-file: nothing of it is done
-        p.file_name, p.file_bytes, p.file_done = "", 0, 0
+        try:
+            for path, size in files:
+                if self._cancelled.is_set():
+                    break
+                p.file_name, p.file_bytes, p.file_done = os.path.basename(path), size, 0
+                start = p.done_bytes
+                if self._one(path, size):
+                    p.done_files += 1
+                    p.done_bytes = start + size    # counted once, whatever became of the file
+                else:
+                    p.done_bytes = start           # cancelled mid-file: nothing of it is done
+        finally:
+            p.file_name, p.file_bytes, p.file_done = "", 0, 0
+            if p.moved:
+                # Forge brought up to date on the server - after a Cancel, or a failure partway, too: a queued
+                # task run in the background, and Send, find the moved files; where its next load named one,
+                # it reads its parameters again.
+                from .forge_host import rebuild_model_lists
+                p.forge = rebuild_model_lists(p.moved)
         p.phase = "cancelled" if self._cancelled.is_set() else "done"
         say(f"Move from {self.source} to {self.target}: {len(p.moved)} moved, {len(p.left)} left where they were, "
             f"{len(p.failed)} could not move" + (" - cancelled" if p.phase == "cancelled" else ""))
@@ -340,7 +353,25 @@ class FolderMove:
             return True
         p.moved.append(path)
         p.file_done = size
+        self._repoint(path, to)
         return True
+
+    def _repoint(self, old: str, new: str) -> None:
+        """
+        What names this file by its whole path, pointed at the new one before the next file moves, so a stop
+        between two files leaves nothing naming a file that moved: unfinished queued tasks' modules, and
+        Forge's saved module choice in this WebUI's config.json (#470). A failure is said, the move goes on.
+        """
+        p = self.progress
+        try:
+            from .install import INSTALL_KEY
+            p.tasks_pointed += self.db.repoint_task_modules(old, new, INSTALL_KEY)
+        except Exception as e:
+            say(f"Could not point the queued tasks at {new}: {e}")
+        from .forge_host import repoint_saved_modules
+        for key in repoint_saved_modules(old, new):
+            if key not in p.forge_pointed:
+                p.forge_pointed.append(key)
 
     def _copy_across(self, path: str, to: str):
         """

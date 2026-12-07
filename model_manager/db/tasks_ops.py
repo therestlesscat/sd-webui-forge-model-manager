@@ -33,6 +33,7 @@ its tasks.
 Used by ModelsDatabase facade - do not import directly.
 """
 import json
+import os
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -223,6 +224,32 @@ class TasksOps:
         with self._cursor() as cursor:
             cursor.execute("UPDATE tasks SET status = 'running' WHERE id = ? AND status = 'paused'", (task_id,))
             return cursor.rowcount == 1
+
+    def repoint_modules(self, old: str, new: str, install: str) -> int:
+        """
+        A queued task's VAE / text encoder paths naming a moved file, pointed at its new path (#470): this
+        install's tasks waiting or paused (the plan's Question 9) - a finished task keeps what it ran with, as
+        a recorded generation does; none runs during a move; the other WebUI's are its own. The rows changed.
+        """
+        def same(p):
+            return isinstance(p, str) and os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(old))
+        changed = 0
+        with self._cursor() as cursor:
+            cursor.execute("SELECT tc.task_id, tc.place, tc.modules FROM task_checkpoints tc JOIN tasks t "
+                           "ON t.id = tc.task_id WHERE t.install = ? AND t.status IN ('pending', 'paused') "
+                           "AND tc.modules IS NOT NULL", (install,))
+            for task_id, place, text in cursor.fetchall():
+                try:
+                    modules = json.loads(text)
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(modules, list) or not any(same(p) for p in modules):
+                    continue
+                modules = [new if same(p) else p for p in modules]
+                cursor.execute("UPDATE task_checkpoints SET modules = ? WHERE task_id = ? AND place = ?",
+                               (json.dumps(modules, ensure_ascii=False), task_id, place))
+                changed += 1
+        return changed
 
     def paused_tasks(self, install: str) -> List[int]:
         """This install's paused tasks, oldest first: the order Resume carries them on in (#168)."""
