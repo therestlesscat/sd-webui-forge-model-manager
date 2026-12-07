@@ -35,7 +35,7 @@ from .civitai import api_key_from_settings, paid_access_info
 from .forge_host import DEFAULTS, setting
 from .hashing import HashResult
 from .install import INSTALL_KEY
-from .model_dirs import (FOLDER_FOR_FILE_TYPE, away_words, chosen_away, download_dir, filed_as, folder_numbers, root_there,
+from .model_dirs import (FOLDER_FOR_FILE_TYPE, away_words, chosen_away, download_dir, filed_as, folder_numbers, folder_parts, root_there,
                          folder_with_number, held_here, loads_here, proper_place)
 from .storage import download_payload, get_metadata_paths, write_civitai_info
 from .console import say, say_failure
@@ -1469,7 +1469,7 @@ class DownloadService:
         off or no size from Civitai, else the connections setting, with no
         part under PART_MIN - so a file under two of them keeps one connection.
         """
-        if size <= 0 or not parts_enabled():
+        if size <= 0 or not parts_enabled(path):
             return 1
         return max(1, min(configured_connections_per_file(path), size // PART_MIN))
 
@@ -1593,7 +1593,7 @@ class DownloadService:
             first = None
 
         todo = deque(i for i in range(parts) if left(i) != 0)
-        connections = configured_connections_per_file(partial_path) if parts_enabled() else 1
+        connections = configured_connections_per_file(partial_path) if parts_enabled(partial_path) else 1
         stopped: Dict[str, Any] = {}
         lock = threading.Lock()
         pbar = None
@@ -2360,8 +2360,16 @@ def configured_downloads_at_once() -> int:
     return DEFAULTS['model_manager_downloads_at_once']
 
 
-def parts_enabled() -> bool:
-    """Whether a large file is fetched in parts (#282): the switch, on unless turned off."""
+def parts_enabled(path: Optional[str] = None) -> bool:
+    """
+    Whether a large file is fetched in parts (#282): the switch, on unless
+    turned off - or, for a file written under a folder of Model folders with
+    a choice of its own, that choice (#470).
+    """
+    if path:
+        own = folder_parts(path)
+        if own is not None:
+            return own
     try:
         return bool(setting('model_manager_download_in_parts'))
     except (TypeError, ValueError):

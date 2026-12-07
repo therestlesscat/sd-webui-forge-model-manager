@@ -5584,7 +5584,7 @@ textarea.mm-settings-input {
 .mm-settings-folder-cols,
 .mm-settings-folder-row {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) 84px 84px;
+    grid-template-columns: 22px minmax(0, 1fr) 84px 56px 84px;
     align-items: center;
     gap: 4px 10px;
     padding: 4px 6px;
@@ -5610,6 +5610,30 @@ textarea.mm-settings-input {
 .mm-settings-folder-row .mm-settings-input.mm-settings-num:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+}
+
+.mm-settings-folder-row .mm-settings-folder-parts {
+    justify-self: center;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--primary-500, #3b82f6);
+    cursor: pointer;
+}
+
+.dark .mm-settings-folder-row .mm-settings-folder-parts {
+    color-scheme: dark;
+}
+
+/* A folder's number out of range, under its own row (#470). */
+.mm-settings-folder-problem {
+    margin: 0 6px 4px 38px;
+    font-size: 12px;
+    color: #ef4444 !important;
+}
+
+.mm-settings-folder-problem:empty {
+    display: none;
 }
 
 .mm-settings-folder-row input[type="radio"] {

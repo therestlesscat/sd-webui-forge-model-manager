@@ -190,14 +190,17 @@ SETTINGS: Tuple[Setting, ...] = (
             "Download large files in parts",
             "When on, a large file is downloaded from Civitai over several connections at once, each fetching a "
             "part of it. Civitai's storage limits each connection to about 60 MB/s, so a faster line gets large "
-            "files sooner. When off, every file downloads over one connection. A change applies to the next "
-            "download, and to a paused one when it resumes.",
+            "files sooner. When off, a file downloads over one connection. A folder in Model folders can choose "
+            "for itself with its In parts box. A change applies to the next download, and to a paused one when it "
+            "resumes.",
             (MM, CB, SEND), needs=()),
     Setting("model_manager_connections_per_file", "downloads", "slider", "Connections per file",
             "Connections per file, for files downloaded in parts",
             "How many connections a large file is downloaded over. Each part is at least 32 MB, so a smaller file "
-            "uses fewer connections. A folder in Model folders with a number of its own uses that instead. A change applies to the next download, and to a paused one when it resumes.",
-            (MM, CB, SEND), under=("model_manager_download_in_parts", True),
+            "uses fewer connections. It is used for files downloaded in parts - by Download large files in parts, or "
+            "by a folder's own In parts choice in the settings window's Model folders - unless the folder has a "
+            "number of its own. A change applies to the next download, and to a paused one when it resumes.",
+            (MM, CB, SEND),
             args={"minimum": 2, "maximum": 16, "step": 1}, needs=()),
     Setting("model_manager_civitai_folder_template", "downloads", "textbox", "Download folder",
             "Folder a download is filed into",
@@ -215,7 +218,8 @@ SETTINGS: Tuple[Setting, ...] = (
             "The folders this WebUI loads each type of model from, as its start file gives them. Pick the one a "
             "type's downloads go to. With None picked, a download goes where it always has: the first of the "
             "type's folders that is there, else the WebUI's own. A folder can also run its own number of downloads at "
-            "once, or use its own connections per file; an empty box uses the setting above.",
+            "once, use its own connections per file, and say with its In parts box whether its large files download "
+            "in parts; an empty box, and an In parts box never ticked or unticked, use the settings above.",
             (MM, CB, SEND), needs=(), on_page=False),
 
     # -------------------------------------------------- Pages and cards

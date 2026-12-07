@@ -3357,10 +3357,54 @@ try:
     check('#470: four parts half way, the folder\'s number lowered to 2, resumed: its four parts, two at once, whole',
           (len(PartsSession.asked), PartsSession.most_open, resumed.sha256), (4, 2, BIG_SHA))
     tidy(resumed.file_path or '')
+
+    # In parts by folder (#470, the plan's Part 2b). Global switch on, the folder unticked: one piece, one connection.
+    def fetched(vid, **folder):
+        numbers(**({CKPT_DIR: folder} if folder else {}))
+        storage_says(BIG, wait=0.005)
+        got = service.download_version(vid, CHECKPOINT, in_parts(vid, BIG))
+        seen = (len(PartsSession.asked), PartsSession.most_open, got.sha256)
+        tidy(got.file_path or '')
+        return seen
+
+    opts.model_manager_download_in_parts = True
+    opts.model_manager_connections_per_file = 4
+    check('23. global switch on, the folder unticked: its large file in one piece, over one connection, whole',
+          fetched(792, parts=False), (1, 1, BIG_SHA))
+    check('29. no choice of its own, the switch on: in four parts as ever', fetched(793), (4, 4, BIG_SHA))
+    opts.model_manager_download_in_parts = False
+    check('24. global switch off, the folder ticked with Connections 2: two parts, two at once, whole',
+          fetched(794, parts=True, connections=2), (2, 2, BIG_SHA))
+    check('29. no choice of its own, the switch off: one piece as ever', fetched(795), (1, 1, BIG_SHA))
+    opts.model_manager_download_in_parts = True
+
+    # Unticked while paused half way in four parts: its split stays, its parts fetched one at a time.
+    numbers(**{CKPT_DIR: {'connections': 4}})
+    storage_says(BIG, script=pause_when_half(796, set()))
+    service.download_version(796, CHECKPOINT, in_parts(796, BIG))
+    numbers(**{CKPT_DIR: {'connections': 4, 'parts': False}})
+    storage_says(BIG, wait=0.005)
+    one_by_one_folder = service.download_version(796, CHECKPOINT, in_parts(796, BIG), resume=True)
+    check('25. the folder unticked while paused in four parts: resumed one part at a time, the file whole',
+          (PartsSession.most_open, len(PartsSession.asked) > 1, one_by_one_folder.sha256), (1, True, BIG_SHA))
+    tidy(one_by_one_folder.file_path or '')
+    numbers()
 finally:
     ds.requests = saved_requests
     if saved_part_min is not None:
         ds.PART_MIN = saved_part_min
+
+# Decision 16: the innermost loaded root holding a file decides - its own In parts, else the switch's; an
+# untouched inner root does not take an outer root's choice, and a root the start file no longer gives none.
+INNER_ROOT = os.path.join(D_ROOT, 'inner')
+cmd_opts.lora_dirs = [D_ROOT, E_ROOT, INNER_ROOT]
+numbers(**{D_ROOT: {'parts': False}, os.path.join(WORK, 'not given'): {'parts': False}})
+check('#470: In parts by the innermost loaded root: the outer root its own, an untouched inner one the switch, '
+      'a root no longer given none',
+      (ds.folder_parts(os.path.join(D_ROOT, 'a.safetensors.partial')),
+       ds.folder_parts(os.path.join(INNER_ROOT, 'a.safetensors.partial')),
+       ds.folder_parts(os.path.join(WORK, 'not given', 'a.safetensors.partial'))), (False, None, None))
+cmd_opts.lora_dirs = [D_ROOT, E_ROOT]
 
 numbers(**{os.path.join(WORK, 'not given'): {'connections': 8}, D_ROOT: {'at_once': 0}})
 check('#470: a number for a root the start file no longer gives, or out of bounds, counts for nothing',

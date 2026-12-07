@@ -176,6 +176,17 @@ globalThis.fetch = async (url, init = {}) => {
                     return { ok: false, status: 400, json: async () => ({ success: false,
                         errors: { model_manager_model_folders: `names a folder this WebUI does not load models from: ${stray}` } }) };
                 }
+                // As check_model_folders: every folder's numbers in the whole text, within their bounds.
+                const BOUNDS = { at_once: ['At once', 1, 10], connections: ['Connections', 2, 16] };
+                for (const [path, numbers] of Object.entries(data.folders || {})) {
+                    for (const [name, [label, low, high]] of Object.entries(BOUNDS)) {
+                        const v = numbers[name];
+                        if (v === undefined || (Number.isInteger(v) && v >= low && v <= high)) continue;
+                        folderRefusals[path] = true;
+                        return { ok: false, status: 400, json: async () => ({ success: false,
+                            errors: { model_manager_model_folders: `${label} for ${path} must be a whole number from ${low} to ${high}.` } }) };
+                    }
+                }
             }
             if (saveFailed) return { ok: false, status: 500, json: async () => ({ success: false, error: saveFailed }) };
             if (saveRefused) return { ok: false, status: 400, json: async () => ({ success: false, errors: saveRefused }) };
@@ -416,22 +427,23 @@ check('a slider from 1 to 10', ['min', 'max'].map((a) => field(DOWNLOADS)?.query
       ['1', '10']);
 
 // A file in parts (#282): the switch after How many downloads in parallel, then how many
-// connections, under it - a slider from 2, the switch being the only off -
-// greyed while the switch is off, saying why, its value kept (#320).
+// connections - a slider from 2, the switch being the only off. Since #470 a folder of
+// Model folders can download in parts with the switch off, over this number: it is no
+// child of the switch, and stays live with the switch off (the plan's check 30).
 const IN_PARTS = 'model_manager_download_in_parts';
 const CONNECTIONS = 'model_manager_connections_per_file';
 check('in parts: after How many downloads in parallel, the switch, then the connections under it, with their names',
       [groupKeys('downloads').slice(1, 3), [IN_PARTS, CONNECTIONS].map(nameOf),
        field(CONNECTIONS)?.classList.contains('mm-settings-child')],
-      [[IN_PARTS, CONNECTIONS], ['Download large files in parts', 'Connections per file'], true]);
+      [[IN_PARTS, CONNECTIONS], ['Download large files in parts', 'Connections per file'], false]);
 const connectionsSlider = () => field(CONNECTIONS)?.querySelector('input[type="range"]');
 check('the connections: a slider from 2 to 16, at 4, live while the switch is on',
       [connectionsSlider()?.getAttribute('min'), connectionsSlider()?.getAttribute('max'), connectionsSlider()?.value,
        shown(CONNECTIONS), greyed(CONNECTIONS), why(CONNECTIONS)], ['2', '16', '4', true, false, '']);
 tickTab(IN_PARTS, false);
-check('the switch off: the connections greyed, not hidden, saying why, their value kept',
+check('30. the switch off: the connections still live - a folder ticked In parts uses them - their value kept',
       [shown(CONNECTIONS), greyed(CONNECTIONS), why(CONNECTIONS), connectionsSlider()?.value],
-      [true, true, 'Applies while “Download large files in parts” is on.', '4']);
+      [true, false, '', '4']);
 tickTab(IN_PARTS, true);
 check('on again: live', [greyed(CONNECTIONS), why(CONNECTIONS)], [false, '']);
 
@@ -1438,8 +1450,25 @@ if (globalBox) type(globalBox, '7');
 check('22. the global number typed: the table\'s hints follow it, unsaved', boxOf(hdd, 'at_once')?.placeholder, '7 (all)');
 SETTINGS.model_manager_download_in_parts.value = false;
 await reopen({ section: 'downloads' });
-check('22. Connections greyed while Download large files in parts is off, At once not', [boxOf(hdd, 'connections')?.disabled,
-      boxOf(hdd, 'at_once')?.disabled], [true, false]);
+const rowParts = (path) => Array.from(mf()?.querySelectorAll('input[data-folders-parts]') || [])
+    .find((i) => i.dataset.foldersRoot === path);
+check('22. the switch off, the row untouched: its In parts unticked, its Connections greyed saying why, At once not',
+      [rowParts(hdd)?.checked, boxOf(hdd, 'connections')?.disabled, boxOf(hdd, 'connections')?.title,
+       boxOf(hdd, 'at_once')?.disabled], [false, true, 'Applies while In parts is ticked for this folder.', false]);
+// Drawn as saved, before any press (decision 14): a folder's own choice over the switch, both ways round.
+SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { parts: true } } });
+await reopen({ section: 'downloads' });
+check('27. saved ticked, the switch off: drawn ticked, its Connections live',
+      [rowParts(hdd)?.checked, boxOf(hdd, 'connections')?.disabled], [true, false]);
+SETTINGS.model_manager_download_in_parts.value = true;
+SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { parts: false } } });
+await reopen({ section: 'downloads' });
+check('27. saved unticked, the switch on: drawn unticked, its Connections greyed saying why',
+      [rowParts(hdd)?.checked, boxOf(hdd, 'connections')?.disabled, boxOf(hdd, 'connections')?.title],
+      [false, true, 'Applies while In parts is ticked for this folder.']);
+SETTINGS.model_manager_download_in_parts.value = false;
+SETTINGS[MF].value = posted.at(-1)?.[MF] ?? '';
+await reopen({ section: 'downloads' });
 // A type with one root: a row with no radio, so no <label> to send a click on its path to its first box.
 const vaeRow = boxOf('C:\\webui\\models\\VAE', 'at_once')?.closest('.mm-settings-folder-row');
 check('22. a one-root row is no label', vaeRow?.tagName?.toLowerCase(), 'div');
@@ -1463,6 +1492,89 @@ if (twins()[0]) { twins()[0].focus(); type(twins()[0], '3'); }
 check('22. a folder two types load from: the number typed in one box shows in the other', twins().map((i) => i.value),
       ['3', '3']);
 MODEL_FOLDERS[3].roots = [];
+
+// 27. In parts by folder (#470, Part 2b): a checkbox beside each folder's Connections box.
+const partsOf = (path) => Array.from(mf()?.querySelectorAll('input[data-folders-parts]') || [])
+    .filter((i) => i.dataset.foldersRoot === path);
+const untick = (box, on) => { if (box) { box.checked = on; box.dispatchEvent(new window.Event('change', { bubbles: true })); } };
+SETTINGS.model_manager_download_in_parts.value = true;
+SETTINGS[MF].value = '';
+await reopen({ section: 'downloads' });
+check('27. untouched, the switch on: In parts ticked, its Connections box live',
+      [partsOf(hdd)[0]?.checked, boxOf(hdd, 'connections')?.disabled], [true, false]);
+untick(partsOf(hdd)[0], false);
+check('27. unticked: its Connections box greyed, saying why; one unsaved change',
+      [boxOf(hdd, 'connections')?.disabled, boxOf(hdd, 'connections')?.title, status()],
+      [true, 'Applies while In parts is ticked for this folder.', '1 unsaved change']);
+await saveFolders();
+check('27. saved as the folder\'s own choice', posted.at(-1)?.[MF], JSON.stringify({ folders: { [hdd]: { parts: false } } }));
+SETTINGS[MF].value = '';
+await reopen({ section: 'downloads' });
+tickTab('model_manager_download_in_parts', false);
+check('27. untouched, the switch turned off in the window: the row follows, unticked and greyed',
+      [partsOf(hdd)[0]?.checked, boxOf(hdd, 'connections')?.disabled], [false, true]);
+untick(partsOf(hdd)[0], true);
+check('27. ticked with the switch off: its Connections box live', boxOf(hdd, 'connections')?.disabled, false);
+tickTab('model_manager_download_in_parts', true);
+SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { parts: false } } });
+await reopen({ section: 'downloads' });
+mf()?.querySelector('.mm-settings-reset')?.click();
+check('27. Reset: the folder follows the switch again, unsaved', [partsOf(hdd)[0]?.checked, status()], [true, '1 unsaved change']);
+MODEL_FOLDERS[3].roots = [{ path: hdd, source: '--embeddings-dir' }];
+SETTINGS[MF].value = '';
+await reopen({ section: 'downloads' });
+untick(partsOf(hdd)[0], false);
+check('27. a folder two types load from: unticked in one block, unticked and greyed in the other',
+      [partsOf(hdd).map((i) => i.checked), Array.from(mf()?.querySelectorAll('input[data-folders-number="connections"]') || [])
+          .filter((i) => i.dataset.foldersRoot === hdd).map((i) => i.disabled)], [[false, false], [true, true]]);
+MODEL_FOLDERS[3].roots = [];
+
+// 28. A number out of range, under its own row as typed; Save sends nothing and the footer names it.
+const problemOf = (path) => Array.from(mf()?.querySelectorAll('[data-folders-problem]') || [])
+    .find((d) => d.dataset.foldersProblem === path)?.textContent || '';
+const sentence = `Connections for ${hdd} must be a whole number from 2 to 16.`;
+SETTINGS[MF].value = '';
+await reopen({ section: 'downloads' });
+const outOfRange = boxOf(hdd, 'connections');
+if (outOfRange) { outOfRange.focus(); type(outOfRange, '1'); }
+check('28. a 1 typed: the sentence under that folder\'s row', problemOf(hdd), sentence);
+untick(partsOf(hdd)[0], false);
+check('28. its row unticked: the box stays live to be fixed, its sentence kept',
+      [boxOf(hdd, 'connections')?.disabled, problemOf(hdd)], [false, sentence]);
+untick(partsOf(hdd)[0], true);
+const globalAtOnce = $('.mm-settings-field[data-key="model_manager_downloads_at_once"] input');
+if (globalAtOnce) type(globalAtOnce, '3');
+check('28. kept through a redraw of the table', problemOf(hdd), sentence);
+type($('#mm_settings_search'), 'cards');
+const sentBefore = posted.length;
+$('#mm_settings_save').click();
+check('28. Save with the row out of sight: nothing sent, the footer names the folder',
+      [posted.length - sentBefore, status()], [0, `Not saved: ${sentence}`]);
+type($('#mm_settings_search'), '');
+const backInRange = boxOf(hdd, 'connections');
+if (backInRange) { backInRange.focus(); type(backInRange, ''); }
+check('28. emptied: the sentence gone, the footer no longer refusing', [problemOf(hdd), status().startsWith('Not saved')], ['', false]);
+// A number saved out of range by hand (decision 15, as narrowed): shown under its row; another setting saves,
+// a save of Model folders itself sends nothing until it is fixed or emptied.
+SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { at_once: 0 } } });
+await reopen({ section: 'downloads' });
+const handSaved = `At once for ${hdd} must be a whole number from 1 to 10.`;
+const savedBefore = saved.length;
+const otherBox = $('.mm-settings-field[data-key="model_manager_downloads_at_once"] input');
+if (otherBox) type(otherBox, String(Number(SETTINGS.model_manager_downloads_at_once.value) === 4 ? 5 : 4));
+$('#mm_settings_save').click();
+await waitFor('another setting\'s save', () => saved.length > savedBefore);
+check('28. a number saved out of range by hand: shown under its row, and another setting saves',
+      [problemOf(hdd), posted.at(-1)?.model_manager_downloads_at_once !== undefined, MF in (posted.at(-1) || {})],
+      [handSaved, true, false]);
+SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { at_once: 0 } } });
+await reopen({ section: 'downloads' });
+const postedBefore = posted.length;
+pickRoot('Checkpoint', 1);
+$('#mm_settings_save').click();
+check('28. a save of Model folders with it: nothing sent, the footer names it',
+      [posted.length - postedBefore, status()], [0, `Not saved: ${handSaved}`]);
+
 SETTINGS.model_manager_download_in_parts.value = true;
 SETTINGS[MF].value = '';
 await reopen();

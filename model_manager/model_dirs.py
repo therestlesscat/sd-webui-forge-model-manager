@@ -171,6 +171,8 @@ KIND_LABELS = {
 #: A root's own numbers, each with the global setting whose bounds it keeps.
 FOLDER_NUMBERS = {"at_once": "model_manager_downloads_at_once",
                   "connections": "model_manager_connections_per_file"}
+# A folder's own numbers by the names the Model folders table shows them under.
+FOLDER_NUMBER_NAMES = {"at_once": "At once", "connections": "Connections"}
 
 
 def _bounds(name: str) -> Tuple[int, int]:
@@ -306,6 +308,30 @@ def folder_with_number(path: str, numbers: Dict[str, int]) -> Optional[str]:
     return max(held, key=len) if held else None
 
 
+def folder_parts(path: str) -> Optional[bool]:
+    """
+    Whether a file written at `path` comes in parts by its folder's own choice
+    (#470): the innermost root this WebUI loads that holds it decides - its own
+    `parts`, else None, the global switch's to say - so an untouched folder
+    inside another does not take the outer one's choice, and its row shows
+    what its downloads do.
+    """
+    folders = read_model_folders()["folders"]
+    if not folders:
+        return None
+    where = os.path.normcase(os.path.abspath(path))
+    roots = {os.path.normcase(os.path.abspath(p)) for kind in KIND_LABELS for p, _ in download_roots(kind)}
+    held = [r for r in roots if where == r or where.startswith(r.rstrip("\\/") + os.sep)]
+    if not held:
+        return None
+    innermost = max(held, key=len)
+    for root, own in folders.items():
+        if (isinstance(root, str) and isinstance(own, dict) and isinstance(own.get("parts"), bool)
+                and os.path.normcase(os.path.abspath(root)) == innermost):
+            return own["parts"]
+    return None
+
+
 def root_there(path: str) -> bool:
     """
     Whether the root holding `path` - the innermost of the folders this WebUI
@@ -386,12 +412,16 @@ def check_model_folders(text: Any, cmd_opts=None, models_path: Optional[str] = N
         match = next((p for p in every_root if _same(p, root)), None)
         if match is None:
             return f"names a folder this WebUI does not load models from: {root}", None
-        if not isinstance(numbers, dict) or set(numbers) - set(FOLDER_NUMBERS):
-            return f"must give {root} only at_once and connections", None
+        if not isinstance(numbers, dict) or set(numbers) - set(FOLDER_NUMBERS) - {"parts"}:
+            return f"Model folders may give {root} only At once, Connections and In parts.", None
         for name, value in numbers.items():
+            if name == "parts":
+                if not isinstance(value, bool):
+                    return f"In parts for {root} must be on or off.", None
+                continue
             low, high = _bounds(name)
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-                return f"must give {root} a whole {name} from {low} to {high}", None
+                return f"{FOLDER_NUMBER_NAMES[name]} for {root} must be a whole number from {low} to {high}.", None
         if numbers:
             kept[match] = numbers
     data = {k: v for k, v in (("folders", kept), ("targets", targets)) if v}

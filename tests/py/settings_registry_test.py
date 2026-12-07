@@ -332,5 +332,14 @@ check('43. the presets: under no tab\'s heading, shown whatever tabs are on; Que
       ({(s.heading, s.shown_with) for s in presets}, reg.by_key()['model_manager_queue_several'].shown_with),
       ({('Shared across tabs', ())}, ('queue',)))
 
+# 30. In parts by folder (#470, Part 2b): the texts say a folder may choose for itself, and Connections per
+# file, which such a folder uses with the switch off, is no longer under the switch.
+texts = {k: reg.by_key()[k] for k in ('model_manager_download_in_parts', 'model_manager_connections_per_file',
+                                      'model_manager_model_folders')}
+check('30. the switch, Connections per file and Model folders name In parts; Connections not under the switch',
+      [all('In parts' in s.description for s in texts.values()),
+       'When off, every file downloads over one connection' in texts['model_manager_download_in_parts'].description,
+       texts['model_manager_connections_per_file'].under], [True, False, None])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

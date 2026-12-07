@@ -160,6 +160,7 @@ function createSettings() {
     // footer until the next save or opening. The footer's count of unsaved
     // changes was drawn over it at once, from the window's first version.
     let failed = '';
+    let failedFolders = '';     // failed's text when a folder's number out of range stopped Save (#470)
     // What the list shows (#320): 'tab' - the settings listed for the tab
     // whose gear opened it (#427) - or 'all', with the band; null, opened from
     // anywhere else, no band. And whether only those off their default show.
@@ -718,19 +719,24 @@ function createSettings() {
         const kinds = (meta.model_folders || []).filter((k) => k.roots.length);
         const { targets, folders } = readModelFolders(draft[key]);
         // A root's own numbers (#470): empty, the global setting's, shown as the hint.
-        const parts = draft['model_manager_download_in_parts'] !== false;
         const own = (path) => Object.entries(folders).find(([p]) => samePath(p, path))?.[1] || {};
         const box = (path, name, bounds, global) => {
-            const off = name === 'connections' && !parts;
+            // Greyed while the row is not in parts - but never while its own number is out of range, to be fixed.
+            const off = name === 'connections' && !folderInParts(own(path)) && !outOfRange(name, own(path)[name]);
             const value = own(path)[name];
             return `<input type="number" class="mm-settings-input mm-settings-num" data-folders-number="${name}"
                            data-folders-root="${escapeHtml(path)}" min="${bounds[0]}" max="${bounds[1]}" step="1"
                            value="${escapeHtml(value ?? '')}" placeholder="${off ? 'off' : `${escapeHtml(global)} (all)`}"
-                           ${off ? 'disabled title="Applies while Download large files in parts is on."' : ''}
+                           ${off ? 'disabled title="Applies while In parts is ticked for this folder."' : ''}
                            aria-label="${escapeHtml(`${name === 'at_once' ? 'Downloads at once' : 'Connections per file'} into ${path}`)}">`;
         };
+        // In parts (#470): the folder's own choice, else the global switch's, until it is ticked or unticked.
+        const partsBox = (path) => `<input type="checkbox" class="mm-settings-folder-parts" data-folders-parts
+                           data-folders-root="${escapeHtml(path)}" ${folderInParts(own(path)) ? 'checked' : ''}
+                           aria-label="${escapeHtml(`Download large files into ${path} in parts`)}">`;
         const boxes = (path) => box(path, 'at_once', [1, 10], draft['model_manager_downloads_at_once'])
-            + box(path, 'connections', [2, 16], draft['model_manager_connections_per_file']);
+            + partsBox(path) + box(path, 'connections', [2, 16], draft['model_manager_connections_per_file']);
+        const problemOf = (path) => folderProblems(draft[key]).find((p) => samePath(p.path, path))?.sentence || '';
         const rowOf = (k, root, i) => {
             const picked = targets[k.kind] && samePath(targets[k.kind], root.path);
             const radio = k.roots.length > 1
@@ -741,7 +747,9 @@ function createSettings() {
             const tag = k.roots.length > 1 ? 'label' : 'div';   // a row with no radio focuses no box from its path
             return `<${tag} class="mm-settings-folder-row${picked ? ' mm-settings-folder-target' : ''}" data-row="${i}">
                 ${radio}<span class="mm-settings-folder-path">${escapeHtml(root.path)}<span
-                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span>${boxes(root.path)}</${tag}>`;
+                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span>${boxes(root.path)}</${tag}>
+                <div class="mm-settings-folder-problem" data-folders-problem="${escapeHtml(root.path)}">${
+                    escapeHtml(problemOf(root.path))}</div>`;
         };
         const block = (k) => {
             const none = !targets[k.kind] || !k.roots.some((r) => samePath(r.path, targets[k.kind]));
@@ -751,7 +759,7 @@ function createSettings() {
                               value="" ${none ? 'checked' : ''}
                               aria-label="${escapeHtml(`${k.label} downloads go where they always went`)}">
                        <span class="mm-settings-folder-path">None picked<span class="mm-settings-folder-from">${
-                           'Where downloads have always gone: the first of these that is there, else the WebUI\'s own.'}</span></span><span></span><span></span></label>`
+                           'Where downloads have always gone: the first of these that is there, else the WebUI\'s own.'}</span></span><span></span><span></span><span></span></label>`
                 : '';
             return `<div class="mm-settings-folder-kind" data-folders-type="${escapeHtml(k.kind)}">
                 <div class="mm-settings-folder-type">${escapeHtml(k.label)}</div>
@@ -761,8 +769,59 @@ function createSettings() {
             return '<div class="mm-settings-help">The model folders could not be listed; the console says why.</div>';
         }
         return `<div class="mm-settings-folders" id="${id}">
-            <div class="mm-settings-folder-cols"><span></span><span>Folder</span><span>At once</span><span>Connections</span></div>
+            <div class="mm-settings-folder-cols"><span></span><span>Folder</span><span>At once</span><span>In parts</span><span>Connections</span></div>
             ${kinds.map(block).join('')}</div>`;
+    }
+
+    /** Whether a folder's downloads come in parts: its own choice, else the global switch's draft. */
+    function folderInParts(numbers) {
+        return typeof numbers?.parts === 'boolean' ? numbers.parts : draft['model_manager_download_in_parts'] !== false;
+    }
+
+    const FOLDER_BOUNDS = { at_once: ['At once', 1, 10], connections: ['Connections', 2, 16] };
+
+    /** A folder's number given and outside its bounds, or not whole. */
+    function outOfRange(name, value) {
+        const [, low, high] = FOLDER_BOUNDS[name];
+        return value !== undefined && !(Number.isInteger(value) && value >= low && value <= high);
+    }
+
+    /**
+     * Each folder's number out of range in this text, as a sentence (#470):
+     * worked out from the draft at every draw, never kept apart. Any of them
+     * blocks a save of Model folders, one saved by hand too (decision 15).
+     */
+    function folderProblems(text) {
+        const problems = [];
+        for (const [path, numbers] of Object.entries(readModelFolders(text).folders)) {
+            for (const [name, [label, low, high]] of Object.entries(FOLDER_BOUNDS)) {
+                const value = numbers?.[name];
+                if (value === undefined || (Number.isInteger(value) && value >= low && value <= high)) continue;
+                problems.push({ path,
+                                sentence: `${label} for ${path} must be a whole number from ${low} to ${high}.` });
+            }
+        }
+        return problems;
+    }
+
+    /** In parts ticked or unticked: the folder's own choice from then on, in every block that lists it. */
+    function setFolderParts(key, path, on) {
+        const data = readModelFolders(draft[key]);
+        const at = Object.keys(data.folders).find((p) => samePath(p, path)) || path;
+        data.folders[at] = { ...(data.folders[at] || {}), parts: on };
+        writeFolders(key, data);
+        for (const box of root.querySelectorAll('input[data-folders-parts]')) {
+            if (samePath(box.dataset.foldersRoot, path)) box.checked = on;
+        }
+        for (const box of root.querySelectorAll('input[data-folders-number="connections"]')) {
+            if (!samePath(box.dataset.foldersRoot, path)) continue;
+            const live = on || outOfRange('connections', data.folders[at]?.connections);
+            box.disabled = !live;
+            box.placeholder = on ? `${draft['model_manager_connections_per_file']} (all)` : 'off';
+            if (live) box.removeAttribute('title');
+            else box.title = 'Applies while In parts is ticked for this folder.';
+        }
+        refresh();
     }
 
     /**
@@ -1159,7 +1218,22 @@ function createSettings() {
         if (nothing) nothing.hidden = anyShown || picked === 'whats-new';
     }
 
+    function refreshFolderProblems() {
+        const rows = root.querySelectorAll('[data-folders-problem]');
+        if (!rows.length) return;
+        const problems = folderProblems(draft[K.modelFolders]);
+        rows.forEach((row) => {
+            setText(row, problems.find((p) => samePath(p.path, row.dataset.foldersProblem))?.sentence || '');
+        });
+        if (failedFolders) {
+            // The footer names the first number still out of range, or nothing once none is.
+            const blocking = problems[0];
+            failed = failedFolders = blocking ? `Not saved: ${blocking.sentence}` : '';
+        }
+    }
+
     function refreshFooter() {
+        refreshFolderProblems();
         const n = changedKeys().length;
         root.querySelector('#mm_settings_status').textContent = saving ? 'Saving...'
             : failed || (n ? `${n} unsaved change${n === 1 ? '' : 's'}` : '');
@@ -1192,6 +1266,10 @@ function createSettings() {
         }
         if (t.dataset.foldersKind !== undefined) {
             if (e.type === 'change' && t.checked) pickFolder(K.modelFolders, t.dataset.foldersKind, t.value);
+            return;
+        }
+        if (t.dataset.foldersParts !== undefined) {
+            if (e.type === 'change') setFolderParts(K.modelFolders, t.dataset.foldersRoot, t.checked);
             return;
         }
         if (t.dataset.foldersNumber) {
@@ -1452,6 +1530,15 @@ function createSettings() {
     async function save() {
         const keys = changedKeys();
         if (!keys.length || saving) return;
+        // A folder's number typed out of range: nothing is sent, and the footer names it - its row may be out of sight.
+        // Saved out of range by hand, a number blocks only a save of Model folders itself (decision 15, as narrowed):
+        // the server checks the whole text of what it is sent.
+        const blocking = keys.includes(K.modelFolders) ? folderProblems(draft[K.modelFolders]) : [];
+        if (blocking.length) {
+            failed = failedFolders = `Not saved: ${blocking[0].sentence}`;
+            refreshFooter();
+            return;
+        }
         const values = {};
         keys.forEach((key) => {
             values[key] = meta.settings[key].kind === 'secret' ? secretTyped.trim() : draft[key];

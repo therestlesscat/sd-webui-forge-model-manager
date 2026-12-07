@@ -511,6 +511,18 @@ for why, (value, words) in refused.items():
     code, answer = post({FOLDERS_KEY: json.dumps(value)})
     check('#470: Model folders refuses %s, saying why' % why,
           (code, words in answer.get('errors', {}).get(FOLDERS_KEY, '')), (400, True))
+# 26. In parts by folder (#470, Part 2b): true or false kept; anything else refused, and a number out of
+# range, each with a sentence naming the folder.
+code, answer = post({FOLDERS_KEY: json.dumps({'folders': {LORAS_A: {'parts': False}, LORAS_B: {'parts': True}}})})
+check('26. In parts kept, on and off', (code, '"parts":false' in str(opts.data.get(FOLDERS_KEY, '')),
+                                        '"parts":true' in str(opts.data.get(FOLDERS_KEY, ''))), (200, True, True))
+code, answer = post({FOLDERS_KEY: json.dumps({'folders': {LORAS_A: {'parts': 'yes'}}})})
+check('26. In parts that is not on or off: refused, naming the folder',
+      (code, answer.get('errors', {}).get(FOLDERS_KEY)), (400, f'In parts for {LORAS_A} must be on or off.'))
+code, answer = post({FOLDERS_KEY: json.dumps({'folders': {LORAS_A: {'connections': 1}}})})
+check('26. a number out of range: the sentence the page shows',
+      (code, answer.get('errors', {}).get(FOLDERS_KEY)),
+      (400, f'Connections for {LORAS_A} must be a whole number from 2 to 16.'))
 code, answer = post({FOLDERS_KEY: 'not JSON'})
 check('#470: and text that is not JSON', (code, 'JSON' in answer.get('errors', {}).get(FOLDERS_KEY, '')), (400, True))
 
