@@ -22,7 +22,7 @@ from .. import console
 from ..console import say
 
 #: What progress and cancel answer before a job of the kind has run.
-NOT_STARTED = {"sync": "No sync in progress", "images": "No image sync in progress"}
+NOT_STARTED = {"sync": "No sync in progress", "images": "No image sync in progress", "move": "No move in progress"}
 
 
 def _start(kind: str, make, run, started: str) -> JSONResponse:
@@ -70,8 +70,58 @@ def _scoped(scope: str) -> bool:
     return scope == "results"
 
 
+def move_refusal(kind: str, source: str, target: str):
+    """
+    Why a move of a type's files from one root to another cannot start, in
+    words, and None; or None and the two roots as the start file spells
+    them, which the move and the library's rows then use (#470).
+    """
+    import os
+    from ..model_dirs import KIND_LABELS, _same, download_roots
+    if kind not in KIND_LABELS:
+        return f"There is no type of model called {kind}.", None
+    roots = [p for p, _ in download_roots(kind)]
+    label = KIND_LABELS[kind]
+    matched = []
+    for folder in (source, target):
+        root = next((r for r in roots if _same(folder, r)), None)
+        if root is None:
+            return f"{folder} is not a folder this WebUI loads {label} from.", None
+        matched.append(root)
+    if _same(source, target):
+        return "The folder to move to is the folder to move from.", None
+    for folder in matched:
+        if not os.path.isdir(folder):
+            return f"{folder} is not there: its drive may not be connected.", None
+    return None, tuple(matched)
+
+
 def register(app: FastAPI):
     """Attach this module's endpoints to the app."""
+    @app.post("/model-manager/folders/move")
+    @gate("downloads")
+    def start_move(kind: str = Form(default=""), source: str = Form(default=""), target: str = Form(default="")):
+        """Move every model file under one root of a type to another of its roots (#470)."""
+        from ..folder_move import FolderMove
+        why, roots = move_refusal(kind, source, target)
+        if why:
+            return JSONResponse({"success": False, "error": why}, status_code=400)
+        source, target = roots
+        return _start("move", lambda: FolderMove(get_models_db(), source, target), lambda move: move.run(),
+                      f"Moving the files of {source} to {target}")
+
+    @app.get("/model-manager/folders/move/progress")
+    @gate("downloads")
+    def move_progress():
+        """How far the move has got: what was found, both bars, and what became of each file."""
+        return _progress("move")
+
+    @app.post("/model-manager/folders/move/cancel")
+    @gate("downloads")
+    def cancel_move():
+        """Stop the move: the file being copied stays where it was."""
+        return _cancel("move")
+
     @app.post("/model-manager/sync")
     @gate("model_manager")
     async def start_sync(

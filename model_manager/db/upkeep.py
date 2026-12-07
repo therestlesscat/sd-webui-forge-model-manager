@@ -55,7 +55,7 @@ CHECKPOINT_WAIT = 1.0
 
 # The long jobs a compact waits for, and how the page names each.
 _JOBS = (("sync", "Sync with Civitai"), ("images", "Sync images"),
-         ("restamp", "judging stored images again"))
+         ("restamp", "judging stored images again"), ("move", "moving a folder's models"))
 
 _STAMP = r"(\d{8}_\d{6})"
 # images_cache.db's copies, from v4 (migrations._migrate_to_v4).
