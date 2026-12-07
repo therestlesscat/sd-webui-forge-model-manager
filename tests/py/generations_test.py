@@ -1603,5 +1603,162 @@ finally:
     generations.parse_generation_parameters = plain_parse
     restore_reader()
 
+# ------------------------------------------- a queued run stays one generation (#168)
+# A queued task is made one call of Generate's function a batch; each later
+# call's batch goes into the generation its run's first call made. The
+# runner names that generation for the call's id before it (name_generation);
+# the recorder adds to it, or notes the generation it made. Driven here under
+# a queue's id for each call, as the runner would.
+from model_manager import forge_host                     # noqa: E402
+from model_manager.scheduler import runner as queue_runner   # noqa: E402
+
+name_generation = getattr(queue_runner, 'name_generation', lambda *a: None)
+take_made = getattr(queue_runner, 'take_made', lambda job: None)
+generation_for = getattr(queue_runner, 'generation_for', lambda job: None)
+held_job = (generations.current_job, forge_host.current_job)
+queued = db.add_task({'install': 'test', 'mode': 'txt2img', 'inputs': {'fixed': {}}})
+
+
+def as_call(call):
+    """Run what follows under the queue's id for the task's call `call`."""
+    job = 'task(mmq-%d-17000000000%02d)' % (queued, call)
+    generations.current_job = forge_host.current_job = lambda: job
+    return job
+
+
+def ran(job, prompts, **named):
+    p = Processing(n_iter=1, batch_size=2)
+    return generate(p, prompts, [[]], extra_saves=False, **named)
+
+
+def linked(generation_id):
+    return db._get_connection().execute('SELECT COUNT(*) FROM task_generations WHERE task_id = ? '
+                                        'AND generation_id = ?', (queued, generation_id)).fetchone()[0]
+
+
+try:
+    job = as_call(0)
+    first = ran(job, PROMPTS[:2], seeds=[2000, 2001])
+    check('168. a run\'s first call: a generation, noted under the call\'s id',
+          (isinstance(first, int), take_made(job), linked(first)), (True, first, 1))
+
+    rows_before = generation_count()
+    job = as_call(1)
+    name_generation(job, first, 1)
+    added = ran(job, PROMPTS[2:4], seeds=[2002, 2003])
+    g = db.get_generation(first)
+    check('168. a later call, its run\'s generation named: the batch goes into it - images 4, positions 2 and 3, '
+          'iteration 1, Batch count 2; no new row',
+          (added, g['image_count'], [(i['position'], i['iteration'], i['seed']) for i in g['images']], g['n_iter'],
+           generation_count() - rows_before),
+          (first, 4, [(0, 0, 2000), (1, 0, 2001), (2, 1, 2002), (3, 1, 2003)], 2, 0))
+    check('168. and it notes no new generation', take_made(job), None)
+
+    real_level = generations.generated_level
+    generations.generated_level = lambda meta: PROMPT_LEVEL if 'explicit' in ((meta or {}).get('prompt') or '') else PG
+    try:
+        job = as_call(2)
+        name_generation(job, first, 2)
+        ran(job, ['an explicit fox', 'an explicit cat'], seeds=[2004, 2005])
+    finally:
+        generations.generated_level = real_level
+    check('168. an added batch more explicit than the generation: the generation takes the higher level',
+          db.get_generation(first)['prompt_nsfw_level'], PROMPT_LEVEL)
+
+    db.delete_generation_image(db.get_generation(first)['images'][1]['id'])
+    job = as_call(3)
+    name_generation(job, first, 3)
+    ran(job, PROMPTS[:2], seeds=[2006, 2007])
+    g = db.get_generation(first)
+    check('168. an image deleted between calls moves nothing: the next batch at positions 6 and 7, iteration 3',
+          [(i['position'], i['iteration']) for i in g['images']][-2:], [(6, 3), (7, 3)])
+
+    said_from = console.said()
+    db.delete_generation(first)
+    job = as_call(4)
+    name_generation(job, first, 4)
+    remade = ran(job, PROMPTS[:2], seeds=[2008, 2009])
+    lines = [line['text'] for line in console.since(said_from)[0]]
+    check('168. the generation deleted before the call: a new one, linked to the task, said in the console, noted, '
+          "its images in the run's numbering",
+          (isinstance(remade, int) and remade != first, linked(remade) if isinstance(remade, int) else 0,
+           any('is gone' in t for t in lines), take_made(job),
+           [(i['position'], i['iteration']) for i in db.get_generation(remade)['images']]
+           if isinstance(remade, int) else None),
+          (True, 1, True, remade, [(8, 4), (9, 4)]))
+
+    job = as_call(5)
+    name_generation(job, remade, 5)
+    count_before = db.get_generation(remade)['image_count']
+    unsaved(Processing(n_iter=1, batch_size=2), PROMPTS[:2], [[]])
+    check('168. a later call that records nothing (saving off): the run\'s generation as it was, nothing noted',
+          (db.get_generation(remade)['image_count'], take_made(job)), (count_before, None))
+
+    job = as_call(6)
+    made_first = ran(job, PROMPTS[:2])
+    check('168. a call whose run had no generation yet (its first recorded nothing): it makes the generation',
+          (isinstance(made_first, int), take_made(job)), (True, made_first))
+
+    opened = []
+    real_sources = generations._inputs_and_sources
+    generations._inputs_and_sources = lambda *a: (opened.append(a), real_sources(*a))[1]
+    try:
+        job = as_call(7)
+        name_generation(job, made_first, 1)
+        before_inputs = db._get_connection().execute('SELECT COUNT(*) FROM generation_input_files').fetchone()[0]
+        ran(job, PROMPTS[2:4])
+        after_inputs = db._get_connection().execute('SELECT COUNT(*) FROM generation_input_files').fetchone()[0]
+    finally:
+        generations._inputs_and_sources = real_sources
+    check("168. a later call adds its batch with no inputs read and no starting image kept: the first call's",
+          (opened, after_inputs - before_inputs, db.get_generation(made_first)['image_count']), ([], 0, 4))
+
+    synced = os.path.join(OUT, 'queued-synced-1.png')
+    db.record_generation({'created_at': '2026-01-01T00:00:00', 'mode': 'txt2img', 'image_count': 1,
+                          'source_id': db.image_source_id(OUT)},
+                         [{'position': 0, 'path': synced, 'meta': {'Steps': '30'}}], [[]])
+    job = as_call(8)
+    name_generation(job, made_first, 2)
+    ran(job, PROMPTS[:2], names=['queued-synced-0.png', 'queued-synced-1.png'])
+    check("168. a sync's copy of a file the added batch saved: replaced, as for any press",
+          [tuple(r) for r in db._get_connection().execute(
+              'SELECT generation_id FROM generation_images WHERE path = ?', (synced,)).fetchall()],
+          [(made_first,)])
+
+    job = as_call(10)
+    name_generation(job, made_first, 3)
+    generate(Processing(n_iter=2, batch_size=2), PROMPTS, [[], []], extra_saves=False)
+    g = db.get_generation(made_first)
+    check("168. a later call of two batches (the rest of a run in one call): positions 6 to 9, iterations 3 and 4, "
+          'Batch count 5', ([(i['position'], i['iteration']) for i in g['images']][-4:], g['n_iter']),
+          ([(6, 3), (7, 3), (8, 4), (9, 4)], 5))
+
+    job = as_call(11)
+    name_generation(job, made_first, 5)
+    count_before = db.get_generation(made_first)['image_count']
+    generations._owners[job] = 0     # another run owns the call's id: this one is a pass inside it
+    not_owner = ran(job, PROMPTS[:2])
+    check("168. a run under the call's id that is not its owner, its images saved: it adds nothing to the run's "
+          'generation and notes nothing', (not_owner != made_first, db.get_generation(made_first)['image_count'],
+                                           take_made(job)), (True, count_before, None))
+    generations._owners.pop(job, None)
+
+    job = as_call(9)
+    name_generation(job, made_first, 3)
+    before = generation_count()
+    added_ad = adetailer_generate(Processing(n_iter=1, batch_size=2), PROMPTS[:2])
+    check("168. ADetailer's pass under the call's id, not the owner: the hand-over left to the run's own - its batch "
+          'added, nothing else made', (added_ad, generation_count() - before, generation_for(job)),
+          (made_first, 0, (made_first, 3)))
+    take_made(job)
+
+    generations.current_job = forge_host.current_job = lambda: 'task(person-1)'
+    before = generation_count()
+    own = ran('task(person-1)', PROMPTS[:2])
+    check('168. a press of your own: a generation of its own, as before (guard)',
+          (isinstance(own, int), generation_count() - before), (True, 1))
+finally:
+    generations.current_job, forge_host.current_job = held_job
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

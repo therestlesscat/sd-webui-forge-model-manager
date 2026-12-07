@@ -47,7 +47,10 @@ on img2img's Batch tab, of one batch, with no Seed control or with prompts
 an extension draws from runs whole, one call (runs_whole). Each call has an
 id of its own: Forge's progress counts an id it has finished as done.
 Forge's own Interrupt, its first press setting only its stop flag, ends
-the task Stopped after the batch being made.
+the task Stopped after the batch being made. A run's later calls add their
+batches to the generation its first call made (name_generation; the
+recorder reads it with generation_for), so a queued run is one generation,
+as it was in one call.
 
 A run of several calls keeps its task's checkpoint across them (#168,
 Question 16): Forge would put the selection back after each call and the
@@ -343,7 +346,7 @@ class Queue(object):
         calls = 1 if whole else _count((named.get("fixed") or {}).get("n_iter"))
         if not whole:
             named = fixed_seeds(tab, named)
-        run.update(calls=calls, handed_back=False)
+        run.update(calls=calls, handed_back=False, generation=None)
         self.progress.batch, self.progress.batches = 0, calls
         first_seed: Optional[int] = None
         seed, subseed = _seed_values(tab, named)
@@ -368,7 +371,17 @@ class Queue(object):
                         say(f"Queue: task {task['id']}: {note}")
                 self.progress.batch = call + 1
                 run.update(p=None, depth=0, made=0, kept=False, stopping=False, left=False)
-                outputs = own.fn(run["job"], gr.Request(username=task.get("username")), *values[1:])
+                if call:
+                    # Its batch goes into the run's generation (Part 8), placed
+                    # after the batches made before it.
+                    name_generation(run["job"], run.get("generation"), call)
+                try:
+                    outputs = own.fn(run["job"], gr.Request(username=task.get("username")), *values[1:])
+                finally:
+                    made = take_made(run["job"])
+                    if made is not None:
+                        # The run's first, or one made for a generation gone.
+                        run["generation"] = made
                 if not run["kept"]:
                     # Forge put its own copy back: what is left to put back is a
                     # key a later call of a run handed back set (put_back's rule).
@@ -393,6 +406,51 @@ class Queue(object):
         finally:
             run.pop("rest_whole", None)
             put_back()
+
+
+# ------------------------------- a run's generation, handed over (#168)
+
+# By the queue's id for a call: the run's generation its batch goes into, and
+# the batches made before it; and the generation the recorder made under the
+# id. The recorder reads and writes it from Forge's thread for the call;
+# the runner names before a call and reads after it. The runner imports no
+# recorder: the recorder imports this module already (queued_task).
+_handover: Dict[str, Dict[str, Any]] = {}
+_handover_lock = threading.Lock()
+
+
+def name_generation(job: str, generation_id: Optional[int], done: int) -> None:
+    """
+    Before a run's later call: the generation its batch goes into - None for
+    a new one, its first calls having recorded nothing - after `done` batches.
+    """
+    with _handover_lock:
+        _handover[job] = {"into": generation_id, "done": done}
+
+
+def generation_for(job: Optional[str]) -> Optional[Tuple[Optional[int], int]]:
+    """
+    The generation a call's batch goes into - None for a new one - and the
+    batches made before it; None for a run's first call or a call not named.
+    """
+    with _handover_lock:
+        entry = _handover.get(job or "")
+        return (entry.get("into"), entry["done"]) if entry and "done" in entry else None
+
+
+def note_made(job: Optional[str], generation_id: int) -> None:
+    """The recorder made a new generation under a call's id."""
+    if queued_task(job) is None:
+        return
+    with _handover_lock:
+        _handover.setdefault(job, {})["made"] = generation_id
+
+
+def take_made(job: str) -> Optional[int]:
+    """After a call: the new generation the recorder made under its id, if any; the entry goes."""
+    with _handover_lock:
+        entry = _handover.pop(job, None)
+    return entry.get("made") if entry else None
 
 
 def files_problem(row: Dict[str, Any]) -> Optional[str]:

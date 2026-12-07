@@ -71,6 +71,7 @@ from .nsfw import generated_level
 from .console import say
 from .remembered import Remembered
 from .scheduler.capture import pressed_images, pressed_inputs
+from .scheduler import runner as queue_runner
 from .scheduler.runner import queued_task
 from .tabs import TABS, on
 
@@ -592,6 +593,11 @@ def _write(p, processed, generation: _Generation, held: Optional[Dict[str, Any]]
     batch_size = int(getattr(p, "batch_size", 1) or 1)
     hires = bool(getattr(p, "enable_hr", False))
     loaded = generation.loaded
+    # A queued run's later call: its batch goes into the run's generation,
+    # placed after the batches made before it (#168). The owner alone - not
+    # ADetailer's face pass under the same id.
+    into = queue_runner.generation_for(generation.job) if generation.owner else None
+    done = into[1] if into else 0
 
     images: List[Dict[str, Any]] = []
     used: List[List[str]] = []
@@ -601,8 +607,8 @@ def _write(p, processed, generation: _Generation, held: Optional[Dict[str, Any]]
         loras = generation.loras.get(iteration, [])
         meta = infotext_meta(saved["infotext"], saved["width"], saved["height"])
         images.append({
-            "position": index,
-            "iteration": iteration,
+            "position": done * batch_size + index,
+            "iteration": done + iteration,
             "path": saved["path"],
             "infotext": saved["infotext"],
             "meta": meta,
@@ -655,6 +661,14 @@ def _write(p, processed, generation: _Generation, held: Optional[Dict[str, Any]]
         "prompt_nsfw_level": max(image["prompt_nsfw_level"] for image in images),
     })
 
+    replaced_first = 0
+    if into is not None and into[0] is not None:
+        added, replaced_first = _add(db, into[0], row, images, used, done + int(getattr(p, "n_iter", 1) or 1))
+        if added is not None:
+            return added
+        # Its images keep the run's numbering, as the next batch's will.
+        say(f"The generation {into[0]} a queued run's batches went into is gone: "
+            f"this batch is recorded as a generation of its own")
     inputs, sources = (_inputs_and_sources(db, row["mode"], generation.job, held)
                        if generation.owner else (None, {}))
     with generation_inputs.LOCK, _lock:
@@ -665,9 +679,11 @@ def _write(p, processed, generation: _Generation, held: Optional[Dict[str, Any]]
         row["inputs"] = generation_inputs.with_kept(inputs, kept) if kept else inputs
         # A sync may have brought these files in from their folder (#233):
         # the full record replaces what it read from the file.
-        replaced = db.replace_imported_images([image["path"] for image in images])
+        replaced = replaced_first + db.replace_imported_images([image["path"] for image in images])
         generation_id = db.record_generation(row, images, used, kept)
         _link_to_task(db, generation_id)
+    if generation.owner:
+        queue_runner.note_made(generation.job, generation_id)
     files = {f for files in used for f in files}
     say(f"Recorded generation {generation_id} ({row['mode']}): "
           f"{len(images)} of {len(generation.results)} results saved, "
@@ -682,6 +698,29 @@ def _write(p, processed, generation: _Generation, held: Optional[Dict[str, Any]]
     except Exception as e:
         _report("making thumbnails", e)
     return generation_id
+
+
+def _add(db, generation_id: int, row: Dict[str, Any], images: List[Dict[str, Any]],
+         used: List[List[str]], batches: int) -> Tuple[Optional[int], int]:
+    """
+    A queued run's later batch into its generation (#168): no inputs and no
+    kept starting images - the first call's, written once. A sync's copies of
+    the same files are replaced, and thumbnails made, as for any press.
+    The generation's id, or None when it is gone; and how many of a sync's
+    rows were replaced.
+    """
+    with _lock:
+        replaced = db.replace_imported_images([image["path"] for image in images])
+        if not db.add_generation_images(generation_id, row, images, used, batches):
+            return None, replaced
+    say(f"Recorded a batch of {len(images)} into generation {generation_id} ({row['mode']}), "
+        f"batch {batches} of its queued run"
+        + (f", replacing {replaced} image(s) a sync had added" if replaced else ""))
+    try:
+        thumbnails.for_recorded(db, [image["path"] for image in images])
+    except Exception as e:
+        _report("making thumbnails", e)
+    return generation_id, replaced
 
 
 def _named_inputs(db, job: Optional[str]) -> Optional[Dict[str, Any]]:

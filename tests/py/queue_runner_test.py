@@ -773,6 +773,8 @@ class Calls(object):
         # modules respelt and sorted as Forge's modules_change stores them; a seed
         # list starting this far from the seed sent.
         self.cells, self.late_from, self.respell, self.seed_shift = 0, 0, False, 0
+        # What each call found named, and whether the recorder makes generations.
+        self.named, self.records, self.generations = [], True, 0
 
 
 calls = Calls()
@@ -853,6 +855,13 @@ def forge_generate(id_task, request, *values):
                 process(p, call_no)
         finally:
             forge.job = None
+    # The recorder's part of the hand-over (#168): a batch into the run's
+    # generation where one is named, else a generation of its own, noted.
+    named = getattr(runner, 'generation_for', lambda job: None)(id_task)
+    calls.named.append(named)
+    if (named is None or named[0] is None) and calls.records:
+        calls.generations += 1
+        getattr(runner, 'note_made', lambda job, g: None)(id_task, 700 + calls.generations)
     if call_no in calls.after:
         calls.after[call_no]()
     first = 5000 + call_no if runner._random_seed(seed) else int(seed)
@@ -929,6 +938,17 @@ check('a task of Batch count 4 is four calls of Batch count 1, each starting at 
       seeds_sent(), [(1, 1000), (1, 1001), (1, 1002), (1, 1003)])
 check('and completes, with its first seed', (status_of(batched), db.get_task(batched)['first_seed']),
       ('completed', 1000))
+check("168. one generation per run: calls 2 to 4 find the run's generation, the first call's, named",
+      (calls.named, calls.generations), ([None, (701, 1), (701, 2), (701, 3)], 1))
+
+calls_clear()
+calls.records = False
+batched = batch_task()
+calls.after[1] = lambda: setattr(calls, 'records', True)
+run_queue()
+check("168. a run whose first calls recorded nothing: the first call that records makes its generation, the "
+      "next is named to it, each after the batches made", (calls.named, calls.generations),
+      ([None, (None, 1), (None, 2), (701, 3)], 1))
 
 check('each call under an id of its own, the queue\'s pattern for the task',
       (len({c['job'] for c in calls.sent}), {runner.queued_task(c['job']) for c in calls.sent}), (4, {batched}))

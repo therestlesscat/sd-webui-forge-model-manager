@@ -583,6 +583,12 @@ class ModelsDatabase:
         files kept of the images its press started from (#34)."""
         return self._generations.record_generation(generation, images, files, input_files)
 
+    def add_generation_images(self, generation_id: int, generation: Dict[str, Any],
+                              images: List[Dict[str, Any]], files: List[List[str]], batches: int) -> bool:
+        """A queued run's later batch, added to its generation (#168); False when
+        the generation is gone. See GenerationsOps.add_images()."""
+        return self._generations.add_images(generation_id, generation, images, files, batches)
+
     def generation_input_files(self, generation_id: int) -> Dict[str, str]:
         """A generation's kept source and layer files (#34), by Forge's input name."""
         return self._generations.input_files(generation_id)

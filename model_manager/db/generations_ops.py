@@ -572,6 +572,12 @@ class GenerationsOps:
             f"VALUES ({', '.join('?' * (len(details) + 1))})",
             [generation_id] + [_stored(c, generation[c]) for c in details])
         self._write_settings(cursor, generation_id, generation, images)
+        self._insert_images(cursor, generation_id, generation, images, files)
+        return generation_id
+
+    def _insert_images(self, cursor, generation_id: int, generation: Dict[str, Any],
+                       images: List[Dict[str, Any]], files: List[List[str]]) -> None:
+        """A generation's images, each with its details and the files it used."""
         module_roles = self._module_roles(cursor, [f for used in files for f in used])
         for image, used in zip(images, files):
             columns = [c for c in _IMAGE_COLUMNS if c in image]
@@ -592,7 +598,42 @@ class GenerationsOps:
                 "file_path, weight) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [(image_id, generation_id, *row)
                  for row in resource_rows(generation, image, list(dict.fromkeys(used)), module_roles)])
-        return generation_id
+
+    def add_images(self, generation_id: int, generation: Dict[str, Any], images: List[Dict[str, Any]],
+                   files: List[List[str]], batches: int) -> bool:
+        """
+        A queued run's later batch, added to the generation its first call
+        made (#168): its images, each with its details and the files it used;
+        the generation's image count from its images, its level the higher of
+        its own and the batch's, and its Batch count the batches the run has
+        made. The rest of its record stays its first call's. In one
+        transaction, under the write lock, which first sees the generation is
+        still there: False, and nothing written, when it is gone - deleted
+        between two calls.
+
+        Args:
+            generation: The call's record, as record_generation() takes one:
+                its files, for each image's resource rows.
+            images: The batch's images, their positions and iterations the run's.
+            files: For each image, the model files it used.
+            batches: The batches the run has made, this one with them.
+        """
+        with self._cursor() as cursor:
+            self._write_lock(cursor)
+            cursor.execute("SELECT prompt_nsfw_level FROM generations WHERE id = ?", (generation_id,))
+            found = cursor.fetchone()
+            if found is None:
+                return False
+            self._insert_images(cursor, generation_id, generation, images, files)
+            levels = [found[0]] + [image.get("prompt_nsfw_level") for image in images]
+            levels = [level for level in levels if level is not None]
+            cursor.execute("UPDATE generations SET image_count = "
+                           "(SELECT COUNT(*) FROM generation_images WHERE generation_id = ?), "
+                           "prompt_nsfw_level = ? WHERE id = ?",
+                           (generation_id, max(levels) if levels else None, generation_id))
+            cursor.execute("UPDATE generation_details SET n_iter = ? WHERE generation_id = ?",
+                           (batches, generation_id))
+            return True
 
     def _write_settings(self, cursor, generation_id: int, generation: Dict[str, Any],
                         images: List[Dict[str, Any]]) -> None:
