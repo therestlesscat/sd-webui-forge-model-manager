@@ -99,8 +99,13 @@ const STATES = {
 };
 // What a row calls each status of a task (db/tasks_ops.py).
 const STATUSES = {
-    pending: 'Pending', running: 'Running', completed: 'Completed', stopped: 'Stopped', failed: 'Failed',
-    cancelled: 'Cancelled',
+    pending: 'Pending', running: 'Running', paused: 'Paused', completed: 'Completed', stopped: 'Stopped',
+    failed: 'Failed', cancelled: 'Cancelled',
+};
+// Why a run is made in one call, and so finishes before it pauses (runner.runs_whole, #168).
+const WHOLE = {
+    script: 'its script runs as one', 'batch tab': "img2img's Batch runs as one", 'one batch': 'it is one batch',
+    'no seed': 'it has no Seed box to carry the seeds on', 'drawn prompt': 'its prompt draws from variants or wildcards',
 };
 // The statuses of a task that has ended: History's (db/tasks_ops.py).
 const ENDED = ['completed', 'stopped', 'failed', 'cancelled'];
@@ -124,6 +129,9 @@ let lastSeen = null;
 // The counts as last read, and whether History shows the tasks Clear history hid.
 let lastCounts = {};
 let showHidden = false;
+// The status answer last drawn: a paused queue's line is drawn again from
+// the Active list once it is read (#168).
+let lastStatus = null;
 // How far along the running task is, as its row's bar shows it.
 const along = { task: null, percent: 0 };
 // Select, per list: whether it is on, the ids ticked, the rows of the page
@@ -168,10 +176,37 @@ async function forgeProgress(job) {
 /** "3 pending · 9 completed · 1 failed · 2 cancelled": the statuses some task has. */
 function countsText(counts = {}) {
     const parts = [`${counts.pending || 0} pending`];
+    if (counts.paused) parts.push(`${counts.paused} paused`);
     for (const status of ENDED) {
         if (counts[status]) parts.push(`${counts[status]} ${status}`);
     }
     return parts.join(' · ');
+}
+
+/**
+ * Where a Paused task stands (#168), from its row: the run it paused in -
+ * the first not ended that has batches made - its batches made of the run's,
+ * and how far along the whole task that is, as its bar showed it. Null when
+ * it has no place to show.
+ */
+function pausedAt(task) {
+    const runs = task.checkpoints || [];
+    const at = runs.findIndex((c) => !c.status && c.done !== null && c.done !== undefined);
+    if (at < 0) return null;
+    const batches = Math.max(Number(task.n_iter) || 1, 1);
+    const done = Math.min(Number(runs[at].done) || 0, batches);
+    const percent = Math.round((at + done / batches) / Math.max(runs.length, 1) * 100);
+    // Paused as a run ended, none of the next run's batches made (#168).
+    if (!done && runs.length > 1) return { text: `paused before run ${at + 1} of ${runs.length}`, percent };
+    const of = runs.length > 1 ? ` of run ${at + 1} of ${runs.length}` : '';
+    return { text: `paused after ${done} of ${batches} batches${of}`, percent };
+}
+
+/** The status line of a paused queue (#168): the task paused in the middle, or how many are. */
+function pausedText() {
+    const paused = (shown.active || []).filter((t) => t.status === 'paused' && pausedAt(t));
+    if (paused.length > 1) return `${paused.length} tasks paused in the middle · Resume carries them on, oldest first`;
+    return paused.length ? `Task #${Number(paused[0].id)} · ${pausedAt(paused[0]).text}` : '';
 }
 
 /**
@@ -185,6 +220,13 @@ function nowText(progress, forge) {
     if (progress.runs > 1 && progress.run) text += ` · run ${progress.run} of ${progress.runs}`;
     if (progress.batches > 1 && progress.batch) text += ` · batch ${progress.batch} of ${progress.batches}`;
     if (along.task === progress.task_id) text += ` · ${along.percent}%`;
+    // Pause pressed (#168): when the task will pause, and why not sooner.
+    if (progress.state === 'pausing' && progress.run_pausing) {
+        const why = WHOLE[progress.whole] || progress.whole;
+        if (!progress.whole) return `${text} · pauses when this batch ends`;
+        return `${text} · pauses when this ${progress.runs > 1 ? 'run' : 'task'} ends: ${why}`;
+    }
+    if (progress.state === 'pausing' && progress.run_pausing === false) text += ' · run while paused';
     if (progress.holding) text += ' · waiting for your own generation to end';
     else if (forge?.queued) text += ' · waiting for Forge';
     else if (forge?.active && forge.eta) {
@@ -271,12 +313,16 @@ function setDisabled(element, disabled) {
 function drawStatus(answer, forge = null) {
     const progress = answer?.progress || null;
     const state = answer?.running ? (progress?.state || 'running') : 'stopped';
+    // A task Run next runs under a paused queue: the queue is Paused still (#168).
+    const label = state === 'pausing' && progress?.run_pausing === false ? 'paused' : state;
     const shown = byId('queue_state');
-    setText(shown, STATES[state] || state);
-    if (shown && shown.getAttribute('data-state') !== state) shown.setAttribute('data-state', state);
+    setText(shown, STATES[label] || label);
+    if (shown && shown.getAttribute('data-state') !== label) shown.setAttribute('data-state', label);
+    lastStatus = answer;
     // The bar first: the status line says the same figure.
     drawProgress(answer?.running ? progress : null, forge);
-    setText(byId('queue_task'), answer?.running ? nowText(progress, forge) : '');
+    setText(byId('queue_task'), !answer?.running ? ''
+        : progress?.task_id ? nowText(progress, forge) : state === 'paused' ? pausedText() : nowText(progress, forge));
     drawRun(answer?.running ? progress : null);
     setText(byId('queue_counts'), countsText(answer?.counts));
     const message = messageText(progress);
@@ -437,6 +483,8 @@ function taskRowHtml(task, which) {
     const img2img = task.mode === 'img2img';
     const tab = img2img && Number(task.img2img_tab) > 0 ? IMG2IMG_NAMES[Number(task.img2img_tab)] || '' : '';
     const denoising = img2img ? numberText(task.denoising) : '';
+    // A Paused task's own place and bar, whatever the status line names (#168).
+    const place = task.status === 'paused' ? pausedAt(task) : null;
     return `
         <div class="queue-task ${ticked ? 'queue-picked' : ''}" data-action="queue.details" data-task="${id}"
              data-list="${which}" data-status="${escapeHtml(task.status)}"
@@ -453,6 +501,7 @@ function taskRowHtml(task, which) {
                     ${task.retried_as ? `<span class="queue-requeued">Requeued as #${Number(task.retried_as)}</span>` : ''}
                     ${task.hidden ? '<span class="queue-hidden-mark" title="Clear history hid it">Hidden</span>' : ''}
                     ${hasSeveral(task) && task.status === 'running' ? `<span class="queue-run" data-task="${id}">${escapeHtml(runText(id))}</span>` : ''}
+                    ${place ? `<span class="queue-paused-at">${escapeHtml(place.text)}</span>` : ''}
                 </div>
                 <div class="queue-prompt" title="${escapeHtml(task.prompt)}">${escapeHtml(task.prompt) || '<em>No prompt</em>'}</div>
                 <div class="queue-facts">
@@ -487,13 +536,16 @@ function taskRowHtml(task, which) {
                 ${deletable(task) ? `<button type="button" class="mm-btn danger mm-btn-small" data-action="queue.delete"
                     data-task="${id}" title="Delete this task for good">Delete...</button>` : ''}
             </div>
-            ${task.status === 'running' ? progressHtml(id) : ''}
+            ${task.status === 'running' ? progressHtml(id) : place ? progressHtml(id, place.percent) : ''}
         </div>`;
 }
 
-/** The bar along a running task's row, as far along as last read: the sync dialog's, thinner. */
-function progressHtml(taskId) {
-    const percent = along.task === taskId ? along.percent : 0;
+/**
+ * The bar along a running task's row, as far along as last read: the sync
+ * dialog's, thinner - or a Paused task's, at its place (#168).
+ */
+function progressHtml(taskId, at = null) {
+    const percent = at ?? (along.task === taskId ? along.percent : 0);
     return `<div class="sync-progress-bar queue-progress" role="progressbar" aria-label="How far along task #${taskId} is"
                  aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
                 <div class="sync-progress-fill" style="width: ${percent}%"></div>
@@ -552,6 +604,11 @@ async function refreshList(which) {
         if (!parts.length) parts.push(['empty', `<div class="queue-empty">${escapeHtml(list.empty)}</div>`]);
         drawParts(element, which, parts);
         updateSelectBar(which);
+        // A paused queue names its paused tasks from this list: drawn again now it is read (#168).
+        const progress = lastStatus?.progress;
+        if (which === 'active' && lastStatus?.running && progress?.state === 'paused' && !progress.task_id) {
+            setText(byId('queue_task'), pausedText());
+        }
     } catch (e) {
         drawParts(element, which, [['error', `<div class="queue-empty">Could not read the list: ${escapeHtml(e.message)}</div>`]]);
     }

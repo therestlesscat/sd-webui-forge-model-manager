@@ -91,7 +91,8 @@ def _add_checkpoints(cursor, tasks: List[Dict[str, Any]]) -> None:
         return
     ids = [t["id"] for t in tasks]
     rows: Dict[int, List[Dict[str, Any]]] = {}
-    cursor.execute(f"SELECT task_id, place, checkpoint, modules, settings, status, error "
+    # `done`: a paused run's batches made (#168), for its row on the page.
+    cursor.execute(f"SELECT task_id, place, checkpoint, modules, settings, status, error, done "
                    f"FROM task_checkpoints WHERE task_id IN ({_marks(ids)}) ORDER BY task_id, place", ids)
     for found in cursor.fetchall():
         row = dict(found)

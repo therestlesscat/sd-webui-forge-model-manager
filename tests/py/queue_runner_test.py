@@ -2214,6 +2214,41 @@ finally:
 check("168. two Run next presses, the first one's write landing last: the older list dropped, both kept in order",
       (first_in.is_set(), kept_both), (True, [[later_one, later_two]]))
 
+# ---------------------------------- why a run is made in one call, said (#168)
+calls_clear()
+drawn_whole = batch_task('a {red|blue} apple: why it runs whole is said')
+split_one = batch_task('one that can stop between batches')
+whys = []
+calls.during[0] = lambda: whys.append(runner.status()['progress'].get('whole'))
+calls.during[1] = lambda: whys.append(runner.status()['progress'].get('whole'))
+run_queue()
+check("168. the queue's progress says why a run is made in one call - none for one made a batch a call - and "
+      "none once the task ends",
+      (whys, runner.status()['progress'].get('whole', 'absent')), (['drawn prompt', None], None))
+calls_clear()
+batch_task('a {red|blue} pear, a task made whole, run last')
+run_queue()
+check('168. and none once a task made whole ends, run last', runner.status()['progress'].get('whole', 'absent'), None)
+
+# Paused: the run's Pause mark goes with the state's change, never before it -
+# read between, a task just paused read as one Run next runs while paused.
+calls_clear()
+gap_task = batch_task('read as it pauses')
+real_pause_task = db.pause_task
+read_in_gap = []
+db.pause_task = lambda task_id, first_seed=None: (
+    read_in_gap.append((runner.status()['progress']['state'], runner.status()['progress']['run_pausing'])),
+    real_pause_task(task_id, first_seed))[1]
+calls.during[1] = lambda: runner.pause()
+try:
+    runner.start()
+    paused_now(gap_task)
+finally:
+    db.pause_task = real_pause_task
+check('168. read as the task pauses, before its state turns Paused: still Pausing, its Pause mark kept',
+      read_in_gap, [('pausing', True)])
+ended()
+
 # What the rest of the suite stands on, put back.
 modules.shared.opts = kept_opts
 for name, value in saved_host.items():

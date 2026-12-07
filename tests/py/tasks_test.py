@@ -94,7 +94,7 @@ check('a task is queued pending', got['status'], 'pending')
 check('its inputs come back as written', got['inputs'], {'prompt': 'task 1', 'steps': 1})
 check('its checkpoint and modules too, a row of their own (#400)', got['checkpoints'],
       [{'place': 0, 'checkpoint': 'model.safetensors', 'modules': ['vae.safetensors'], 'settings': None,
-        'status': None, 'error': None}])
+        'status': None, 'error': None, 'done': None}])
 check('a task queued naming none gets one row with none',
       [(r['checkpoint'], r['modules']) for r in db.get_task(queue(8, install='install-none', checkpoints=None))['checkpoints']],
       [(None, None)])

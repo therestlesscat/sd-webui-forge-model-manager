@@ -651,14 +651,77 @@ STATUS = { ...STATUS, progress: { ...STATUS.progress, state: 'pausing', run_paus
 await waitFor('a task Run next runs while paused', () => button('pause').textContent.trim() === 'Pause');
 check('168. a task Run next runs under a paused queue: Pause offered, to pause it', [...pause(), button('resume').hidden],
       [false, false, 'Pause', true]);
+await waitFor('run while paused', () => text('queue_task')?.includes('% · run while paused'));
+check('168. the queue reads Paused, the line saying the task runs while paused',
+      [text('queue_state'), text('queue_task')?.includes('% · run while paused')], ['Paused', true]);
 STATUS = { ...STATUS, progress: { ...STATUS.progress, run_pausing: true } };
 await waitFor('pressed', () => button('pause').textContent.trim() === 'Pausing…');
 check('168. pressed: Pausing…, disabled', pause(), [false, true, 'Pausing…']);
+// When the task will pause, and why not sooner (Part 7).
+const pausingLine = async (progress, ending) => {
+    STATUS = { ...STATUS, progress: { ...STATUS.progress, whole: null, runs: 0, run: 0, ...progress } };
+    await waitFor(ending, () => text('queue_task')?.endsWith(ending));
+    return text('queue_task')?.endsWith(ending) && text('queue_state') === 'Pausing…';
+};
+check('168. Pausing…, a task that stops between batches, then one that runs whole for each reason',
+      [await pausingLine({}, ' · pauses when this batch ends'),
+       await pausingLine({ whole: 'script' }, ' · pauses when this task ends: its script runs as one'),
+       await pausingLine({ whole: 'batch tab' }, " · pauses when this task ends: img2img's Batch runs as one"),
+       await pausingLine({ whole: 'one batch' }, ' · pauses when this task ends: it is one batch'),
+       await pausingLine({ whole: 'no seed' }, ' · pauses when this task ends: it has no Seed box to carry the seeds on'),
+       await pausingLine({ whole: 'drawn prompt' },
+                         ' · pauses when this task ends: its prompt draws from variants or wildcards'),
+       await pausingLine({ whole: 'one batch', run: 1, runs: 2 }, ' · pauses when this run ends: it is one batch')],
+      [true, true, true, true, true, true, true]);
+STATUS = { ...STATUS, progress: { ...STATUS.progress, whole: null, runs: 0, run: 0 } };
 STATUS = { ...STATUS, progress: { ...STATUS.progress, state: 'paused', notes: ['ControlNet: 0: could not be restored; its default was used'] } };
 await waitFor('paused', () => text('queue_state') === 'Paused');
 check('paused: Resume is offered, Pause is not', [button('pause').hidden, button('resume').hidden], [true, false]);
 check('inputs a task ran at their defaults are said', text('queue_message'),
       'Task #16: ControlNet: 0: could not be restored; its default was used');
+// Paused in the middle (#168): the line names the task and its place; each
+// Paused row its own, with its bar; the counts say how many.
+const pausedActiveBefore = LISTS.active;
+const pausedStatusBefore = STATUS;
+const pausedTask = (id, rows, nIter) => task(id, 'paused', { n_iter: nIter, checkpoints: rows });
+LISTS.active = [pausedTask(21, [{ checkpoint: 'a.safetensors', modules: [], status: null, error: null, done: 2 }], 4),
+                ...pausedActiveBefore.filter((t) => t.status !== 'running')];
+STATUS = { ...STATUS, counts: { ...STATUS.counts, paused: 1 },
+           progress: { ...STATUS.progress, task_id: null, job: null, notes: [] } };
+await waitFor('the paused row', () => row(21)?.querySelector('.queue-paused-at'));
+await waitFor('the paused line', () => text('queue_task') === 'Task #21 · paused after 2 of 4 batches');
+check('168. one task paused in the middle: the line names it and its place; its row says Paused, its place and bar; '
+      + 'the counts say 1 paused',
+      [text('queue_task'), row(21)?.querySelector('.queue-status')?.textContent.trim(),
+       row(21)?.querySelector('.queue-paused-at')?.textContent.trim(), ...along(21),
+       text('queue_counts').includes(' · 1 paused')],
+      ['Task #21 · paused after 2 of 4 batches', 'Paused', 'paused after 2 of 4 batches', '50', '50%', true]);
+LISTS.active = [LISTS.active[0],
+                pausedTask(22, [{ checkpoint: 'a.safetensors', modules: [], status: 'completed', error: null, done: null },
+                                { checkpoint: 'b.safetensors', modules: [], status: null, error: null, done: 1 }], 2),
+                // Paused by a version before 0.96.5: no place, so nothing to say of it.
+                pausedTask(23, [{ checkpoint: 'a.safetensors', modules: [], status: null, error: null, done: null }], 4),
+                ...LISTS.active.slice(1)];
+STATUS = { ...STATUS, counts: { ...STATUS.counts, paused: 3 } };
+await waitFor('two paused', () => text('queue_task')?.startsWith('2 tasks'));
+check('168. two tasks paused: the line counts them; each row its own place and bar - a task of two checkpoints '
+      + 'paused in run 2 names the run; one with no place says nothing of it',
+      [text('queue_task'), row(21)?.querySelector('.queue-paused-at')?.textContent.trim(), ...along(21),
+       row(22)?.querySelector('.queue-paused-at')?.textContent.trim(), ...along(22),
+       Boolean(row(23)), row(23)?.querySelector('.queue-paused-at') ?? null],
+      ['2 tasks paused in the middle · Resume carries them on, oldest first', 'paused after 2 of 4 batches', '50', '50%',
+       'paused after 1 of 2 batches of run 2 of 2', '75', '75%', true, null]);
+LISTS.active = [pausedTask(24, [{ checkpoint: 'a.safetensors', modules: [], status: 'completed', error: null, done: null },
+                                { checkpoint: 'b.safetensors', modules: [], status: null, error: null, done: 0 }], 4),
+                ...pausedActiveBefore.filter((t) => t.status !== 'running')];
+STATUS = { ...STATUS, counts: { ...STATUS.counts, paused: 1 } };
+await waitFor('paused between runs', () => text('queue_task') === 'Task #24 · paused before run 2 of 2');
+check('168. paused as run 1 ended: the line and the row say before which run, its bar at run 1\'s end',
+      [text('queue_task'), row(24)?.querySelector('.queue-paused-at')?.textContent.trim(), ...along(24)],
+      ['Task #24 · paused before run 2 of 2', 'paused before run 2 of 2', '50', '50%']);
+LISTS.active = pausedActiveBefore;
+STATUS = pausedStatusBefore;
+await waitFor('the paused rows gone', () => !row(21) && !row(22) && !row(24));
 STATUS = { ...STATUS, progress: { ...STATUS.progress, state: 'running' } };
 await waitFor('running again', () => text('queue_state') === 'Running');
 check('resumed: Pause is back as it was', [...pause(), button('resume').hidden], [false, false, 'Pause', true]);

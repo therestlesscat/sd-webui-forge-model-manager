@@ -1,5 +1,16 @@
 [
     {
+        "id": "pause-mid-task-0-96-8",
+        "version": "0.96.8",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "queue"
+        ],
+        "title": "Pause in the middle of a task",
+        "text": "Pause now stops after the batch being made, and Resume makes the rest of the task with the seeds it would have had. The queue keeps its place across a restart: it comes back Paused, and Resume goes on. A queued task is now made one batch at a time, so your own Generate can go between its batches. A task with a script, on img2img's Batch tab, or with variants or wildcards in its prompt, still finishes before pausing - with several checkpoints, the run under way."
+    },
+    {
         "id": "shared-database-0-96-0",
         "version": "0.96.0",
         "kind": "warning",

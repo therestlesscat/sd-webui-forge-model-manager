@@ -380,10 +380,11 @@ check('Retry of a task of three checkpoints copies all three, in order, statuses
 PRESS = {'sampler': 'Euler a', 'schedule_type': 'Karras', 'steps': 30, 'cfg': 7}
 check("a task's row lists each checkpoint, what its run ran with and how it ended, for the Queue tab",
       next(t for t in listed('history')['tasks'] if t['id'] == three).get('checkpoints'),
-      [{'checkpoint': 'a.safetensors', 'modules': [], 'status': 'completed', 'error': None, 'ran_with': PRESS},
+      [{'checkpoint': 'a.safetensors', 'modules': [], 'status': 'completed', 'error': None, 'done': None,
+        'ran_with': PRESS},
        {'checkpoint': 'b.safetensors', 'modules': ['F:\\vae\\b_vae.safetensors'], 'status': 'failed', 'error': 'gone',
-        'ran_with': {**PRESS, 'steps': 40}},
-       {'checkpoint': 'c.safetensors', 'modules': None, 'status': 'completed', 'error': None,
+        'done': None, 'ran_with': {**PRESS, 'steps': 40}},
+       {'checkpoint': 'c.safetensors', 'modules': None, 'status': 'completed', 'error': None, 'done': None,
         'ran_with': {'sampler': 'DPM++ 2M', 'schedule_type': 'Beta', 'steps': 25, 'cfg': 1}}])
 
 # What the rows copy of a press (#435): for a run with usual settings, the CFG

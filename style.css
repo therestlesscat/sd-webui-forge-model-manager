@@ -7278,6 +7278,7 @@ body.mm-several #txt2img_queue {
 .queue-script,
 .queue-copy,
 .queue-run,
+.queue-paused-at,
 .queue-facts {
     color: var(--body-text-color-subdued, #6b7280) !important;
 }
@@ -7391,6 +7392,12 @@ body.mm-several #txt2img_queue {
     color: #b45309 !important;
 }
 
+/* Paused in the middle (#168): Resume carries it on. */
+.queue-status[data-status="paused"] {
+    background: rgba(139, 92, 246, 0.15);
+    color: #6d28d9 !important;
+}
+
 .queue-status[data-status="failed"] {
     background: rgba(239, 68, 68, 0.15);
     color: #b91c1c !important;
@@ -7418,6 +7425,10 @@ body.mm-several #txt2img_queue {
 
 .dark .queue-status[data-status="stopped"] {
     color: #fcd34d !important;
+}
+
+.dark .queue-status[data-status="paused"] {
+    color: #c4b5fd !important;
 }
 
 .dark .queue-status[data-status="failed"] {

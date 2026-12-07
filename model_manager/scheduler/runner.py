@@ -226,6 +226,7 @@ class Progress(object):
         self.batch = 0                  # which of the run's calls, from 1, of `batches` (#168)
         self.batches = 0
         self.run_pausing = False        # the running task pauses after the batch being made (#168)
+        self.whole: Optional[str] = None  # why the run under way is made in one call (runs_whole), for the page
 
     def fail(self, message: str) -> None:
         self.error = message
@@ -571,7 +572,9 @@ class Queue(object):
             ended.append(({}, "failed", f"{type(e).__name__}: {e}", None))
         finally:
             self.run_now = None
-            self.progress.run_pausing = False
+        # The run's Pause mark goes with the state's change below, not before
+        # it: read between, a task just paused would read as one Run next runs
+        # under a paused queue (#168).
         if task_id in self.places:
             # Paused between two batches (#168): its place is kept until Resume
             # or Stop; its first seed, which Retry offers, written now.
@@ -579,7 +582,9 @@ class Queue(object):
             self.progress.task_id = self.progress.job = None
             self.progress.run = self.progress.runs = 0
             self.progress.batch = self.progress.batches = 0
+            self.progress.whole = None
             self.progress.notes = []
+            self.progress.run_pausing = False
             if self.progress.state == "pausing":
                 self.progress.state = "paused"
             kept = self.places[task_id]
@@ -596,7 +601,9 @@ class Queue(object):
         self.progress.task_id = self.progress.job = None
         self.progress.run = self.progress.runs = 0
         self.progress.batch = self.progress.batches = 0
+        self.progress.whole = None
         self.progress.notes = []
+        self.progress.run_pausing = False
         if self.progress.state == "pausing":
             self.progress.state = "paused"
         say(f"Queue: task {task_id} {status}" + (f": {error}" if error else ""))
@@ -615,7 +622,8 @@ class Queue(object):
         tab = task["mode"]
         named = load.for_run(tab, inputs, row.get("settings"))
         # Each run of a task of several checkpoints, too, a batch a call (#168).
-        whole = runs_whole(tab, named) is not None
+        self.progress.whole = runs_whole(tab, named)
+        whole = self.progress.whole is not None
         calls = 1 if whole else _count((named.get("fixed") or {}).get("n_iter"))
         if not whole:
             named = fixed_seeds(tab, named)
