@@ -590,10 +590,12 @@ check('48. a tab\'s name finds what its view lists: Use the image\'s Clip skip f
       shown('model_manager_send_clip_skip'), true);
 // Every word typed, in any order (#320): as one piece, "queue folder" found nothing.
 type($('#mm_settings_search'), 'queue folder');
+// How many downloads in parallel holds both since #470: "the queue", and a folder of Model folders.
 check('every word typed, in any order, finds a setting holding them apart', ORDER.filter(shown),
-      ['model_manager_database_path', 'model_manager_queue_inputs_dir']);
+      ['model_manager_downloads_at_once', 'model_manager_database_path', 'model_manager_queue_inputs_dir']);
 type($('#mm_settings_search'), 'folder queue');
-check('in either order', ORDER.filter(shown), ['model_manager_database_path', 'model_manager_queue_inputs_dir']);
+check('in either order', ORDER.filter(shown),
+      ['model_manager_downloads_at_once', 'model_manager_database_path', 'model_manager_queue_inputs_dir']);
 type($('#mm_settings_search'), '');
 // Send's presets under a heading of their own, its explanation under it
 // (#320); both go with the presets, the Clip skip settings left.
@@ -1395,6 +1397,29 @@ check('14. and one for a path past ASCII', shown(MF), true);
 type($('#mm_settings_search'), 'locon');
 check('14. and one for a type', shown(MF), true);
 type($('#mm_settings_search'), '');
+
+// Each root's own numbers (#470): empty, the global setting's as the hint.
+const boxOf = (path, name) => Array.from(mf()?.querySelectorAll(`input[data-folders-number="${name}"]`) || [])
+    .find((i) => i.dataset.foldersRoot === path);
+SETTINGS[MF].value = '';
+await reopen({ section: 'downloads' });
+const hdd = 'E:\\loras_b';
+check('22. a root\'s At once and Connections: empty, the global numbers as hints',
+      [boxOf(hdd, 'at_once')?.value, boxOf(hdd, 'at_once')?.placeholder, boxOf(hdd, 'connections')?.placeholder,
+       Boolean(boxOf('C:\\webui\\models\\VAE', 'at_once'))],
+      ['', `${SETTINGS.model_manager_downloads_at_once.value} (all)`,
+       `${SETTINGS.model_manager_connections_per_file.value} (all)`, true]);
+const atOnce = boxOf(hdd, 'at_once');
+if (atOnce) { atOnce.focus(); type(atOnce, '1'); }
+check('22. a number typed: one unsaved change, the box keeps its focus', [status(), document.activeElement === boxOf(hdd, 'at_once')],
+      ['1 unsaved change', true]);
+await saveFolders();
+check('22. saved as that root\'s own number', posted.at(-1), { [MF]: '{"folders":{"E:\\\\loras_b":{"at_once":1}}}' });
+SETTINGS.model_manager_download_in_parts.value = false;
+await reopen({ section: 'downloads' });
+check('22. Connections greyed while Download large files in parts is off', [boxOf(hdd, 'connections')?.disabled,
+      boxOf(hdd, 'at_once')?.value], [true, '1']);
+SETTINGS.model_manager_download_in_parts.value = true;
 SETTINGS[MF].value = '';
 await reopen();
 

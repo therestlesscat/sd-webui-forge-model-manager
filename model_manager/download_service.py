@@ -35,8 +35,8 @@ from .civitai import api_key_from_settings, paid_access_info
 from .forge_host import DEFAULTS, setting
 from .hashing import HashResult
 from .install import INSTALL_KEY
-from .model_dirs import (FOLDER_FOR_FILE_TYPE, away_words, chosen_away, download_dir, filed_as, held_here,
-                         loads_here, proper_place)
+from .model_dirs import (FOLDER_FOR_FILE_TYPE, away_words, chosen_away, download_dir, filed_as, folder_numbers,
+                         folder_with_number, held_here, loads_here, proper_place)
 from .storage import download_payload, get_metadata_paths, write_civitai_info
 from .console import say, say_failure
 
@@ -215,6 +215,10 @@ class DownloadProgress:
     # Where the file went, when not where Civitai's type would put it: the
     # file, read once it arrived, is another type (see _file_by_what_it_is).
     filed: Optional[str] = None
+    # Waiting for a place in a root with its own At once (#470): that root,
+    # and its number - the page says so where it would say its place.
+    waiting_for: Optional[str] = None
+    waiting_limit: Optional[int] = None
     # (_clock(), downloaded_bytes) now and then, for the speed; and
     # when the bytes last grew. Measured here, where every chunk is seen: the
     # page sees only its polls, a second or more apart.
@@ -298,6 +302,8 @@ class DownloadProgress:
             "started_over": self.started_over,
             "page_url": self.page_url,
             "filed": self.filed,
+            "waiting_for": self.waiting_for,
+            "waiting_limit": self.waiting_limit,
             "version_id": self.version_id,
             "file_id": self.file_id,
             "file_name": self.file_name,
@@ -476,6 +482,12 @@ class DownloadService:
         # model_id, and partial_path once it has one.
         self._jobs: Dict[int, Dict[str, Any]] = {}
         self._running: set = set()
+        # Model folders (#470): the group each running download counts in -
+        # a root with its own At once, or "" for every other, which share
+        # the global number - and the one download of unknown folder asking
+        # Civitai at its turn, counted in no group until it claims one.
+        self._groups: Dict[int, str] = {}
+        self._asking: Optional[int] = None
         self._threads: List[threading.Thread] = []
         self._cancel_flags: Dict[int, bool] = {}
         self._pause_flags: Dict[int, bool] = {}
@@ -547,17 +559,84 @@ class DownloadService:
         """The waiting downloads, top first: pending, and not yet started. Under the lock."""
         return [k for k, p in self._active_downloads.items() if p.status == "pending" and k not in self._running]
 
+    def _group_of(self, folder: str, limits: Dict[str, int]) -> str:
+        """The group a download into this folder counts in: the root with its own At once holding it, else ""."""
+        return folder_with_number(folder, limits) or ""
+
+    def _room(self, group: str, limits: Dict[str, int]) -> bool:
+        """Whether a group runs fewer than its number: a root's own, or the global one. Under the lock."""
+        limit = limits.get(group, 0) if group else self.max_concurrent
+        return sum(1 for g in self._groups.values() if g == group) < limit
+
+    @staticmethod
+    def _known_folder(job: Dict[str, Any]) -> Optional[str]:
+        """Where a waiting download writes, before its turn: claimed once, or its .partial's."""
+        if job.get("folder"):
+            return job["folder"]
+        partial = job.get("partial_path")
+        return os.path.dirname(partial) if partial else None
+
     def _pump(self) -> None:
-        """Start waiting downloads, from the top, while fewer than the limit run."""
+        """
+        Start waiting downloads, from the top (#470): one whose folder is
+        known starts when its group has room, and is skipped, keeping its
+        place, when not - where the queue once stopped at the first it could
+        not start. One whose folder is not known yet starts, as ever, while
+        the shared group has room, counted in it as it asks Civitai; and
+        while some root has its own At once, one more may ask with the
+        shared group full, so a root of its own never waits behind it. Each
+        claims its folder's group at its turn. With no root's own number,
+        the queue runs as before.
+        """
         starting = []
+        limits = folder_numbers("at_once")
         with self._lock:
             for key in self._waiting():
-                if len(self._running) >= self.max_concurrent:
-                    break
+                folder = self._known_folder(self._jobs.get(key) or {})
+                if folder is not None:
+                    group = self._group_of(folder, limits)
+                    if not self._room(group, limits):
+                        continue
+                    self._groups[key] = group
+                elif self._room("", limits):
+                    self._groups[key] = ""
+                elif limits and self._asking is None:
+                    self._asking = key
+                else:
+                    continue
                 self._running.add(key)
                 starting.append(key)
         for key in starting:
             self._start_thread(key)
+
+    def _claim(self, key: int, folder: str, job: Dict[str, Any], forced: bool = False) -> bool:
+        """
+        A place in the group of the folder a download is about to write in,
+        taken before any byte (#470): True with room - or already its own,
+        or forced by Start now, over any limit as ever - else False, and the
+        download goes back to waiting with its folder kept, so the queue
+        starts it later without asking Civitai again.
+        """
+        limits = folder_numbers("at_once")
+        with self._lock:
+            if key not in self._running:
+                return True              # not the queue's: a download run outside it
+            group = self._group_of(folder, limits)
+            if self._groups.get(key) == group:
+                return True
+            # Leaving the shared group, or the asking place, frees a place: the queue looks again.
+            freed = self._groups.pop(key, None) == "" or self._asking == key
+            if self._asking == key:
+                self._asking = None
+            if forced or self._room(group, limits):
+                self._groups[key] = group
+                took = True
+            else:
+                job["folder"] = folder
+                took = False
+        if freed and took:
+            self._pump()
+        return took
 
     def _start_thread(self, key: int) -> None:
         thread = threading.Thread(target=self._run, args=(key,), daemon=True,
@@ -594,6 +673,9 @@ class DownloadService:
         finally:
             with self._lock:
                 self._running.discard(key)
+                self._groups.pop(key, None)
+                if self._asking == key:
+                    self._asking = None
             # One that ended here and not in download_version - already here,
             # or its fetch from Civitai failed - is kept no longer.
             self._save()
@@ -801,6 +883,10 @@ class DownloadService:
                 if key in self._running:
                     self._running.discard(key)
                     self._running.add(named)
+                if key in self._groups:
+                    self._groups[named] = self._groups.pop(key)
+                if self._asking == key:
+                    self._asking = named
                 if progress:
                     progress.file_id = named
         if apart:
@@ -818,6 +904,10 @@ class DownloadService:
             if key not in self._waiting():
                 return False
             self._running.add(key)
+            # Over any limit, its folder's own too (#470): counted in the shared
+            # group as it starts, as before, and its claim forced.
+            self._groups.setdefault(key, "")
+            self._jobs.setdefault(key, {})["forced"] = True
         self._start_thread(key)
         return True
 
@@ -1373,7 +1463,7 @@ class DownloadService:
             self._release_tqdm_position(progress.file_id)
 
     # ------------------------------------------------------- a file in parts
-    def _parts_for(self, size: int) -> int:
+    def _parts_for(self, size: int, path: Optional[str] = None) -> int:
         """
         How many parts a new download is split into (#282): 1 with the switch
         off or no size from Civitai, else the connections setting, with no
@@ -1381,7 +1471,7 @@ class DownloadService:
         """
         if size <= 0 or not parts_enabled():
             return 1
-        return max(1, min(configured_connections_per_file(), size // PART_MIN))
+        return max(1, min(configured_connections_per_file(path), size // PART_MIN))
 
     def _part_request(self, url: str, headers: Dict[str, str], start: int, end: Optional[int] = None):
         """One request for the bytes from `start` - to `end`, or to the file's end."""
@@ -1503,7 +1593,7 @@ class DownloadService:
             first = None
 
         todo = deque(i for i in range(parts) if left(i) != 0)
-        connections = configured_connections_per_file() if parts_enabled() else 1
+        connections = configured_connections_per_file(partial_path) if parts_enabled() else 1
         stopped: Dict[str, Any] = {}
         lock = threading.Lock()
         pbar = None
@@ -1861,6 +1951,7 @@ class DownloadService:
                 self._active_downloads[key] = progress
             progress.status = "downloading"
             progress.error = None
+            progress.waiting_for = progress.waiting_limit = None
             self._cancel_flags[key] = False
             self._pause_flags[key] = False
             job = self._jobs.setdefault(key, {})
@@ -1938,6 +2029,21 @@ class DownloadService:
 
             progress.file_name = file_name
             target_path = os.path.join(target_dir, file_name)
+
+            # A place in its folder's group, before any byte (#470): with no
+            # room it goes back to waiting in its place, Civitai's answer and
+            # its folder kept, and the queue starts it when a place frees.
+            if not self._claim(key, target_dir, job, forced=job.pop("forced", False)):
+                limits = folder_numbers("at_once")
+                root = folder_with_number(target_dir, limits)
+                with self._lock:
+                    progress.status = "pending"
+                    progress.waiting_for = root
+                    progress.waiting_limit = limits.get(root) if root else None
+                if resume:
+                    job["resume"] = True
+                say(f"Waiting for a place in {root}: {file_name}")
+                return progress
 
             # One .partial, one download (#395): two different files of one
             # name in one folder - two versions shipping one file name, say -
@@ -2032,7 +2138,7 @@ class DownloadService:
                     _remove_partial(partial_path)
                     kept_parts = 0
                 resume_from = os.path.getsize(partial_path) if kept_parts == 1 else 0
-                parts = kept_parts or self._parts_for(int((file_info.get("sizeKB") or 0) * 1024))
+                parts = kept_parts or self._parts_for(int((file_info.get("sizeKB") or 0) * 1024), partial_path)
                 # Kept in the database while it runs, so a restart - or a crash -
                 # leaves it paused, to be resumed, rather than a stray .partial.
                 job["partial_path"] = partial_path
@@ -2257,11 +2363,17 @@ def parts_enabled() -> bool:
         return DEFAULTS['model_manager_download_in_parts']
 
 
-def configured_connections_per_file() -> int:
+def configured_connections_per_file(path: Optional[str] = None) -> int:
     """
     How many connections a file in parts is fetched over (#282): 2 to 16 - the
-    switch is the only off. The default when it cannot be read.
+    switch is the only off. The default when it cannot be read. A file
+    written under a root with its own Connections uses that (#470).
     """
+    if path:
+        own = folder_numbers("connections")
+        root = folder_with_number(path, own)
+        if root:
+            return max(2, min(int(own[root]), 16))
     try:
         configured = setting('model_manager_connections_per_file')
         if configured is not None:

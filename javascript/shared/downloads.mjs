@@ -306,6 +306,18 @@ const DOWNLOAD_STATUS_TEXT = {
 };
 
 /** 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st. */
+/**
+ * A waiting row's words: its place in the queue - or, waiting for a place in a
+ * folder with its own number of downloads at once (#470), that folder, as one
+ * further down may start before it.
+ */
+function waitingText(dl) {
+    if (dl.waiting_for) {
+        return `Waiting for a place in ${escapeHtml(dl.waiting_for)}${dl.waiting_limit ? ` (${dl.waiting_limit} at once)` : ''}`;
+    }
+    return dl.queue_position ? `Waiting - ${ordinal(dl.queue_position)} in the queue` : 'Waiting...';
+}
+
 function ordinal(n) {
     const tens = n % 100;
     const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
@@ -368,7 +380,7 @@ function renderDownloadItem(dl, prefix) {
                     ${status === 'downloading' ? `${percent}% - ${downloaded} / ${total}` : ''}
                     ${downloadRateText(dl) ? ` · ${escapeHtml(downloadRateText(dl))}` : ''}
                     ${status === 'downloading' && dl.started_over ? ' · started over: the server would not resume' : ''}
-                    ${status === 'pending' ? (dl.queue_position ? `Waiting - ${ordinal(dl.queue_position)} in the queue` : 'Waiting...') : ''}
+                    ${status === 'pending' ? waitingText(dl) : ''}
                     ${status === 'paused' ? `Paused - ${downloaded} / ${total}` : ''}
                     ${status === 'paused' && dl.error ? ` · ${escapeHtml(dl.error)}` : ''}
                     ${status === 'finishing' ? `Adding to library... ${total}` : ''}

@@ -104,6 +104,13 @@ check('the first waiting: Start now, not up, down, Cancel',
       buttons(2), [['Start now', false], ['↑', true], ['↓', false], ['Cancel', false]]);
 check('the last waiting: up, not down', buttons(3), [['Start now', false], ['↑', false], ['↓', true], ['Cancel', false]]);
 check('each waiting one says its place', [text(2), text(3)], ['Waiting - 1st in the queue', 'Waiting - 2nd in the queue']);
+// Waiting for a place in a folder with its own number of downloads at once (#470): that folder, not its place.
+server = server.map((d) => (d.version_id === 3 ? { ...d, waiting_for: 'D:\\hdd\\Lora', waiting_limit: 1 } : d));
+await waitFor('the folder it waits for', () => text(3) !== 'Waiting - 2nd in the queue');
+check('#470: one waiting for a place in a folder says which, and its number', text(3),
+      'Waiting for a place in D:\\hdd\\Lora (1 at once)');
+server = server.map((d) => (d.version_id === 3 ? dl(3, 'pending', { queue_position: 2 }) : d));
+await waitFor('its place again', () => text(3) === 'Waiting - 2nd in the queue');
 check('a paused one: how far it got, Resume, and Cancel',
       [text(4), buttons(4)], ['Paused - 40.00 MB / 100.00 MB', [['Resume', false], ['Cancel', false]]]);
 check('the buttons ask the server what they say',

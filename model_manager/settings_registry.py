@@ -181,7 +181,8 @@ SETTINGS: Tuple[Setting, ...] = (
     Setting("model_manager_downloads_at_once", "downloads", "slider", "How many downloads in parallel",
             "How many downloads in parallel",
             "How many downloads run at the same time. The others wait their turn in the queue. A fast connection "
-            "may want more; a hard disk, a network drive or a slow connection may want 1. Start now still starts a "
+            "may want more; a hard disk, a network drive or a slow connection may want 1. A folder in Model folders "
+            "with a number of its own runs that many instead. Start now still starts a "
             "waiting download, even above this number. A change applies at once: a lower number lets the running "
             "downloads finish, and starts no new one until fewer are running.",
             (MM, CB, SEND), args={"minimum": 1, "maximum": 10, "step": 1}, needs=()),
@@ -195,7 +196,7 @@ SETTINGS: Tuple[Setting, ...] = (
     Setting("model_manager_connections_per_file", "downloads", "slider", "Connections per file",
             "Connections per file, for files downloaded in parts",
             "How many connections a large file is downloaded over. Each part is at least 32 MB, so a smaller file "
-            "uses fewer connections. A change applies to the next download, and to a paused one when it resumes.",
+            "uses fewer connections. A folder in Model folders with a number of its own uses that instead. A change applies to the next download, and to a paused one when it resumes.",
             (MM, CB, SEND), under=("model_manager_download_in_parts", True),
             args={"minimum": 2, "maximum": 16, "step": 1}, needs=()),
     Setting("model_manager_civitai_folder_template", "downloads", "textbox", "Download folder",
@@ -213,7 +214,8 @@ SETTINGS: Tuple[Setting, ...] = (
             "Folders each type of model downloads to",
             "The folders this WebUI loads each type of model from, as its start file gives them. Pick the one a "
             "type's downloads go to. With None picked, a download goes where it always has: the first of the "
-            "type's folders that is there, else the WebUI's own.",
+            "type's folders that is there, else the WebUI's own. A folder can also run its own number of downloads at "
+            "once, or use its own connections per file; an empty box uses the setting above.",
             (MM, CB, SEND), needs=(), on_page=False),
 
     # -------------------------------------------------- Pages and cards

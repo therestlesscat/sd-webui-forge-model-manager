@@ -80,7 +80,7 @@ p = DownloadProgress(version_id=7, file_name='f.safetensors')
 check('the dict carries what the UI polls for',
       sorted(p.to_dict()), ['downloaded_bytes', 'error', 'eta_seconds', 'file_id', 'file_name', 'file_path',
                             'filed', 'page_url', 'percent', 'speed_bps', 'stalled', 'started_over', 'status', 'sync_error', 'synced',
-                            'total_bytes', 'version_id'])
+                            'total_bytes', 'version_id', 'waiting_for', 'waiting_limit'])
 
 # ------------------------------------------------------ how fast, how long (#36)
 # Measured where every chunk is seen, over the last 5 seconds, so it does not
@@ -3014,6 +3014,115 @@ opts.model_manager_civitai_folder_template = real_template
 ds.requests = types.SimpleNamespace(Session=FakeSession, exceptions=real_requests.exceptions)
 if real_part_min is not None:
     ds.PART_MIN = real_part_min
+
+# ------------------------------------------- a root's own At once (#470)
+# Roots without their own number share the global one; a root with its own
+# runs that many. A download asks Civitai at its turn, then claims a place in
+# its folder's group before any byte: with no room it waits in its place.
+import json as _json2                                     # noqa: E402
+D_ROOT, E_ROOT = os.path.join(WORK, 'hdd_loras'), os.path.join(WORK, 'nvme_loras')
+claim_gates = {}
+
+
+class Claiming(DownloadService):
+    """Claims its folder's place as the real one does, then holds until its gate opens."""
+    def download_version(self, version_id, model_data, version_data,
+                         file_index=None, file_id=None, resume=False):
+        key = ds.download_key(version_id, version_data, file_index, file_id)
+        job = self._jobs.setdefault(key, {})
+        progress = self._active_downloads[key]
+        if not self._claim(key, version_data['folder'], job, forced=job.pop('forced', False)):
+            progress.status = 'pending'
+            progress.waiting_for, progress.waiting_limit = version_data['folder'], 1
+            return progress
+        progress.status = 'downloading'
+        claim_gates.setdefault(version_id, threading.Event()).wait(5)
+        progress.status = 'complete'
+        return progress
+
+
+def numbers(**roots):
+    opts.model_manager_model_folders = _json2.dumps({'folders': roots}) if roots else ''
+
+
+def into(folder, version_id):
+    return version(id=version_id, folder=folder)
+
+
+def running(q):
+    return sorted(p['version_id'] for p in q.get_all_progress() if p['status'] == 'downloading')
+
+
+def until(what, cond, seconds=3.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+numbers(**{D_ROOT: {'at_once': 1}})
+own = Claiming(max_concurrent=2)
+for vid, folder in ((700, D_ROOT), (701, D_ROOT), (702, E_ROOT)):
+    own.queue_download(vid, CHECKPOINT, into(folder, vid))
+until('two running', lambda: running(own) == [700, 702])
+check('#470: global 2, D at once 1: the first for D and the one for elsewhere run, the second for D waits',
+      running(own), [700, 702])
+waiting = own.get_progress(F(701))
+check('#470: saying why, its folder kept, so it is not asked of Civitai again',
+      (waiting.status, getattr(waiting, 'waiting_for', None), own._jobs.get(F(701), {}).get('folder')),
+      ('pending', D_ROOT, D_ROOT))
+claim_gates.setdefault(700, threading.Event()).set()
+until('701 starts', lambda: running(own) == [701, 702])
+check('#470: when the first for D ends, the second starts', running(own), [701, 702])
+for vid in (701, 702):
+    claim_gates.setdefault(vid, threading.Event()).set()
+until('all done', lambda: not running(own))
+
+numbers(**{D_ROOT: {'at_once': 4}})
+many = Claiming(max_concurrent=2)
+for vid, folder in ((710, D_ROOT), (711, D_ROOT), (712, D_ROOT), (713, D_ROOT), (714, E_ROOT), (715, E_ROOT)):
+    many.queue_download(vid, CHECKPOINT, into(folder, vid))
+until('six running', lambda: len(running(many)) == 6)
+check('#470: global 2, D at once 4: four run into D beside two elsewhere', running(many),
+      [710, 711, 712, 713, 714, 715])
+
+# Lowered while they run: none stops; none of D's starts until fewer run.
+numbers(**{D_ROOT: {'at_once': 2}})
+many.folders_changed()
+many.queue_download(716, CHECKPOINT, into(D_ROOT, 716))
+settle()
+check('#470: D lowered to 2 with four running: none stopped, the new one waits', running(many),
+      [710, 711, 712, 713, 714, 715])
+for vid in (710, 711):
+    claim_gates.setdefault(vid, threading.Event()).set()
+settle()
+check('#470: two of D\'s ended, two still run: the new one still waits, D at 2', 716 in running(many), False)
+numbers(**{D_ROOT: {'at_once': 3}})
+many.folders_changed()
+until('716 starts', lambda: 716 in running(many))
+check('#470: raised to 3: it starts at once', 716 in running(many), True)
+for vid in (712, 713, 714, 715, 716):
+    claim_gates.setdefault(vid, threading.Event()).set()
+until('all done', lambda: not running(many))
+
+# Connections: a root's own, for a file written under it; else the global one.
+numbers(**{D_ROOT: {'connections': 8}})
+
+
+def connections(path):
+    try:
+        return ds.configured_connections_per_file(path)
+    except TypeError:                                    # code that reads no folder's number
+        return 'no number by folder'
+
+
+check('#470: a file under a root with its own Connections uses it, another the global number',
+      (connections(os.path.join(D_ROOT, 'x', 'a.safetensors.partial')),
+       connections(os.path.join(E_ROOT, 'a.safetensors.partial'))),
+      (8, ds.configured_connections_per_file()))
+numbers()
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

@@ -5581,14 +5581,35 @@ textarea.mm-settings-input {
     font-weight: 600;
 }
 
+.mm-settings-folder-cols,
 .mm-settings-folder-row {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr);
+    grid-template-columns: 22px minmax(0, 1fr) 84px 84px;
     align-items: center;
     gap: 4px 10px;
     padding: 4px 6px;
     border-radius: 6px;
     font-size: 13px;
+}
+
+.mm-settings-folder-cols {
+    padding: 0 6px;
+    font-size: 11px;
+    color: var(--neutral-500, #6b7280);
+}
+
+.dark .mm-settings-folder-cols {
+    color: var(--body-text-color-subdued, #9ca3af);
+}
+
+.mm-settings-folder-row .mm-settings-input.mm-settings-num {
+    width: 84px;
+    padding: 4px 6px;
+}
+
+.mm-settings-folder-row .mm-settings-input.mm-settings-num:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 .mm-settings-folder-row input[type="radio"] {

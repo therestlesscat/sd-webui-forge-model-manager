@@ -276,6 +276,28 @@ def chosen_root(model_type: str, cmd_opts=None, models_path: Optional[str] = Non
     return None
 
 
+def folder_numbers(name: str) -> Dict[str, int]:
+    """
+    Each root's own number of this name ("at_once", "connections") from
+    Model folders, by the root's path as saved: only roots given one. A
+    value that does not read is no number: the global setting applies.
+    """
+    found = {}
+    for root, numbers in read_model_folders()["folders"].items():
+        value = numbers.get(name) if isinstance(numbers, dict) else None
+        if isinstance(root, str) and isinstance(value, int) and not isinstance(value, bool):
+            found[os.path.abspath(root)] = value
+    return found
+
+
+def folder_with_number(path: str, numbers: Dict[str, int]) -> Optional[str]:
+    """The root of `numbers` that holds this path, the innermost; None for none."""
+    where = os.path.normcase(os.path.abspath(path))
+    held = [root for root in numbers
+            if where == os.path.normcase(root) or where.startswith(os.path.normcase(root).rstrip("\\/") + os.sep)]
+    return max(held, key=len) if held else None
+
+
 def chosen_away(path: str, model_type: str) -> Optional[str]:
     """
     The root picked for this type, when a file of the type is about to be

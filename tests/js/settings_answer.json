@@ -188,7 +188,7 @@
   },
   "model_manager_downloads_at_once": {
    "label": "How many downloads in parallel",
-   "info": "How many downloads run at the same time. The others wait their turn in the queue. A fast connection may want more; a hard disk, a network drive or a slow connection may want 1. Start now still starts a waiting download, even above this number. A change applies at once: a lower number lets the running downloads finish, and starts no new one until fewer are running.",
+   "info": "How many downloads run at the same time. The others wait their turn in the queue. A fast connection may want more; a hard disk, a network drive or a slow connection may want 1. A folder in Model folders with a number of its own runs that many instead. Start now still starts a waiting download, even above this number. A change applies at once: a lower number lets the running downloads finish, and starts no new one until fewer are running.",
    "kind": "number",
    "default": 2,
    "minimum": 1,
@@ -241,7 +241,7 @@
   },
   "model_manager_connections_per_file": {
    "label": "Connections per file, for files downloaded in parts",
-   "info": "How many connections a large file is downloaded over. Each part is at least 32 MB, so a smaller file uses fewer connections. A change applies to the next download, and to a paused one when it resumes.",
+   "info": "How many connections a large file is downloaded over. Each part is at least 32 MB, so a smaller file uses fewer connections. A folder in Model folders with a number of its own uses that instead. A change applies to the next download, and to a paused one when it resumes.",
    "kind": "number",
    "default": 4,
    "minimum": 2,
@@ -298,7 +298,7 @@
   },
   "model_manager_model_folders": {
    "label": "Folders each type of model downloads to",
-   "info": "The folders this WebUI loads each type of model from, as its start file gives them. Pick the one a type's downloads go to. With None picked, a download goes where it always has: the first of the type's folders that is there, else the WebUI's own.",
+   "info": "The folders this WebUI loads each type of model from, as its start file gives them. Pick the one a type's downloads go to. With None picked, a download goes where it always has: the first of the type's folders that is there, else the WebUI's own. A folder can also run its own number of downloads at once, or use its own connections per file; an empty box uses the setting above.",
    "kind": "folders",
    "default": "",
    "name": "Model folders",

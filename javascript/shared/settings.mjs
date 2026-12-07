@@ -716,7 +716,21 @@ function createSettings() {
      */
     function foldersHtml(key, id) {
         const kinds = (meta.model_folders || []).filter((k) => k.roots.length);
-        const { targets } = readModelFolders(draft[key]);
+        const { targets, folders } = readModelFolders(draft[key]);
+        // A root's own numbers (#470): empty, the global setting's, shown as the hint.
+        const parts = draft['model_manager_download_in_parts'] !== false;
+        const own = (path) => Object.entries(folders).find(([p]) => samePath(p, path))?.[1] || {};
+        const box = (path, name, bounds, global) => {
+            const off = name === 'connections' && !parts;
+            const value = own(path)[name];
+            return `<input type="number" class="mm-settings-input mm-settings-num" data-folders-number="${name}"
+                           data-folders-root="${escapeHtml(path)}" min="${bounds[0]}" max="${bounds[1]}" step="1"
+                           value="${value ?? ''}" placeholder="${off ? 'off' : `${escapeHtml(global)} (all)`}"
+                           ${off ? 'disabled title="Applies while Download large files in parts is on."' : ''}
+                           aria-label="${escapeHtml(`${name === 'at_once' ? 'Downloads at once' : 'Connections per file'} into ${path}`)}">`;
+        };
+        const boxes = (path) => box(path, 'at_once', [1, 10], draft['model_manager_downloads_at_once'])
+            + box(path, 'connections', [2, 16], draft['model_manager_connections_per_file']);
         const rowOf = (k, root, i) => {
             const picked = targets[k.kind] && samePath(targets[k.kind], root.path);
             const radio = k.roots.length > 1
@@ -726,7 +740,7 @@ function createSettings() {
                 : '<span></span>';
             return `<label class="mm-settings-folder-row${picked ? ' mm-settings-folder-target' : ''}" data-row="${i}">
                 ${radio}<span class="mm-settings-folder-path">${escapeHtml(root.path)}<span
-                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span></label>`;
+                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span>${boxes(root.path)}</label>`;
         };
         const block = (k) => {
             const none = !targets[k.kind] || !k.roots.some((r) => samePath(r.path, targets[k.kind]));
@@ -736,7 +750,7 @@ function createSettings() {
                               value="" ${none ? 'checked' : ''}
                               aria-label="${escapeHtml(`${k.label} downloads go where they always went`)}">
                        <span class="mm-settings-folder-path">None picked<span class="mm-settings-folder-from">${
-                           'Where downloads have always gone: the first of these that is there, else the WebUI\'s own.'}</span></span></label>`
+                           'Where downloads have always gone: the first of these that is there, else the WebUI\'s own.'}</span></span><span></span><span></span></label>`
                 : '';
             return `<div class="mm-settings-folder-kind" data-folders-type="${escapeHtml(k.kind)}">
                 <div class="mm-settings-folder-type">${escapeHtml(k.label)}</div>
@@ -745,7 +759,9 @@ function createSettings() {
         if (!kinds.length) {
             return '<div class="mm-settings-help">The model folders could not be listed; the console says why.</div>';
         }
-        return `<div class="mm-settings-folders" id="${id}">${kinds.map(block).join('')}</div>`;
+        return `<div class="mm-settings-folders" id="${id}">
+            <div class="mm-settings-folder-cols"><span></span><span>Folder</span><span>At once</span><span>Connections</span></div>
+            ${kinds.map(block).join('')}</div>`;
     }
 
     /**
@@ -758,14 +774,31 @@ function createSettings() {
         const data = readModelFolders(draft[key]);
         if (path) data.targets[kind] = path;
         else delete data.targets[kind];
+        writeFolders(key, data);
+        redrawField(key);
+    }
+
+    /** A root's own number typed, or emptied: the global setting's again. The box keeps its focus. */
+    function setFolderNumber(key, path, name, value) {
+        const data = readModelFolders(draft[key]);
+        const at = Object.keys(data.folders).find((p) => samePath(p, path)) || path;
+        const numbers = { ...(data.folders[at] || {}) };
+        if (value === '') delete numbers[name];
+        else numbers[name] = Number(value);
+        data.folders[at] = numbers;
+        writeFolders(key, data);
+        refresh();
+    }
+
+    function writeFolders(key, data) {
         const kinds = meta.model_folders || [];
         const listed = (p) => kinds.some((k) => k.roots.some((r) => samePath(r.path, p)));
         data.targets = Object.fromEntries(Object.entries(data.targets).filter(([k, p]) =>
             kinds.some((x) => x.kind === k && x.roots.some((r) => samePath(r.path, p)))));
-        data.folders = Object.fromEntries(Object.entries(data.folders).filter(([p]) => listed(p)));
+        data.folders = Object.fromEntries(Object.entries(data.folders)
+            .filter(([p, n]) => listed(p) && n && Object.keys(n).length));
         draft[key] = modelFoldersText(data);
         delete errors[key];
-        redrawField(key);
     }
 
     // ------------------------------------------ text encoders and VAE table
@@ -1156,6 +1189,10 @@ function createSettings() {
             if (e.type === 'change' && t.checked) pickFolder(K.modelFolders, t.dataset.foldersKind, t.value);
             return;
         }
+        if (t.dataset.foldersNumber) {
+            if (e.type === 'input') setFolderNumber(K.modelFolders, t.dataset.foldersRoot, t.dataset.foldersNumber, t.value);
+            return;
+        }
         const card = t.dataset.card;
         if (card) {
             const [w, h] = parseCardSize(draft[card]);
@@ -1191,6 +1228,13 @@ function createSettings() {
             draft[key] = t.value;
         }
         delete errors[key];
+        // Model folders' hints are the global numbers, and its Connections greyed with parts off (#470).
+        if (['model_manager_download_in_parts', 'model_manager_downloads_at_once',
+             'model_manager_connections_per_file'].includes(key)
+            && root.querySelector(`.mm-settings-field[data-key="${K.modelFolders}"]`)) {
+            redrawField(K.modelFolders);
+            return;
+        }
         refresh();
     }
 
