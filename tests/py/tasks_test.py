@@ -298,6 +298,31 @@ check('a page of it keeps that order',
 check('History has no such order', db.list_tasks(HERE_INSTALL, 'history', first=[m])[0][0]['id'],
       db.list_tasks(HERE_INSTALL, 'history')[0][0]['id'])
 
+# ------------------------------------------- Run next's order, kept (#168)
+p1, p2, p3 = queue(31), queue(32), queue(33)
+set_run_next = getattr(db, 'set_run_next', lambda install, ids: None)
+
+
+def run_next_column(*ids):
+    columns = [c[1] for c in db._get_connection().execute('PRAGMA table_info(tasks)')]
+    if 'run_next' not in columns:
+        return None
+    return [db._get_connection().execute('SELECT run_next FROM tasks WHERE id = ?', (t,)).fetchone()[0] for t in ids]
+
+
+set_run_next(HERE_INSTALL, [p3, p1, p2])
+db.start_task(p3)
+db.cancel_task(HERE_INSTALL, p1)
+check("168. a task's start and its Cancel take its place in Run next's order", run_next_column(p3, p1, p2),
+      [None, None, 3])
+set_run_next(HERE_INSTALL, [p3, p2])
+check('168. an order naming a task no longer pending gives it no place', run_next_column(p3, p2), [None, 2])
+p4 = queue(34)
+set_run_next(HERE_INSTALL, [p4, p2])
+db.delete_task(p4, False)
+check("168. a task's Delete takes its place: the order kept names the rest",
+      getattr(db, 'run_next_order', lambda install: None)(HERE_INSTALL), [p2])
+
 db.close()
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')

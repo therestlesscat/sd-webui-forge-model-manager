@@ -88,17 +88,17 @@ Run next (#169) puts pending tasks before every other, in the order asked:
 the running queue takes them after its task; a paused one runs them and
 stays paused; with none running, a queue starts for them alone, and stops
 after them - unless Start is pressed meanwhile. Pause holds those asked
-before it too. Their order is not stored: the database runs tasks in the
-order queued, and a column for it would be a migration that both WebUIs
-sharing a database must take.
+before it too. Their order is kept across a restart (below).
 
 The queue's state - running, paused or stopped, and what it was started for
 - is kept per install in task_queue at each change (#168): after a restart
 a queue kept running or paused comes back Paused, and makes nothing until
-Resume (recover). Run next's order lives in memory. With the queue kept
-running or paused, a task a restart left with a place is Paused at it, and
-carried on from it on Resume; every other left running or paused, and all
-of them with the queue kept stopped, is marked stopped at startup (#155).
+Resume (recover). Run next's order is kept on the tasks (run_next), read
+back at startup; which of them were asked since the last Pause is not - a
+restart is a Pause. With the queue kept running or paused, a task a
+restart left with a place is Paused at it, and carried on from it on
+Resume; every other left running or paused, and all of them with the queue
+kept stopped, is marked stopped at startup (#155).
 """
 import contextlib
 import copy
@@ -146,6 +146,15 @@ _state_seq = 0
 _state_written = 0
 _state_lock = threading.Lock()
 
+# Run next's order as kept across a restart (#168), on the tasks' run_next:
+# each change of _first numbered under _first_lock with the list as it then
+# stands, and written whole after the lock is let go, under a lock of its own
+# - an older list than the last written dropped - for the reason above. A
+# task's start and Cancel clear its own place in the same statement.
+_order_seq = 0
+_order_written = 0
+_order_lock = threading.Lock()
+
 # Paused tasks a Stop ends, from the press until its queue's end has ended
 # them: no queue Run next starts meanwhile carries them on (#168).
 _stopping: Set[int] = set()
@@ -174,6 +183,29 @@ def _write_state(seq: int, write) -> bool:
         except Exception as e:
             say_failure(f"Queue: could not keep its state: {type(e).__name__}: {e}")
             return False
+
+
+def _order() -> Tuple[int, List[int]]:
+    """Run next's order, numbered. Call it under _first_lock, with the change it records."""
+    global _order_seq
+    _order_seq += 1
+    return _order_seq, list(_first)
+
+
+def _write_order(numbered: Optional[Tuple[int, List[int]]]) -> None:
+    """Keep a numbered Run next order, unless a newer one was kept already. Never raises."""
+    global _order_written
+    if numbered is None:
+        return
+    seq, task_ids = numbered
+    with _order_lock:
+        if seq < _order_written:
+            return
+        _order_written = seq
+        try:
+            get_models_db().set_run_next(INSTALL_KEY, task_ids)
+        except Exception as e:
+            say_failure(f"Queue: could not keep Run next's order: {type(e).__name__}: {e}")
 
 
 class Progress(object):
@@ -426,6 +458,7 @@ class Queue(object):
             for task_id in list(_first):
                 task = db.get_task(task_id)
                 if task is None or task["status"] != "pending" or task.get("install") != INSTALL_KEY:
+                    # Its kept place went with its start, Cancel or Delete (#168).
                     _first.remove(task_id)
                     _go.discard(task_id)
                 elif (not self._paused or task_id in _go) and (self.alone is None or task_id in self.alone):
@@ -1337,11 +1370,13 @@ def run_next(task_ids: List[int], force: bool = False, alone: bool = False) -> D
     with _first_lock:
         _first.extend(task_id for task_id in ids if task_id not in _first)
         _go.update(ids)
+        order = _order()
         # A queue started for its own tasks takes these too, asked while it runs.
         numbered = None
         if queue is not None and queue.alone is not None:
             queue.alone.update(ids)
             numbered = queue._numbered("paused" if queue._paused else "running")
+    _write_order(order)
     if numbered is not None:
         queue._write(numbered)
     running = queue.run_now if queue is not None else None
@@ -1458,6 +1493,16 @@ def recover() -> int:
     db = get_models_db()
     kept = db.queue_state(INSTALL_KEY)
     keep = bool(kept and kept.get("state") in ("running", "paused"))
+    # Run next's order as kept (#168), for Active and the queue's next tasks;
+    # none asked since a Pause: a restart is one.
+    try:
+        order = db.run_next_order(INSTALL_KEY)
+    except Exception as e:
+        say_failure(f"Queue: could not read Run next's order: {type(e).__name__}: {e}")
+        order = []
+    with _first_lock:
+        _first[:] = order + [t for t in _first if t not in order]
+        _go.clear()
     # A task with a place is Paused at it; every other is Stopped (#168).
     paused, count = db.recover_tasks(INSTALL_KEY, keep)
     if count:

@@ -201,9 +201,9 @@ class TasksOps:
             return task
 
     def start_task(self, task_id: int) -> bool:
-        """Mark a pending task running. False if it was not pending."""
+        """Mark a pending task running, its place in Run next's order gone (#168). False if it was not pending."""
         with self._cursor() as cursor:
-            cursor.execute("UPDATE tasks SET status = 'running', started_at = ? "
+            cursor.execute("UPDATE tasks SET status = 'running', started_at = ?, run_next = NULL "
                            "WHERE id = ? AND status = 'pending'", (_now(), task_id))
             return cursor.rowcount == 1
 
@@ -261,10 +261,11 @@ class TasksOps:
         """
         Take a pending task of this install's out of the queue: it ends as
         cancelled, and stays in History (#177). False if it was not pending -
-        the queue may have started it meanwhile, and then Stop ends it.
+        the queue may have started it meanwhile, and then Stop ends it. Its
+        place in Run next's order goes with it (#168).
         """
         with self._cursor() as cursor:
-            cursor.execute("UPDATE tasks SET status = 'cancelled', finished_at = ? "
+            cursor.execute("UPDATE tasks SET status = 'cancelled', finished_at = ?, run_next = NULL "
                            "WHERE id = ? AND install = ? AND status = 'pending'",
                            (_now(), task_id, install))
             return cursor.rowcount == 1
@@ -308,8 +309,8 @@ class TasksOps:
         A page of this install's Active or History list, and how many the
         whole list holds. Active is in run order: the running task, the
         paused ones oldest first (#168), then
-        `first` - Run next's, in the order asked (#169), which the database
-        does not keep - then the rest as queued. History newest first, by
+        `first` - Run next's, in the order asked (#169), as the queue holds
+        it, kept on `run_next` (#168) - then the rest as queued. History newest first, by
         when each ended and then by id - two can end in the same second.
         Hidden tasks are in neither (#164) - but in History, with `hidden`,
         among the rest in their place (#178).
@@ -489,11 +490,13 @@ class TasksOps:
         """
         Run next's order, whole (#169): these of this install's tasks first,
         in this order, 1 first, and no other of its tasks named. Written as a
-        whole, so it cannot keep a task the order has dropped.
+        whole, so it cannot keep a task the order has dropped; only a pending
+        task takes a place, so an order taken before a task started, written
+        after, does not name it again (#168).
         """
         with self._cursor() as cursor:
             cursor.execute("UPDATE tasks SET run_next = NULL WHERE install = ? AND run_next IS NOT NULL", (install,))
-            cursor.executemany("UPDATE tasks SET run_next = ? WHERE id = ? AND install = ?",
+            cursor.executemany("UPDATE tasks SET run_next = ? WHERE id = ? AND install = ? AND status = 'pending'",
                                [(n, task_id, install) for n, task_id in enumerate(task_ids, start=1)])
 
     def run_next_order(self, install: str) -> List[int]:

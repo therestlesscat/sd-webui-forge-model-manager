@@ -2111,6 +2111,109 @@ check('168. the dropdown set to third.safetensors while the queue waits between 
       (picked, read_run2, OPTS.data['sd_model_checkpoint']),
       (['model.safetensors'], ['third.safetensors'], 'third.safetensors'))
 
+# --------------------------------------- Run next's order across a restart (#168)
+def tasks_run():
+    """The tasks of the calls sent, in the order each first ran."""
+    seen = []
+    for c in calls.sent:
+        task_id = runner.queued_task(c['job'])
+        if task_id not in seen:
+            seen.append(task_id)
+    return seen
+
+
+calls_clear()
+held_up = batch_task('running as Run next is asked twice')
+queued_a, queued_b, queued_c = batch_task('A'), batch_task('B'), batch_task('C')
+calls.during[0] = lambda: (runner.run_next([queued_c]), runner.run_next([queued_b]), runner.stop())
+run_queue()
+check("168. Run next's order kept as asked, C then B, as the queue stops",
+      (runner.first(), getattr(db, 'run_next_order', lambda i: [])(INSTALL_KEY)),
+      ([queued_c, queued_b], [queued_c, queued_b]))
+# A restart: the process's memory gone, the queue kept paused.
+with runner._first_lock:
+    runner._first.clear()
+    runner._go.clear()
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'paused')
+calls.sent.clear()
+calls.during.clear()
+restart()
+check("168. Run next's order across a restart: read back as asked; Active lists it so; nothing made until Resume",
+      (runner.first(), [t['id'] for t in db.list_tasks(INSTALL_KEY, 'active', first=runner.first())[0]],
+       len(calls.sent)), ([queued_c, queued_b], [queued_c, queued_b, queued_a], 0))
+runner.resume()
+wait_until(lambda: status_of(queued_a) == 'completed')
+jobs.join(10)
+check('168. Resume runs them in that order, then the rest', tasks_run(), [queued_c, queued_b, queued_a])
+check("168. and each start took its place on its row: none kept",
+      [db._get_connection().execute('SELECT run_next FROM tasks WHERE id = ?', (t,)).fetchone()[0]
+       for t in (queued_c, queued_b)], [None, None])
+
+calls_clear()
+behind = batch_task('Run next, its order write held as behind a compact')
+real_set_run_next = getattr(db, 'set_run_next', None)
+entered, let_go = threading.Event(), threading.Event()
+if real_set_run_next:
+    db.set_run_next = lambda install, ids: (entered.set(), let_go.wait(5), real_set_run_next(install, ids))
+asking = threading.Thread(target=lambda: runner.run_next([behind]))
+asking.start()
+try:
+    entered.wait(5)
+    started = time.time()
+    listed = runner.first()
+    took = time.time() - started
+finally:
+    let_go.set()
+    asking.join(10)
+    if real_set_run_next:
+        db.set_run_next = real_set_run_next
+check("168. Run next's order write held: the page's list of Run next's tasks answers meanwhile, the lock let go",
+      (entered.is_set(), listed, took < 0.5), (True, [behind], True))
+wait_until(lambda: status_of(behind) == 'completed')
+jobs.join(10)
+
+# Two Run next presses, the first numbered first but reaching the write last:
+# its older list is dropped - the order kept names both.
+calls_clear()
+running_long = batch_task('running while Run next is pressed twice')
+later_one, later_two = batch_task('pressed first'), batch_task('pressed second')
+real_write_order = getattr(runner, '_write_order', None)
+first_in, first_go = threading.Event(), threading.Event()
+
+
+def held_first(numbered):
+    if numbered and later_one in numbered[1] and later_two not in numbered[1] and not first_in.is_set():
+        first_in.set()
+        first_go.wait(5)
+    real_write_order(numbered)
+
+
+kept_both = []
+
+
+def two_presses():
+    pressing = threading.Thread(target=lambda: runner.run_next([later_one]))
+    pressing.start()
+    first_in.wait(5)
+    runner.run_next([later_two])
+    first_go.set()
+    pressing.join(10)
+    kept_both.append(getattr(db, 'run_next_order', lambda install: [])(INSTALL_KEY))
+    runner.stop()
+
+
+if real_write_order:
+    runner._write_order = held_first
+calls.during[0] = two_presses
+try:
+    run_queue()
+finally:
+    first_go.set()
+    if real_write_order:
+        runner._write_order = real_write_order
+check("168. two Run next presses, the first one's write landing last: the older list dropped, both kept in order",
+      (first_in.is_set(), kept_both), (True, [[later_one, later_two]]))
+
 # What the rest of the suite stands on, put back.
 modules.shared.opts = kept_opts
 for name, value in saved_host.items():
