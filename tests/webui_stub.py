@@ -40,6 +40,32 @@ class Options(object):
         return key in self.__dict__
 
 
+class DataOptions(object):
+    """
+    shared.opts as Forge keeps it: the settings in `data`, an attribute read
+    from there (Neo's modules/options.py, Options.__getattr__) - for a suite
+    that writes `data` as Forge's override and put-back do (#168).
+    """
+
+    def __init__(self, values):
+        object.__setattr__(self, "data", dict(values))
+
+    def __getattr__(self, name):
+        data = object.__getattribute__(self, "data")
+        if name in data:
+            return data[name]
+        raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        self.data[name] = value
+
+    def __delattr__(self, name):
+        self.data.pop(name, None)
+
+    def __contains__(self, key):
+        return key in self.data
+
+
 def install(**overrides):
     """
     Put a fake `modules` package on sys.modules and return its options.

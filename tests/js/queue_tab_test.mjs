@@ -241,6 +241,21 @@ await waitFor("the next task's bar", () => along(16)[0] === '45');
 check('the bar goes with it, to the next task', [progressBar(15), ...along(16)], [null, '45', '45%']);
 check('only the rows that changed are drawn again',
       [row(14) === before[14], row(13) === before[13], row(16) === before[16]], [true, true, false]);
+// A task made a batch a call (#168): each call an equal share of the run,
+// Forge's figure the call's, its time left the batch's.
+STATUS = { ...STATUS, progress: { ...STATUS.progress, batch: 3, batches: 4 } };
+FORGE = { active: true, queued: false, progress: 0.6, eta: 12.4, textinfo: null };
+await waitFor('call 3 of 4 at 60%', () => along(16)[0] === '65');
+check("during call 3 of 4, Forge at 60% of it: the line says the batch, and the bar the calls made and Forge's figure",
+      [text('queue_task'), ...along(16)], ['Task #16 · batch 3 of 4 · 65% · 12 s left in this batch', '65', '65%']);
+FORGE = { active: false, queued: false, completed: true, textinfo: 'Waiting...' };
+STATUS = { ...STATUS, progress: { ...STATUS.progress, task_id: 17, batch: 1, batches: 4 } };
+LISTS.active = [task(17, 'running'), ...LISTS.active];
+await waitFor("task 17's bar", () => along(17)[0] === '25');
+check('Forge done with call 1 of 4: a quarter, not 100 - only the last call ends the run', along(17), ['25', '25%']);
+LISTS.active = LISTS.active.filter((t) => t.id !== 17);
+STATUS = { ...STATUS, progress: { ...STATUS.progress, task_id: 16, batch: 0, batches: 0 } };
+FORGE = { active: true, queued: false, progress: 0.45, eta: 12.4, textinfo: null };
 LISTS.history = [LISTS.history[0], LISTS.history[2], LISTS.history[1]];
 STATUS = { ...STATUS, counts: { ...STATUS.counts, stopped: 1 } };
 await waitFor('History in its new order', () => rows('history').map((r) => r.dataset.task).join() === '15,13,14');

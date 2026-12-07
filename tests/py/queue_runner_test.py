@@ -733,6 +733,583 @@ forge.job = None
 check('the recorder links a generation to the task whose run made it', db.get_task(linked)['generations'],
       [generation_id])
 
+# ------------------------------------------- a batch a call (#168)
+# A task that can stop between batches is made one call of Generate's
+# function a batch, each starting at the seeds the whole run would have
+# given it; a run under another checkpoint keeps it across its calls, and
+# the extension's reads of the selection answer the selection meanwhile.
+# The stand-in runs Forge's order at each process (processing.process_images):
+# the scripts' before_process; a copy of each override key Forge's settings
+# hold; an override naming a checkpoint Forge does not list dropped; the
+# override applied key by key, an unchanged key skipped; the batches, each
+# with postprocess_batch; postprocess; and the copy put back in a finally
+# while the flag is on. Its settings are kept in `data`, as Forge keeps
+# them (webui_stub.DataOptions).
+# What the code before #168 lacks is reached through these, so a check
+# there fails on what it asserts rather than the suite crashing.
+run_record = lambda: getattr(forge_host, 'run_record', lambda: None)()
+drop_record = lambda: getattr(forge_host, 'drop_run_record', lambda: None)()
+A_VAE, B_VAE, C_VAE = (os.path.join(WORK, 'models', 'VAE', n) for n in ('a.safetensors', 'b.safetensors',
+                                                                     'c.safetensors'))
+OPTS = webui_stub.DataOptions({'sd_model_checkpoint': 'model.safetensors', 'forge_additional_modules': [A_VAE],
+                               'CLIP_stop_at_last_layers': 1})
+kept_opts = modules.shared.opts
+saved_host = {name: getattr(forge_host, name, None) for name in (
+    'put_option_back', 'forge_lock', 'stopping', 'checkpoint_file')}
+saved_fn, saved_sub_id, saved_seed_value = own.fn, SUBSEED.elem_id, SEED.value
+SUBSEED.elem_id = 'txt2img_subseed'
+
+
+class Calls(object):
+    def __init__(self):
+        self.batch_size, self.strength, self.one_seed, self.two_batches = 1, 0, False, False
+        self.stop_flag_at = None      # (call, batch) where Forge's first Interrupt sets its stop flag
+        self.during, self.after = {}, {}   # callbacks: during call N's batch 0, after call N returns
+        self.after_postprocess = {}
+        self.raise_at, self.late_key, self.face = None, None, False
+        self.refuse, self.put_backs, self.changes, self.sent = set(), [], 0, []
+        self.stopping = False
+        # X/Y/Z's cells, each a process of its own; a late key from this call on;
+        # modules respelt and sorted as Forge's modules_change stores them; a seed
+        # list starting this far from the seed sent.
+        self.cells, self.late_from, self.respell, self.seed_shift = 0, 0, False, 0
+
+
+calls = Calls()
+
+
+def apply_options(values):
+    """sysinfo.set_config as the stand-in has it: an unchanged key skipped, a checkpoint Forge does not list refused."""
+    for key, value in values.items():
+        if value == OPTS.data.get(key):
+            continue
+        if key == 'sd_model_checkpoint':
+            if value not in forge.checkpoints:
+                raise RuntimeError('Model %r not found' % value)
+            calls.changes += 1
+        if key == 'forge_additional_modules' and calls.respell:
+            value = sorted(os.path.join(WORK, 'models', 'VAE', 'listed', os.path.basename(v)) for v in value)
+        OPTS.data[key] = value
+
+
+def put_option_back(key, value):
+    time.sleep(0.02)
+    calls.put_backs.append((key, value, forge.lock.locked()))
+    if key in calls.refuse:
+        raise RuntimeError('Model %r not found' % value)
+    apply_options({key: value})
+
+
+def process(p, call_no):
+    """process_images, as Forge runs it."""
+    runner.on_before_process(p)
+    if calls.late_key and call_no >= calls.late_from:
+        p.override_settings[calls.late_key[0]] = calls.late_key[1]
+    stored = {k: OPTS.data[k] for k in p.override_settings if k in OPTS.data}
+    if p.override_settings.get('sd_model_checkpoint') not in forge.checkpoints:
+        p.override_settings.pop('sd_model_checkpoint', None)
+    apply_options(p.override_settings)
+    try:
+        for n in range(p.n_iter):
+            p.iteration = n
+            if forge.interrupted or calls.stopping:
+                break
+            if call_no >= 0 and calls.stop_flag_at == (call_no, n):
+                calls.stopping = True
+            if call_no >= 0 and n == 0 and call_no in calls.during:
+                calls.during[call_no]()
+            if call_no >= 0 and calls.face:
+                face = types.SimpleNamespace(override_settings={'sd_model_checkpoint': 'face.safetensors'},
+                                             n_iter=1, override_settings_restore_afterwards=True)
+                process(face, -1)
+            getattr(runner, 'on_postprocess_batch', lambda p: None)(p)
+        runner.on_postprocess(p, None)
+        if call_no in calls.after_postprocess:
+            calls.after_postprocess[call_no]()
+        if call_no >= 0 and calls.raise_at == call_no:
+            raise RuntimeError('boom')
+    finally:
+        if p.override_settings_restore_afterwards:
+            apply_options(stored)
+
+
+def forge_generate(id_task, request, *values):
+    """Generate's function, the call's process run as Forge runs it; the generation info Forge gives back."""
+    n_iter, seed, subseed = int(values[2]), values[4], values[5]
+    call_no = len(calls.sent)
+    with forge.lock:
+        forge.job, forge.interrupted, calls.stopping = id_task, False, False
+        calls.sent.append({'job': id_task, 'n_iter': n_iter, 'seed': seed, 'subseed': subseed,
+                           'checkpoint_at_start': OPTS.data.get('sd_model_checkpoint')})
+        p = types.SimpleNamespace(override_settings=dict(forge.pasted), n_iter=n_iter,
+                                  override_settings_restore_afterwards=True)
+        runner.on_setup(p)
+        try:
+            if calls.cells:
+                for cell in range(calls.cells):
+                    process(types.SimpleNamespace(override_settings=dict(forge.pasted), n_iter=1,
+                                                  override_settings_restore_afterwards=True), call_no)
+            else:
+                process(p, call_no)
+        finally:
+            forge.job = None
+    if call_no in calls.after:
+        calls.after[call_no]()
+    first = 5000 + call_no if runner._random_seed(seed) else int(seed)
+    sub = 9000 if runner._random_seed(subseed) else int(subseed)
+    size = n_iter * calls.batch_size * (2 if calls.two_batches else 1)
+    seeds = [first + (0 if calls.strength else at) for at in range(size)]
+    if calls.one_seed:
+        seeds = [first] * size
+    seeds = [seed_ + calls.seed_shift for seed_ in seeds]
+    info = {'seed': seeds[0], 'all_seeds': seeds, 'subseed': sub, 'all_subseeds': [sub + at for at in range(size)],
+            'subseed_strength': calls.strength, 'batch_size': calls.batch_size}
+    return ({'gallery': []}, None, json.dumps(info), '<p></p>', '<p></p>')
+
+
+forge_generate.__name__ = 'txt2img'   # Generate's own function is found by its name (capture.generate_listeners)
+
+
+def person_press(pick=None, read=None):
+    """The person's own Generate: Forge's lock, their job, the queue's hook; what it was made with."""
+    with forge.lock:
+        forge.job = 'task(person)'
+        if pick:
+            OPTS.data['sd_model_checkpoint'] = pick
+        p = types.SimpleNamespace(override_settings={}, n_iter=1, override_settings_restore_afterwards=True)
+        runner.on_before_process(p)
+        made_with = OPTS.data.get('sd_model_checkpoint')
+        if read:
+            read()
+        forge.job = None
+    return made_with
+
+
+def batch_task(prompt='a batch a call', seed=1000, count=4, checkpoint='other.safetensors', modules_=None):
+    """A task of one checkpoint, no script: one that can stop between batches."""
+    task_id, _ = queue_task(prompt, seed=seed, script_index=0)
+    with db._cursor() as cursor:
+        cursor.execute('UPDATE task_checkpoints SET checkpoint = ?, modules = ? WHERE task_id = ?',
+                       (checkpoint, json.dumps(modules_ if modules_ is not None else [A_VAE]), task_id))
+    if count != 2:
+        task = db.get_task(task_id)
+        task['inputs']['fixed']['n_iter'] = count
+        with db._cursor() as cursor:
+            cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), task_id))
+    return task_id
+
+
+def calls_clear():
+    global calls
+    clear()
+    calls = Calls()
+    OPTS.data.clear()
+    OPTS.data.update({'sd_model_checkpoint': 'model.safetensors', 'forge_additional_modules': [A_VAE],
+                      'CLIP_stop_at_last_layers': 1})
+    drop_record()
+    forge.checkpoints = {'model.safetensors', 'other.safetensors', 'third.safetensors', 'face.safetensors'}
+    forge.modules = [VAE, A_VAE, B_VAE, C_VAE]
+
+
+def seeds_sent():
+    return [(c['n_iter'], c['seed']) for c in calls.sent]
+
+
+modules.shared.opts = OPTS
+forge_host.put_option_back = put_option_back
+forge_host.forge_lock = lambda: forge.lock
+forge_host.stopping = lambda: calls.stopping
+forge_host.checkpoint_file = lambda name: name if name in forge.checkpoints else None
+own.fn = forge_generate
+
+calls_clear()
+batched = batch_task()
+run_queue()
+check('a task of Batch count 4 is four calls of Batch count 1, each starting at the seed the run gave it',
+      seeds_sent(), [(1, 1000), (1, 1001), (1, 1002), (1, 1003)])
+check('and completes, with its first seed', (status_of(batched), db.get_task(batched)['first_seed']),
+      ('completed', 1000))
+
+check('each call under an id of its own, the queue\'s pattern for the task',
+      (len({c['job'] for c in calls.sent}), {runner.queued_task(c['job']) for c in calls.sent}), (4, {batched}))
+
+calls_clear()
+calls.batch_size = 2
+batched = batch_task()
+run_queue()
+check('Batch size 2: seeds 1000, 1002, 1004, 1006', seeds_sent(), [(1, 1000), (1, 1002), (1, 1004), (1, 1006)])
+
+calls_clear()
+calls.batch_size, calls.strength = 2, 0.3
+batched = batch_task()
+with db._cursor() as cursor:
+    task = db.get_task(batched)
+    for entry in task['inputs']['scripts']['Seed']:
+        if entry['id'] == 'txt2img_subseed':
+            entry['value'] = 500
+    cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), batched))
+run_queue()
+check('a variation seed applied: each call seed 1000, the variation seeds 500, 502, 504, 506',
+      [(c['seed'], c['subseed']) for c in calls.sent], [(1000, 500), (1000, 502), (1000, 504), (1000, 506)])
+
+calls_clear()
+calls.batch_size = 2
+batched = batch_task(seed=-1)
+run_queue()
+drawn = calls.sent[0]['seed']
+check('a seed of -1 is drawn once, and the calls count up from it',
+      (runner._random_seed(drawn), [c['seed'] for c in calls.sent]),
+      (False, [drawn, drawn + 2, drawn + 4, drawn + 6]))
+
+calls_clear()
+SEED.value = '-1'
+batched = batch_task(seed='1000')
+run_queue()
+check("a seed kept as text (Neo's Seed textbox) is sent as text at each call",
+      [c['seed'] for c in calls.sent], ['1000', '1001', '1002', '1003'])
+SEED.value = saved_seed_value
+
+calls_clear()
+calls.two_batches = True
+batched = batch_task()
+run_queue()
+check('a call that made two batches - an extension changed its Batch count - ends the run',
+      (len(calls.sent), status_of(batched)), (1, 'completed'))
+
+calls_clear()
+calls.one_seed, calls.batch_size = True, 2
+batched = batch_task()
+run_queue()
+check("a call whose seed list is not the one Forge builds: the rest of the run is one call, from that call's first seed",
+      seeds_sent(), [(1, 1000), (3, 1000)])
+
+calls_clear()
+calls.seed_shift = 7
+batched = batch_task()
+run_queue()
+check("a seed list that starts elsewhere than the seed sent: the rest of the run is one call, from that list's first",
+      seeds_sent(), [(1, 1000), (3, 1007)])
+
+calls_clear()
+batched = batch_task()
+task = db.get_task(batched)
+for entry in task['inputs']['scripts']['Seed']:
+    if entry['id'] == 'txt2img_subseed':
+        entry['value'] = 500
+with db._cursor() as cursor:
+    cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), batched))
+run_queue()
+check('a variation seed the task holds but Forge did not apply (Extra unticked): the seeds count up, as Forge applied',
+      [c['seed'] for c in calls.sent], [1000, 1001, 1002, 1003])
+
+calls_clear()
+batched = batch_task()
+events, person_waiting = [], []
+
+
+def person_later():
+    events.append(('press', person_press()))
+    person_waiting.clear()
+
+
+real_jobs, real_grace = forge_host.forge_jobs, runner.HOLD_GRACE
+forge_host.forge_jobs = lambda: list(person_waiting)
+runner.HOLD_GRACE = 0.2
+calls.after[0] = lambda: (person_waiting.append('task(person-2)'), threading.Timer(0.3, person_later).start())
+calls.during[1] = lambda: events.append(('call 2',))
+run_queue()
+forge_host.forge_jobs, runner.HOLD_GRACE = real_jobs, real_grace
+check("the person's own Generate between two calls goes first, then the next call",
+      (events, len(calls.sent), status_of(batched)), ([('press', 'model.safetensors'), ('call 2',)], 4, 'completed'))
+
+for label, change, want in (
+        ('a task with a script (X/Y/Z) is one call', lambda t: t.update(script='X/Y/Z plot'), 1),
+        ('Batch count 1 is one call', lambda t: t['fixed'].update(n_iter=1), 1),
+        ('a task with no Seed control is one call',
+         lambda t: t['scripts']['Seed'].__setitem__(0, dict(t['scripts']['Seed'][0], id='gone')), 1),
+        ('a prompt holding {a|b} is one call', lambda t: t['fixed'].update(prompt='a {red|blue} apple'), 1),
+        ('a prompt holding __name__ is one call', lambda t: t['fixed'].update(prompt='a __colours__ apple'), 1)):
+    calls_clear()
+    batched = batch_task()
+    task = db.get_task(batched)
+    change(task['inputs'])
+    with db._cursor() as cursor:
+        cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), batched))
+    run_queue()
+    check(label, (len(calls.sent), status_of(batched)), (want, 'completed'))
+check("img2img's Batch tab runs whole", getattr(runner, 'runs_whole', lambda *a: None)('img2img', {'fixed': {'mode': 5, 'n_iter': 4}}), 'batch tab')
+
+calls_clear()
+forge.checkpoints.discard('face.safetensors')
+batched = batch_task()
+calls.during[0] = lambda: setattr(forge, 'interrupted', True)
+run_queue()
+check("Forge's Interrupt during a call: the task Stopped, no call after it", (len(calls.sent), status_of(batched)),
+      (1, 'stopped'))
+
+calls_clear()
+batched = batch_task()
+calls.stop_flag_at = (1, 0)
+run_queue()
+check("Forge's stop flag set during call 2 (its first Interrupt): the task Stopped, no call 3",
+      (len(calls.sent), status_of(batched)), (2, 'stopped'))
+calls_clear()
+batched = batch_task()
+calls.stop_flag_at = (3, 0)
+run_queue()
+check('the same during the last call: Completed', (len(calls.sent), status_of(batched)), (4, 'completed'))
+calls_clear()
+batched = batch_task(prompt='a {red|blue} apple')
+calls.stop_flag_at = (0, 1)
+run_queue()
+check("a task that runs whole, Forge's stop flag set with batches left: Stopped (Question 3)",
+      (len(calls.sent), status_of(batched)), (1, 'stopped'))
+calls_clear()
+batched = batch_task(prompt='a {red|blue} apple')
+calls.stop_flag_at = (0, 3)
+run_queue()
+check('the same, set during its last batch: Completed', status_of(batched), 'completed')
+
+calls_clear()
+batched = batch_task()
+seen = []
+calls.during[1] = lambda: seen.append({k: runner.status()['progress'].get(k) for k in ('run', 'runs', 'batch', 'batches')})
+run_queue()
+check("the queue's progress during call 2: run 1 of 1, batch 2 of 4", seen,
+      [{'run': 1, 'runs': 1, 'batch': 2, 'batches': 4}])
+check('and none once the task ends', (runner.status()['progress'].get('batch'), runner.status()['progress'].get('batches')),
+      (0, 0))
+
+# ------------------------- the task's checkpoint across a run's calls (Question 16)
+calls_clear()
+batched = batch_task(count=3)
+run_queue()
+check("Batch count 3 under other.safetensors: applied at call 1, held between calls, model.safetensors put back "
+      "once after call 3: 2 changes",
+      ([c['checkpoint_at_start'] for c in calls.sent], calls.changes, OPTS.data['sd_model_checkpoint']),
+      (['model.safetensors', 'other.safetensors', 'other.safetensors'], 2, 'model.safetensors'))
+check('and nothing is left recorded', run_record(), None)
+
+calls_clear()
+batched = batch_task(count=3, checkpoint='model.safetensors')
+run_queue()
+check("the task's checkpoint and modules the selected ones: nothing changed, nothing put back",
+      (calls.changes, calls.put_backs), (0, []))
+
+calls_clear()
+batched = batch_task(count=1)
+run_queue()
+check("Batch count 1: Forge's own put-back, the selection back after it", (calls.changes, calls.put_backs,
+      OPTS.data['sd_model_checkpoint']), (2, [], 'model.safetensors'))
+
+calls_clear()
+batched = batch_task(count=1)
+calls.cells = 3
+task = db.get_task(batched)
+task['inputs']['script'] = 'X/Y/Z plot'
+with db._cursor() as cursor:
+    cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), batched))
+run_queue()
+check("a task that runs whole (X/Y/Z, a process a cell): Forge puts the selection back after each cell",
+      (calls.changes, OPTS.data['sd_model_checkpoint']), (6, 'model.safetensors'))
+
+calls_clear()
+OPTS.data['late_setting'] = 'mine'
+calls.late_key, calls.late_from = ('late_setting', 'its'), 1
+batched = batch_task(count=3)
+run_queue()
+check("a script's hook adds a key from call 2 on: the run handed back there, the selection put back after it, "
+      "call 3 switching again", ([c['checkpoint_at_start'] for c in calls.sent], OPTS.data['sd_model_checkpoint'],
+                                 OPTS.data['late_setting']),
+      (['model.safetensors', 'other.safetensors', 'model.safetensors'], 'model.safetensors', 'mine'))
+
+calls_clear()
+calls.respell = True
+batched = batch_task(count=3, modules_=[B_VAE])
+run_queue()
+check("modules Forge respells and sorts as it stores them are still the run's: the selection's put back",
+      [os.path.basename(m) for m in OPTS.data['forge_additional_modules']], ['a.safetensors'])
+
+calls_clear()
+batched = batch_task(count=3)
+calls.raise_at = 1
+run_queue()
+check("call 2 raises: model.safetensors put back, under Forge's lock; the task Failed",
+      (calls.put_backs, OPTS.data['sd_model_checkpoint'], status_of(batched)),
+      ([('sd_model_checkpoint', 'model.safetensors', True)], 'model.safetensors', 'failed'))
+
+calls_clear()
+batched = batch_task(count=3)
+calls.during[1] = lambda: runner.stop()
+run_queue()
+check('Stop during call 2: put back as the task stops', (OPTS.data['sd_model_checkpoint'], status_of(batched)),
+      ('model.safetensors', 'stopped'))
+
+calls_clear()
+batched = batch_task(count=3, modules_=[B_VAE])
+calls.during[2] = lambda: (forge.checkpoints.discard('model.safetensors'), calls.refuse.add('sd_model_checkpoint'))
+run_queue()
+check('the recorded checkpoint refused at the put-back: the modules still put back, nothing left recorded',
+      ([k for k, _, _ in calls.put_backs], OPTS.data['forge_additional_modules'], run_record()),
+      (['sd_model_checkpoint', 'forge_additional_modules'], [A_VAE], None))
+
+calls_clear()
+batched = batch_task(count=3)
+made_with = []
+calls.after[0] = lambda: made_with.append(person_press())
+run_queue()
+check("a press of the person's own between calls 1 and 2: made with model.safetensors; call 2 sets "
+      "other.safetensors again; one put-back after call 3",
+      (made_with, [c['checkpoint_at_start'] for c in calls.sent], OPTS.data['sd_model_checkpoint']),
+      (['model.safetensors'], ['model.safetensors', 'model.safetensors', 'other.safetensors'],
+       'model.safetensors'))
+
+calls_clear()
+batched = batch_task(count=3)
+made_with = []
+calls.after[0] = lambda: made_with.append(person_press(pick='third.safetensors'))
+run_queue()
+check('the same, the dropdown set to third.safetensors before the press: the press made with it, and it left '
+      'after call 3', (made_with, OPTS.data['sd_model_checkpoint']),
+      (['third.safetensors'], 'third.safetensors'))
+
+calls_clear()
+OPTS.data['CLIP_stop_at_last_layers'] = 1
+forge.pasted = {'CLIP_stop_at_last_layers': 2}
+batched = batch_task(count=3)
+run_queue()
+check("CLIP skip 2 in the task's Override settings: 1 put back once, after the run",
+      ([(k, v) for k, v, _ in calls.put_backs if k == 'CLIP_stop_at_last_layers'],
+       OPTS.data['CLIP_stop_at_last_layers']), ([('CLIP_stop_at_last_layers', 1)], 1))
+
+calls_clear()
+OPTS.data['late_setting'] = 'mine'
+calls.late_key = ('late_setting', 'its')
+batched = batch_task(count=3)
+between = []
+calls.after_postprocess[0] = lambda: between.append(forge_host.selected_models()['checkpoint'])
+run_queue()
+check("a script's hook after ours adds a key: Forge's put-back on for that call and the rest - every key back, "
+      "a switch at each call", (OPTS.data['late_setting'], OPTS.data['sd_model_checkpoint'], calls.changes),
+      ('mine', 'model.safetensors', 6))
+check('read between its on_postprocess and Forge\'s put-back: the selection', between, ['model.safetensors'])
+
+calls_clear()
+calls.face = True
+batched = batch_task(count=3)
+run_queue()
+check("a face pass's p under the same job, its own checkpoint: it keeps Forge's put-back - its checkpoint not left, "
+      "the task's held between calls", ([c['checkpoint_at_start'] for c in calls.sent],
+                                         OPTS.data['sd_model_checkpoint']),
+      (['model.safetensors', 'other.safetensors', 'other.safetensors'], 'model.safetensors'))
+
+calls_clear()
+getattr(forge_host, 'set_run_record', lambda r: None)({'sd_model_checkpoint': ('model.safetensors', 'other.safetensors')})
+OPTS.data['sd_model_checkpoint'] = 'other.safetensors'
+put_back = getattr(runner, 'put_back', lambda *a: None)
+both = [threading.Thread(target=put_back), threading.Thread(target=put_back, args=(False,))]
+for thread in both:
+    thread.start()
+for thread in both:
+    thread.join(5)
+check("the queue's put-back and a press's hook at once: done once", len(calls.put_backs), 1)
+
+# --------------------------------------- the selection read during a run (Question 17)
+calls_clear()
+batched = batch_task(count=3)
+reads = []
+calls.during[1] = lambda: reads.append(('during', forge_host.selected_models()))
+calls.after[0] = lambda: reads.append(('between', forge_host.selected_models()))
+run_queue()
+check('read during call 2 of 3, and between calls 1 and 2: the selection',
+      reads, [('between', {'checkpoint': 'model.safetensors', 'modules': [A_VAE]}),
+              ('during', {'checkpoint': 'model.safetensors', 'modules': [A_VAE]})])
+
+calls_clear()
+batched = batch_task(count=1)
+reads = []
+calls.during[0] = lambda: reads.append(forge_host.selected_models()['checkpoint'])
+run_queue()
+check('read during a run of one call: the selection', reads, ['model.safetensors'])
+
+calls_clear()
+batched = batch_task(count=3, modules_=[B_VAE])
+reads = []
+calls.during[1] = lambda: reads.append((forge_host.selected_models()['modules'], forge_host.current_modules()))
+run_queue()
+check("the task's own modules, read during call 2 through both reads: the selection's",
+      reads, [([A_VAE], ['a.safetensors'])])
+
+calls_clear()
+batched = batch_task(count=3)
+reads = []
+calls.during[0] = lambda: (OPTS.data.update(sd_model_checkpoint='third.safetensors'),
+                           reads.append(forge_host.selected_models()['checkpoint']))
+calls.after[0] = lambda: reads.append(forge_host.selected_models()['checkpoint'])
+calls.during[1] = lambda: reads.append(forge_host.selected_models()['checkpoint'])
+run_queue()
+check('the dropdown set to third.safetensors during call 1: read so then, between calls and during call 2, and '
+      'left at the run\'s end', (reads, OPTS.data['sd_model_checkpoint']),
+      (['third.safetensors'] * 3, 'third.safetensors'))
+
+calls_clear()
+batched = batch_task(count=3)
+reads = []
+calls.after[0] = lambda: (OPTS.data.update(forge_additional_modules=[C_VAE]),
+                          reads.append(forge_host.current_modules()))
+calls.during[1] = lambda: reads.append(forge_host.current_modules())
+run_queue()
+check("a Send's modules written between calls 1 and 2: read so before call 2 and during it, and left at the end",
+      (reads, OPTS.data['forge_additional_modules']), ([['c.safetensors']] * 2, [C_VAE]))
+
+calls_clear()
+OPTS.data.pop('forge_additional_modules')
+batched = batch_task(count=3, modules_=[B_VAE])
+reads = []
+calls.during[1] = lambda: reads.append(forge_host.selected_models()['modules'])
+run_queue()
+check("modules Forge's settings do not hold: no record for them, Forge's answered, nothing put back for them",
+      (reads, [k for k, _, _ in calls.put_backs], OPTS.data['forge_additional_modules']),
+      ([[B_VAE]], ['sd_model_checkpoint'], [B_VAE]))
+
+calls_clear()
+batched = batch_task(count=3)
+run_queue()
+OPTS.data['sd_model_checkpoint'] = 'other.safetensors'
+check("read after the run ends, the selection then set to the task's checkpoint: that one; no record held",
+      (forge_host.selected_models()['checkpoint'], run_record()), ('other.safetensors', None))
+check('read with no queued run: Forge\'s options', forge_host.selected_models()['checkpoint'], 'other.safetensors')
+
+calls_clear()
+batched = batch_task(count=3)
+during_press = []
+calls.after[0] = lambda: person_press(pick='third.safetensors', read=lambda: during_press.append(
+    (forge_host.selected_models()['checkpoint'], run_record())))
+run_queue()
+check("a press of the person's own between calls 1 and 2, the dropdown set to third.safetensors first: read during "
+      "the press, third.safetensors and no record", during_press, [('third.safetensors', None)])
+
+calls_clear()
+batched = batch_task(count=3)
+queued = []
+calls.during[0] = lambda: queued.append(queue_task('queued meanwhile')[0])
+run_queue()
+row = db.get_task(queued[0])['checkpoints'][0]
+check('the Queue press during a call: the new task takes the selected checkpoint and modules, not the running '
+      "task's", (row['checkpoint'], row['modules']), ('model.safetensors', [A_VAE]))
+
+# What the rest of the suite stands on, put back.
+modules.shared.opts = kept_opts
+for name, value in saved_host.items():
+    if value is None:
+        delattr(forge_host, name)
+    else:
+        setattr(forge_host, name, value)
+own.fn, SUBSEED.elem_id, SEED.value = saved_fn, saved_sub_id, saved_seed_value
+forge.checkpoints = {'model.safetensors', 'other.safetensors'}
+forge.modules = [VAE]
+drop_record()
+
 # ------------------------------------------------------------ Load to UI
 from model_manager.scheduler import load                 # noqa: E402
 

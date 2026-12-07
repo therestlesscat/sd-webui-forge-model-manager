@@ -28,5 +28,8 @@ class ModelManagerQueue(scripts.Script):
     def before_process(self, p, *args):
         runner.on_before_process(p)
 
+    def postprocess_batch(self, p, *args, **kwargs):
+        runner.on_postprocess_batch(p)
+
     def postprocess(self, p, processed, *args):
         runner.on_postprocess(p, processed)

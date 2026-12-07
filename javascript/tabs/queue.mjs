@@ -183,10 +183,14 @@ function nowText(progress, forge) {
     if (!progress?.task_id) return progress?.holding ? 'Waiting for your own generation to end' : '';
     let text = `Task #${progress.task_id}`;
     if (progress.runs > 1 && progress.run) text += ` · run ${progress.run} of ${progress.runs}`;
+    if (progress.batches > 1 && progress.batch) text += ` · batch ${progress.batch} of ${progress.batches}`;
     if (along.task === progress.task_id) text += ` · ${along.percent}%`;
     if (progress.holding) text += ' · waiting for your own generation to end';
     else if (forge?.queued) text += ' · waiting for Forge';
-    else if (forge?.active && forge.eta) text += ` · ${Math.round(forge.eta)} s left${progress.runs > 1 ? ' in this run' : ''}`;
+    else if (forge?.active && forge.eta) {
+        const part = progress.batches > 1 ? ' in this batch' : progress.runs > 1 ? ' in this run' : '';
+        text += ` · ${Math.round(forge.eta)} s left${part}`;
+    }
     return text;
 }
 
@@ -200,7 +204,8 @@ function messageText(progress) {
 /**
  * How far along the running task is, 0 to 100 (#337): the runs it has
  * finished and Forge's figure for the current one, over its runs - each run
- * an equal share - and never lower than `held`, what its bar showed so far.
+ * an equal share, and within a run each of its calls (#168), Forge's figure
+ * being the call's - and never lower than `held`, what its bar showed so far.
  * Forge's figure falls within a run when a script adds jobs as it goes
  * (ADetailer, once it has found faces), and starts from 0 at each run of a
  * task of several checkpoints (#400). A run Forge has finished counts whole.
@@ -210,14 +215,17 @@ function messageText(progress) {
 function taskPercent(progress, forge, held) {
     const runs = Math.max(Number(progress?.runs) || 1, 1);
     const finished = Math.min(Math.max((Number(progress?.run) || 0) - 1, 0), runs - 1);
+    const batches = Math.max(Number(progress?.batches) || 1, 1);
+    const made = Math.min(Math.max((Number(progress?.batch) || 0) - 1, 0), batches - 1);
     let current = null;
     if (forge?.completed) current = 1;
     else if (forge?.active && typeof forge.progress === 'number') current = Math.min(Math.max(forge.progress, 0), 1);
     else if (forge?.queued) current = 0;
+    const share = (call) => (finished + (made + call) / batches) / runs * 100;
     // The cap is the new figure's alone: a 100 shown stays.
-    const now = Math.max(Math.round(finished / runs * 100),
-                         current === null ? 0 : Math.round((finished + current) / runs * 100));
-    return Math.max(held, Math.min(now, forge?.completed && finished === runs - 1 ? 100 : 99));
+    const now = Math.max(Math.round(share(0)), current === null ? 0 : Math.round(share(current)));
+    const last = finished === runs - 1 && made === batches - 1;
+    return Math.max(held, Math.min(now, forge?.completed && last ? 100 : 99));
 }
 
 /**

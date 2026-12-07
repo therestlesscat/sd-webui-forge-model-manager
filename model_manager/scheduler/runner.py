@@ -39,6 +39,28 @@ ends the task Stopped, the rest not run; the person's own Generate goes
 first between runs, as before a task. The task ends Completed when every row
 did, Failed when any failed, its error naming each.
 
+A task of one checkpoint that can stop between batches is made one call
+of Generate's function a batch (#168), Batch count 1 each, each starting at
+the seeds the whole run would have given it - read from the call before's
+generation info, as Forge applied them (next_seeds). A task with a script,
+on img2img's Batch tab, of one batch, with no Seed control or with prompts
+an extension draws from runs whole, one call (runs_whole). Each call has an
+id of its own: Forge's progress counts an id it has finished as done.
+Forge's own Interrupt, its first press setting only its stop flag, ends
+the task Stopped after the batch being made.
+
+A run of several calls keeps its task's checkpoint across them (#168,
+Question 16): Forge would put the selection back after each call and the
+next call's override would switch again, moving every model off the
+graphics card and back. So the call's own process turns Forge's put-back
+off, and the extension puts the selection back itself once the calls stop -
+after the last, at a failure, a Stop, the thread's end, or before a press
+of the person's own between two calls. Meanwhile the extension's reads of
+the selection answer the selection the run found (forge_host.selected,
+Question 17): a task queued then takes the person's checkpoint, not the
+running task's. The run's record of it follows a change the person makes
+during the run - a pick, a Send - which is left in place at the end.
+
 The person's own generations go first (#170): Forge's lock already keeps a
 task and the person's Generate apart, but their Generate would wait behind a
 long task. So before each task the queue waits while a run that is not the
@@ -58,6 +80,7 @@ The queue's state lives in memory, Run next's order with it: a restart leaves
 it stopped, and the tasks it left running are marked stopped at startup
 (recover, #155).
 """
+import contextlib
 import copy
 import html
 import json
@@ -108,6 +131,8 @@ class Progress(object):
         self.notes: List[str] = []      # the running task's inputs that took their default
         self.error: Optional[str] = None
         self.holding = False            # waiting for the person's own generation (#170)
+        self.batch = 0                  # which of the run's calls, from 1, of `batches` (#168)
+        self.batches = 0
 
     def fail(self, message: str) -> None:
         self.error = message
@@ -247,7 +272,7 @@ class Queue(object):
         # Stop match Forge's current id against it, and none would match
         # Forge's idle None (#400).
         run = {"task": task, "row": rows[0], "job": run_id(task_id, 0, len(rows)), "stop": False,
-               "interrupted": False}
+               "interrupted": False, "place": 0, "runs": len(rows)}
         self.run_now = run
         if self._paused:
             # A task Run next asked for while paused: the queue pauses again after it.
@@ -266,7 +291,7 @@ class Queue(object):
                 if run["stop"]:
                     break
                 if place:
-                    run["row"], run["job"] = row, run_id(task_id, place, len(rows))
+                    run["row"], run["job"], run["place"] = row, run_id(task_id, place, len(rows)), place
                 self.progress.job, self.progress.run = run["job"], place + 1
                 try:
                     status, error, seed = self._generate(task, row, inputs, run)
@@ -297,6 +322,7 @@ class Queue(object):
         setattr(self.progress, status, getattr(self.progress, status) + 1)
         self.progress.task_id = self.progress.job = None
         self.progress.run = self.progress.runs = 0
+        self.progress.batch = self.progress.batches = 0
         self.progress.notes = []
         if self.progress.state == "pausing":
             self.progress.state = "paused"
@@ -310,16 +336,63 @@ class Queue(object):
         own = capture.generate_click(task["mode"])
         if own is None:
             raise replay.TaskError(f"{task['mode']}'s Generate was not found")
-        named = load.for_run(task["mode"], inputs, row.get("settings"))
-        values, notes = replay.rebuild(task["mode"], list(own.inputs), named)
-        self.progress.notes = notes
-        for note in notes:
-            say(f"Queue: task {task['id']}: {note}")
-        if run["stop"]:
-            return "stopped", None, None
+        tab = task["mode"]
+        named = load.for_run(tab, inputs, row.get("settings"))
+        # A task of several checkpoints still makes each run in one call (#400).
+        whole = run.get("runs", 1) > 1 or runs_whole(tab, named) is not None
+        calls = 1 if whole else _count((named.get("fixed") or {}).get("n_iter"))
+        if not whole:
+            named = fixed_seeds(tab, named)
+        run.update(calls=calls, handed_back=False)
+        self.progress.batch, self.progress.batches = 0, calls
+        first_seed: Optional[int] = None
+        seed, subseed = _seed_values(tab, named)
         import gradio as gr
-        outputs = own.fn(run["job"], gr.Request(username=task.get("username")), *values[1:])
-        return read_result(own, outputs, run)
+        try:
+            call = 0
+            while call < calls:
+                if call:
+                    # The person's own Generate goes first between batches too (#170).
+                    while not run["stop"] and self._hold():
+                        pass
+                    run["job"] = run_id(task["id"], run.get("place", 0), run.get("runs", 1), call)
+                    self.progress.job = run["job"]
+                if run["stop"]:
+                    return "stopped", None, first_seed
+                last = whole or call == calls - 1 or run.get("rest_whole", False)
+                sent = named if whole else one_call(tab, named, calls - call if last else 1, seed, subseed)
+                values, notes = replay.rebuild(tab, list(own.inputs), sent)
+                if not call:
+                    self.progress.notes = notes
+                    for note in notes:
+                        say(f"Queue: task {task['id']}: {note}")
+                self.progress.batch = call + 1
+                run.update(p=None, depth=0, made=0, kept=False, stopping=False, left=False)
+                outputs = own.fn(run["job"], gr.Request(username=task.get("username")), *values[1:])
+                if not run["kept"]:
+                    # Forge put its own copy back: what is left to put back is a
+                    # key a later call of a run handed back set (put_back's rule).
+                    put_back()
+                status, error, found = read_result(own, outputs, run)
+                first_seed = found if first_seed is None else first_seed
+                if status != "completed" or last:
+                    return status, error, first_seed
+                if run["stopping"]:
+                    # Forge's own Interrupt, its first press: no batch after this one (Question 3).
+                    return "stopped", None, first_seed
+                how, seed, subseed = next_seeds(generation_info(own, outputs), seed)
+                if how == "end":
+                    # An extension made more than one batch in the call: the run is done.
+                    return status, error, first_seed
+                if how == "whole":
+                    say(f"Queue: task {task['id']}: an extension changed the seeds; the rest is made in one call")
+                    run["rest_whole"] = True
+                    self.progress.batches = call + 2
+                call += 1
+            return "completed", None, first_seed
+        finally:
+            run.pop("rest_whole", None)
+            put_back()
 
 
 def files_problem(row: Dict[str, Any]) -> Optional[str]:
@@ -381,14 +454,143 @@ def _positive(value: Any) -> bool:
         return False
 
 
-def run_id(task_id: int, place: int, runs: int) -> str:
+def run_id(task_id: int, place: int, runs: int, call: int = 0) -> str:
     """
-    Forge's id for a run of a task: the queue's pattern, its time, and for a
+    Forge's id for a call of a task: the queue's pattern, its time, and for a
     task of several checkpoints the run's place too - two runs can start in
-    one millisecond (#400). A task of one checkpoint's as ever.
+    one millisecond (#400) - and for a run's later calls its place among
+    them (#168): Forge's progress counts an id it has finished as done. A
+    task of one checkpoint's first call's as ever.
     """
-    stamp = f"{int(time.time() * 1000)}{place if runs > 1 else ''}"
+    stamp = f"{int(time.time() * 1000)}{place if runs > 1 else ''}{call if call else ''}"
     return f"task(mmq-{task_id}-{stamp})"
+
+
+# ------------------------------------------------- a batch a call (#168)
+
+# Prompt syntax an extension draws from - Dynamic Prompts' variants and
+# wildcards: its combinatorial mode makes every combination in one call,
+# whatever the Batch count, so a run split into calls would make them again
+# in each.
+_DRAWN = re.compile(r"\{[^{}]*\|[^{}]*\}|__[^_\s]\S*?__")
+
+
+def _count(value: Any) -> int:
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _entry(named: Dict[str, Any], control_id: str) -> Optional[Dict[str, Any]]:
+    for controls in (named.get("scripts") or {}).values():
+        for entry in controls:
+            if entry.get("id") == control_id:
+                return entry
+    return None
+
+
+def runs_whole(tab: str, named: Dict[str, Any]) -> Optional[str]:
+    """
+    Why a task's run is made in one call, as before #168 - None when it can
+    be made a batch a call: a script chosen (X/Y/Z, Prompts from file,
+    Loopback: Forge's stop flag ends them for good), img2img's Batch tab,
+    a single batch, no Seed control to carry the seeds on, or prompts an
+    extension draws from (_DRAWN). Pause waits for such a run's end.
+    """
+    fixed = named.get("fixed") or {}
+    if named.get("script"):
+        return "script"
+    if tab == "img2img":
+        try:
+            if int(fixed.get("mode")) == 5:   # the Batch tab, in both WebUIs (img2img.py: is_batch)
+                return "batch tab"
+        except (TypeError, ValueError):
+            pass
+    if _count(fixed.get("n_iter")) <= 1:
+        return "one batch"
+    if _entry(named, _SEED.format(tab)) is None:
+        return "no seed"
+    if any(isinstance(text, str) and _DRAWN.search(text)
+           for text in (fixed.get("prompt"), fixed.get("negative_prompt"))):
+        return "drawn prompt"
+    return None
+
+
+def _seed_values(tab: str, named: Dict[str, Any]) -> Tuple[Optional[int], Optional[int]]:
+    """The seed and variation seed a task's first call starts at, as numbers."""
+    found = []
+    for name in (_SEED.format(tab), _SUBSEED.format(tab)):
+        try:
+            found.append(int((_entry(named, name) or {}).get("value")))
+        except (TypeError, ValueError):
+            found.append(None)
+    return found[0], found[1]
+
+
+def one_call(tab: str, named: Dict[str, Any], batches: int, seed: Optional[int],
+             subseed: Optional[int]) -> Dict[str, Any]:
+    """
+    A task's inputs for one call: Batch count `batches`, starting at `seed`
+    and `subseed`, each written in its control's own type - Neo's Seed can be
+    a textbox, which sends text. The task's own inputs are left as queued.
+    """
+    named = copy.deepcopy(named)
+    named.setdefault("fixed", {})["n_iter"] = batches
+    for name, value in ((_SEED.format(tab), seed), (_SUBSEED.format(tab), subseed)):
+        entry = _entry(named, name)
+        if entry is not None and value is not None:
+            entry["value"] = str(value) if isinstance(entry.get("value"), str) else value
+    return named
+
+
+def _ints(value: Any) -> Optional[List[int]]:
+    if not isinstance(value, list) or not value:
+        return None
+    if any(not isinstance(v, int) or isinstance(v, bool) for v in value):
+        return None
+    return value
+
+
+def next_seeds(info: Optional[Dict[str, Any]], sent: Optional[int]) -> Tuple[str, Optional[int], Optional[int]]:
+    """
+    Where a run's next call starts, from what the call applied - its
+    generation info's seed lists and variation strength (Processed.js, the
+    same in both WebUIs): ("next", seed, variation seed). Forge builds a
+    call's seeds from its seed, each image one on, or the same for all with
+    a variation strength above 0, the variation seeds one on
+    (processing.process_images_inner). ("end", ...) when the call made more
+    than one batch - an extension changed its Batch count: the run is done.
+    ("whole", seed, variation seed) when the lists are not those Forge builds
+    from the seed sent - an extension rewrote them, as Dynamic Prompts' Fixed
+    seed does: the rest of the run is one call, from this call's first seed.
+    """
+    info = info or {}
+    seeds, subseeds = _ints(info.get("all_seeds")), _ints(info.get("all_subseeds"))
+    if not seeds:
+        return "whole", sent, None
+    size = info.get("batch_size")
+    if isinstance(size, int) and not isinstance(size, bool) and 0 < size < len(seeds):
+        return "end", None, None
+    varied = _positive(info.get("subseed_strength") or 0)
+    built = [seeds[0] + (0 if varied else at) for at in range(len(seeds))]
+    built_sub = [subseeds[0] + at for at in range(len(subseeds))] if subseeds else None
+    if seeds != built or (sent is not None and seeds[0] != sent) or subseeds != built_sub:
+        return "whole", seeds[0], subseeds[0] if subseeds else None
+    return "next", seeds[-1] + (0 if varied else 1), (subseeds[-1] + 1) if subseeds else None
+
+
+def generation_info(own, outputs: Any) -> Optional[Dict[str, Any]]:
+    """What a call's Generate gave back as its generation info, read."""
+    outputs = list(outputs) if isinstance(outputs, (list, tuple)) else [outputs]
+    for component, output in zip(own.outputs or [], outputs):
+        if str(getattr(component, "elem_id", "") or "").startswith("generation_info") and isinstance(output, str):
+            try:
+                found = json.loads(output)
+            except ValueError:
+                return None
+            return found if isinstance(found, dict) else None
+    return None
 
 
 def task_end(ended: List[Tuple[Dict[str, Any], str, Optional[str], Optional[int]]],
@@ -432,7 +634,7 @@ def read_result(own, outputs: Any, run: Dict[str, Any]) -> Tuple[str, Optional[s
             except (ValueError, AttributeError):
                 seed = None
             seed = seed if isinstance(seed, int) and not isinstance(seed, bool) else None
-    if run["stop"] or run["interrupted"]:
+    if run["stop"] or run["interrupted"] or (run.get("stopping") and run.get("left")):
         return "stopped", None, seed
     return "completed", None, seed
 
@@ -483,10 +685,18 @@ def on_before_process(p) -> None:
     """
     run = _run_of_now()
     if run is None:
+        # A press of the person's own between two calls of a run: it is made
+        # with their selection, which Forge then puts back after it (#168).
+        if forge_host.run_record() is not None:
+            put_back(take_forge_lock=False)
         return
     if run["stop"]:
         forge_host.stop_this_run()
         return
+    # The call's own process, not one a script makes inside it under the same
+    # job - ADetailer's face pass - which keeps Forge's own put-back.
+    top = run.get("depth", 0) == 0
+    run["depth"] = run.get("depth", 0) + 1
     row = run["row"]
     shared = getattr(p, "override_settings", None)
     if shared is None:
@@ -505,6 +715,86 @@ def on_before_process(p) -> None:
         forge_host.load_next(chosen)
     overrides["forge_additional_modules"] = list(row.get("modules") or [])
     p.override_settings = overrides
+    if top:
+        run["p"], run["made"], run["keys"] = p, 0, set(overrides)
+        take_record(overrides)
+        if run.get("calls", 1) > 1 and not run.get("handed_back"):
+            # Forge leaves the task's values in place after the call: the
+            # next call's override then changes nothing, and nothing is
+            # unloaded (Question 16). The extension puts them back (put_back).
+            p.override_settings_restore_afterwards = False
+            run["kept"] = True
+
+
+def take_record(overrides: Dict[str, Any]) -> None:
+    """
+    The run's record of the selection (#168), at a call's own process: for
+    each key the override names that Forge's settings hold, what Forge holds
+    now - unless it still holds what the run set, the selection already
+    recorded - and the value the override sets. A key Forge holds otherwise
+    than the run set was changed meanwhile - a pick in the dropdown, a Send,
+    a Settings save: that is the selection now.
+    """
+    held = forge_host.run_record() or {}
+    record = dict(held)
+    for key, now in forge_host.option_values(list(overrides)).items():
+        if key in held and forge_host.same_option(key, now, held[key][1]):
+            record[key] = (held[key][0], overrides[key])
+        else:
+            record[key] = (now, overrides[key])
+    forge_host.set_run_record(record)
+
+
+# One put-back at a time: the queue's thread's and a press's hook's (#168).
+_put_lock = threading.Lock()
+
+
+def _forge_lock():
+    try:
+        return forge_host.forge_lock()
+    except Exception:
+        return contextlib.nullcontext()
+
+
+def put_back(take_forge_lock: bool = True) -> None:
+    """
+    Put back the selection a queued run recorded, then drop the record: key
+    by key, only where Forge still holds what the run set - a key changed
+    since is left as it was set. From the queue's thread under Forge's own
+    lock, as Forge's put-back runs inside it; from a press's hook, which
+    holds it already, without. A key Forge refuses - a recorded checkpoint
+    deleted since - is named on the console, and the rest put back.
+    """
+    record = forge_host.run_record()
+    if record is None:
+        return
+    if take_forge_lock and not _to_put_back(record):
+        forge_host.drop_run_record()
+        return
+    with (_forge_lock() if take_forge_lock else contextlib.nullcontext()):
+        with _put_lock:
+            record = forge_host.run_record()
+            if record is None:
+                return
+            try:
+                for key, selection in _to_put_back(record).items():
+                    try:
+                        forge_host.put_option_back(key, selection)
+                    except Exception as e:
+                        say(f"Queue: could not put {key} back to {selection!r}: {type(e).__name__}: {e}")
+            finally:
+                forge_host.drop_run_record()
+
+
+def _to_put_back(record: Dict[str, Tuple[Any, Any]]) -> Dict[str, Any]:
+    """The recorded selection of each key Forge still holds the run's value for, and differs from it."""
+    try:
+        now = forge_host.option_values(list(record))
+    except Exception:
+        return {}
+    return {key: selection for key, (selection, set_to) in record.items()
+            if key in now and forge_host.same_option(key, now[key], set_to)
+            and not forge_host.same_option(key, now[key], selection)}
 
 
 def on_setup(p) -> None:
@@ -524,10 +814,39 @@ def on_setup(p) -> None:
 
 
 def on_postprocess(p, processed) -> None:
-    """After each process of a queue's run: whether it was interrupted."""
+    """
+    After each process of a queue's run: whether it was interrupted; for the
+    call's own process, whether Forge's stop flag was set - Forge's first
+    Interrupt with "Don't Interrupt in the middle" on, which only ends its
+    loop - and with batches of it left, which ends the task Stopped
+    (Question 3); and whether a script's hook after ours added a key to the
+    override the run keeps, which hands the run back to Forge's own put-back.
+    """
     run = _run_of_now()
-    if run is not None and forge_host.was_interrupted():
+    if run is None:
+        return
+    if forge_host.was_interrupted():
         run["interrupted"] = True
+    run["depth"] = max(0, run.get("depth", 0) - 1)
+    if p is not run.get("p"):
+        return
+    if forge_host.stopping():
+        run["stopping"] = True
+        if run.get("made", 0) < _count(getattr(p, "n_iter", 1)):
+            run["left"] = True
+    if run.get("kept"):
+        if set(getattr(p, "override_settings", None) or {}) - run.get("keys", set()):
+            # Forge copied the selection before its first call; from then on
+            # it would copy the task's, which put_back corrects after the call.
+            p.override_settings_restore_afterwards = True
+            run["kept"], run["handed_back"] = False, True
+
+
+def on_postprocess_batch(p) -> None:
+    """After each batch of a queue's call: counted, for Forge's stop flag (on_postprocess)."""
+    run = _run_of_now()
+    if run is not None and p is run.get("p"):
+        run["made"] = run.get("made", 0) + 1
 
 
 def person_busy() -> bool:

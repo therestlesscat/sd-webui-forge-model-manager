@@ -523,11 +523,13 @@ def saved_modules(preset: str) -> List[str]:
 def current_modules() -> Optional[List[str]]:
     """
     The modules Forge holds now, as the labels it shows - what it will load,
-    whatever its control shows. None where Forge is not there to ask.
+    whatever its control shows; during a queued run the selection the run
+    found (selected()). None where Forge is not there to ask.
     """
     try:
         from modules import shared
-        return sorted(os.path.basename(p) for p in shared.opts.forge_additional_modules or [])
+        held = selected("forge_additional_modules", shared.opts.forge_additional_modules)
+        return sorted(os.path.basename(p) for p in held or [])
     except Exception:
         return None
 
@@ -639,10 +641,111 @@ def script_runner(tab: str):
 
 
 def selected_models() -> Dict[str, Any]:
-    """The checkpoint and modules Forge has selected: what Generate would load."""
+    """
+    The checkpoint and modules Forge has selected: what Generate would load.
+    During a queued run Forge's options hold the task's, so a key the run
+    set answers the selection the run found (selected(), #168).
+    """
     from modules import shared
-    return {"checkpoint": getattr(shared.opts, "sd_model_checkpoint", None) or None,
-            "modules": list(getattr(shared.opts, "forge_additional_modules", None) or [])}
+    checkpoint = selected("sd_model_checkpoint", getattr(shared.opts, "sd_model_checkpoint", None))
+    modules = selected("forge_additional_modules", getattr(shared.opts, "forge_additional_modules", None))
+    return {"checkpoint": checkpoint or None, "modules": list(modules or [])}
+
+
+# ------------------------------------ the selection during a queued run (#168)
+
+# The queue's run, while it holds the task's checkpoint in Forge's options:
+# for each key its override named that Forge's settings hold, (the selection
+# it found, the value the run set). Set and dropped by the runner, replaced
+# whole, never changed in place, so a read needs no lock.
+_run_record: Optional[Dict[str, Tuple[Any, Any]]] = None
+
+
+def set_run_record(record: Optional[Dict[str, Tuple[Any, Any]]]) -> None:
+    global _run_record
+    _run_record = dict(record) if record else None
+
+
+def drop_run_record() -> None:
+    global _run_record
+    _run_record = None
+
+
+def run_record() -> Optional[Dict[str, Tuple[Any, Any]]]:
+    return _run_record
+
+
+def same_option(key: str, one: Any, other: Any) -> bool:
+    """
+    Whether two values of a setting are the same to Forge: a checkpoint by its
+    file - Forge keeps the name it was handed, an alias of the same file
+    changes nothing (main_entry.checkpoint_change) - and modules by their
+    file names, in any order, as Forge sorts and respells them.
+    """
+    if key == "sd_model_checkpoint":
+        if one == other:
+            return True
+        try:
+            first, second = checkpoint_file(one or ""), checkpoint_file(other or "")
+        except Exception:
+            return False
+        return first is not None and second is not None and \
+            os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
+    if key == "forge_additional_modules":
+        return sorted(os.path.basename(p) for p in one or []) == sorted(os.path.basename(p) for p in other or [])
+    return one == other
+
+
+def selected(key: str, now: Any) -> Any:
+    """
+    What a key is selected as: the selection a queued run found while Forge
+    still holds the value the run set; else what Forge holds now - a pick
+    made during the run included.
+    """
+    record = _run_record
+    if record and key in record:
+        selection, set_to = record[key]
+        if same_option(key, now, set_to):
+            return selection
+    return now
+
+
+def option_values(keys) -> Dict[str, Any]:
+    """Forge's values of these settings, for those its settings hold: the keys Forge's own copy takes."""
+    from modules import shared
+    data = getattr(shared.opts, "data", None)
+    if not isinstance(data, dict):
+        return {}
+    return {key: data[key] for key in keys if key in data}
+
+
+def put_option_back(key: str, value: Any) -> None:
+    """
+    Put one setting back, as Forge puts an override's back after a run
+    (processing.process_images: sysinfo.set_config, not saved). Raises
+    what Forge raises - RuntimeError for a checkpoint it no longer lists.
+    """
+    from modules import sysinfo
+    sysinfo.set_config({key: value}, save_config=False)
+
+
+def forge_lock():
+    """The lock Generate's wrapper runs under (call_queue.queue_lock), in both WebUIs."""
+    from modules import call_queue
+    return call_queue.queue_lock
+
+
+def stopping() -> bool:
+    """
+    Whether Forge's stop flag is set: its first Interrupt with "Don't
+    Interrupt in the middle" on (shared.state.stopping_generation). Read
+    from inside a hook: the next run's start clears it.
+    """
+    try:
+        from modules import shared
+    except ImportError:
+        return False
+    return bool(getattr(shared.state, "stopping_generation", False))
 
 
 def no_checkpoint() -> bool:

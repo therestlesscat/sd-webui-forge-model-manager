@@ -12,6 +12,7 @@ structure keeps its version and moves the build on, and is not listed here.
 
 Pause in the Queue tab stops after the batch being made, and Resume makes the rest of the task with the seeds it would have had: a long task no longer holds Forge until its end. The queue keeps its place across a restart - it comes back paused, and Resume goes on - and Run next's order with it (#168).
 
+- **0.96.1** (build 912) - A queued task that can stop between batches is now made one batch at a time, each starting at the seeds the whole task would have given it; a task under a checkpoint other than the selected one keeps that checkpoint loaded between its batches. A task queued while a queued task is being made now takes the selected checkpoint and VAE / Text Encoder; since 0.50.1 it took the running task's (#168).
 - **0.96.0** (build 911) - The database gains room for what the queue keeps across a restart: a task's place, Run next's order and the queue's own state. Nothing uses it yet. If two WebUIs share one database, update the extension in both before starting either: an older copy refuses the database once this one has opened it (#168).
 
 ## 0.95 - Save images to disk
