@@ -831,10 +831,6 @@ class ModelsDatabase:
         """This install's paused tasks, oldest first (#168)."""
         return self._tasks.paused_tasks(install)
 
-    def stop_paused_tasks(self, install: str) -> int:
-        """Stop ends this install's paused tasks (#168). See TasksOps.stop_paused()."""
-        return self._tasks.stop_paused(install)
-
     def finish_task(self, task_id: int, status: str, error: Optional[str] = None,
                     first_seed: Optional[int] = None) -> None:
         """Record how a task ended. See TasksOps.finish_task()."""
@@ -910,6 +906,11 @@ class ModelsDatabase:
                          alone: Optional[List[int]] = None) -> None:
         """This install's queue as it stands (#168). See TasksOps.save_queue_state()."""
         self._tasks.save_queue_state(install, state, only, alone)
+
+    def stop_queue(self, install: str, only: bool = False, alone: Optional[List[int]] = None,
+                   task_ids: Optional[List[int]] = None) -> int:
+        """The queue kept stopped and the paused tasks it held ended, in one transaction (#168)."""
+        return self._tasks.stop_queue(install, only, alone, task_ids)
 
     def queue_state(self, install: str) -> Optional[Dict[str, Any]]:
         """This install's queue as last kept, or None (#168)."""

@@ -87,9 +87,11 @@ before it too. Their order is not stored: the database runs tasks in the
 order queued, and a column for it would be a migration that both WebUIs
 sharing a database must take.
 
-The queue's state lives in memory, Run next's order with it: a restart leaves
-it stopped, and the tasks it left running are marked stopped at startup
-(recover, #155).
+The queue's state - running, paused or stopped, and what it was started for
+- is kept per install in task_queue at each change (#168): after a restart
+a queue kept running or paused comes back Paused, and makes nothing until
+Resume (recover). Run next's order lives in memory. The tasks a restart
+left running or paused are marked stopped at startup (#155).
 """
 import contextlib
 import copy
@@ -126,6 +128,42 @@ _first: List[int] = []
 _go: Set[int] = set()
 _first_lock = threading.Lock()
 
+# The queue's state as kept across a restart (#168): each change numbered
+# under _first_lock with the change it records, and written after it is let
+# go, under a lock only these writes take; a write older than the last one
+# written is dropped. A queue numbers its end as Stop is pressed or as it
+# decides it is done - before Run next can start another, whose start then
+# numbers later - and numbers nothing after it. A write waiting behind a
+# compact holds no lock the page's lists, Run next and the queue's thread take.
+_state_seq = 0
+_state_written = 0
+_state_lock = threading.Lock()
+
+
+def _number() -> int:
+    """The next state's number. Call it under _first_lock, with the change it records."""
+    global _state_seq
+    _state_seq += 1
+    return _state_seq
+
+
+def _write_state(seq: int, write) -> bool:
+    """
+    Write a numbered state, unless a newer one was written already. Never
+    raises. Whether it was written.
+    """
+    global _state_written
+    with _state_lock:
+        if seq < _state_written:
+            return False
+        _state_written = seq
+        try:
+            write(get_models_db())
+            return True
+        except Exception as e:
+            say_failure(f"Queue: could not keep its state: {type(e).__name__}: {e}")
+            return False
+
 
 class Progress(object):
     """The queue's state, and the task it is on."""
@@ -157,7 +195,7 @@ class Progress(object):
 class Queue(object):
     """A run of the queue: jobs.py's service for it."""
 
-    def __init__(self, only: bool = False, alone: Optional[List[int]] = None):
+    def __init__(self, only: bool = False, alone: Optional[List[int]] = None, paused: bool = False):
         self.progress = Progress()
         self.run_now: Optional[Dict[str, Any]] = None
         # Started by Run next: only its tasks, then stop - until Start.
@@ -169,8 +207,11 @@ class Queue(object):
         self.alone: Optional[Set[int]] = set(alone) if alone is not None else None
         self._stop = threading.Event()
         self._wake = threading.Event()
-        self._paused = False
+        # Brought back after a restart, a queue starts paused (#168).
+        self._paused = paused
+        self.progress.state = "paused" if paused else "running"
         self._ending = False
+        self._end_seq: Optional[int] = None
         self._person_seen = 0.0
         # Each paused task's place, by its id (#168): the batches made, the
         # seeds the next starts at, the run's generation, the first seed.
@@ -182,13 +223,32 @@ class Queue(object):
     def cancel(self) -> None:
         self.stop()
 
+    def _numbered(self, state: str) -> Optional[Tuple[int, str, bool, Optional[List[int]]]]:
+        """
+        This queue's state, numbered: call it under _first_lock. None once
+        Stop was pressed or the queue decided it is done: its end is the last word.
+        """
+        if self._end_seq is not None:
+            return None
+        return _number(), state, self.only, sorted(self.alone) if self.alone is not None else None
+
+    def _write(self, numbered: Optional[Tuple[int, str, bool, Optional[List[int]]]]) -> None:
+        """Keep a numbered state of this queue's across a restart (#168)."""
+        if numbered is not None:
+            seq, state, only, alone = numbered
+            _write_state(seq, lambda db: db.save_queue_state(INSTALL_KEY, state, only, alone))
+
     def stop(self) -> None:
         """
         Start no other task, and end the running one. Interrupted only while
         it is the generation Forge runs: still waiting for Forge's lock, the
         person's own Generate holds it, and an Interrupt would stop that.
-        The hook ends ours as it starts instead.
+        The hook ends ours as it starts instead. Its end is numbered now, so
+        nothing pressed after it is kept over it (#168).
         """
+        with _first_lock:
+            if self._end_seq is None:
+                self._end_seq = _number()
         self._stop.set()
         self._wake.set()
         run = self.run_now
@@ -207,7 +267,9 @@ class Queue(object):
         """
         with _first_lock:
             _go.clear()
-        self._paused = True
+            self._paused = True
+            numbered = self._numbered("paused")
+        self._write(numbered)
         self._pauses += 1
         run = self.run_now
         if run is not None:
@@ -217,7 +279,9 @@ class Queue(object):
 
     def resume(self) -> None:
         """Carry the paused tasks on, oldest first, then go on; pressed while pausing, the run goes on."""
-        self._paused = False
+        with _first_lock:
+            self._paused = False
+            numbered = self._numbered("running")
         run = self.run_now
         if run is not None:
             run["pause"] = False
@@ -225,6 +289,8 @@ class Queue(object):
         self._wake.set()
         if self.progress.state in ("pausing", "paused"):
             self.progress.state = "running"
+        # Written last: behind a compact, the write waits, not the queue (#168).
+        self._write(numbered)
 
     def again(self) -> bool:
         """
@@ -241,6 +307,44 @@ class Queue(object):
 
     def run(self) -> None:
         db = get_models_db()
+        with _first_lock:
+            numbered = self._numbered("paused" if self._paused else "running")
+        self._write(numbered)
+        try:
+            self._loop(db)
+        finally:
+            self._kept_end()
+
+    def _kept_end(self) -> None:
+        """
+        The queue's end, kept (#168) - in a finally, so a thread that raises
+        does not leave it reading running. Stop ends the paused tasks too,
+        keeping what they made, in the same transaction as the state.
+        """
+        with _first_lock:
+            if self._end_seq is None:
+                self._end_seq = _number()
+            seq, only = self._end_seq, self.only
+            alone = sorted(self.alone) if self.alone is not None else None
+        stopped = self._stop.is_set()
+        held = list(self.places)
+        ended: List[int] = []
+        if stopped:
+            # Stop ends the tasks this queue paused, by their ids, keeping what
+            # they made, in the state's transaction. When a newer queue's state
+            # was written first, that queue takes them first, its places none
+            # of theirs, and ends them Stopped (_run_task).
+            _write_state(seq, lambda db: ended.append(db.stop_queue(INSTALL_KEY, only, alone, held)))
+            self.places.clear()
+            self.progress.stopped += sum(ended)
+            if sum(ended):
+                say(f"Queue: {sum(ended)} paused task(s) stopped")
+        else:
+            _write_state(seq, lambda db: db.save_queue_state(INSTALL_KEY, "stopped", only, alone))
+        self.progress.holding = False
+        self.progress.state = "stopped"
+
+    def _loop(self, db) -> None:
         while not self._stop.is_set():
             if not self._paused and self._hold():
                 continue
@@ -254,15 +358,6 @@ class Queue(object):
                 self._wake.clear()
             elif self._end():
                 break
-        if self._stop.is_set():
-            # Stop ends the paused tasks too, keeping what they made (#168).
-            ended = db.stop_paused_tasks(INSTALL_KEY)
-            self.places.clear()
-            self.progress.stopped += ended
-            if ended:
-                say(f"Queue: {ended} paused task(s) stopped")
-        self.progress.holding = False
-        self.progress.state = "stopped"
 
     def _hold(self) -> bool:
         """
@@ -305,6 +400,9 @@ class Queue(object):
         """Whether the queue is done: not if Run next asked for a task meanwhile that it takes."""
         with _first_lock:
             self._ending = not [t for t in _first if self.alone is None or t in self.alone]
+            if self._ending and self._end_seq is None:
+                # Numbered as it decides: nothing pressed after it is kept over it (#168).
+                self._end_seq = _number()
             return self._ending
 
     def _run_task(self, db, task: Dict[str, Any], pauses: Optional[int] = None) -> None:
@@ -1010,9 +1108,9 @@ def missing_extensions() -> List[Dict[str, Any]]:
     return _missing([task for task in tasks if task["status"] == "pending"])
 
 
-def _make(only: bool = False, alone: Optional[List[int]] = None) -> Queue:
+def _make(only: bool = False, alone: Optional[List[int]] = None, paused: bool = False) -> Queue:
     global _queue
-    _queue = Queue(only, alone)
+    _queue = Queue(only, alone, paused)
     return _queue
 
 
@@ -1045,10 +1143,14 @@ def start(force: bool = False) -> Dict[str, Any]:
         # Started for Run next alone: it goes on with the rest - unless it
         # has just decided it is done, and a new queue starts.
         with _first_lock:
+            numbered = None
             if not queue._ending:
                 queue.only = False
                 queue.alone = None
-                return {"started": True, "missing": []}
+                numbered = queue._numbered("paused" if queue._paused else "running")
+        if numbered is not None:
+            queue._write(numbered)
+            return {"started": True, "missing": []}
         return {"started": jobs.start(KIND, _make, lambda queue: queue.run(), again=True), "missing": []}
     return {"started": jobs.start(KIND, _make, lambda queue: queue.run()), "missing": []}
 
@@ -1096,8 +1198,12 @@ def run_next(task_ids: List[int], force: bool = False, alone: bool = False) -> D
         _first.extend(task_id for task_id in ids if task_id not in _first)
         _go.update(ids)
         # A queue started for its own tasks takes these too, asked while it runs.
+        numbered = None
         if queue is not None and queue.alone is not None:
             queue.alone.update(ids)
+            numbered = queue._numbered("paused" if queue._paused else "running")
+    if numbered is not None:
+        queue._write(numbered)
     running = queue.run_now if queue is not None else None
     jobs.start(KIND, lambda: _make(only=True, alone=ids if alone else None), lambda queue: queue.run(), again=True)
     return {**answer, "first": ids, "after": running["task"]["id"] if running else None}
@@ -1172,14 +1278,26 @@ def status() -> Dict[str, Any]:
 
 def recover() -> int:
     """
-    At startup: this install's tasks left running by a restart or a crash
-    become stopped (#155). Not while a queue runs: Settings -> Reload UI
-    starts the page again in the same process, with the queue still on. Nor
-    while the queue is off: the first start with it on does it.
+    At startup: this install's tasks left running or paused by a restart or
+    a crash become stopped (#155). A queue kept running or paused comes back
+    Paused (#168), with what it was started for: it makes nothing until
+    Resume. Not while a queue runs: Settings -> Reload UI starts the page
+    again in the same process, with the queue still on. Nor while the queue
+    is off: the first start with it on does it.
     """
     if not queue_enabled() or jobs.running(KIND):
         return 0
-    count = get_models_db().stop_running_tasks(INSTALL_KEY)
+    db = get_models_db()
+    count = db.stop_running_tasks(INSTALL_KEY)
     if count:
         say(f"Queue: {count} task(s) left running by a restart are now stopped")
+    kept = db.queue_state(INSTALL_KEY)
+    if kept and kept.get("state") in ("running", "paused"):
+        alone = kept.get("alone")
+        if alone:
+            # A Generate for several checkpoints' tasks: Run next's list for them again.
+            with _first_lock:
+                _first.extend(t for t in alone if t not in _first)
+        jobs.start(KIND, lambda: _make(bool(kept.get("only")), alone, paused=True), lambda queue: queue.run())
+        say("Queue: brought back paused after a restart; Resume goes on")
     return count

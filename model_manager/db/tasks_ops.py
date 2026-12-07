@@ -227,18 +227,6 @@ class TasksOps:
             cursor.execute("SELECT id FROM tasks WHERE install = ? AND status = 'paused' ORDER BY id", (install,))
             return [r[0] for r in cursor.fetchall()]
 
-    def stop_paused(self, install: str) -> int:
-        """
-        Stop ends this install's paused tasks (#168): Stopped, the run each
-        was paused in with them, keeping the images their calls made.
-        """
-        with self._cursor() as cursor:
-            cursor.execute("UPDATE task_checkpoints SET status = 'stopped' WHERE status IS NULL AND task_id IN "
-                           "(SELECT id FROM tasks WHERE install = ? AND status = 'paused')", (install,))
-            cursor.execute("UPDATE tasks SET status = 'stopped', finished_at = ? "
-                           "WHERE install = ? AND status = 'paused'", (_now(), install))
-            return cursor.rowcount
-
     def finish_task(self, task_id: int, status: str, error: Optional[str] = None,
                     first_seed: Optional[int] = None) -> None:
         """
@@ -475,6 +463,31 @@ class TasksOps:
                            "VALUES (?, ?, ?, ?, ?)",
                            (install, state, 1 if only else 0,
                             json.dumps(sorted(alone)) if alone is not None else None, _now()))
+
+    def stop_queue(self, install: str, only: bool = False, alone: Optional[List[int]] = None,
+                   task_ids: Optional[List[int]] = None) -> int:
+        """
+        Stop, kept (#168): this install's queue written stopped and the paused
+        tasks it held ended Stopped, in one transaction - a crash between them
+        cannot leave a paused task under a stopped queue. Returns how many it ended.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("INSERT OR REPLACE INTO task_queue (install, state, only, alone, updated_at) "
+                           "VALUES (?, 'stopped', ?, ?, ?)",
+                           (install, 1 if only else 0, json.dumps(sorted(alone)) if alone is not None else None,
+                            _now()))
+            return self._stop_paused(cursor, task_ids or [])
+
+    @staticmethod
+    def _stop_paused(cursor, task_ids: List[int]) -> int:
+        if not task_ids:
+            return 0
+        marks = _marks(task_ids)
+        cursor.execute(f"UPDATE task_checkpoints SET status = 'stopped' WHERE status IS NULL AND task_id IN "
+                       f"(SELECT id FROM tasks WHERE status = 'paused' AND id IN ({marks}))", list(task_ids))
+        cursor.execute(f"UPDATE tasks SET status = 'stopped', finished_at = ? WHERE status = 'paused' "
+                       f"AND id IN ({marks})", [_now(), *task_ids])
+        return cursor.rowcount
 
     def queue_state(self, install: str) -> Optional[Dict[str, Any]]:
         """This install's queue as last kept - {state, only, alone} - or None when none was."""

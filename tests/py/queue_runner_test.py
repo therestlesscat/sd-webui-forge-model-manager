@@ -248,6 +248,11 @@ def queue_task(prompt, seed=7, unit=None, script_index=1, xyz=1, checkpoints=Non
 
 def clear():
     jobs.join(5)
+    if jobs.running('queue'):
+        # A queue left paused - a check failed - would hold every wait after it: said, then stopped.
+        fails.append('a queue was left running before the next section')
+        runner.stop()
+        jobs.join(5)
     with db._cursor() as cursor:
         cursor.execute('DELETE FROM tasks')
         cursor.execute('DELETE FROM task_generations')
@@ -1526,6 +1531,209 @@ check('168. Pause during call 1 of 3: the selection put back as the task pauses;
       (('model.safetensors', None), ['model.safetensors', 'model.safetensors', 'other.safetensors'],
        'model.safetensors'))
 ended()
+
+# ------------------------------------- the queue's state across a restart (#168)
+# Kept per install in task_queue at each change; at startup a queue kept
+# running or paused comes back Paused. A restart is stood in for by recover()
+# with no queue running, over the same database.
+def kept_state(install=INSTALL_KEY):
+    return (getattr(db, 'queue_state', lambda i: None)(install) or {}).get('state')
+
+
+calls_clear()
+watched = batch_task('its state kept')
+seen = []
+calls.during[0] = lambda: seen.append(kept_state())
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(watched)
+seen.append(kept_state())
+calls.during[2] = lambda: seen.append(kept_state())
+runner.resume()
+wait_until(lambda: status_of(watched) == 'completed')
+jobs.join(10)
+seen.append(kept_state())
+check("168. the queue's state kept at each change: Start, Pause, Resume, its end", seen,
+      ['running', 'paused', 'running', 'stopped'])
+
+calls_clear()
+stopped_task = batch_task('stopped, kept')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(stopped_task)
+runner.stop()
+jobs.join(10)
+check('168. Stop: the state kept stopped, the paused task Stopped', (kept_state(), status_of(stopped_task)),
+      ('stopped', 'stopped'))
+
+calls_clear()
+real_next = runner.Queue._next
+runner.Queue._next = lambda self, db: (_ for _ in ()).throw(RuntimeError('the thread raises'))
+try:
+    runner.start()
+    jobs.join(10)
+finally:
+    runner.Queue._next = real_next
+check("168. the queue's thread raising: the state reads stopped", kept_state(), 'stopped')
+
+calls_clear()
+held_back = batch_task('paused, then Stop, then Run next')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(held_back)
+after_stop = batch_task('Run next right after Stop')
+read_in_new = []
+new_running = threading.Event()
+held_end = getattr(runner.Queue, '_kept_end', None)
+stopped_queue = runner._queue
+
+
+def end_after_the_new_queue(self):
+    if self is stopped_queue:
+        new_running.wait(5)      # the old queue's end lands while the new one runs
+        time.sleep(0.1)
+    return held_end(self)
+
+
+if held_end:
+    runner.Queue._kept_end = end_after_the_new_queue
+calls.during[2] = lambda: new_running.set()
+calls.during[3] = lambda: (time.sleep(0.4), read_in_new.append((kept_state(), status_of(held_back))))
+try:
+    runner.stop()
+    runner.run_next([after_stop])
+    wait_until(lambda: status_of(after_stop) == 'completed')
+    jobs.join(10)
+finally:
+    if held_end:
+        runner.Queue._kept_end = held_end
+    new_running.set()
+check("168. Stop on a paused queue, then Run next: the new queue's state stands while it runs; the paused task "
+      'Stopped at once', (read_in_new, status_of(held_back)), ([('running', 'stopped')], 'stopped'))
+
+calls_clear()
+ending_task = batch_task('the queue decides it is done')
+release, blocked = threading.Event(), threading.Event()
+real_end = getattr(runner.Queue, '_kept_end', None)
+first_queue = []
+
+
+def slow_end(self):
+    if not first_queue:
+        first_queue.append(self)
+        blocked.set()
+        release.wait(5)
+    return real_end(self)
+
+
+if real_end:
+    runner.Queue._kept_end = slow_end
+try:
+    runner.start()
+    blocked.wait(5)
+    late_task = batch_task('Run next as the old queue ends')
+    read_late = []
+    calls.during[len(calls.sent)] = lambda: (release.set(), time.sleep(0.3), read_late.append(kept_state()))
+    runner.run_next([late_task])
+    wait_until(lambda: status_of(late_task) == 'completed')
+    jobs.join(10)
+finally:
+    if real_end:
+        runner.Queue._kept_end = real_end
+    release.set()
+check("168. Run next starting a queue as the old one ends: the old queue's end, landing after, leaves the new "
+      "queue's state", read_late, ['running'])
+
+calls_clear()
+slow_stop = batch_task('Stop held behind a compact, then Resume')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(slow_stop)
+real_stop_queue = getattr(db, 'stop_queue', None)
+if real_stop_queue:
+    db.stop_queue = lambda *a, **k: (time.sleep(0.5), real_stop_queue(*a, **k))[1]
+try:
+    runner.stop()
+    runner.resume()
+    jobs.join(10)
+finally:
+    if real_stop_queue:
+        db.stop_queue = real_stop_queue
+check('168. Resume pressed after Stop, while its write waits behind a compact: the state kept stopped, no queue',
+      (kept_state(), jobs.running('queue')), ('stopped', False))
+
+calls_clear()
+only_task = batch_task('Run next alone, then Start')
+only_seen = []
+calls.during[1] = lambda: (only_seen.append((getattr(db, 'queue_state', lambda i: None)(INSTALL_KEY) or {}).get('only')),
+                           runner.start(),
+                           only_seen.append((getattr(db, 'queue_state', lambda i: None)(INSTALL_KEY) or {}).get('only')))
+runner.run_next([only_task])
+wait_until(lambda: status_of(only_task) == 'completed')
+jobs.join(10)
+check('168. Start on a queue Run next started alone: the kept state no longer says alone', only_seen, [True, False])
+
+calls_clear()
+own_task, widened = batch_task('Generate for several started it'), batch_task('Run next while it runs')
+alone_seen = []
+calls.during[1] = lambda: (runner.run_next([widened], alone=True),
+                           alone_seen.append((getattr(db, 'queue_state', lambda i: None)(INSTALL_KEY) or {}).get('alone')))
+runner.run_next([own_task], alone=True)
+wait_until(lambda: status_of(widened) == 'completed')
+jobs.join(10)
+check('168. Run next while a queue started for its own tasks runs: the kept state names both', alone_seen,
+      [sorted([own_task, widened])])
+
+calls_clear()
+waiting_task = batch_task('waits for Resume after a restart')
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'running')
+runner.recover()
+time.sleep(0.5)
+check('168. a restart, the queue kept running: it comes back Paused, no call until Resume',
+      (jobs.running('queue'), state(), len(calls.sent), status_of(waiting_task)), (True, 'paused', 0, 'pending'))
+runner.resume()
+check('168. Resume: it goes on', wait_until(lambda: status_of(waiting_task) == 'completed'), True)
+jobs.join(10)
+
+calls_clear()
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'paused')
+again = batch_task('paused kept, then Stop')
+runner.recover()
+wait_until(lambda: state() == 'paused')
+runner.stop()
+jobs.join(10)
+check('168. Stop on a queue brought back Paused: the state kept stopped, its pending task untouched',
+      (kept_state(), jobs.running('queue'), status_of(again)), ('stopped', False, 'pending'))
+
+calls_clear()
+idle = batch_task('a queue kept stopped')
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'stopped')
+runner.recover()
+time.sleep(0.3)
+check('168. a restart, the queue kept stopped: it stays stopped (guard)', (jobs.running('queue'), status_of(idle)),
+      (False, 'pending'))
+if jobs.running('queue'):
+    ended()      # a queue brought back by mistake would hold the suite open
+
+calls_clear()
+its_own, other_pending = batch_task('Generate for several started it'), batch_task('not its own')
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'running', True, [its_own])
+runner.recover()
+wait_until(lambda: state() == 'paused')
+runner.resume()
+wait_until(lambda: status_of(its_own) == 'completed')
+jobs.join(10)
+check('168. a restart, a queue started for its own tasks alone: Paused; once resumed, it runs those and stops',
+      (status_of(its_own), status_of(other_pending), jobs.running('queue')), ('completed', 'pending', False))
+
+calls_clear()
+getattr(db, 'save_queue_state', lambda *a: None)('another-install', 'running')
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'stopped')
+runner.recover()
+check("168. another install's state row: untouched by this install's restart, and no queue started from it",
+      (kept_state('another-install'), kept_state(), jobs.running('queue')), ('running', 'stopped', False))
+if jobs.running('queue'):
+    ended()
 
 # What the rest of the suite stands on, put back.
 modules.shared.opts = kept_opts
