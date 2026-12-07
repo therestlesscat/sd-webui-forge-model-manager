@@ -42,9 +42,9 @@ def create_queue_ui():
                     <button type="button" class="mm-btn primary" id="queue_start" data-action="queue.start"
                             title="Run the pending tasks, one at a time, in the order they were queued">Start</button>
                     <button type="button" class="mm-btn secondary" id="queue_pause" data-action="queue.pause"
-                            title="Let the running task finish, then start no other" hidden>Pause</button>
+                            title="Stop after the batch being made, and start no other task. Resume makes the rest of the task, with the seeds it would have had. A task with a script, or on img2img's Batch tab, finishes first." hidden>Pause</button>
                     <button type="button" class="mm-btn secondary" id="queue_resume" data-action="queue.resume"
-                            title="Go on with the next pending task" hidden>Resume</button>
+                            title="Carry on the paused tasks, then go on with the pending ones" hidden>Resume</button>
                     <button type="button" class="mm-btn danger" id="queue_stop" data-action="queue.stop"
                             title="End the running task, and start no other. It keeps the images it made"
                             disabled>Stop</button>

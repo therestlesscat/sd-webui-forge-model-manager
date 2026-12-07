@@ -38,7 +38,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..prompt_rules import trimmed_sql
 
-ACTIVE = ("pending", "running")
+ACTIVE = ("pending", "running", "paused")
 HISTORY = ("completed", "stopped", "failed", "cancelled")
 
 # Written when a task is queued; the rest is the queue's record of it.
@@ -205,6 +205,40 @@ class TasksOps:
                            "WHERE id = ? AND status = 'pending'", (_now(), task_id))
             return cursor.rowcount == 1
 
+    def pause_task(self, task_id: int, first_seed: Optional[int] = None) -> bool:
+        """
+        A running task paused between two of its batches (#168), its first
+        seed kept once, as finish_task() keeps it. False if it was not running.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("UPDATE tasks SET status = 'paused', first_seed = COALESCE(first_seed, ?) "
+                           "WHERE id = ? AND status = 'running'", (first_seed, task_id))
+            return cursor.rowcount == 1
+
+    def resume_task(self, task_id: int) -> bool:
+        """A paused task carried on (#168). False if it was not paused."""
+        with self._cursor() as cursor:
+            cursor.execute("UPDATE tasks SET status = 'running' WHERE id = ? AND status = 'paused'", (task_id,))
+            return cursor.rowcount == 1
+
+    def paused_tasks(self, install: str) -> List[int]:
+        """This install's paused tasks, oldest first: the order Resume carries them on in (#168)."""
+        with self._cursor() as cursor:
+            cursor.execute("SELECT id FROM tasks WHERE install = ? AND status = 'paused' ORDER BY id", (install,))
+            return [r[0] for r in cursor.fetchall()]
+
+    def stop_paused(self, install: str) -> int:
+        """
+        Stop ends this install's paused tasks (#168): Stopped, the run each
+        was paused in with them, keeping the images their calls made.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("UPDATE task_checkpoints SET status = 'stopped' WHERE status IS NULL AND task_id IN "
+                           "(SELECT id FROM tasks WHERE install = ? AND status = 'paused')", (install,))
+            cursor.execute("UPDATE tasks SET status = 'stopped', finished_at = ? "
+                           "WHERE install = ? AND status = 'paused'", (_now(), install))
+            return cursor.rowcount
+
     def finish_task(self, task_id: int, status: str, error: Optional[str] = None,
                     first_seed: Optional[int] = None) -> None:
         """
@@ -240,16 +274,17 @@ class TasksOps:
 
     def stop_running(self, install: str) -> int:
         """
-        Mark this install's running tasks stopped. At startup nothing is
-        running: a task still marked so was ended by a restart or a crash,
-        and left running it could be neither deleted, retried nor run (#155).
+        Mark this install's running and paused tasks stopped. At startup
+        nothing is running: a task still marked so was ended by a restart or
+        a crash, and left running it could be neither deleted, retried nor
+        run (#155); a paused one's place was in the queue's memory (#168).
 
         Returns:
             How many were stopped.
         """
         with self._cursor() as cursor:
             cursor.execute("UPDATE tasks SET status = 'stopped', finished_at = ? "
-                           "WHERE install = ? AND status = 'running'", (_now(), install))
+                           "WHERE install = ? AND status IN ('running', 'paused')", (_now(), install))
             return cursor.rowcount
 
     def link_generation(self, task_id: int, generation_id: int) -> None:
@@ -262,7 +297,8 @@ class TasksOps:
                    first: Optional[List[int]] = None, hidden: bool = False) -> Tuple[List[Dict[str, Any]], int]:
         """
         A page of this install's Active or History list, and how many the
-        whole list holds. Active is in run order: the running task, then
+        whole list holds. Active is in run order: the running task, the
+        paused ones oldest first (#168), then
         `first` - Run next's, in the order asked (#169), which the database
         does not keep - then the rest as queued. History newest first, by
         when each ended and then by id - two can end in the same second.
@@ -273,7 +309,8 @@ class TasksOps:
         if which == "active":
             statuses = ACTIVE
             asked = " ".join(f"WHEN ? THEN {n}" for n in range(len(first)))
-            order = "status = 'running' DESC" + (f", CASE id {asked} ELSE {len(first)} END" if first else "") + ", id"
+            order = ("CASE status WHEN 'running' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END"
+                     + (f", CASE id {asked} ELSE {len(first)} END" if first else "") + ", id")
         elif which == "history":
             statuses, order, first = HISTORY, "finished_at DESC, id DESC", []
         else:
@@ -472,14 +509,15 @@ class TasksOps:
     def remove(self, cursor, task_id: int) -> Optional[Dict[str, Any]]:
         """
         Delete a task and its links, inside a caller's transaction. A running
-        task is not deleted: the queue is running it (#162).
+        task is not deleted: the queue is running it (#162); nor a paused one,
+        which the queue carries on (#168).
 
         Returns:
-            The task as it was, or None if there was none, or it was running.
+            The task as it was, or None if there was none, or it was running or paused.
         """
         cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
         row = cursor.fetchone()
-        if not row or row["status"] == "running":
+        if not row or row["status"] in ("running", "paused"):
             return None
         task = _read(row)
         _add_checkpoints(cursor, [task])

@@ -151,7 +151,8 @@ check('there is no third list', raises(lambda: db.list_tasks(HERE_INSTALL, 'hidd
 listed = {t['id'] for which in ('active', 'history') for t in db.list_tasks(HERE_INSTALL, which)[0]}
 check("another install's tasks are in neither list", x in listed, False)
 check('the counts, by status', db.count_tasks(HERE_INSTALL),
-      {'pending': 2, 'running': 0, 'completed': 1, 'stopped': 1, 'failed': 1, 'cancelled': 0, 'hidden': 0})
+      {'pending': 2, 'running': 0, 'paused': 0, 'completed': 1, 'stopped': 1, 'failed': 1, 'cancelled': 0,
+       'hidden': 0})
 
 # ------------------------------------------------- generations and copies
 OUT = os.path.join(WORK, 'outputs')

@@ -819,6 +819,22 @@ class ModelsDatabase:
         """Mark a pending task running; False if it was not pending."""
         return self._tasks.start_task(task_id)
 
+    def pause_task(self, task_id: int, first_seed: Optional[int] = None) -> bool:
+        """A running task paused between two batches (#168). See TasksOps.pause_task()."""
+        return self._tasks.pause_task(task_id, first_seed)
+
+    def resume_task(self, task_id: int) -> bool:
+        """A paused task carried on (#168). See TasksOps.resume_task()."""
+        return self._tasks.resume_task(task_id)
+
+    def paused_tasks(self, install: str) -> List[int]:
+        """This install's paused tasks, oldest first (#168)."""
+        return self._tasks.paused_tasks(install)
+
+    def stop_paused_tasks(self, install: str) -> int:
+        """Stop ends this install's paused tasks (#168). See TasksOps.stop_paused()."""
+        return self._tasks.stop_paused(install)
+
     def finish_task(self, task_id: int, status: str, error: Optional[str] = None,
                     first_seed: Optional[int] = None) -> None:
         """Record how a task ended. See TasksOps.finish_task()."""
@@ -833,7 +849,7 @@ class ModelsDatabase:
         return self._tasks.cancel(install, task_id)
 
     def stop_running_tasks(self, install: str) -> int:
-        """At startup, mark this install's running tasks stopped (#155)."""
+        """At startup, mark this install's running and paused tasks stopped (#155, #168)."""
         return self._tasks.stop_running(install)
 
     def link_task_generation(self, task_id: int, generation_id: int) -> None:

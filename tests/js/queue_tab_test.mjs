@@ -344,6 +344,15 @@ async function answer(label, setup = () => {}) {
 const actions = (id) => [...row(id).querySelectorAll('.queue-actions button')].map((b) => b.textContent.trim());
 check('an ended task offers Retry and Delete; a running one neither',
       [actions(14), actions(13), actions(16)], [['Show images (7)', 'Retry...', 'Delete...'], ['Retry...', 'Delete...'], []]);
+// A paused task is the queue's to carry on (#168): no Delete, as a running one.
+const activeBefore = LISTS.active;
+LISTS.active = [...LISTS.active, task(30, 'paused')];
+STATUS = { ...STATUS, counts: { ...STATUS.counts, paused: 1 } };
+await waitFor('a paused row', () => row(30));
+check('168. a Paused task offers no Delete', row(30) ? actions(30).includes('Delete...') : null, false);
+LISTS.active = activeBefore;
+STATUS = { ...STATUS, counts: { ...STATUS.counts, paused: 0 } };
+await waitFor('the paused row gone', () => !row(30));
 
 posted.length = 0;
 bodies.length = 0;
@@ -589,6 +598,10 @@ posted.length = 0;
 await act('queue.pause');
 await act('queue.resume');
 await act('queue.stop');
+check("168. Pause's and Resume's titles say what they do now", [button('pause').title, button('resume').title],
+      ["Stop after the batch being made, and start no other task. Resume makes the rest of the task, with the seeds it "
+       + "would have had. A task with a script, or on img2img's Batch tab, finishes first.",
+       'Carry on the paused tasks, then go on with the pending ones']);
 check('Pause, Resume and Stop ask the queue', posted,
       ['/model-manager/queue/pause', '/model-manager/queue/resume', '/model-manager/queue/stop']);
 
@@ -598,6 +611,15 @@ STATUS = { ...STATUS, progress: { ...STATUS.progress, state: 'pausing' } };
 await waitFor('pausing', () => text('queue_state') === 'Pausing…');
 check('pausing, the task still runs: Pause says so, disabled; Resume is not offered yet',
       [...pause(), button('resume').hidden], [false, true, 'Pausing…', true]);
+// A task Run next runs under a paused queue reads Pausing… too, its run not
+// marked: Pause still pauses it between its batches (#168).
+STATUS = { ...STATUS, progress: { ...STATUS.progress, state: 'pausing', run_pausing: false } };
+await waitFor('a task Run next runs while paused', () => button('pause').textContent.trim() === 'Pause');
+check('168. a task Run next runs under a paused queue: Pause offered, to pause it', [...pause(), button('resume').hidden],
+      [false, false, 'Pause', true]);
+STATUS = { ...STATUS, progress: { ...STATUS.progress, run_pausing: true } };
+await waitFor('pressed', () => button('pause').textContent.trim() === 'Pausing…');
+check('168. pressed: Pausing…, disabled', pause(), [false, true, 'Pausing…']);
 STATUS = { ...STATUS, progress: { ...STATUS.progress, state: 'paused', notes: ['ControlNet: 0: could not be restored; its default was used'] } };
 await waitFor('paused', () => text('queue_state') === 'Paused');
 check('paused: Resume is offered, Pause is not', [button('pause').hidden, button('resume').hidden], [true, false]);

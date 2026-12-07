@@ -52,6 +52,14 @@ batches to the generation its first call made (name_generation; the
 recorder reads it with generation_for), so a queued run is one generation,
 as it was in one call.
 
+Pause (#168) stops a task after the batch being made: the task is Paused,
+its place - the batches made, the seeds the next starts at, its generation
+- kept in memory (Queue.places), and the queue paused. A task that runs
+whole finishes first. Resume carries the Paused tasks on, oldest first, at
+their place, then goes on; Run next while paused runs its tasks at once,
+and Pause pressed in one pauses it too. Stop ends the Paused tasks Stopped,
+and so does a restart (recover): their places were in memory.
+
 A run of several calls keeps its task's checkpoint across them (#168,
 Question 16): Forge would put the selection back after each call and the
 next call's override would switch again, moving every model off the
@@ -136,6 +144,7 @@ class Progress(object):
         self.holding = False            # waiting for the person's own generation (#170)
         self.batch = 0                  # which of the run's calls, from 1, of `batches` (#168)
         self.batches = 0
+        self.run_pausing = False        # the running task pauses after the batch being made (#168)
 
     def fail(self, message: str) -> None:
         self.error = message
@@ -163,6 +172,12 @@ class Queue(object):
         self._paused = False
         self._ending = False
         self._person_seen = 0.0
+        # Each paused task's place, by its id (#168): the batches made, the
+        # seeds the next starts at, the run's generation, the first seed.
+        self.places: Dict[int, Dict[str, Any]] = {}
+        # Pause presses counted: one that lands while a task is being started,
+        # before its run is published, still pauses that task.
+        self._pauses = 0
 
     def cancel(self) -> None:
         self.stop()
@@ -185,16 +200,28 @@ class Queue(object):
 
     def pause(self) -> None:
         """
-        Let the running task finish, then start no other until resumed (#153)
-        - nor one Run next asked for before.
+        Stop after the batch being made - a task that runs whole, after its
+        end - then start no other until resumed (#153, #168), nor one Run next
+        asked for before. Pressed while a task Run next asked for runs under a
+        paused queue, it pauses that task.
         """
         with _first_lock:
             _go.clear()
         self._paused = True
-        self.progress.state = "pausing" if self.run_now else "paused"
+        self._pauses += 1
+        run = self.run_now
+        if run is not None:
+            run["pause"] = True
+            self.progress.run_pausing = True
+        self.progress.state = "pausing" if run else "paused"
 
     def resume(self) -> None:
+        """Carry the paused tasks on, oldest first, then go on; pressed while pausing, the run goes on."""
         self._paused = False
+        run = self.run_now
+        if run is not None:
+            run["pause"] = False
+        self.progress.run_pausing = False
         self._wake.set()
         if self.progress.state in ("pausing", "paused"):
             self.progress.state = "running"
@@ -217,15 +244,23 @@ class Queue(object):
         while not self._stop.is_set():
             if not self._paused and self._hold():
                 continue
+            pauses = self._pauses
             task = self._next(db)
             if task is not None:
-                self._run_task(db, task)
+                self._run_task(db, task, pauses)
             elif self._paused:
                 self.progress.state = "paused"
                 self._wake.wait(0.5)
                 self._wake.clear()
             elif self._end():
                 break
+        if self._stop.is_set():
+            # Stop ends the paused tasks too, keeping what they made (#168).
+            ended = db.stop_paused_tasks(INSTALL_KEY)
+            self.places.clear()
+            self.progress.stopped += ended
+            if ended:
+                say(f"Queue: {ended} paused task(s) stopped")
         self.progress.holding = False
         self.progress.state = "stopped"
 
@@ -244,10 +279,16 @@ class Queue(object):
 
     def _next(self, db) -> Optional[Dict[str, Any]]:
         """
-        The task to run now: Run next's first, a paused queue only those asked
-        since the Pause; then, unless paused or started for Run next alone,
-        the oldest pending one.
+        The task to run now: once resumed, the paused tasks, oldest first
+        (#168); Run next's, a paused queue only those asked since the Pause;
+        then, unless paused or started for Run next alone, the oldest
+        pending one.
         """
+        if not self._paused:
+            for task_id in db.paused_tasks(INSTALL_KEY):
+                task = db.get_task(task_id)
+                if task is not None and task.get("status") == "paused":
+                    return task
         with _first_lock:
             for task_id in list(_first):
                 task = db.get_task(task_id)
@@ -266,23 +307,35 @@ class Queue(object):
             self._ending = not [t for t in _first if self.alone is None or t in self.alone]
             return self._ending
 
-    def _run_task(self, db, task: Dict[str, Any]) -> None:
+    def _run_task(self, db, task: Dict[str, Any], pauses: Optional[int] = None) -> None:
         task_id = task["id"]
-        if not db.start_task(task_id):
+        place = self.places.pop(task_id, None) if task.get("status") == "paused" else None
+        if not (db.resume_task(task_id) if task.get("status") == "paused" else db.start_task(task_id)):
+            return
+        if task.get("status") == "paused" and place is None:
+            # Paused by a queue that is gone: nothing to carry it on from.
+            db.finish_task(task_id, "stopped")
             return
         rows = task.get("checkpoints") or [{}]
         # Its first run's id is set before the run is published: the hook and
         # Stop match Forge's current id against it, and none would match
         # Forge's idle None (#400).
-        run = {"task": task, "row": rows[0], "job": run_id(task_id, 0, len(rows)), "stop": False,
-               "interrupted": False, "place": 0, "runs": len(rows)}
+        run = {"task": task, "row": rows[0], "job": run_id(task_id, 0, len(rows), (place or {}).get("done", 0)),
+               "stop": False, "interrupted": False, "place": 0, "runs": len(rows), "pause": False,
+               "resume": place}
+        self.progress.run_pausing = False
         self.run_now = run
+        if pauses is not None and self._pauses != pauses:
+            # Pause pressed as the task was being started: it pauses this task.
+            run["pause"] = self.progress.run_pausing = True
         if self._paused:
             # A task Run next asked for while paused: the queue pauses again after it.
             self.progress.state = "pausing"
         self.progress.task_id, self.progress.notes = task_id, []
         self.progress.run, self.progress.runs = 0, len(rows)
-        say(f"Queue: task {task_id} ({task['mode']}) starting" + (f", {len(rows)} checkpoints" if len(rows) > 1 else ""))
+        say(f"Queue: task {task_id} ({task['mode']}) "
+            + (f"carried on after {place['done']} batches" if place else "starting")
+            + (f", {len(rows)} checkpoints" if len(rows) > 1 else ""))
         ended: List[Tuple[Dict[str, Any], str, Optional[str], Optional[int]]] = []
         try:
             inputs = fixed_seeds(task["mode"], task["inputs"]) if len(rows) > 1 else task["inputs"]
@@ -298,6 +351,8 @@ class Queue(object):
                 self.progress.job, self.progress.run = run["job"], place + 1
                 try:
                     status, error, seed = self._generate(task, row, inputs, run)
+                    if status == "paused":
+                        break
                 except replay.TaskError as e:
                     status, error, seed = "failed", str(e), None
                 except Exception as e:
@@ -316,6 +371,20 @@ class Queue(object):
             ended.append(({}, "failed", f"{type(e).__name__}: {e}", None))
         finally:
             self.run_now = None
+            self.progress.run_pausing = False
+        if task_id in self.places:
+            # Paused between two batches (#168): its place is kept until Resume
+            # or Stop; its first seed, which Retry offers, written now.
+            db.pause_task(task_id, self.places[task_id].get("first_seed"))
+            self.progress.task_id = self.progress.job = None
+            self.progress.run = self.progress.runs = 0
+            self.progress.batch = self.progress.batches = 0
+            self.progress.notes = []
+            if self.progress.state == "pausing":
+                self.progress.state = "paused"
+            kept = self.places[task_id]
+            say(f"Queue: task {task_id} paused after {kept['done']} of {kept['batches']} batches")
+            return
         # Stopped between two runs - while one waits for the person's Generate -
         # the rest never ran: the task is Stopped, not Completed.
         if run["stop"] and len(ended) < len(rows) and not any(s == "stopped" for _, s, _, _ in ended):
@@ -350,14 +419,28 @@ class Queue(object):
         self.progress.batch, self.progress.batches = 0, calls
         first_seed: Optional[int] = None
         seed, subseed = _seed_values(tab, named)
+        start = run.pop("resume", None)
+        call = 0
+        if start and not whole:
+            # Carried on at its place (#168): the next batch, with its seeds.
+            call, seed, subseed = start["done"], start["seed"], start["subseed"]
+            run["generation"], first_seed = start.get("generation"), start.get("first_seed")
+            run["rest_whole"] = start.get("rest_whole", False)
+        first_call = call
         import gradio as gr
         try:
-            call = 0
             while call < calls:
-                if call:
+                if call > first_call:
                     # The person's own Generate goes first between batches too (#170).
-                    while not run["stop"] and self._hold():
+                    while not run["stop"] and not run.get("pause") and self._hold():
                         pass
+                    if run.get("pause") and not run["stop"]:
+                        # Paused between two batches (#168): its place, kept for Resume.
+                        self.places[task["id"]] = {"done": call, "batches": calls, "seed": seed,
+                                                   "subseed": subseed, "generation": run.get("generation"),
+                                                   "first_seed": first_seed,
+                                                   "rest_whole": run.get("rest_whole", False)}
+                        return "paused", None, first_seed
                     run["job"] = run_id(task["id"], run.get("place", 0), run.get("runs", 1), call)
                     self.progress.job = run["job"]
                 if run["stop"]:
@@ -365,7 +448,7 @@ class Queue(object):
                 last = whole or call == calls - 1 or run.get("rest_whole", False)
                 sent = named if whole else one_call(tab, named, calls - call if last else 1, seed, subseed)
                 values, notes = replay.rebuild(tab, list(own.inputs), sent)
-                if not call:
+                if call == first_call:
                     self.progress.notes = notes
                     for note in notes:
                         say(f"Queue: task {task['id']}: {note}")

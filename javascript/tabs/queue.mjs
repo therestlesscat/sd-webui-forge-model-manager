@@ -286,8 +286,10 @@ function drawStatus(answer, forge = null) {
     setDisabled(byId('queue_start'), running || !answer?.counts?.pending);
     // Pausing, the running task still runs: Pause says so, and Resume waits
     // until nothing does - offered at once, it read as though it had stopped.
-    const pausing = state === 'pausing';
-    setShown(byId('queue_pause'), running && (state === 'running' || pausing));
+    // A task Run next runs under a paused queue reads Pausing… too, and Pause
+    // still pauses it between its batches (#168): offered until pressed.
+    const pausing = state === 'pausing' && progress?.run_pausing !== false;
+    setShown(byId('queue_pause'), running && (state === 'running' || state === 'pausing'));
     setText(byId('queue_pause'), pausing ? STATES.pausing : 'Pause');
     setDisabled(byId('queue_pause'), pausing);
     setShown(byId('queue_resume'), running && state === 'paused');
@@ -415,8 +417,8 @@ function checkpointLines(task) {
     }).join('\n');
 }
 
-/** A running task is the queue's: it is neither ticked nor deleted. */
-const deletable = (task) => task.status !== 'running';
+/** A running task is the queue's, and a paused one it carries on (#168): neither is ticked nor deleted. */
+const deletable = (task) => task.status !== 'running' && task.status !== 'paused';
 const retryable = (task) => ENDED.includes(task.status);
 const waiting = (task) => task.status === 'pending';
 

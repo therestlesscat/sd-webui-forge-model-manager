@@ -112,7 +112,7 @@ def delete(db, task_ids: List[int], with_data: bool) -> Dict[str, Any]:
     """
     Delete each task, and with its data the generations it made - their
     rows and image files (#162). Either way its own input files go, but
-    those a retry's copy still names. A running task is not deleted.
+    those a retry's copy still names. A running or paused task is not deleted.
     """
     deleted, skipped, images, inputs = [], [], [], []
     for task_id in task_ids:
@@ -122,7 +122,8 @@ def delete(db, task_ids: List[int], with_data: bool) -> Dict[str, Any]:
             continue
         gone, paths = db.delete_task(task_id, with_data)
         if gone is None:
-            skipped.append({"id": task_id, "why": "running"})
+            # The queue is running it, or carries it on (#168).
+            skipped.append({"id": task_id, "why": "paused" if task.get("status") == "paused" else "running"})
             continue
         deleted.append(task_id)
         images += paths

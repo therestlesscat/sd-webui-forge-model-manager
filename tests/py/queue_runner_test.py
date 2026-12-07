@@ -40,7 +40,7 @@ opts = webui_stub.install(model_manager_queue_inputs_dir=os.path.join(WORK, 'que
 
 import fixtures                                          # noqa: E402
 import model_manager.db.database as dbmod                # noqa: E402
-from model_manager import forge_host, generations        # noqa: E402
+from model_manager import console, forge_host, generations   # noqa: E402
 from model_manager.install import INSTALL_KEY            # noqa: E402
 from model_manager.jobs import jobs                      # noqa: E402
 from model_manager.scheduler import capture, replay, runner   # noqa: E402
@@ -268,7 +268,7 @@ def run_queue(force=False):
 
 
 def status_of(task_id):
-    return db.get_task(task_id)['status']
+    return (db.get_task(task_id) or {}).get('status')
 
 
 # ------------------------------------------------------------- rebuilding
@@ -1317,6 +1317,215 @@ run_queue()
 row = db.get_task(queued[0])['checkpoints'][0]
 check('the Queue press during a call: the new task takes the selected checkpoint and modules, not the running '
       "task's", (row['checkpoint'], row['modules']), ('model.safetensors', [A_VAE]))
+
+# ------------------------------------------- Pause between two batches (#168)
+# Pause during a call stops after it: the task Paused at its place, the queue
+# paused; Resume carries the Paused tasks on, oldest first, at their place.
+def state():
+    return runner.status()['progress']['state']
+
+
+def paused_now(task_id):
+    return wait_until(lambda: status_of(task_id) == 'paused' and state() == 'paused', 2)
+
+
+def ended():
+    runner.stop()
+    jobs.join(10)
+
+
+calls_clear()
+calls.batch_size = 2
+paused_task = batch_task()
+calls.during[1] = lambda: runner.pause()
+runner.start()
+check('168. Pause during call 2: the task Paused after it, the queue paused', paused_now(paused_task), True)
+place = getattr(runner._queue, 'places', {}).get(paused_task, {})
+check('168. two calls made; its place: 2 of 4 batches, seed 1004 next',
+      (seeds_sent(), place.get('done'), place.get('seed')), ([(1, 1000), (1, 1002)], 2, 1004))
+runner.resume()
+check('168. Resume carries it on at its place: calls 3 and 4, seeds 1004 and 1006, Completed, its first seed 1000',
+      (wait_until(lambda: status_of(paused_task) == 'completed'), seeds_sent()[2:],
+       db.get_task(paused_task)['first_seed']), (True, [(1, 1004), (1, 1006)], 1000))
+ended()
+
+calls_clear()
+first_task = batch_task('paused first')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(first_task)
+calls.during.clear()
+next_task = batch_task('run next while paused')
+runner.run_next([next_task])
+check('168. Run next while a task is paused: its task makes every batch at once; the paused task stays Paused',
+      (wait_until(lambda: status_of(next_task) == 'completed'), status_of(first_task), len(calls.sent)),
+      (True, 'paused', 6))
+runner.resume()
+check('168. Resume carries the paused task on', wait_until(lambda: status_of(first_task) == 'completed'), True)
+ended()
+
+calls_clear()
+older = batch_task('older')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(older)
+newer = batch_task('newer, run next')
+calls.during[len(calls.sent) + 1] = lambda: runner.pause()
+runner.run_next([newer])
+two_paused = wait_until(lambda: status_of(newer) == 'paused' and status_of(older) == 'paused')
+check('168. Pause in a task Run next ran while paused: two tasks Paused', two_paused, True)
+waiting = batch_task('still pending')
+active = [t['id'] for t in db.list_tasks(INSTALL_KEY, 'active')[0]]
+check('168. Active lists the Paused tasks oldest first, before a pending one; the counts count them',
+      (active[:3], runner.status()['counts'].get('paused')), ([older, newer, waiting], 2))
+if not two_paused:
+    ended()      # what follows waits on two paused tasks: end here, not after every wait has run out
+calls.during.clear()
+order = []
+calls.after.update({n: (lambda: order.append(runner.status()['progress']['task_id'])) for n in range(4, 16)})
+runner.resume()
+wait_until(lambda: status_of(waiting) == 'completed')
+check('168. Resume carries them on by task number, the older first, then the pending one',
+      [t for i, t in enumerate(order) if not i or order[i - 1] != t], [older, newer, waiting])
+ended()
+
+calls_clear()
+one = batch_task('one')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(one)
+two = batch_task('two')
+calls.during[3] = lambda: runner.pause()
+runner.run_next([two])
+wait_until(lambda: status_of(two) == 'paused')
+three = batch_task('three')
+listed = []
+calls.during[5] = lambda: (listed.append([(t['id'], t['status']) for t in db.list_tasks(INSTALL_KEY, 'active')[0]]),
+                           runner.stop())
+runner.run_next([three])
+jobs.join(10)
+check('168. while one runs, Active lists it first, then the Paused tasks oldest first',
+      listed[0][:3] if listed else None, [(three, 'running'), (one, 'paused'), (two, 'paused')])
+check('168. Stop with two Paused tasks and one running: all three Stopped, the queue stopped',
+      ([status_of(t) for t in (one, two, three)], state()), (['stopped'] * 3, 'stopped'))
+
+calls_clear()
+alone = batch_task('stopped while paused')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(alone)
+made = len(calls.sent)
+runner.stop()
+jobs.join(10)
+check('168. Stop while paused: no call more, the task Stopped with its first seed, the queue stopped',
+      (len(calls.sent) - made, status_of(alone), db.get_task(alone)['first_seed'], state()),
+      (0, 'stopped', 1000, 'stopped'))
+
+calls_clear()
+held_task = batch_task('paused while the queue waits for the person')
+person_waiting = []
+real_jobs, real_grace = forge_host.forge_jobs, runner.HOLD_GRACE
+forge_host.forge_jobs = lambda: list(person_waiting)
+runner.HOLD_GRACE = 0.2
+calls.after[0] = lambda: (person_waiting.append('task(person-3)'),
+                          threading.Timer(0.2, runner.pause).start(),
+                          threading.Timer(0.6, person_waiting.clear).start())
+runner.start()
+check("168. Pause pressed while the queue waits for the person's Generate between two calls: no call more, the task "
+      'Paused', (paused_now(held_task), len(calls.sent)), (True, 1))
+forge_host.forge_jobs, runner.HOLD_GRACE = real_jobs, real_grace
+ended()
+
+calls_clear()
+calls.batch_size, calls.strength = 2, 0.3
+varied_task = batch_task('a variation seed, paused')
+task = db.get_task(varied_task)
+for entry in task['inputs']['scripts']['Seed']:
+    if entry['id'] == 'txt2img_subseed':
+        entry['value'] = 500
+with db._cursor() as cursor:
+    cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), varied_task))
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(varied_task)
+runner.resume()
+wait_until(lambda: status_of(varied_task) == 'completed')
+check('168. Resume with a variation seed applied: seed 1000 at every call, the variation seeds 500 to 506 in order',
+      [(c['seed'], c['subseed']) for c in calls.sent], [(1000, 500), (1000, 502), (1000, 504), (1000, 506)])
+ended()
+
+calls_clear()
+named_task = batch_task('one generation across a pause')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(named_task)
+runner.resume()
+wait_until(lambda: status_of(named_task) == 'completed')
+check("168. Resume after a pause: the rest named to the run's generation, after the batches made",
+      (calls.named, calls.generations), ([None, (701, 1), (701, 2), (701, 3)], 1))
+ended()
+
+calls_clear()
+whole_task = batch_task('resumed while pausing')
+calls.during[1] = lambda: (runner.pause(), runner.resume())
+said_from = console.said()
+run_queue()
+check('168. Resume while Pausing: every call made, the task never paused (guard)',
+      (len(calls.sent), status_of(whole_task),
+       any('paused after' in line['text'] for line in console.since(said_from)[0])), (4, 'completed', False))
+
+calls_clear()
+script_task = batch_task('a script runs whole')
+task = db.get_task(script_task)
+task['inputs']['script'] = 'X/Y/Z plot'
+with db._cursor() as cursor:
+    cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), script_task))
+calls.during[0] = lambda: runner.pause()
+runner.start()
+check('168. Pause during a task with a script: it runs whole, then the queue is paused between tasks (guard)',
+      (wait_until(lambda: status_of(script_task) == 'completed' and state() == 'paused'), len(calls.sent)), (True, 1))
+ended()
+
+calls_clear()
+last_task = batch_task('paused in its last batch')
+calls.during[3] = lambda: runner.pause()
+runner.start()
+check('168. Pause during the last batch: the task Completed, then the queue paused between tasks (guard)',
+      wait_until(lambda: status_of(last_task) == 'completed' and state() == 'paused'), True)
+ended()
+
+calls_clear()
+kept_task = batch_task('Delete refused')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(kept_task)
+from model_manager.api import scheduler as scheduler_api   # noqa: E402
+refused = scheduler_api.delete(db, [kept_task], False)
+check("168. Delete of a Paused task: refused, the reason Paused", (refused.get('skipped'), status_of(kept_task)),
+      ([{'id': kept_task, 'why': 'paused'}], 'paused'))
+ended()
+
+calls_clear()
+left_paused = batch_task('left paused by a restart')
+with db._cursor() as cursor:
+    cursor.execute("UPDATE tasks SET status = 'paused' WHERE id = ?", (left_paused,))
+check('168. a restart while paused: the task Stopped at startup (#155)', (runner.recover(), status_of(left_paused)),
+      (1, 'stopped'))
+
+calls_clear()
+switched = batch_task(count=3)
+calls.during[0] = lambda: runner.pause()
+runner.start()
+paused_now(switched)
+at_pause = (OPTS.data['sd_model_checkpoint'], run_record())
+runner.resume()
+wait_until(lambda: status_of(switched) == 'completed')
+check('168. Pause during call 1 of 3: the selection put back as the task pauses; Resume\'s call sets the task\'s '
+      'again; put back after call 3',
+      (at_pause, [c['checkpoint_at_start'] for c in calls.sent], OPTS.data['sd_model_checkpoint']),
+      (('model.safetensors', None), ['model.safetensors', 'model.safetensors', 'other.safetensors'],
+       'model.safetensors'))
+ended()
 
 # What the rest of the suite stands on, put back.
 modules.shared.opts = kept_opts
