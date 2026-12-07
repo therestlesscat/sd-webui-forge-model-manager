@@ -13,8 +13,10 @@ import shutil
 from datetime import datetime
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
+import json
+
 from . import folder_walk
-from .forge_host import forge_setting, is_neo, model_folders, webui_root
+from .forge_host import forge_setting, is_neo, model_folders, setting, webui_root
 from .hashing import read_hashes
 from .console import say
 
@@ -119,19 +121,30 @@ def option_dirs(cmd_opts, *option_names) -> List[str]:
     return found
 
 
+def _filed_kind(model_type: str) -> str:
+    """The FOLDERS kind a Civitai type is filed under: LoCon and DoRA as LORA, an unknown type as Other."""
+    kind = SAME_FOLDER_AS.get(model_type, model_type)
+    folder = FOLDERS.get(kind)
+    return kind if folder is not None and folder.download else "Other"
+
+
 def download_dir(model_type: str, cmd_opts=None, models_path: Optional[str] = None) -> str:
     """
-    The folder a download of this Civitai type is filed under: the first
-    directory an option names that exists, else the type's folder under the
-    models path. An unknown type goes to Other.
+    The folder a download of this Civitai type is filed under: the root the
+    person picked for its type in Model folders (#470), while it is still
+    one of the type's roots; else the first directory an option names that
+    exists, else the type's folder under the models path. An unknown type
+    goes to Other. Whether a picked root is there is the writer's to ask
+    (chosen_away): nothing here reads the disk for it.
     """
     if cmd_opts is None and models_path is None:
         cmd_opts, models_path = model_folders()
     models_path = models_path or ""
-    model_type = SAME_FOLDER_AS.get(model_type, model_type)
-    folder = FOLDERS.get(model_type)
-    if folder is None or not folder.download:
-        folder = FOLDERS["Other"]
+    model_type = _filed_kind(model_type)
+    folder = FOLDERS[model_type]
+    chosen = chosen_root(model_type, cmd_opts, models_path)
+    if chosen:
+        return chosen
 
     named = option_dirs(cmd_opts, *folder.options)
     for directory in named:
@@ -141,6 +154,205 @@ def download_dir(model_type: str, cmd_opts=None, models_path: Optional[str] = No
         return os.path.join(models_path, folder.default)
     # The option carries the default; it may not have been created yet.
     return named[0] if named else os.path.join(models_path, "embeddings")
+
+
+# ------------------------------------------------- Model folders (#470)
+
+#: The setting that holds the roots picked and each root's own numbers.
+MODEL_FOLDERS_SETTING = "model_manager_model_folders"
+
+#: Each kind a download is filed under, as the table names it, in its order.
+KIND_LABELS = {
+    "Checkpoint": "Checkpoint", "LORA": "LoRA, LoCon, DoRA", "VAE": "VAE", "TextEncoder": "Text encoder",
+    "TextualInversion": "Embedding", "Controlnet": "ControlNet", "Upscaler": "Upscaler",
+    "Hypernetwork": "Hypernetwork", "MotionModule": "Motion module", "Poses": "Poses", "Wildcards": "Wildcards",
+    "Other": "Other",
+}
+#: A root's own numbers, each with the global setting whose bounds it keeps.
+FOLDER_NUMBERS = {"at_once": "model_manager_downloads_at_once",
+                  "connections": "model_manager_connections_per_file"}
+
+
+def _bounds(name: str) -> Tuple[int, int]:
+    # Read from the registry, where the global sliders' are: one rule. Imported
+    # here: the registry is the settings' module, not the folders'.
+    from .settings_registry import by_key
+    args = by_key()[FOLDER_NUMBERS[name]].args
+    return int(args["minimum"]), int(args["maximum"])
+
+
+def _same(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def download_roots(model_type: str, cmd_opts=None, models_path: Optional[str] = None,
+                   neo: Optional[bool] = None) -> List[Tuple[str, str]]:
+    """
+    The roots a download of this type can be filed into, in the order
+    download_dir tries them, as (absolute folder, where it came from): each
+    folder its options name - "--lora-dirs", or "--lora-dir (its default)"
+    for a singular option holding the type's own folder - then the type's
+    own folder under the models path, "the WebUI's own", unless an option
+    replaced it in this WebUI (#195). Not the folders a setting names, nor
+    the original Forge's other upscaler folders: they are walked and loaded,
+    never filed into. Nothing on disk is read: a window draws these.
+    """
+    if cmd_opts is None and models_path is None:
+        cmd_opts, models_path = model_folders()
+    kind = _filed_kind(model_type)
+    folder = FOLDERS[kind]
+    neo = is_neo() if neo is None else neo
+    own = os.path.join(models_path, folder.default) if folder.default is not None and models_path else None
+    found = []
+    for option in folder.options:
+        singular = not isinstance(getattr(cmd_opts, option, None), (list, tuple))
+        for path in option_dirs(cmd_opts, option):
+            label = "--" + option.replace("_", "-")
+            # A singular option holds the type's own folder when not given;
+            # a plural one that names it was given so.
+            if singular and own and _same(path, own):
+                label += " (its default)"
+            found.append((os.path.abspath(path), label))
+    if own and not _replacing(folder, cmd_opts, neo):
+        found.append((os.path.abspath(own), "the WebUI's own"))
+    roots, seen = [], set()
+    for path, label in found:
+        key = os.path.normcase(path)
+        if key not in seen:
+            seen.add(key)
+            roots.append((path, label))
+    return roots
+
+
+def model_folder_kinds(cmd_opts=None, models_path: Optional[str] = None,
+                       neo: Optional[bool] = None) -> List[Dict[str, Any]]:
+    """
+    Every kind a download is filed under, with its roots, for the settings
+    window's Model folders: [{"kind", "label", "roots": [{"path", "source"}]}],
+    in the table's order. Nothing on disk is read (the window's rule).
+    """
+    if cmd_opts is None and models_path is None:
+        cmd_opts, models_path = model_folders()
+    neo = is_neo() if neo is None else neo
+    return [{"kind": kind, "label": label,
+             "roots": [{"path": path, "source": source}
+                       for path, source in download_roots(kind, cmd_opts, models_path, neo)]}
+            for kind, label in KIND_LABELS.items()]
+
+
+def read_model_folders(text: Optional[str] = None) -> Dict[str, Any]:
+    """
+    The setting as data: {"targets": {kind: root}, "folders": {root:
+    {"at_once": n, "connections": n}}}. Text that does not read - written
+    by hand into config.json, say - is as if nothing were set: a download
+    then goes where it would have without the setting.
+    """
+    if text is None:
+        text = setting(MODEL_FOLDERS_SETTING)
+    try:
+        data = json.loads(text) if text and str(text).strip() else {}
+    except (TypeError, ValueError):
+        return {"targets": {}, "folders": {}}
+    if not isinstance(data, dict):
+        return {"targets": {}, "folders": {}}
+    targets = data.get("targets") if isinstance(data.get("targets"), dict) else {}
+    folders = data.get("folders") if isinstance(data.get("folders"), dict) else {}
+    return {"targets": targets, "folders": folders}
+
+
+def chosen_root(model_type: str, cmd_opts=None, models_path: Optional[str] = None) -> Optional[str]:
+    """
+    The root picked for this type's downloads, while it is still one of the
+    type's roots here; None when none is picked, or the start file no longer
+    gives the one that was.
+    """
+    kind = _filed_kind(model_type)
+    picked = read_model_folders()["targets"].get(kind)
+    if not isinstance(picked, str) or not picked.strip():
+        return None
+    for path, _ in download_roots(kind, cmd_opts, models_path):
+        if _same(path, picked):
+            return path
+    return None
+
+
+def chosen_away(path: str, model_type: str) -> Optional[str]:
+    """
+    The root picked for this type, when a file of the type is about to be
+    written under it and it is not there - a drive unplugged, a share asleep
+    (#470) - else None. Only the type's own pick, as download_dir followed
+    it, is asked about: the folders download_dir falls back on are made as
+    ever. Asked where a file is written, never where a window opens.
+    """
+    root = chosen_root(model_type)
+    if not root:
+        return None
+    where = os.path.normcase(os.path.abspath(path))
+    top = os.path.normcase(root).rstrip("\\/")
+    if (where == top or where.startswith(top + os.sep)) and not os.path.isdir(root):
+        return root
+    return None
+
+
+def away_words(model_type: str, root: str) -> str:
+    """What a download, a filed download and a sync's move say of a picked root not there."""
+    label = KIND_LABELS.get(_filed_kind(model_type), model_type)
+    return (f"The folder chosen for {label} downloads is not there: {root}. Connect it, or pick another "
+            "in the Model Manager's settings, Downloads, Model folders.")
+
+
+def check_model_folders(text: Any, cmd_opts=None, models_path: Optional[str] = None
+                        ) -> Tuple[Optional[str], Any]:
+    """
+    Whether a value may be saved to Model folders, as check_value asks: a
+    JSON object whose targets are each one of their kind's roots here, and
+    whose folders are roots, each with whole numbers in the global
+    settings' bounds. Returns (the reason it may not, None) or (None, the
+    text to save): written in one fixed order, with no spaces - as the
+    window's JSON.stringify writes it - and empty when nothing is set, so
+    a save of what was there is no change.
+    """
+    if not isinstance(text, str):
+        return "must be text", None
+    if not text.strip():
+        return None, ""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return "must be JSON text", None
+    if not isinstance(data, dict) or set(data) - {"targets", "folders"}:
+        return "must hold targets and folders alone", None
+    if cmd_opts is None and models_path is None:
+        cmd_opts, models_path = model_folders()
+    targets, folders = data.get("targets") or {}, data.get("folders") or {}
+    if not isinstance(targets, dict) or not isinstance(folders, dict):
+        return "must hold targets and folders as objects", None
+    every_root = []
+    for kind, root in targets.items():
+        if kind not in KIND_LABELS:
+            return f"names a kind it does not know: {kind}", None
+        roots = [p for p, _ in download_roots(kind, cmd_opts, models_path)]
+        match = next((p for p in roots if isinstance(root, str) and _same(p, root)), None)
+        if match is None:
+            return f"names a folder this WebUI does not load {KIND_LABELS[kind]} from: {root}", None
+        targets[kind] = match
+    for kind in KIND_LABELS:
+        every_root += [p for p, _ in download_roots(kind, cmd_opts, models_path)]
+    kept = {}
+    for root, numbers in folders.items():
+        match = next((p for p in every_root if _same(p, root)), None)
+        if match is None:
+            return f"names a folder this WebUI does not load models from: {root}", None
+        if not isinstance(numbers, dict) or set(numbers) - set(FOLDER_NUMBERS):
+            return f"must give {root} only at_once and connections", None
+        for name, value in numbers.items():
+            low, high = _bounds(name)
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                return f"must give {root} a whole {name} from {low} to {high}", None
+        if numbers:
+            kept[match] = numbers
+    data = {k: v for k, v in (("folders", kept), ("targets", targets)) if v}
+    return None, json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False) if data else ""
 
 
 def lora_folders(cmd_opts=None) -> Optional[List[str]]:
@@ -632,6 +844,13 @@ def move_misplaced_files(db) -> Moves:
     for item in misplaced_files(db):
         path, to = item["path"], item["to"]
         relocated = None
+        # A picked root not there is never made: the file stays, listed (#470).
+        kind = FOLDER_FOR_FILE_TYPE.get(item["file_type"], "")
+        away = chosen_away(to, kind)
+        if away:
+            not_moved.append(path)
+            say(f"Not moved: {path} - {away_words(kind, away)}")
+            continue
         try:
             in_the_way = to if item["clash"] else None
             if in_the_way is None:

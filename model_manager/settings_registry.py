@@ -85,6 +85,10 @@ class Setting:
     needs: Optional[Tuple[str, ...]] = None
     # A choice the window draws as a switch: its (on, off) values.
     switch: Optional[Tuple[Any, Any]] = None
+    # False: drawn by the settings window alone, kept off Forge's Settings
+    # page (#470) - a table there would be a box of JSON, and Neo's Apply
+    # sends every field the page shows back over the window's save.
+    on_page: bool = True
 
     @property
     def shown_with(self) -> Tuple[str, ...]:
@@ -205,6 +209,11 @@ SETTINGS: Tuple[Setting, ...] = (
             "My Style in Lora/_SDXL_1.0/My_Style. Leave it empty to save every model straight into its type's "
             "folder.",
             (MM, CB, SEND), args={"placeholder": "_{baseModel}/{modelName}"}, needs=()),
+    Setting("model_manager_model_folders", "downloads", "folders", "Model folders",
+            "Folders each type of model downloads to",
+            "The folders this WebUI loads each type of model from, as its start file gives them, and the one "
+            "each type's downloads go to. With none picked, a download goes where it always has.",
+            (MM, CB, SEND), needs=(), on_page=False),
 
     # -------------------------------------------------- Pages and cards
     Setting("model_manager_card_originals", "pages_and_cards", "checkbox", "Full-size images on model cards",

@@ -1525,6 +1525,115 @@ check('a file of unknown type stays in Civitai\'s folder', (unread.file_path, ge
 clear()
 file_identity.identify = real_identify
 
+# ------------------------------------------------ the root picked (#470)
+# Model folders names the root a type's downloads go to. Neo's --lora-dir
+# always holds its default, read first: LoRAs landed there whatever
+# --lora-dirs gave.
+import json as _json                                      # noqa: E402
+LORA = dict(CHECKPOINT, type='LORA')
+OWN_LORA = os.path.join(MODELS, 'Lora')
+FIRST_LORAS = os.path.join(WORK, 'first_loras')
+PICKED_LORAS = os.path.join(WORK, 'picked_loras')
+for folder in (OWN_LORA, FIRST_LORAS, PICKED_LORAS):
+    os.makedirs(folder, exist_ok=True)
+cmd_opts.lora_dir, cmd_opts.lora_dirs = OWN_LORA, [FIRST_LORAS, PICKED_LORAS]
+
+
+def pick(**targets):
+    opts.model_manager_model_folders = _json.dumps({'targets': targets}) if targets else ''
+
+
+pick()
+check('#470: nothing picked, a LoRA goes where it always went: --lora-dir, holding its default',
+      service.get_base_path('LORA'), OWN_LORA)
+pick(LORA=PICKED_LORAS)
+civitai_says(FakeResponse([b'weights']))
+landed = service.download_version(560, LORA, version(id=560))
+check('#470: the second --lora-dirs folder picked: a LoRA download lands there, under the template\'s folders',
+      (landed.status, os.path.dirname(landed.file_path or '')),
+      ('complete', os.path.join(PICKED_LORAS, ds.apply_folder_template(
+          ds.setting('model_manager_civitai_folder_template'), LORA, version(id=560))).rstrip('\\/')))
+check('#470: LoCon and DoRA follow LoRA\'s pick', (service.get_base_path('LoCon'), service.get_base_path('DoRA')),
+      (PICKED_LORAS, PICKED_LORAS))
+shutil.rmtree(os.path.join(PICKED_LORAS, '_SDXL_1.0'), ignore_errors=True)
+
+pick(LORA=os.path.join(WORK, 'a folder the start file no longer gives'))
+check('#470: a picked root no longer among the type\'s roots: where it would go without a pick',
+      service.get_base_path('LORA'), OWN_LORA)
+
+AWAY_LORAS = os.path.join(WORK, 'away_loras')
+cmd_opts.lora_dirs = [FIRST_LORAS, AWAY_LORAS]
+pick(LORA=AWAY_LORAS)
+civitai_says(FakeResponse([b'weights']))
+refused = service.download_version(561, LORA, version(id=561))
+check('#470: the picked root not there at the turn: an Error row naming the folder, nothing created',
+      (refused.status, AWAY_LORAS in (refused.error or ''), 'not there' in (refused.error or ''),
+       os.path.exists(AWAY_LORAS)), ('error', True, True, False))
+os.makedirs(AWAY_LORAS, exist_ok=True)
+civitai_says(FakeResponse([b'weights']))
+again = service.download_version(561, LORA, version(id=561))
+check('#470: and once it is there, downloaded into it', (again.status, (again.file_path or '').startswith(AWAY_LORAS)),
+      ('complete', True))
+shutil.rmtree(AWAY_LORAS, ignore_errors=True)
+cmd_opts.lora_dirs = [FIRST_LORAS, PICKED_LORAS]
+
+# Filed by what it is, into the root picked for that type.
+PICKED_VAES = os.path.join(WORK, 'picked_vaes')
+FIRST_VAES = os.path.join(WORK, 'first_vaes')
+for folder in (FIRST_VAES, PICKED_VAES):
+    os.makedirs(folder, exist_ok=True)
+cmd_opts.vae_dirs = [FIRST_VAES, PICKED_VAES]
+pick(VAE=PICKED_VAES)
+file_identity.identify = lambda path, *a, **k: Architecture(None, None, False, False, 'VAE', 'the test')
+clear()
+civitai_says(FakeResponse([b'weights']))
+filed_picked = service.download_version(562, CHECKPOINT, version(id=562))
+check('#470: a VAE listed under a Checkpoint goes to the VAE root picked, not the first VAE folder',
+      (filed_picked.status, filed_picked.file_path), ('complete', os.path.join(PICKED_VAES, 'model.safetensors')))
+tidy(os.path.join(PICKED_VAES, 'model.safetensors'), os.path.join(PICKED_VAES, 'model.civitai.info'))
+shutil.rmtree(PICKED_VAES, ignore_errors=True)
+clear()
+civitai_says(FakeResponse([b'weights']))
+stays = service.download_version(563, CHECKPOINT, version(id=563))
+check('#470: the VAE root picked not there: it stays where it landed, saying why, nothing created',
+      (stays.status, stays.file_path, 'not there' in (getattr(stays, 'filed', None) or ''),
+       os.path.exists(PICKED_VAES)), ('complete', in_ckpt, True, False))
+clear()
+file_identity.identify = real_identify
+cmd_opts.vae_dirs = []
+
+# A paused download resumes where its .partial is, whatever is picked since.
+pick(LORA=FIRST_LORAS)
+kept_lora = on_disk(PICKED_LORAS, 'kept.safetensors.partial')
+service._jobs[F(564)] = {'partial_path': kept_lora}
+resumed_at = []
+real_file = service._download_file
+service._download_file = lambda url, path, headers, progress, resume_from=0: resumed_at.append(path) or False
+service.download_version(564, LORA, version(id=564), resume=True)
+service._download_file = real_file
+check('#470: paused, then another root picked: it resumes in its own folder', resumed_at, [kept_lora])
+os.remove(kept_lora)
+service._jobs.pop(F(564), None)
+pick()
+cmd_opts.lora_dirs = []
+
+# A file the library had and lost goes back where it was, whatever is picked.
+OTHER_CKPTS = os.path.join(WORK, 'other_checkpoints')
+os.makedirs(OTHER_CKPTS, exist_ok=True)
+cmd_opts.ckpt_dirs = [OTHER_CKPTS]
+pick(Checkpoint=OTHER_CKPTS)
+lost = os.path.join(CKPT_DIR, 'lost', 'back.safetensors')
+in_library[F(565)] = [lost]
+civitai_says(FakeResponse([b'weights']))
+back_again = service.download_version(565, CHECKPOINT, version(id=565))
+check('#470: a file the library lost goes back to its folder, not to the root picked',
+      (back_again.status, back_again.file_path), ('complete', lost))
+tidy(lost)
+shutil.rmtree(os.path.dirname(lost), ignore_errors=True)
+in_library.clear()
+pick()
+cmd_opts.ckpt_dirs = []
+
 # ------------------------------------------- queued by its ids, retried (#223)
 # Named by model and version, a press joins the queue at once, by its ids:
 # Civitai is asked at its turn, as for a download brought back after a

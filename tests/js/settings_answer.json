@@ -296,6 +296,31 @@
    "switch": null,
    "value": "_{baseModel}/{modelName}"
   },
+  "model_manager_model_folders": {
+   "label": "Folders each type of model downloads to",
+   "info": "The folders this WebUI loads each type of model from, as its start file gives them, and the one each type's downloads go to. With none picked, a download goes where it always has.",
+   "kind": "folders",
+   "default": "",
+   "name": "Model folders",
+   "group": "downloads",
+   "heading": "Shared across tabs",
+   "tags": [
+    "model_manager",
+    "civitai_browser",
+    "send"
+   ],
+   "listed_in": [
+    "generations",
+    "gallery",
+    "model_manager",
+    "civitai_browser"
+   ],
+   "shown_with": [],
+   "under": null,
+   "badges": [],
+   "switch": null,
+   "value": ""
+  },
   "model_manager_card_originals": {
    "label": "Load model cards' images full size, not resized",
    "info": "When on, model cards load each picture as it was uploaded to Civitai, instead of a copy Civitai's image server resizes to the card. Uploads are much larger: on 20 images, a card-sized copy was 54 KB on average and the upload 3.6 MB, 66 times as much. Even so, a copy is often slower the first time, because Civitai seldom has it ready: in one test it had 1 copy in 34, against 15 uploads in 33, and took about half a second to make each copy. Videos always load as copies, because an upload can be a GIF that cannot play. This applies to the cards in both the Model Manager and the Civitai Browser.",
@@ -1990,6 +2015,7 @@
   "model_manager_download_in_parts",
   "model_manager_connections_per_file",
   "model_manager_civitai_folder_template",
+  "model_manager_model_folders",
   "model_manager_card_originals",
   "model_manager_card_videos_play",
   "model_manager_combine_lora_kinds",

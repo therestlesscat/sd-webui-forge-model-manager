@@ -51,6 +51,8 @@ def on_ui_settings():
         QUEUE_ENABLED: _queue_enabled_changed,
         # The queue follows a new number at once (#279).
         "model_manager_downloads_at_once": _downloads_at_once_changed,
+        # The queue looks again at what it may start (#470).
+        "model_manager_model_folders": _model_folders_changed,
         CHECK_UPDATES: _check_updates_changed,
         "model_manager_nsfw_prompt_words": _prompt_words_changed,
         "model_manager_nsfw_detection": _prompt_words_changed,
@@ -69,6 +71,14 @@ def on_ui_settings():
         if s.key in presets:
             preset = s.key[len(SETTING_PREFIX):]
             args, text = {"placeholder": _module_example(preset)}, _module_help(preset, presets[s.key])
+        if not s.on_page:
+            # The settings window's alone (#470): Forge skips a section whose
+            # first part is None, as it does Sync images' folder lists below,
+            # and its Apply never sends it back.
+            shared.opts.add_option(s.key, shared.OptionInfo(
+                default=DEFAULTS[s.key], label=s.page_name, onchange=changed.get(s.key),
+                section=(None, CATEGORY[1])).info(text))
+            continue
         shared.opts.add_option(s.key, shared.OptionInfo(
             default=DEFAULTS[s.key],
             label=s.page_name,
@@ -180,6 +190,14 @@ def _downloads_at_once_changed():
     service = current_download_service()
     if service is not None:
         service.set_limit(configured_downloads_at_once())
+
+
+def _model_folders_changed():
+    # As the global number: only a queue already made (#470).
+    from ..download_service import current_download_service
+    service = current_download_service()
+    if service is not None:
+        service.folders_changed()
 
 
 def _check_updates_changed():

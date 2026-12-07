@@ -177,8 +177,11 @@ def post(values):
 
 # ------------------------------------------------------------- what is described
 # Each group is a section of its own (#320): model_manager_<group>.
+# And the one the window alone draws, kept off Forge's page (#470).
+from model_manager.settings_registry import all_settings as _all     # noqa: E402
+WINDOW_ONLY = {s.key for s in _all() if not getattr(s, 'on_page', True)}
 ours = [k for k, i in opts.data_labels.items()
-        if i.section and str(i.section[0]).startswith('model_manager') and not i.do_not_save]
+        if ((i.section and str(i.section[0]).startswith('model_manager')) or k in WINDOW_ONLY) and not i.do_not_save]
 answer = get()
 check('it answers', answer.get('success'), True)
 check('with every Model Manager setting, in the order they were registered', answer['order'], ours)
@@ -446,6 +449,93 @@ check('and takes a new file\'s whole path, in a folder that is there, without th
       (code, answer.get('settings', {}).get(DB, {}).get('value')), (200, os.path.join(db_folder, 'models2.db')))
 code, answer = post({DB: ''})
 check('or nothing: the extension\'s own file', (code, answer.get('settings', {}).get(DB, {}).get('value')), (200, ''))
+
+# ------------------------------------------------------------ Model folders (#470)
+# Drawn by the window alone: in its answer, with each kind's roots, and
+# checked on save against the roots this WebUI loads.
+FOLDERS_KEY = 'model_manager_model_folders'
+from model_manager import model_dirs                        # noqa: E402
+LORAS_A, LORAS_B = os.path.join(WORK, 'loras_a'), os.path.join(WORK, 'loras_b')
+shared.cmd_opts.lora_dir = os.path.join(WORK, 'models', 'Lora')
+shared.cmd_opts.lora_dirs = [LORAS_A, LORAS_B]
+
+# Working out the roots reads no disk: a window opening reads none (#470).
+disk_calls = []
+real_kinds = getattr(model_dirs, 'model_folder_kinds', None)
+
+
+DISK = [(os, 'stat'), (os, 'listdir'), (os, 'scandir'),
+        (os.path, 'isdir'), (os.path, 'exists'), (os.path, 'isfile'), (os.path, 'getsize')]
+
+
+def counted_kinds(*a, **k):
+    # os.path's own: under 3.13 on Windows, isdir and exists never pass through os.stat.
+    real = [getattr(module, name) for module, name in DISK]
+    for (module, name), fn in zip(DISK, real):
+        setattr(module, name, lambda *x, _n=name, _f=fn, **y: disk_calls.append(_n) or _f(*x, **y))
+    try:
+        return real_kinds(*a, **k)
+    finally:
+        for (module, name), fn in zip(DISK, real):
+            setattr(module, name, fn)
+
+
+if real_kinds:
+    model_dirs.model_folder_kinds = counted_kinds
+answer = get()
+if real_kinds:
+    model_dirs.model_folder_kinds = real_kinds
+entry = answer.get('settings', {}).get(FOLDERS_KEY, {})
+check('#470: Model folders is in the window\'s answer, its kind its own, empty: nothing picked',
+      (entry.get('kind'), entry.get('value'), entry.get('group')), ('folders', '', 'downloads'))
+lora_kind = next((k for k in answer.get('model_folders', []) if k['kind'] == 'LORA'), {})
+check('#470: with each kind\'s roots, where each came from',
+      [(r['path'], r['source']) for r in lora_kind.get('roots', [])],
+      [(os.path.abspath(shared.cmd_opts.lora_dir), '--lora-dir'),
+       (LORAS_A, '--lora-dirs'), (LORAS_B, '--lora-dirs')])
+check('#470: and working them out read no disk', (bool(lora_kind.get('roots')), disk_calls), (True, []))
+
+refused = {
+    'a folder this WebUI does not load LoRAs from': ({'targets': {'LORA': os.path.join(WORK, 'elsewhere')}},
+                                                     'does not load'),
+    'a kind it does not know': ({'targets': {'Nonsense': LORAS_A}}, 'does not know'),
+    'numbers for a folder that is no root': ({'folders': {os.path.join(WORK, 'elsewhere'): {'at_once': 1}}},
+                                             'does not load models from'),
+    'an at once of 0': ({'folders': {LORAS_A: {'at_once': 0}}}, 'from 1 to 10'),
+    'an at once of 11': ({'folders': {LORAS_A: {'at_once': 11}}}, 'from 1 to 10'),
+    'a connections of 1': ({'folders': {LORAS_A: {'connections': 1}}}, 'from 2 to 16'),
+    'a connections of 17': ({'folders': {LORAS_A: {'connections': 17}}}, 'from 2 to 16'),
+    'a number that is no whole number': ({'folders': {LORAS_A: {'at_once': 2.5}}}, 'whole'),
+}
+for why, (value, words) in refused.items():
+    code, answer = post({FOLDERS_KEY: json.dumps(value)})
+    check('#470: Model folders refuses %s, saying why' % why,
+          (code, words in answer.get('errors', {}).get(FOLDERS_KEY, '')), (400, True))
+code, answer = post({FOLDERS_KEY: 'not JSON'})
+check('#470: and text that is not JSON', (code, 'JSON' in answer.get('errors', {}).get(FOLDERS_KEY, '')), (400, True))
+
+
+class FoldersQueue:
+    def __init__(self):
+        self.told = 0
+
+    def folders_changed(self):
+        self.told += 1
+
+
+ds._download_service = queue = FoldersQueue()
+good = {'targets': {'LORA': LORAS_B.upper() if os.name == 'nt' else LORAS_B},
+        'folders': {LORAS_A: {'at_once': 1, 'connections': 8}}}
+code, answer = post({FOLDERS_KEY: json.dumps(good)})
+saved = opts.data.get(FOLDERS_KEY)
+check('#470: a good one saves, written in one fixed order with no spaces, the root as this WebUI spells it',
+      (code, saved), (200, json.dumps({'folders': {LORAS_A: {'at_once': 1, 'connections': 8}},
+                                         'targets': {'LORA': LORAS_B}}, sort_keys=True, separators=(',', ':'))))
+check('#470: through opts.set: the queue is told', queue.told, 1)
+code, answer = post({FOLDERS_KEY: json.dumps({'targets': {}, 'folders': {}})})
+check('#470: nothing picked is saved as nothing', (code, opts.data.get(FOLDERS_KEY)), (200, ''))
+ds._download_service = None
+shared.cmd_opts.lora_dirs = []
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

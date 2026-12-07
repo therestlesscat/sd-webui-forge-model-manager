@@ -74,6 +74,9 @@ DEFAULTS = {
     # Civitai (#229): a lookup per page and per panel, often under a megabyte.
     "model_manager_civitai_on_site_marks": False,
     "model_manager_civitai_folder_template": "_{baseModel}/{modelName}",
+    # The roots picked per type and each root's own numbers (#470), as JSON;
+    # empty: nothing picked, every download where it always went.
+    "model_manager_model_folders": "",
     "model_manager_civitai_requests_per_second": 6,
     # How many downloads the queue runs at once; the rest wait (#279).
     "model_manager_downloads_at_once": 2,

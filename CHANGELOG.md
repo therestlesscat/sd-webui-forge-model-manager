@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.97 - Model folders
+
+*7 December 2026*
+
+A WebUI given several folders for one type of model now lets you pick the one its downloads go to, in the settings window's Downloads group, instead of the extension taking the first it finds (#470).
+
+- **0.97.0** (build 921) - Each type of model downloads into the folder picked for it among the folders the WebUI loads that type from: a LoRA no longer has to land in the WebUI's own models\Lora when the start file names other LoRA folders. With nothing picked, downloads go where they always went. A picked folder that is not there is never made: the download stops with an Error naming it, and asked again once the folder is back, it downloads. A finished download whose file is another type, and Move misplaced files, follow the pick too. The table to pick in comes in the next version (#470).
+
 ## 0.96 - Pause in the middle of a task
 
 *6 December 2026*

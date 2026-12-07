@@ -71,8 +71,12 @@ check('every group holds a setting', sorted({s.group for s in settings}), sorted
 check('each with both names', [s.key for s in settings if not s.name or not s.page_name], [])
 check('each with a description, but the presets, whose Forge builds from forge_modules',
       [s.key for s in settings if not s.description and not s.key.startswith('model_manager_modules_')], [])
-check('each with a control Forge has', sorted({s.control for s in settings}),
+check('each with a control Forge has', sorted({s.control for s in settings if getattr(s, 'on_page', True)}),
       sorted(['checkbox', 'slider', 'number', 'dropdown', 'radio', 'textbox', 'password']))
+# Drawn by the settings window alone (#470): kept off Forge's page, its own control.
+WINDOW_ONLY = [s.key for s in settings if not getattr(s, 'on_page', True)]
+check('the window alone draws Model folders, as a table of its own',
+      [(s.key, s.control) for s in settings if not getattr(s, 'on_page', True)], [('model_manager_model_folders', 'folders')])
 check('each tagged with the tabs it acts in, by their ids',
       [s.key for s in settings if not s.tags or set(s.tags) - set(reg.TAG_LABELS)], [])
 check('a setting it sits under is a setting', [s.key for s in settings if s.under and s.under[0] not in keys], [])
@@ -180,9 +184,13 @@ page = register()
 check('the Model Manager category is registered', registered_categories, [reg.CATEGORY])
 check('every setting, in the registry\'s order', [k for k in page.options if k in keys], keys)
 check('each in its group\'s section, under the category',
-      [k for k in keys if (page.options[k].section, page.options[k].category_id)
+      [k for k in keys if k not in WINDOW_ONLY and (page.options[k].section, page.options[k].category_id)
        != (reg.section(reg.by_key()[k]), 'model_manager')], [])
-check('a section on Forge\'s page, one per group', len({page.options[k].section for k in keys}), len(reg.GROUPS))
+check('a section on Forge\'s page, one per group',
+      len({page.options[k].section for k in keys if k not in WINDOW_ONLY}), len(reg.GROUPS))
+# Forge skips a section whose first part is None, and its Apply sends none of it back (#470).
+check('one the window alone draws is off every page', [page.options[k].section for k in WINDOW_ONLY],
+      [(None, 'Model Manager')])
 check('the other names are shown whatever the switch for the name check says: they count either way',
       [reg.by_key()[k].under for k in ('model_manager_refuse_unknown_names', 'model_manager_other_host_names')
        if k in reg.by_key()], [None, None])
@@ -204,7 +212,7 @@ check('Sync images\' folder lists kept out of every page', [page.options[k].sect
 check('the change hooks follow their settings', sorted(k for k in keys if page.options[k].onchange),
       sorted(['model_manager_queue_enabled', 'model_manager_downloads_at_once', 'model_manager_check_updates',
               'model_manager_nsfw_prompt_words', 'model_manager_nsfw_detection',
-              'model_manager_nsfw_prompt_model_percent']))
+              'model_manager_nsfw_prompt_model_percent', 'model_manager_model_folders']))
 
 # ------------------------------------------------------------- saved values
 # A config.json with every setting saved, each away from its default where it

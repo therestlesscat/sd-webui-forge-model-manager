@@ -441,5 +441,39 @@ check('the model file stays at the new place with its side file, both named',
         if e.startswith('takenold.pt')]],
       [True, True, False, [True]])
 
+# ------------------------------------------------ the root picked (#470)
+# Model folders names the root a type goes to; Move misplaced files moves
+# there, and never makes a picked root that is not there.
+import json                                               # noqa: E402
+from model_manager import console                         # noqa: E402
+shared = sys.modules['modules'].shared
+
+
+def console_lines():
+    return [line.get('text', '') for line in console.since(0)[0]]
+
+
+PICKED_VAES = os.path.join(WORK, 'picked_vaes')
+FIRST_VAES = os.path.join(WORK, 'first_vaes')
+for folder in (FIRST_VAES, PICKED_VAES):
+    os.makedirs(folder, exist_ok=True)
+shared.cmd_opts.vae_dirs = [FIRST_VAES, PICKED_VAES]
+shared.opts.model_manager_model_folders = json.dumps({'targets': {'VAE': PICKED_VAES}})
+picked_vae = place('Stable-diffusion', 'picked_ae.safetensors', 'VAE', sha='E' * 64)
+progress = walk(move_misplaced=True)
+picked_to = os.path.join(PICKED_VAES, 'picked_ae.safetensors')
+check('#470: a VAE in Stable-diffusion moves into the VAE root picked',
+      (os.path.exists(picked_to), os.path.exists(picked_vae), bool(db.get_version(picked_to))), (True, False, True))
+
+shutil.rmtree(PICKED_VAES, ignore_errors=True)
+db.delete_version(picked_to)
+away_vae = place('Stable-diffusion', 'away_ae.safetensors', 'VAE', sha='F' * 64)
+progress = walk(move_misplaced=True)
+check('#470: the VAE root picked not there: the file stays, nothing created, the log says why',
+      (os.path.exists(away_vae), os.path.exists(PICKED_VAES), progress.not_moved,
+       any('away_ae' in line and 'not there' in line for line in console_lines())), (True, False, 1, True))
+shared.opts.model_manager_model_folders = ''
+shared.cmd_opts.vae_dirs = []
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

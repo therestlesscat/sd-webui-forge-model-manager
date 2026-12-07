@@ -35,7 +35,8 @@ from .civitai import api_key_from_settings, paid_access_info
 from .forge_host import DEFAULTS, setting
 from .hashing import HashResult
 from .install import INSTALL_KEY
-from .model_dirs import download_dir, filed_as, held_here, loads_here, proper_place
+from .model_dirs import (FOLDER_FOR_FILE_TYPE, away_words, chosen_away, download_dir, filed_as, held_here,
+                         loads_here, proper_place)
 from .storage import download_payload, get_metadata_paths, write_civitai_info
 from .console import say, say_failure
 
@@ -878,6 +879,14 @@ class DownloadService:
             self.max_concurrent = limit
         self._pump()
 
+    def folders_changed(self) -> None:
+        """
+        Model folders saved (#470): the queue looks again at what it may
+        start. Where a download goes is read at its turn, so one already
+        running finishes where it is.
+        """
+        self._pump()
+
     def retry(self, key: int) -> bool:
         """
         A failed download, waiting again at the end of the queue, as a new
@@ -1104,6 +1113,13 @@ class DownloadService:
         try:
             to = proper_place(path, filed_as(file_type, found.model_class))
             if not to:
+                return path
+            # A picked root not there is never made (#470): the file stays where it landed.
+            kind = FOLDER_FOR_FILE_TYPE.get(file_type, "")
+            away = chosen_away(to, kind)
+            if away:
+                progress.filed = f"Left in {os.path.dirname(path)}: it is a {file_type}. " + away_words(kind, away)
+                say(progress.filed)
                 return path
             if os.path.exists(to):
                 from .hashing import file_sha256
@@ -1909,6 +1925,11 @@ class DownloadService:
                 target_dir, file_name = os.path.split(library_path)
             else:
                 base_path = self.get_base_path(model_type)
+                # A picked root not there is never made (#470): an Error row
+                # saying which, and Retry once it is back.
+                away = chosen_away(base_path, model_type)
+                if away:
+                    return self._refused(key, job, progress, away_words(model_type, away), None)
                 template = setting('model_manager_civitai_folder_template')
                 subfolder = apply_folder_template(template, model_data, version_data)
                 # Absolute, with no "..": the path a scan finds the file by, which

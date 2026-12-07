@@ -102,6 +102,9 @@ def described() -> Dict[str, Any]:
     settings = {}
     for key, info in _ours():
         kind, extra = _kind(info)
+        if registry[key].control == "folders":
+            # Drawn by the window alone (#470): no component of Forge's to read a kind from.
+            kind, extra = "folders", {}
         value = setting(key)
         entry = {"label": info.label, "info": _plain(getattr(info, "comment_after", "")),
                  "kind": kind, "default": info.default, **extra, **_placed(registry[key])}
@@ -129,6 +132,15 @@ def _describe() -> Dict[str, Any]:
     # (#345). Here, not in described(): a path on this machine stays out of
     # the suites' stand-in answer.
     answer["default_folders"] = _default_folders()
+    # Each kind's roots, for Model folders (#470): from the command line,
+    # no disk read. Here for the same reason.
+    try:
+        from ..model_dirs import model_folder_kinds
+        answer["model_folders"] = model_folder_kinds()
+    except Exception as e:
+        from ..console import say_failure
+        say_failure(f"Could not list the model folders for the settings window: {e}")
+        answer["model_folders"] = []
     # How many words ship with the extension, for "these add to N".
     try:
         from .. import nsfw
@@ -193,6 +205,10 @@ def check_value(key: str, info, value: Any) -> Tuple[Optional[str], Any]:
     Returns:
         (the reason it may not, None) or (None, the value to save).
     """
+    from ..settings_registry import by_key
+    if getattr(by_key().get(key), "control", None) == "folders":
+        from ..model_dirs import check_model_folders
+        return check_model_folders(value)
     kind, extra = _kind(info)
     if kind == "bool":
         if not isinstance(value, bool):
