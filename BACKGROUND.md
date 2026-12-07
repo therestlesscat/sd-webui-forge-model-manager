@@ -2091,6 +2091,12 @@ See workflow.5.postbuild.4.
 
 - **6.14 A commit put ahead moves the build.** 0.88.5 was prepared as build 832, `git rev-list --count HEAD` plus one at the time. A one-line fix of the agents checker (badc59c) was then committed ahead of it, and 0.88.5 went in as the 833rd commit, its `version.json` and changelog line still saying 832; `version_test` passes on any number the two files share. It was found after the commit, and amended to 833 on the owner's "y" (0c4be6e), its tag moved, nothing pushed.
 
+**workflow.6.preparecommit.15**
+
+*Learned on #168, 2026-12-06:*
+
+- **6.15 A message for a yes outlives the session.** Commit 8's message (0.96.7) was written to the session's scratchpad and quoted to the owner whole. By the owner's yes the session had restarted and the file was gone: `git commit -F` answered "could not read log file", and the memory note, updated in the same call, already said commit 8 was done. The message was written again, word for word as quoted, under `tests/work/i168/`, and committed (c03afa6).
+
 ### workflow.7.buildreview - 7. Build review
 
 **workflow.7.buildreview.1**

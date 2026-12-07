@@ -148,6 +148,7 @@ memory (9.4).
 - **6.12** The message and the changelog line follow 5.4. An issue an outside user opened is named "refs #N", not "Fixes #N", and the ask says so. An issue the owner opened: "refs #N" on every commit but its last, which says "fixes #N". (background: `BACKGROUND.md`, workflow.6.preparecommit.12)
 - **6.13** Files are never set aside or dropped with git commands that discard or set them aside (`stash`, `checkout -- <path>`, `reset --hard`): they are copied with `cp` into `tests/work/` and removed by name. (background: `BACKGROUND.md`, workflow.6.preparecommit.13)
 - **6.14** A commit put ahead of one already prepared moves its build: `version.json`'s `build` and its changelog line are read again from `git rev-list --count HEAD`, plus one, after each commit made before it. (background: `BACKGROUND.md`, workflow.6.preparecommit.14)
+- **6.15** A commit's message, and any text quoted to the owner for a yes, is kept in a file under `tests/work/<issue>/` until it is used, never in the session's scratchpad, which a restart of the session clears. A note that a commit is made - in memory or in a doc - is written once the commit is read back. (background: `BACKGROUND.md`, workflow.6.preparecommit.15)
 
 *Where these come from: `BACKGROUND.md`, workflow.6.preparecommit.*
 

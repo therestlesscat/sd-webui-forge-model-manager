@@ -40,6 +40,19 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   `.click()` it crashed the old-code run and hid its 11 FAIL lines; written
   `?.click()` it passed without pressing. The precondition is set on the
   stand-in and checked first, so a missing one fails a line (2026-11-13).
+  And a guard reads what it guards, not through a read that hides it:
+  #168's "each start took its place" read Run next's order through
+  `run_next_order`, which lists only pending tasks, so it passed on code
+  that never cleared the place. Read from the column, it failed on its
+  break (2026-12-06).
+- **A check of a race holds the step before the lock it races for.** #168's
+  check of two Run next writes landing out of order first held the first
+  write inside its write lock. The second press then waited on the lock,
+  the hold gave up after 5 s, the writes landed in order, and the check
+  passed without the race: the suite ran 19.2 s against 14.2 s. Held after
+  the order was numbered but before the lock, the older write landed last,
+  and with the drop of an older write removed, the check failed
+  (2026-12-06).
 - **A new check has to fail on the old code.** A check that has never failed
   has not been shown to check anything: three separate attempts at one fix
   passed a suite that could not have caught the bug. Swap the file for
@@ -384,7 +397,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
 - **A suite's subject is in its docstring, not its name.** #363's plan put
   NSFW checks in `generations_switch_test` (the Your generations on/off
   switch, #27) and `gallery_count_test` (a refresh's size, #103), going by
-  their names; they went into `generations_test` and `api_test`.
+  their names; they went into `generations_test` and `api_test`. #168's
+  plan put the runner's checks of tasks of several checkpoints in
+  `queue_several_runs_test` - #406's preview window, with no stand-in for
+  Forge's Generate. They went into `queue_runner_test` (2026-12-06).
 
 ### The code
 
