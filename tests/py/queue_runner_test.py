@@ -1923,6 +1923,194 @@ resume_queue(True)
 wait_until(lambda: status_of(pending_gone) == 'completed')
 jobs.join(10)
 
+# ------------------------- a task of several checkpoints, a batch a call (#168)
+def several_batches(prompt, seed=1000, count=2, checkpoints=('other.safetensors', 'third.safetensors')):
+    """A task of several checkpoints, no script, Batch count `count`: each run made a batch a call."""
+    task_id, _ = queue_task(prompt, seed=seed, script_index=0,
+                            checkpoints=[{'checkpoint': c, 'modules': [A_VAE]} for c in checkpoints])
+    task = db.get_task(task_id)
+    task['inputs']['fixed']['n_iter'] = count
+    with db._cursor() as cursor:
+        cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), task_id))
+    return task_id
+
+
+def statuses(task_id):
+    return [r['status'] for r in db.get_task(task_id)['checkpoints']]
+
+
+def rows_of(task_id):
+    return [tuple(r) for r in db._get_connection().execute(
+        'SELECT status, done, next_seed FROM task_checkpoints WHERE task_id = ? ORDER BY place', (task_id,))]
+
+
+calls_clear()
+two_runs = several_batches('two checkpoints, two batches each')
+run_queue()
+check('168. a task of two checkpoints, Batch count 2 each: each run a batch a call, each from the seed',
+      [(c['checkpoint_at_start'] if i % 2 else None, c['n_iter'], c['seed']) for i, c in enumerate(calls.sent)],
+      [(None, 1, 1000), ('other.safetensors', 1, 1001), (None, 1, 1000), ('third.safetensors', 1, 1001)])
+check("168. each run one generation: its second call's batch named to the run's first",
+      calls.named, [None, (701, 1), None, (702, 1)])
+check('168. the task and both rows completed, no place left', (status_of(two_runs), rows_of(two_runs)),
+      ('completed', [('completed', None, None), ('completed', None, None)]))
+check('168. the selection put back after each run, under the lock; run 2 set its own',
+      ([(k, v, locked) for k, v, locked in calls.put_backs if k == 'sd_model_checkpoint'],
+       [c['checkpoint_at_start'] for c in calls.sent], OPTS.data['sd_model_checkpoint']),
+      ([('sd_model_checkpoint', 'model.safetensors', True)] * 2,
+       ['model.safetensors', 'other.safetensors', 'model.safetensors', 'third.safetensors'], 'model.safetensors'))
+
+calls_clear()
+drawn_task = several_batches('two checkpoints, seed -1', seed=-1)
+kept_rows = []
+calls.during[0] = lambda: kept_rows.append(rows_of(drawn_task))
+run_queue()
+first_seeds = [c['seed'] for c in calls.sent[0:3:2]] + [None] * (2 - len(calls.sent[0:3:2]))
+check('168. seed -1: drawn once, both runs start from it, each run\'s calls count up',
+      ([c['seed'] for c in calls.sent], first_seeds[0] == first_seeds[1], first_seeds[0] != -1),
+      ([first_seeds[0], first_seeds[0] + 1, first_seeds[0], first_seeds[0] + 1], True, True))
+check('168. the draw kept on every run not begun as the task starts, none done',
+      kept_rows, [[(None, None, str(first_seeds[0])), (None, None, str(first_seeds[0]))]])
+
+calls_clear()
+stopped_early = several_batches('stopped in run 1, seed -1', seed=-1)
+calls.during[0] = lambda: runner.stop()
+run_queue()
+check("168. Stop in run 1: the task Stopped, run 2 never begun keeps no drawn seed",
+      (status_of(stopped_early), rows_of(stopped_early)), ('stopped', [('stopped', None, None), (None, None, None)]))
+
+calls_clear()
+in_run = several_batches('paused in run 1 of 2', count=3)
+calls.during[0] = lambda: runner.pause()
+runner.start()
+paused_now(in_run)
+check("168. Pause in run 1 of 2: one call, the task Paused, run 1's row unfinished at its place",
+      (len(calls.sent), rows_of(in_run)), (1, [(None, 1, '1001'), (None, None, '1000')]))
+runner.resume()
+wait_until(lambda: status_of(in_run) == 'completed')
+check("168. Resume: run 1's rest - the selection put back at the Pause - then run 2 from the seed, each one generation",
+      ([(c['checkpoint_at_start'] if i not in (0, 3) else None, c['seed']) for i, c in enumerate(calls.sent)],
+       calls.named),
+      ([(None, 1000), ('model.safetensors', 1001), ('other.safetensors', 1002),
+        (None, 1000), ('third.safetensors', 1001), ('third.safetensors', 1002)],
+       [None, (701, 1), (701, 2), None, (702, 1), (702, 2)]))
+check('168. and both rows completed', rows_of(in_run), [('completed', None, None), ('completed', None, None)])
+ended()
+
+calls_clear()
+between = several_batches('paused between runs')
+calls.during[1] = lambda: runner.pause()
+runner.start()
+paused_now(between)
+check('168. Pause in run 1\'s last batch: run 1 completed, the task Paused before run 2, its place none done',
+      (len(calls.sent), rows_of(between)), (2, [('completed', None, None), (None, 0, '1000')]))
+runner.resume()
+wait_until(lambda: status_of(between) == 'completed')
+check('168. Resume: run 2, a batch a call from the seed', [(c['n_iter'], c['seed']) for c in calls.sent[2:]],
+      [(1, 1000), (1, 1001)])
+ended()
+
+calls_clear()
+restarted = several_batches('two checkpoints, seed -1, paused in run 1, restarted', seed=-1)
+# As a restart leaves it: run 1 paused after its batch 1, the draw (4321) kept on run 2.
+db.start_task(restarted)
+set_status(restarted, 'paused')
+keep_at(restarted, 1, 4322)
+getattr(db, 'keep_drawn_seeds', lambda *a: None)(restarted, 4321, None)
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'paused')
+restart()
+check('168. a restart with a task of two checkpoints paused in run 1: Paused, at its place',
+      (status_of(restarted), state()), ('paused', 'paused'))
+runner.resume()
+wait_until(lambda: status_of(restarted) == 'completed')
+check("168. Resume after the restart: run 1's rest at its place, then run 2 from the draw kept, not a new one",
+      [(c['checkpoint_at_start'], c['seed']) for c in calls.sent][1:] + [calls.sent[0]['seed']],
+      [('model.safetensors', 4321), ('third.safetensors', 4322), 4322])
+jobs.join(10)
+
+calls_clear()
+gone_run = several_batches('paused in run 1, its checkpoint gone by Resume', count=3)
+calls.during[0] = lambda: runner.pause()
+runner.start()
+paused_now(gone_run)
+forge.checkpoints.discard('other.safetensors')
+runner.resume()
+wait_until(lambda: status_of(gone_run) == 'failed')
+jobs.join(10)
+check("168. paused in run 1, its checkpoint gone by Resume: run 1 Failed, run 2 from its first batch, a generation "
+      "of its own",
+      ([c['seed'] for c in calls.sent], calls.named, statuses(gone_run)),
+      ([1000, 1000, 1001, 1002], [None, None, (702, 1), (702, 2)], ['failed', 'completed']))
+forge.checkpoints.add('other.safetensors')
+ended()
+
+calls_clear()
+in_run2 = several_batches('paused in run 2 of 2', count=3)
+calls.during[3] = lambda: runner.pause()
+runner.start()
+paused_now(in_run2)
+runner.resume()
+wait_until(lambda: status_of(in_run2) == 'completed')
+check("168. Pause in run 2 of 2, Resume: run 2's rest only, into run 2's generation",
+      ([c['seed'] for c in calls.sent], calls.named),
+      ([1000, 1001, 1002, 1000, 1001, 1002], [None, (701, 1), (701, 2), None, (702, 1), (702, 2)]))
+ended()
+
+calls_clear()
+failed_first = several_batches('run 1 fails, then a Pause before run 2')
+calls.during[1] = lambda: runner.pause()
+calls.raise_at = 1
+runner.start()
+paused_now(failed_first)
+calls.raise_at = None
+runner.resume()
+wait_until(lambda: status_of(failed_first) == 'failed')
+check('168. run 1 failed before the Pause: once run 2 is made, the task ends Failed, naming run 1',
+      (status_of(failed_first), db.get_task(failed_first)['error'], statuses(failed_first)),
+      ('failed', '1 of 2 failed: other.safetensors: RuntimeError: boom', ['failed', 'completed']))
+ended()
+
+calls_clear()
+held_pause = several_batches('a Pause while the queue holds between runs')
+real_jobs, real_grace = forge_host.forge_jobs, runner.HOLD_GRACE
+forge_host.forge_jobs = lambda: ['task(person-between)'] if len(calls.sent) >= 2 else []
+runner.HOLD_GRACE = 0.3
+calls.during[1] = lambda: runner.pause()
+try:
+    runner.start()
+    check('168. Pause pressed while the queue waits for your own Generate between runs: paused before run 2 at once',
+          (paused_now(held_pause), len(calls.sent)), (True, 2))
+finally:
+    forge_host.forge_jobs, runner.HOLD_GRACE = real_jobs, real_grace
+ended()
+
+calls_clear()
+picked_between = several_batches('the dropdown changed while the queue waits between runs',
+                                 checkpoints=('other.safetensors', 'face.safetensors'))
+real_jobs = forge_host.forge_jobs
+picked = []
+
+
+def pick_between():
+    # As the queue waits between runs - run 1 put back - the person picks a checkpoint.
+    if len(calls.sent) == 2 and not picked:
+        picked.append(OPTS.data['sd_model_checkpoint'])
+        OPTS.data['sd_model_checkpoint'] = 'third.safetensors'
+    return []
+
+
+forge_host.forge_jobs = pick_between
+read_run2 = []
+calls.during[2] = lambda: read_run2.append(forge_host.selected_models()['checkpoint'])
+try:
+    run_queue()
+finally:
+    forge_host.forge_jobs = real_jobs
+check('168. the dropdown set to third.safetensors while the queue waits between runs: read during run 2, and left '
+      'at the end',
+      (picked, read_run2, OPTS.data['sd_model_checkpoint']),
+      (['model.safetensors'], ['third.safetensors'], 'third.safetensors'))
+
 # What the rest of the suite stands on, put back.
 modules.shared.opts = kept_opts
 for name, value in saved_host.items():
@@ -2170,10 +2358,11 @@ runner.start()
 forge.waiting.wait(5)
 runner.pause()
 forge.release.set()
-check('Pause during a task of three: all three run, then the queue pauses',
-      wait_until(lambda: runner.status()['progress']['state'] == 'paused'), True)
-check('the task completed every run, the next not started',
-      (len(forge.calls), status_of(paused), status_of(after_pause)), (3, 'completed', 'pending'))
+check('Pause during a task of three: the queue pauses', wait_until(lambda: runner.status()['progress']['state'] == 'paused'),
+      True)
+check('168. the task paused before run 2, the next not started (each run of one batch)',
+      (len(forge.calls), status_of(paused), statuses(paused), status_of(after_pause)),
+      (1, 'paused', ['completed', None, None], 'pending'))
 runner.resume()
 jobs.join(10)
 

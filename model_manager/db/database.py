@@ -844,6 +844,14 @@ class ModelsDatabase:
         """Take a pending task out of the queue (#177). See TasksOps.cancel()."""
         return self._tasks.cancel(install, task_id)
 
+    def keep_drawn_seeds(self, task_id: int, seed: Optional[int], subseed: Optional[int]) -> None:
+        """A task of several checkpoints' drawn seeds on its runs not begun (#168). See TasksOps."""
+        self._tasks.keep_drawn_seeds(task_id, seed, subseed)
+
+    def drawn_seeds(self, task_id: int) -> Optional[Tuple[Optional[int], Optional[int]]]:
+        """The seeds a task of several checkpoints drew as it first started (#168). See TasksOps."""
+        return self._tasks.drawn_seeds(task_id)
+
     def stop_queue_tasks(self, task_ids: List[int]) -> int:
         """These paused tasks ended Stopped (#168). See TasksOps.stop_tasks()."""
         return self._tasks.stop_tasks(task_ids)

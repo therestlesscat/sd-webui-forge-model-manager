@@ -31,17 +31,21 @@ until none is left, and the queue stops by itself.
 A task of several checkpoints (#400) is a run per checkpoint row, in order,
 each under an id of its own in the same pattern, so the hooks and the
 recorder know every one as the task's. A seed of -1 is drawn once before the
-first, so every run has the same. Each run takes its row's settings - its
-usual settings, Hires fix following them, and for another family Hires fix's
-checkpoint "Use same" and the refiner off (load.for_run). A checkpoint gone
-from Forge fails its row and the next runs; Stop or Forge's own Interrupt
-ends the task Stopped, the rest not run; the person's own Generate goes
-first between runs, as before a task. The task ends Completed when every row
-did, Failed when any failed, its error naming each.
+first, so every run has the same, and kept on the runs not begun, so a task
+carried on after a restart keeps it (#168). Each run takes its row's
+settings - its usual settings, Hires fix following them, and for another
+family Hires fix's checkpoint "Use same" and the refiner off
+(load.for_run). A checkpoint gone from Forge fails its row and the next
+runs; Stop or Forge's own Interrupt ends the task Stopped, the rest not
+run; the person's own Generate goes first between runs, as before a task.
+The task ends Completed when every row did, Failed when any failed, its
+error naming each. Pause pressed in a run pauses the task after the batch
+being made; pressed as a run ends, before the next run, its place none
+done (#168).
 
-A task of one checkpoint that can stop between batches is made one call
-of Generate's function a batch (#168), Batch count 1 each, each starting at
-the seeds the whole run would have given it - read from the call before's
+Each run that can stop between batches is made one call of Generate's
+function a batch (#168), Batch count 1 each, each starting at the seeds
+the whole run would have given it - read from the call before's
 generation info, as Forge applied them (next_seeds). A task with a script,
 on img2img's Batch tab, of one batch, with no Seed control or with prompts
 an extension draws from runs whole, one call (runs_whole). Each call has an
@@ -455,11 +459,14 @@ class Queue(object):
             db.finish_task(task_id, "stopped")
             return
         rows = task.get("checkpoints") or [{}]
+        # Carried on (#168): at the run its place names; the runs before it are done.
+        start = min((place or {}).get("row", 0), len(rows) - 1)
         # Its first run's id is set before the run is published: the hook and
         # Stop match Forge's current id against it, and none would match
         # Forge's idle None (#400).
-        run = {"task": task, "row": rows[0], "job": run_id(task_id, 0, len(rows), (place or {}).get("done", 0)),
-               "stop": False, "interrupted": False, "place": 0, "runs": len(rows), "pause": False,
+        run = {"task": task, "row": rows[start],
+               "job": run_id(task_id, start, len(rows), (place or {}).get("done", 0)),
+               "stop": False, "interrupted": False, "place": start, "runs": len(rows), "pause": False,
                "resume": place}
         self.progress.run_pausing = False
         self.run_now = run
@@ -470,21 +477,43 @@ class Queue(object):
             # A task Run next asked for while paused: the queue pauses again after it.
             self.progress.state = "pausing"
         self.progress.task_id, self.progress.notes = task_id, []
-        self.progress.run, self.progress.runs = 0, len(rows)
+        self.progress.run, self.progress.runs = start, len(rows)
         say(f"Queue: task {task_id} ({task['mode']}) "
-            + (f"carried on after {place['done']} batches" if place else "starting")
+            + (f"carried on after {place['done']} batches" + (f" of run {start + 1}" if len(rows) > 1 else "")
+               if place else "starting")
             + (f", {len(rows)} checkpoints" if len(rows) > 1 else ""))
-        ended: List[Tuple[Dict[str, Any], str, Optional[str], Optional[int]]] = []
+        # The runs a Pause came after, as they ended: the task's end counts them.
+        ended: List[Tuple[Dict[str, Any], str, Optional[str], Optional[int]]] = [
+            (row, row.get("status"), row.get("error"), None) for row in rows[:start] if row.get("status")]
         try:
-            inputs = fixed_seeds(task["mode"], task["inputs"]) if len(rows) > 1 else task["inputs"]
+            inputs = task["inputs"]
+            if len(rows) > 1:
+                kept = kept_draw(db, task_id)
+                inputs = fixed_seeds(task["mode"], inputs, kept)
+                if kept is None:
+                    keep_draw(db, task_id, drawn_of(task["mode"], inputs))
             for place, row in enumerate(rows):
-                if place:
+                if place < start:
+                    continue
+                if place > start:
                     # The person's own Generate goes first between runs too (#170).
-                    while not run["stop"] and self._hold():
+                    while not run["stop"] and not run.get("pause") and self._hold():
                         pass
+                    if run.get("pause") and not run["stop"]:
+                        # Paused between two runs (#168): the next run's place,
+                        # none of its batches done, at the seeds drawn.
+                        seed, subseed = drawn_of(task["mode"], inputs)
+                        first = next((s for _, _, _, s in ended if s is not None), task.get("first_seed"))
+                        n_iter = _count(((inputs.get("fixed") or {}).get("n_iter")))
+                        with _first_lock:
+                            self.places[task_id] = {"done": 0, "batches": n_iter, "seed": seed,
+                                                    "subseed": subseed, "generation": None, "first_seed": first,
+                                                    "rest_whole": False, "row": place}
+                        write_place(task_id, row.get("place", place), 0, seed, subseed, None, first)
+                        break
                 if run["stop"]:
                     break
-                if place:
+                if place > start:
                     run["row"], run["job"], run["place"] = row, run_id(task_id, place, len(rows)), place
                 self.progress.job, self.progress.run = run["job"], place + 1
                 try:
@@ -521,7 +550,8 @@ class Queue(object):
             if self.progress.state == "pausing":
                 self.progress.state = "paused"
             kept = self.places[task_id]
-            say(f"Queue: task {task_id} paused after {kept['done']} of {kept['batches']} batches")
+            of_run = f" of run {kept.get('row', 0) + 1} of {len(rows)}" if len(rows) > 1 else ""
+            say(f"Queue: task {task_id} paused after {kept['done']} of {kept['batches']} batches{of_run}")
             return
         # Stopped between two runs - while one waits for the person's Generate -
         # the rest never ran: the task is Stopped, not Completed.
@@ -540,6 +570,9 @@ class Queue(object):
 
     def _generate(self, task: Dict[str, Any], row: Dict[str, Any], inputs: Dict[str, Any],
                   run: Dict[str, Any]) -> Tuple[str, Optional[str], Optional[int]]:
+        # The place it is carried on from is this run's alone: taken first, so
+        # a run that fails before its first call leaves none to the next (#168).
+        start = run.pop("resume", None)
         problem = files_problem(row)
         if problem:
             return "failed", problem, None
@@ -548,8 +581,8 @@ class Queue(object):
             raise replay.TaskError(f"{task['mode']}'s Generate was not found")
         tab = task["mode"]
         named = load.for_run(tab, inputs, row.get("settings"))
-        # A task of several checkpoints still makes each run in one call (#400).
-        whole = run.get("runs", 1) > 1 or runs_whole(tab, named) is not None
+        # Each run of a task of several checkpoints, too, a batch a call (#168).
+        whole = runs_whole(tab, named) is not None
         calls = 1 if whole else _count((named.get("fixed") or {}).get("n_iter"))
         if not whole:
             named = fixed_seeds(tab, named)
@@ -557,7 +590,6 @@ class Queue(object):
         self.progress.batch, self.progress.batches = 0, calls
         first_seed: Optional[int] = None
         seed, subseed = _seed_values(tab, named)
-        start = run.pop("resume", None)
         call = 0
         if start and not whole:
             # Carried on at its place (#168): the next batch, with its seeds.
@@ -578,7 +610,8 @@ class Queue(object):
                             self.places[task["id"]] = {"done": call, "batches": calls, "seed": seed,
                                                        "subseed": subseed, "generation": run.get("generation"),
                                                        "first_seed": first_seed,
-                                                       "rest_whole": run.get("rest_whole", False)}
+                                                       "rest_whole": run.get("rest_whole", False),
+                                                       "row": run.get("place", 0)}
                         return "paused", None, first_seed
                     run["job"] = run_id(task["id"], run.get("place", 0), run.get("runs", 1), call)
                     self.progress.job = run["job"]
@@ -649,6 +682,28 @@ def write_place(task_id: int, place: int, done: int, seed: Optional[int], subsee
                     f"{type(e).__name__}: {e}")
 
 
+def kept_draw(db, task_id: int) -> Optional[Tuple[Optional[int], Optional[int]]]:
+    """
+    A task of several checkpoints' draw: as kept from its first start, else
+    None - after the draw, it is kept on its runs not begun (#168).
+    """
+    try:
+        return db.drawn_seeds(task_id)
+    except Exception as e:
+        say_failure(f"Queue: task {task_id}: could not read its drawn seeds: {type(e).__name__}: {e}")
+        return None
+
+
+def keep_draw(db, task_id: int, seeds: Tuple[Optional[int], Optional[int]]) -> None:
+    """Keep a task of several checkpoints' draw on its runs not begun; a failure is said, and the task goes on."""
+    if seeds[0] is None:
+        return
+    try:
+        db.keep_drawn_seeds(task_id, seeds[0], seeds[1])
+    except Exception as e:
+        say_failure(f"Queue: task {task_id}: could not keep its drawn seeds: {type(e).__name__}: {e}")
+
+
 def kept_place(db, task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """A paused task's place as the database keeps it, in the shape Queue.places holds; None if none."""
     try:
@@ -660,7 +715,7 @@ def kept_place(db, task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     return {"done": found["done"], "batches": _count(((task.get("inputs") or {}).get("fixed") or {}).get("n_iter")),
             "seed": found["seed"], "subseed": found["subseed"], "generation": found.get("generation_id"),
-            "first_seed": task.get("first_seed"), "rest_whole": False}
+            "first_seed": task.get("first_seed"), "rest_whole": False, "row": found["place"]}
 
 
 # ------------------------------- a run's generation, handed over (#168)
@@ -739,25 +794,36 @@ def _random_seed(value: Any) -> bool:
         return True
 
 
-def fixed_seeds(tab: str, inputs: Dict[str, Any]) -> Dict[str, Any]:
+def fixed_seeds(tab: str, inputs: Dict[str, Any],
+                kept: Optional[Tuple[Optional[int], Optional[int]]] = None) -> Dict[str, Any]:
     """
     A task's inputs with a seed of -1 drawn once, as Forge draws one
     (processing.get_fixed_seed), so each run of a task of several
     checkpoints has the same (#400); a variation seed too, when its strength
-    is above 0. Written in the control's own type: Neo's Seed can be a
-    textbox, which sends text. The task's own inputs are left as queued, so
-    a Retry with a random seed draws again.
+    is above 0. `kept`, the (seed, variation seed) drawn as the task first
+    started, takes the place of a new draw: a task carried on after a
+    restart keeps its draw (#168). Written in the control's own type: Neo's
+    Seed can be a textbox, which sends text. The task's own inputs are left
+    as queued, so a Retry with a random seed draws again.
     """
     inputs = copy.deepcopy(inputs)
     entries = {entry.get("id"): entry for controls in (inputs.get("scripts") or {}).values() for entry in controls}
     strength = (entries.get(_STRENGTH.format(tab)) or {}).get("value") or 0
     names = [_SEED.format(tab)] + ([_SUBSEED.format(tab)] if _positive(strength) else [])
-    for name in names:
+    for which, name in enumerate(names):
         entry = entries.get(name)
         if entry is not None and _random_seed(entry.get("value")):
-            drawn = int(random.randrange(4294967294))
+            found = kept[which] if kept is not None else None
+            drawn = int(found) if found is not None else int(random.randrange(4294967294))
             entry["value"] = str(drawn) if isinstance(entry.get("value"), str) else drawn
     return inputs
+
+
+def drawn_of(tab: str, inputs: Dict[str, Any]) -> Tuple[Optional[int], Optional[int]]:
+    """The seed and variation seed fixed_seeds left a task's inputs, as numbers; None where Forge would draw."""
+    seed, subseed = _seed_values(tab, inputs)
+    return (None if seed is None or _random_seed(seed) else seed,
+            None if subseed is None or _random_seed(subseed) else subseed)
 
 
 def _positive(value: Any) -> bool:

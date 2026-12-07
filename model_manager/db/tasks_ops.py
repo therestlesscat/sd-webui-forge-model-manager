@@ -241,6 +241,9 @@ class TasksOps:
             cursor.execute("UPDATE tasks SET status = ?, error = ?, finished_at = ?, "
                            "first_seed = COALESCE(first_seed, ?) WHERE id = ?",
                            (status, error, _now(), first_seed, task_id))
+            # A run never reached keeps no seeds drawn for it (#168).
+            cursor.execute(f"UPDATE task_checkpoints SET {_NO_PLACE} WHERE task_id = ? AND status IS NULL",
+                           (task_id,))
 
     def finish_checkpoint(self, task_id: int, place: int, status: str, error: Optional[str] = None) -> None:
         """
@@ -451,6 +454,30 @@ class TasksOps:
             return None
         return {"place": row[0], "done": row[1], "seed": _seed_number(row[2]), "subseed": _seed_number(row[3]),
                 "generation_id": row[4]}
+
+    def keep_drawn_seeds(self, task_id: int, seed: Optional[int], subseed: Optional[int]) -> None:
+        """
+        A task of several checkpoints' seeds, as drawn once as it starts, on
+        each of its runs not begun - none done - so the runs left keep the one
+        draw across a restart (#400, #168). One statement: every row or none.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("UPDATE task_checkpoints SET next_seed = ?, next_subseed = ? "
+                           "WHERE task_id = ? AND status IS NULL AND done IS NULL",
+                           (_seed_text(seed), _seed_text(subseed), task_id))
+
+    def drawn_seeds(self, task_id: int) -> Optional[Tuple[Optional[int], Optional[int]]]:
+        """
+        The seeds a task of several checkpoints drew as it first started -
+        (seed, variation seed) - from a run not begun, or one paused before
+        its first batch; None when none is kept.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("SELECT next_seed, next_subseed FROM task_checkpoints WHERE task_id = ? "
+                           "AND status IS NULL AND (done IS NULL OR done = 0) AND next_seed IS NOT NULL "
+                           "ORDER BY place LIMIT 1", (task_id,))
+            row = cursor.fetchone()
+        return None if row is None else (_seed_number(row[0]), _seed_number(row[1]))
 
     def clear_place(self, task_id: int, place: int) -> None:
         """Forget a run's place: its row is finished, or its task ended."""

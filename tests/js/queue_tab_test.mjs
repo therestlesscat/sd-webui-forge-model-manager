@@ -256,6 +256,16 @@ LISTS.active = [task(17, 'running'), ...LISTS.active];
 await waitFor("task 17's bar", () => along(17)[0] === '25');
 check('Forge done with call 1 of 4: a quarter, not 100 - only the last call ends the run', along(17), ['25', '25%']);
 LISTS.active = LISTS.active.filter((t) => t.id !== 17);
+// A task of two checkpoints, each run a batch a call (#168): the line names both.
+const runsBefore = { run: STATUS.progress.run, runs: STATUS.progress.runs };
+FORGE = { active: true, queued: false, progress: 0.8, eta: 12.4, textinfo: null };
+STATUS = { ...STATUS, progress: { ...STATUS.progress, task_id: 18, run: 2, runs: 2, batch: 1, batches: 4 } };
+LISTS.active = [task(18, 'running'), ...LISTS.active];
+await waitFor("task 18's bar", () => along(18)[0] === '60');
+check('168. call 1 of 4 of run 2 of 2, Forge at 80%: the line says the run and the batch, the bar run 1 and the call',
+      [text('queue_task'), ...along(18)], ['Task #18 · run 2 of 2 · batch 1 of 4 · 60% · 12 s left in this batch', '60', '60%']);
+LISTS.active = LISTS.active.filter((t) => t.id !== 18);
+STATUS = { ...STATUS, progress: { ...STATUS.progress, ...runsBefore } };
 STATUS = { ...STATUS, progress: { ...STATUS.progress, task_id: 16, batch: 0, batches: 0 } };
 FORGE = { active: true, queued: false, progress: 0.45, eta: 12.4, textinfo: null };
 LISTS.history = [LISTS.history[0], LISTS.history[2], LISTS.history[1]];
