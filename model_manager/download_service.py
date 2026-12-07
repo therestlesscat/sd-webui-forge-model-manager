@@ -591,6 +591,8 @@ class DownloadService:
         starting = []
         limits = folder_numbers("at_once")
         with self._lock:
+            if moving_now():
+                return                   # a move runs (#470): nothing starts until it ends, then it pumps
             for key in self._waiting():
                 folder = self._known_folder(self._jobs.get(key) or {})
                 if folder is not None:
@@ -621,6 +623,15 @@ class DownloadService:
         with self._lock:
             if key not in self._running:
                 return True              # not the queue's: a download run outside it
+            if moving_now():
+                # A move began while it asked Civitai (#470): back to waiting, its folder kept; the pump
+                # after the move starts it - before any byte, so nothing lands in a folder being moved.
+                self._groups.pop(key, None)
+                if self._asking == key:
+                    self._asking = None
+                job["folder"] = folder
+                job["held_by_move"] = True
+                return False
             group = self._group_of(folder, limits)
             if self._groups.get(key) == group:
                 return True
@@ -899,8 +910,10 @@ class DownloadService:
         return named
 
     def start_now(self, key: int) -> bool:
-        """A waiting download, started at once - over the limit, which only paces the queue."""
+        """A waiting download, started at once - over the limit, which only paces the queue; not while a move runs."""
         with self._lock:
+            if moving_now():
+                return False
             if key not in self._waiting():
                 return False
             self._running.add(key)
@@ -910,6 +923,27 @@ class DownloadService:
             self._jobs.setdefault(key, {})["forced"] = True
         self._start_thread(key)
         return True
+
+    def busy_in(self, roots: List[str]) -> Optional[str]:
+        """
+        The file name of a download running or paused whose file is under one
+        of these folders, or None (#470): a move between them waits for it.
+        """
+        wanted = [os.path.normcase(os.path.abspath(r)).rstrip("\\/") for r in roots]
+
+        def under(path: str) -> bool:
+            where = os.path.normcase(os.path.abspath(path))
+            return any(where == w or where.startswith(w + os.sep) for w in wanted)
+
+        with self._lock:
+            for key, progress in self._active_downloads.items():
+                if progress.status not in ("downloading", "paused") and key not in self._running:
+                    continue
+                job = self._jobs.get(key) or {}
+                for path in (job.get("partial_path"), job.get("folder"), progress.file_path):
+                    if path and under(path):
+                        return progress.file_name or os.path.basename(path)
+        return None
 
     def move(self, key: int, by: int) -> bool:
         """
@@ -2040,14 +2074,17 @@ class DownloadService:
             # its folder kept, and the queue starts it when a place frees.
             if not self._claim(key, target_dir, job, forced=job.pop("forced", False)):
                 limits = folder_numbers("at_once")
-                root = folder_with_number(target_dir, limits)
+                root = None if job.pop("held_by_move", False) else folder_with_number(target_dir, limits)
                 with self._lock:
                     progress.status = "pending"
                     progress.waiting_for = root
                     progress.waiting_limit = limits.get(root) if root else None
                 if resume:
                     job["resume"] = True
-                say(f"Waiting for a place in {root or 'the shared group'}: {file_name}")
+                if root is None and moving_now():
+                    say(f"Waiting for the move of a folder's models to end: {file_name}")
+                else:
+                    say(f"Waiting for a place in {root or 'the shared group'}: {file_name}")
                 return progress
 
             # One .partial, one download (#395): two different files of one
@@ -2322,6 +2359,12 @@ class DownloadService:
 # Global download service instance
 _download_service: Optional[DownloadService] = None
 _download_service_lock = threading.Lock()
+
+
+def moving_now() -> bool:
+    """Whether a move of a folder's models runs in this WebUI (#470): the queue starts nothing meanwhile."""
+    from .jobs import moving
+    return moving.is_set()
 
 
 def get_download_service() -> DownloadService:

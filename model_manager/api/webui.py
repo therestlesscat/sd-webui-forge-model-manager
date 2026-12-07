@@ -378,7 +378,11 @@ def register(app: FastAPI):
         page afresh (#186). Once the answer is sent, so the page hears it and
         waits for the new process. Refused where the WebUI would not come back.
         """
+        from ..folder_move import restart_refusal
         from ..forge_host import restart_webui, restartable
+        moving = restart_refusal()
+        if moving:
+            return JSONResponse({"success": False, "error": moving}, status_code=409)
         if not restartable():
             return JSONResponse({"success": False, "error": NOT_RESTARTABLE}, status_code=409)
         say("Restarting the WebUI, as asked after a tab switch")

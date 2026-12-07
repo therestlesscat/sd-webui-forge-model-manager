@@ -25,11 +25,52 @@ from ..console import say
 NOT_STARTED = {"sync": "No sync in progress", "images": "No image sync in progress", "move": "No move in progress"}
 
 
+# The jobs a move keeps out, and that keep a move out, in this WebUI and the other (#470).
+SYNCS = ("sync", "images")
+
+
 def _start(kind: str, make, run, started: str) -> JSONResponse:
+    if kind in SYNCS:
+        from ..folder_move import sync_refusal
+        why = sync_refusal()
+        if why:
+            return JSONResponse({"success": False, "error": why}, status_code=409)
+        run = _while_syncing(run)
     if not jobs.start(kind, make, run):
         return JSONResponse({"success": False, "error": f"{kind.capitalize()} already in progress"},
                             status_code=409)
     return JSONResponse({"success": True, "message": started})
+
+
+def _while_syncing(run):
+    """A sync's run, holding the marker's read for its length: a move, here or in the other WebUI, waits."""
+    def holding(service):
+        from ..folder_move import Busy, database_path, syncing
+        try:
+            with syncing(database_path()):
+                return run(service)
+        except Busy as error:
+            service.progress.fail(f"{error}: syncs wait for it to end.")
+    return holding
+
+
+def _run_move(move):
+    """A move's run, holding the marker; then the downloads it held back are started."""
+    from ..folder_move import Busy, busy_now, database_path, moving
+    try:
+        with moving(database_path()):
+            # Asked again now the queue is held: a download or a task that started between the route's
+            # check and this moment would be writing into a folder being moved.
+            why = busy_now(move.source, move.target)
+            if why:
+                move.progress.fail(why)
+                return
+            move.run()
+    except Busy as error:
+        move.progress.fail(str(error))
+    finally:
+        from ..download_service import get_download_service
+        get_download_service()._pump()
 
 
 def _progress_body(kind: str) -> dict:
@@ -103,11 +144,15 @@ def register(app: FastAPI):
     def start_move(kind: str = Form(default=""), source: str = Form(default=""), target: str = Form(default="")):
         """Move every model file under one root of a type to another of its roots (#470)."""
         from ..folder_move import FolderMove
+        from ..folder_move import move_busy
         why, roots = move_refusal(kind, source, target)
         if why:
             return JSONResponse({"success": False, "error": why}, status_code=400)
         source, target = roots
-        return _start("move", lambda: FolderMove(get_models_db(), source, target), lambda move: move.run(),
+        busy = move_busy(source, target)
+        if busy:
+            return JSONResponse({"success": False, "error": busy}, status_code=409)
+        return _start("move", lambda: FolderMove(get_models_db(), source, target), _run_move,
                       f"Moving the files of {source} to {target}")
 
     @app.get("/model-manager/folders/move/progress")

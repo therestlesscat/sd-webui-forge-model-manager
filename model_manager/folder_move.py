@@ -15,17 +15,169 @@ what it points at the new place and its dialog come in later commits.
 """
 import os
 import shutil
+import sqlite3
 import stat
 import threading
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from .console import say
+from .jobs import jobs, moving as ACTIVE   # set while this WebUI's move holds the marker
 from . import folder_walk
 from .model_dirs import (MODEL_EXTENSIONS, _move_one, _same, companions, find_model_files, folder_of,
                          put_back, relocate)
 
 TEMPORARY = ".mm-moving"
 CHUNK = 8 * 1024 * 1024
+
+# Beside the database: held by a move for its whole run (BEGIN EXCLUSIVE), and read by each sync for its
+# whole run (a read holds SHARED) - so a move in one WebUI and a sync in the other sharing the database
+# keep each other out. A small SQLite file, as #428's migration lock: the operating system lets go of it
+# when the process ends, however it ends, so a crash leaves nothing holding. The file is never removed:
+# on Linux a removal while the other WebUI's sync has it open would leave that sync's lock on a file no
+# path names, and the next move would run beside it. A copy of the other WebUI from before 0.97.6 takes
+# no part.
+MARKER = ".moving"
+NAMES = (("sync", "Sync with Civitai"), ("images", "Sync images"), ("move", "Another move"))
+MOVING_HERE = "A move of a folder's models is running"
+MOVING_THERE = "The other WebUI sharing this database is moving a folder's models"
+SYNCING_THERE = "The other WebUI sharing this database is running a sync"
+
+
+
+
+class Busy(Exception):
+    """The marker is held the other way: by a move, for a sync; by a move or a sync, for a move."""
+
+
+def _marker(db_path: str) -> sqlite3.Connection:
+    return sqlite3.connect(db_path + MARKER, timeout=0, isolation_level=None, check_same_thread=False)
+
+
+@contextmanager
+def moving(db_path: str):
+    """Held by a move for its run: refused (Busy) while another move or any sync holds the marker."""
+    try:
+        connection = _marker(db_path)
+    except sqlite3.Error as error:
+        raise Busy(f"The file beside the database that keeps moves and syncs apart cannot be used: "
+                   f"{db_path + MARKER}") from error
+    try:
+        try:
+            connection.execute("BEGIN EXCLUSIVE")
+            connection.execute("PRAGMA user_version = 1")      # a write: a read-only file would exclude nothing
+        except sqlite3.Error as error:
+            for kind, name in NAMES[:2]:
+                if jobs.running(kind):
+                    raise Busy(f"{name} is running: a move waits for it to end.") from error
+            raise Busy(f"{MOVING_THERE}, or running a sync: a move waits for it to end.") from error
+        ACTIVE.set()
+        yield
+    finally:
+        ACTIVE.clear()
+        try:
+            connection.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        connection.close()
+
+
+@contextmanager
+def syncing(db_path: str):
+    """Held by a sync for its run: refused (Busy) while a move holds the marker, here or in the other WebUI."""
+    try:
+        connection = _marker(db_path)
+    except sqlite3.Error as error:
+        # A marker that cannot be opened holds nothing, here or there: the sync goes on, as before 0.97.6.
+        say(f"The file beside the database that keeps moves and syncs apart cannot be used: {error}")
+        yield
+        return
+    try:
+        try:
+            connection.execute("BEGIN")
+            connection.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
+        except sqlite3.Error as error:
+            raise Busy(MOVING_THERE) from error
+        yield
+    finally:
+        try:
+            connection.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        connection.close()
+
+
+def marker_busy(db_path: str, wanting: str) -> bool:
+    """
+    Whether the marker is held against `wanting` ("move" or "sync"), by any WebUI, this one included. It
+    asks by taking the lock it tests for a moment: a move or a sync starting in the other WebUI in that
+    same moment is refused, and may be pressed again.
+    """
+    if not os.path.isfile(db_path + MARKER):
+        return False
+    try:
+        connection = _marker(db_path)
+    except sqlite3.Error:
+        return False
+    try:
+        connection.execute("BEGIN EXCLUSIVE" if wanting == "move" else "BEGIN")
+        if wanting != "move":
+            connection.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
+        connection.execute("ROLLBACK")
+        return False
+    except sqlite3.Error:
+        return True
+    finally:
+        connection.close()
+
+
+def database_path() -> str:
+    from .db import get_models_db
+    return get_models_db().db_path
+
+
+def sync_refusal() -> Optional[str]:
+    """Why a sync or Sync images may not start now, in words: a move runs, here or in the other WebUI."""
+    if jobs.running("move"):
+        return f"{MOVING_HERE}: syncs wait for it to end."
+    if marker_busy(database_path(), "sync"):
+        return f"{MOVING_THERE}: syncs wait for it to end."
+    return None
+
+
+def restart_refusal() -> Optional[str]:
+    if jobs.running("move"):
+        return f"{MOVING_HERE}: the WebUI is not restarted until it ends, or a file could be left half-copied."
+    return None
+
+
+def move_busy(source: str, target: str) -> Optional[str]:
+    """
+    Why a move between these two roots may not start now, in words (Question 8): a sync, Sync images or
+    another move runs, here or in the other WebUI; a download into either folder runs or is paused; Forge
+    generates; the queue runs a task. None when nothing is in the way.
+    """
+    for kind, name in NAMES:
+        if jobs.running(kind):
+            return f"{name} is running: a move waits for it to end."
+    if marker_busy(database_path(), "move"):
+        return f"{MOVING_THERE}, or running a sync: a move waits for it to end."
+    return busy_now(source, target)
+
+
+def busy_now(source: str, target: str) -> Optional[str]:
+    """What, of downloads, Forge and the task queue, keeps a move between these folders out, in words."""
+    from .download_service import get_download_service
+    busy = get_download_service().busy_in([source, target])
+    if busy:
+        return f"A download into one of the folders is running or paused ({busy}): a move waits for it to end or be cancelled."
+    from .forge_host import forge_jobs
+    if forge_jobs():
+        return "Forge is generating: a move waits for it to end, as a file it loads could be moving."
+    from .scheduler.runner import working
+    if working():
+        return "The queue is running a task: a move waits for it to end or pause."
+    return None
 
 
 class MoveCancelled(Exception):

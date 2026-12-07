@@ -107,3 +107,8 @@ class Jobs(object):
 
 #: The one registry of the process.
 jobs = Jobs()
+
+# Set while this WebUI's move of a folder's models holds its marker (#470): the download queue starts nothing
+# meanwhile. A flag, not `jobs.running("move")`: the move pumps the queue once it lets go, while its job's
+# thread is still alive.
+moving = threading.Event()

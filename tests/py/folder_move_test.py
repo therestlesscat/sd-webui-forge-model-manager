@@ -347,5 +347,245 @@ shared.cmd_opts.lora_dirs = [OTHER]
 check('the route hands the move the roots as the start file spells them',
       move_refusal('LORA', OWN.upper() + os.sep, OTHER.upper()), (None, (OWN, OTHER)))
 
+# ---------------------------------------- 38. what refuses a move (the plan's 28), 39. what holds while one runs (29)
+import threading                                         # noqa: E402
+import types                                             # noqa: E402
+from model_manager.jobs import jobs                      # noqa: E402
+import model_manager.download_service as ds              # noqa: E402
+import model_manager.forge_host as forge_host            # noqa: E402
+import model_manager.scheduler.runner as runner          # noqa: E402
+from model_manager.api import jobs as jobs_api           # noqa: E402
+
+fresh()
+DB_PATH = db.db_path
+
+
+class Recording(ds.DownloadService):
+    """Starts no thread: records what the queue would start."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.started = []
+
+    def _start_thread(self, key):
+        self.started.append(key)
+
+
+service = Recording(max_concurrent=2)
+real_service, real_forge_jobs, real_working = ds.get_download_service, forge_host.forge_jobs, runner.working
+ds.get_download_service = lambda: service
+forge_host.forge_jobs = lambda: []
+runner.working = lambda: False
+
+
+def until(cond, seconds=5.0):
+    """Waits for a state, for a time at most: a break must fail a check, not hang the suite."""
+    import time
+    end = time.time() + seconds
+    while time.time() < end and not cond():
+        time.sleep(0.01)
+    return cond()
+
+
+def held(kind):
+    """A job of this kind running until its event is set."""
+    gate = threading.Event()
+    jobs.start(kind, lambda: types.SimpleNamespace(progress=types.SimpleNamespace(fail=lambda m: None),
+                                                   cancel=gate.set),
+               lambda s: gate.wait(10))
+    return gate
+
+
+try:
+    check('38. nothing in the way: a move may start', fm.move_busy(OWN, OTHER), None)
+    for kind, name in (('sync', 'Sync with Civitai'), ('images', 'Sync images'), ('move', 'Another move')):
+        gate = held(kind)
+        check(f'38. refused while {name} runs here, saying so', fm.move_busy(OWN, OTHER),
+              f'{name} is running: a move waits for it to end.')
+        gate.set()
+        until(lambda: not jobs.running(kind))
+    # The other WebUI: its move holds the marker; its sync holds a read on it.
+    for what, ctx in (('a move', fm.moving), ('a sync', fm.syncing)):
+        with ctx(DB_PATH):
+            other = fm.move_busy(OWN, OTHER)
+        check(f'38. refused while {what} runs in the other WebUI, by the marker', other,
+              f'{fm.MOVING_THERE}, or running a sync: a move waits for it to end.')
+    paused = ds.DownloadProgress(version_id=901, file_id=100901)
+    paused.status, paused.file_name = 'paused', 'paused_lora.safetensors'
+    service._active_downloads[100901] = paused
+    service._jobs[100901] = {'partial_path': os.path.join(OWN, 'paused_lora.safetensors.partial')}
+    check('38. refused while a download into one of the folders is paused, naming it',
+          'paused_lora.safetensors' in (fm.move_busy(OWN, OTHER) or ''), True)
+    elsewhere = os.path.join(WORK, 'elsewhere_lora.safetensors.partial')
+    service._jobs[100901] = {'partial_path': elsewhere}
+    check('38. a download into another folder does not refuse it', fm.move_busy(OWN, OTHER), None)
+    del service._active_downloads[100901], service._jobs[100901]
+    forge_host.forge_jobs = lambda: ['task(abc)']
+    check('38. refused while Forge generates', (fm.move_busy(OWN, OTHER) or '').startswith('Forge is generating'), True)
+    forge_host.forge_jobs = lambda: []
+    runner.working = lambda: True
+    check('38. refused while the queue runs a task', (fm.move_busy(OWN, OTHER) or '').startswith('The queue is running'),
+          True)
+    runner.working = lambda: False
+
+    # 39. While a move runs (the real run, holding the marker): no download starts, Start now and Restart
+    # are refused, no queued task starts, syncs are refused here and in the other WebUI; all go on after.
+    release = threading.Event()
+    move_failed = []
+    stand_in = types.SimpleNamespace(progress=types.SimpleNamespace(fail=move_failed.append), cancel=release.set,
+                                     run=lambda: release.wait(10), source=OWN, target=OTHER)
+    service.max_concurrent = 0                           # queued, not started: it waits for its turn
+    service.queue_download(902, None, None, file_id=100902, model_id=42)
+    jobs.start('move', lambda: stand_in, jobs_api._run_move)
+    until(lambda: fm.ACTIVE.is_set() or move_failed)    # the move holds the marker and has told the queue
+    check('39. the move took the marker', move_failed, [])
+    service.max_concurrent = 2
+    service._pump()
+    check('39. while a move runs: no download starts', service.started, [])
+    check('39. Start now is refused', service.start_now(100902), False)
+    check('39. Restart is refused, saying why', (fm.restart_refusal() or '').startswith(fm.MOVING_HERE), True)
+    check('39. a sync is refused here, saying why', fm.sync_refusal(), f'{fm.MOVING_HERE}: syncs wait for it to end.')
+    other_sync = None
+    try:
+        with fm.syncing(DB_PATH):
+            other_sync = 'started'
+    except fm.Busy as e:
+        other_sync = 'refused'
+    check('39. and in the other WebUI, by the marker', other_sync, 'refused')
+    refused = jobs_api._start('sync', lambda: None, lambda s: None, 'Sync started')
+    check('39. the sync routes\' start refuses with 409, saying why',
+          (refused.status_code, fm.MOVING_HERE.encode() in refused.body), (409, True))
+    release.set()
+    until(lambda: not jobs.running('move'))
+    # The marker file stays when the move ends (the owner's choice, round 9): removed on Linux under the other
+    # WebUI's open read, the next move ran beside that sync.
+    check('39. the marker file stays beside the database after a move', os.path.isfile(DB_PATH + fm.MARKER), True)
+    check('39. once it ends, the waiting download starts, and syncs may run again',
+          (service.started, fm.sync_refusal(), fm.marker_busy(DB_PATH, 'sync')), ([100902], None, False))
+    # A sync started through the routes holds the marker's read for its run: a move in the other WebUI waits.
+    sync_gate = threading.Event()
+    sync_service = types.SimpleNamespace(progress=types.SimpleNamespace(fail=lambda m: None))
+    syncing_thread = threading.Thread(target=jobs_api._while_syncing(lambda s: sync_gate.wait(10)),
+                                      args=(sync_service,), daemon=True)
+    syncing_thread.start()
+    check('39. a sync run through the routes holds the marker: a move is refused by it',
+          until(lambda: fm.marker_busy(DB_PATH, 'move')), True)
+    sync_gate.set()
+    syncing_thread.join(5)
+    # A marker a crash left: the operating system let go of it with the process - nothing holds.
+    crashed = fm._marker(DB_PATH)
+    crashed.execute('BEGIN EXCLUSIVE')
+    crashed.execute('PRAGMA user_version = 1')
+    crashed.close()
+    check('39. a marker left by a crash holds nothing: a move and a sync may start',
+          (os.path.isfile(DB_PATH + fm.MARKER), fm.marker_busy(DB_PATH, 'move'), fm.marker_busy(DB_PATH, 'sync')),
+          (True, False, False))
+    # A crash for real: a process holding the marker as a move does, killed - nothing holds after it.
+    import subprocess                                    # noqa: E402
+    holder = subprocess.Popen([sys.executable, '-c',
+                               'import sqlite3,sys,time; c=sqlite3.connect(sys.argv[1], isolation_level=None); '
+                               'c.execute("BEGIN EXCLUSIVE"); c.execute("PRAGMA user_version = 1"); '
+                               'print("held", flush=True); time.sleep(30)', DB_PATH + fm.MARKER],
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        holder.stdout.readline()
+        busy_while_held = fm.marker_busy(DB_PATH, 'move')
+    finally:
+        holder.kill()
+        holder.wait(10)
+    check('39. a WebUI killed while it moves holds nothing after: a move and a sync may start',
+          (busy_while_held, fm.marker_busy(DB_PATH, 'move'), fm.marker_busy(DB_PATH, 'sync')), (True, False, False))
+
+    # Two syncs, one in each WebUI, keep each other out of nothing: a sync takes a read alone.
+    with fm.syncing(DB_PATH):
+        both = 'refused'
+        try:
+            with fm.syncing(DB_PATH):
+                both = 'both run'
+        except fm.Busy:
+            pass
+    check('39. two syncs at once, here and in the other WebUI: both run', both, 'both run')
+
+    # busy_in finds a running download by its folder alone, or by its file alone.
+    for found_by, job, file_path in (('its folder', {'folder': OWN}, None),
+                                     ('its file', {}, os.path.join(OWN, 'landing.safetensors'))):
+        running = ds.DownloadProgress(version_id=903, file_id=100903)
+        running.status, running.file_name, running.file_path = 'downloading', 'landing.safetensors', file_path
+        service._active_downloads[100903], service._jobs[100903] = running, job
+        check(f'38. a running download known by {found_by} alone refuses a move',
+              'landing.safetensors' in (fm.move_busy(OWN, OTHER) or ''), True)
+        del service._active_downloads[100903], service._jobs[100903]
+
+    # A download asking Civitai when the move begins: at its claim it goes back to waiting, its folder kept.
+    service._running.add(100904)
+    asking_job = {}
+    fm.ACTIVE.set()
+    try:
+        claimed = service._claim(100904, OWN, asking_job)
+    finally:
+        fm.ACTIVE.clear()
+        service._running.discard(100904)
+    check('39. a download reaching its claim during a move goes back to waiting, its folder kept',
+          (claimed, asking_job.get('folder')), (False, OWN))
+
+    # Once the move holds the marker it asks again: a download begun in between keeps it from moving.
+    started_between = ds.DownloadProgress(version_id=905, file_id=100905)
+    started_between.status, started_between.file_name = 'downloading', 'between.safetensors'
+    service._active_downloads[100905] = started_between
+    service._jobs[100905] = {'partial_path': os.path.join(OTHER, 'between.safetensors.partial')}
+    between_failed, between_ran = [], []
+    jobs_api._run_move(types.SimpleNamespace(progress=types.SimpleNamespace(fail=between_failed.append),
+                                             run=lambda: between_ran.append(1), source=OWN, target=OTHER))
+    check('39. a download begun between the check and the move: the move does not run, saying why',
+          (between_ran, 'between.safetensors' in (between_failed or [''])[0]), ([], True))
+    del service._active_downloads[100905], service._jobs[100905]
+
+    # The task queue asks for no task while a move runs - paused too, where Run next hands it its tasks.
+    for paused in (False, True):
+        nexts = []
+        stop = threading.Event()
+        fake_queue = types.SimpleNamespace(_stop=stop, _paused=paused, _wake=threading.Event(),
+                                           _next=lambda db_: nexts.append(1), _hold=lambda: False,
+                                           _end=lambda: True, progress=types.SimpleNamespace(state=''),
+                                           _pauses=0, _run_task=lambda *a: None)
+        gate = held('move')
+        threading.Timer(0.3, stop.set).start()
+        runner.Queue._loop(fake_queue, db)
+        gate.set()
+        until(lambda: not jobs.running('move'))
+        check(f'39. the task queue{" paused" if paused else ""} asks for no task while a move runs', nexts, [])
+
+    # The routes themselves: the move refused while the queue runs a task; Restart and Start now while a move runs.
+    from fastapi import FastAPI                          # noqa: E402
+    from fastapi.testclient import TestClient            # noqa: E402
+    from model_manager.api import setup_api              # noqa: E402
+    app = FastAPI()
+    setup_api(app)
+    client = TestClient(app)
+    runner.working = lambda: True
+    answer = client.post('/model-manager/folders/move', data={'kind': 'LORA', 'source': OWN, 'target': OTHER})
+    check('38. the move route refuses while the queue runs a task, with 409 and why',
+          (answer.status_code, 'The queue is running a task' in answer.json().get('error', '')), (409, True))
+    runner.working = lambda: False
+    gate = held('move')
+    restart = client.post('/model-manager/restart')
+    start_now = client.post('/model-manager/civitai/download/control', data={'action': 'start_now', 'file_id': 1})
+    gate.set()
+    until(lambda: not jobs.running('move'))
+    check('39. the Restart and Start now routes refuse while a move runs, with 409, saying a move runs',
+          (restart.status_code, fm.MOVING_HERE in restart.json().get('error', ''),
+           start_now.status_code, fm.MOVING_HERE in start_now.json().get('error', '')), (409, True, 409, True))
+    # A model's own Sync and Delete are refused too while a move runs (the owner's choice, round 9).
+    gate = held('move')
+    model_sync = client.post('/model-manager/models/force-sync', data={'model_id': 1})
+    delete = client.post('/model-manager/models/delete', data={'path': os.path.join(OWN, 'x.safetensors')})
+    gate.set()
+    until(lambda: not jobs.running('move'))
+    check('39. a model\'s own Sync and Delete refused while a move runs, with 409 and why',
+          (model_sync.status_code, fm.MOVING_HERE in model_sync.json().get('error', ''),
+           delete.status_code, fm.MOVING_HERE in delete.json().get('error', '')), (409, True, 409, True))
+
+finally:
+    ds.get_download_service, forge_host.forge_jobs, runner.working = real_service, real_forge_jobs, real_working
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

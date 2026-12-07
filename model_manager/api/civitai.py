@@ -1162,6 +1162,12 @@ def register(app: FastAPI):
         try:
             from ..download_service import get_download_service
             service = get_download_service()
+            if action == "start_now":
+                from ..folder_move import MOVING_HERE
+                from ..jobs import jobs
+                if jobs.running("move"):
+                    return JSONResponse({"success": False, "error": f"{MOVING_HERE}: Start now waits for it to end."},
+                                        status_code=409)
             one = {"pause": service.pause, "resume": service.resume, "start_now": service.start_now,
                    "up": lambda v: service.move(v, -1), "down": lambda v: service.move(v, 1),
                    "retry": service.retry}

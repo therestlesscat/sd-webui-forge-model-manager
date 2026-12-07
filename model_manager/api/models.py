@@ -539,6 +539,19 @@ def register(app: FastAPI):
     @app.post("/model-manager/models/force-sync")
     @gate("model_manager")
     def force_sync_model(model_id: int = Form(...), keep_image_count: str = Form(default="false")):
+        """A model's own Sync: refused while a move of a folder's models runs, and holding the move's
+        marker for its run, as every sync does (#470)."""
+        from ..folder_move import Busy, database_path, sync_refusal, syncing
+        why = sync_refusal()
+        if why:
+            return JSONResponse({"success": False, "error": why}, status_code=409)
+        try:
+            with syncing(database_path()):
+                return _force_sync_model(model_id, keep_image_count)
+        except Busy as error:
+            return JSONResponse({"success": False, "error": f"{error}: syncs wait for it to end."}, status_code=409)
+
+    def _force_sync_model(model_id: int, keep_image_count: str = "false"):
         """
         Force sync a model and all its local versions.
 
@@ -625,8 +638,14 @@ def register(app: FastAPI):
         Returns:
             Success status and the files deleted, with what stayed and why
             (`not_removed`, `notes`); a 409, nothing removed, when the model
-            file itself could not be.
+            file itself could not be - or while a move of a folder's models
+            runs (#470): the file could be moving.
         """
+        from ..folder_move import MOVING_HERE
+        from ..jobs import jobs
+        if jobs.running("move"):
+            return JSONResponse({"success": False, "error": f"{MOVING_HERE}: Delete waits for it to end."},
+                                status_code=409)
         try:
             # Only ever a file the library itself recorded. This used to delete
             # whatever path it was sent - plus its .png/.jpg/.civitai.info

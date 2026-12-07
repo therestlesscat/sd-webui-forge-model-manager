@@ -414,6 +414,12 @@ class Queue(object):
 
     def _loop(self, db) -> None:
         while not self._stop.is_set():
+            if jobs.running("move"):
+                # A move of a folder's models runs (#470): no task starts until it ends - paused or not, as
+                # Run next hands a paused queue its tasks; a task's files could be moving.
+                self._wake.wait(0.5)
+                self._wake.clear()
+                continue
             if not self._paused and self._hold():
                 continue
             pauses = self._pauses
