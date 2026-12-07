@@ -5559,6 +5559,75 @@ textarea.mm-settings-input {
     font-size: 12px;
 }
 
+/* Model folders (#470): each type's roots, a radio per root where there is a
+   choice, the row picked tinted with the theme's accent. Outside Gradio's
+   container, so its rules do not reach here. */
+.mm-settings-folders {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.mm-settings-folder-kind {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mm-settings-folder-type {
+    margin-top: 4px;
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.mm-settings-folder-row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 10px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+.mm-settings-folder-row input[type="radio"] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--primary-500, #3b82f6);
+    cursor: pointer;
+}
+
+.mm-settings-folder-row.mm-settings-folder-target {
+    background: color-mix(in srgb, var(--primary-500, #3b82f6) 9%, transparent);
+}
+
+/* The browser's own radio, drawn for a dark page. */
+.dark .mm-settings-folder-row input[type="radio"] {
+    color-scheme: dark;
+}
+
+.dark .mm-settings-folder-row.mm-settings-folder-target {
+    background: color-mix(in srgb, var(--primary-500, #3b82f6) 16%, transparent);
+}
+
+.mm-settings-folder-path {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Where a root came from: a quiet line, darker than the subdued grey on white (theme.6). */
+.mm-settings-folder-from {
+    display: block;
+    font-size: 11px;
+    color: var(--neutral-500, #6b7280);
+}
+
+.dark .mm-settings-folder-from {
+    color: var(--body-text-color-subdued, #9ca3af);
+}
+
 .mm-settings-module-select {
     width: 100%;
     max-width: 100%;

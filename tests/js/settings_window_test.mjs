@@ -31,6 +31,22 @@ const PLACING = { groups: ANSWER.groups, tag_labels: ANSWER.tag_labels, badge_la
 const DEFAULT_FOLDERS = { model_manager_thumbnails_folder: 'C:\\library\\thumbnails',
                           model_manager_queue_inputs_dir: 'C:\\webui\\queue-inputs',
                           model_manager_generations_inputs_dir: 'C:\\library\\generation-inputs' };
+// Each type's roots, as the server works them out (#470): made-up folders,
+// one with a name past ASCII, as a Python save writes it.
+const MODEL_FOLDERS = [
+    { kind: 'Checkpoint', label: 'Checkpoint', roots: [{ path: 'D:\\models\\Stable-diffusion', source: '--ckpt-dirs' },
+                                                       { path: 'C:\\webui\\models\\Stable-diffusion', source: "the WebUI's own" }] },
+    { kind: 'LORA', label: 'LoRA, LoCon, DoRA', roots: [{ path: 'C:\\webui\\models\\Lora', source: '--lora-dir (its default)' },
+                                                        { path: 'D:\\モデル\\Lora', source: '--lora-dirs' },
+                                                        { path: 'E:\\loras_b', source: '--lora-dirs' }] },
+    { kind: 'VAE', label: 'VAE', roots: [{ path: 'C:\\webui\\models\\VAE', source: "the WebUI's own" }] },
+    { kind: 'TextualInversion', label: 'Embedding', roots: [] },
+    { kind: 'Upscaler', label: 'Upscaler', roots: [{ path: 'F:\\Ａ', source: '--esrgan-models-path' },
+                                                   { path: 'F:\\😀', source: "the WebUI's own" }] },
+];
+// A save of Model folders naming a folder the answer does not list is refused, as the server's check refuses it.
+const folderRefusals = {};
+const listedRoots = MODEL_FOLDERS.flatMap((k) => k.roots.map((r) => r.path));
 const posted = [];
 
 // The text encoder and VAE table, as the server describes it: this WebUI has
@@ -151,6 +167,16 @@ globalThis.fetch = async (url, init = {}) => {
             const { values } = JSON.parse(init.body);
             posted.push(values);
             if (saveUnreached) throw new Error('Failed to fetch');
+            if (values.model_manager_model_folders) {
+                const data = JSON.parse(values.model_manager_model_folders);
+                const named = [...Object.values(data.targets || {}), ...Object.keys(data.folders || {})];
+                const stray = named.find((p) => !listedRoots.includes(p));
+                if (stray) {
+                    folderRefusals[stray] = true;
+                    return { ok: false, status: 400, json: async () => ({ success: false,
+                        errors: { model_manager_model_folders: `names a folder this WebUI does not load models from: ${stray}` } }) };
+                }
+            }
             if (saveFailed) return { ok: false, status: 500, json: async () => ({ success: false, error: saveFailed }) };
             if (saveRefused) return { ok: false, status: 400, json: async () => ({ success: false, errors: saveRefused }) };
             const changed = Object.keys(values);
@@ -159,12 +185,13 @@ globalThis.fetch = async (url, init = {}) => {
                 else SETTINGS[key].value = values[key];
             });
             return { ok: true, json: async () => ({ success: true, settings: SETTINGS, order: ORDER, ...PLACING,
-                                                    changed, database_in_use: 'C:/models.db' }) };
+                                                    changed, database_in_use: 'C:/models.db',
+                                                    model_folders: MODEL_FOLDERS }) };
         }
         settingsAsked += 1;
         return { ok: true, json: async () => ({ success: true, settings: SETTINGS, order: ORDER, ...PLACING,
                                                 database_in_use: 'C:/models.db', bundled_nsfw_words: 99,
-                                                default_folders: DEFAULT_FOLDERS }) };
+                                                default_folders: DEFAULT_FOLDERS, model_folders: MODEL_FOLDERS }) };
     }
     if (href.includes('/model-manager/models?') && href.includes('page_size=')) {
         const n = Number(new URL(href, 'http://webui').searchParams.get('page_size'));
@@ -1280,6 +1307,96 @@ check('a server not reached answers why, without throwing, and tells the page no
       [unreachedAway?.success, unreachedAway?.error, saved.length - savesBeforeAway], [false, 'Failed to fetch', 1]);
 saveUnreached = false;
 SETTINGS.model_manager_page_size.value = 20;
+
+// ------------------------------------------------------- Model folders (#470)
+// A table at the end of the Downloads group: a type with two or more roots a
+// block of radios, None picked first; a type with one a row with no radio.
+const MF = 'model_manager_model_folders';
+const mf = () => field(MF);
+const radiosOf = (kind) => Array.from(mf()?.querySelectorAll(`input[type="radio"][data-folders-kind="${kind}"]`) || []);
+const pickedOf = (kind) => radiosOf(kind).find((r) => r.checked)?.value;
+// Pressed only where drawn: on code with no table, the checks below fail rather than the suite.
+const pickRoot = (kind, i) => { const r = radiosOf(kind)[i]; if (r) pick(r); };
+const saveFolders = async () => {
+    const before = saved.length, refusedBefore = Object.keys(folderRefusals).length;
+    $('#mm_settings_save').click();
+    await waitFor('the folders\' save', () => saved.length > before || Object.keys(folderRefusals).length > refusedBefore
+                  || $(`.mm-settings-error[data-error="${MF}"]`)?.textContent);
+};
+await reopen({ section: 'downloads' });
+const downloadsKeys = Array.from(document.querySelectorAll('.mm-settings-section[data-section="downloads"] .mm-settings-field'))
+    .map((f) => f.dataset.key);
+check('12. Model folders: across the row, at the end of the Downloads group',
+      [Boolean(mf()?.querySelector('.mm-settings-wide-ctl .mm-settings-folders')), downloadsKeys.at(-1)], [true, MF]);
+check('12. a block per type with two or more roots: None picked, then a radio per root, each with where it came from',
+      [radiosOf('Checkpoint').map((r) => r.value), radiosOf('LORA').map((r) => r.value),
+       Array.from(mf()?.querySelectorAll('[data-folders-type="LORA"] .mm-settings-folder-from') || [])
+           .map((s) => s.textContent).slice(1)],
+      [['', 'D:\\models\\Stable-diffusion', 'C:\\webui\\models\\Stable-diffusion'],
+       ['', 'C:\\webui\\models\\Lora', 'D:\\モデル\\Lora', 'E:\\loras_b'],
+       ['--lora-dir (its default)', '--lora-dirs', '--lora-dirs']]);
+check('12. a type with one root: its row, with no radio; a type with none: not drawn',
+      [radiosOf('VAE').length, mf()?.querySelector('[data-folders-type="VAE"] .mm-settings-folder-path')?.firstChild?.textContent,
+       Boolean(mf()?.querySelector('[data-folders-type="TextualInversion"]'))],
+      [0, 'C:\\webui\\models\\VAE', false]);
+check('12. listed in the Model Manager\'s, the Civitai Browser\'s and Send\'s views, as Downloads\' settings are',
+      [await shownFrom('model_manager', [MF]), await shownFrom('civitai_browser', [MF]), await shownFrom('generations', [MF])],
+      [[MF], [MF], [MF]]);
+
+// Opened on a value Python wrote, or a person typed: kept as it is until a pick.
+SETTINGS[MF].value = '{ "targets": { "LORA": "D:\\\\モデル\\\\Lora" },  "folders": { "C:\\\\old\\\\gone": { "at_once": 1 } } }';
+await reopen({ section: 'downloads' });
+check('13. opened on a saved pick, in no fixed order, with a stale root\'s numbers: that root picked, no unsaved change, '
+      + 'Changed shown', [pickedOf('LORA'), pickedOf('Checkpoint'), status(),
+                          mf()?.querySelector('.mm-settings-badge-changed')?.hidden],
+      ['D:\\モデル\\Lora', '', '', false]);
+pickRoot('Checkpoint', 1);
+const afterPick = status();
+check('13. a root picked: one unsaved change, that row marked', [afterPick, pickedOf('Checkpoint'),
+      Boolean(radiosOf('Checkpoint')[1]?.closest('.mm-settings-folder-target'))],
+      ['1 unsaved change', radiosOf('Checkpoint')[1]?.value, true]);
+await saveFolders();
+check('13. Save sends the text in one order with no spaces, the stale root\'s numbers left out, and is taken',
+      [posted.at(-1), Object.keys(folderRefusals).length],
+      [{ [MF]: '{"targets":{"Checkpoint":"D:\\\\models\\\\Stable-diffusion","LORA":"D:\\\\モデル\\\\Lora"}}' }, 0]);
+
+SETTINGS[MF].value = '{"targets":{"LORA":"D:\\\\モデル\\\\Lora"}}';
+await reopen({ section: 'downloads' });
+pickRoot('Checkpoint', 1);
+const pickedOnce = status();
+pickRoot('Checkpoint', 0);
+check('13. then None picked again: no change left - the text written again is the text saved',
+      [pickedOnce, status()], ['1 unsaved change', '']);
+SETTINGS[MF].value = '';
+await reopen({ section: 'downloads' });
+pickRoot('Upscaler', 1);
+const fromEmpty = status();
+pickRoot('Upscaler', 0);
+check('13. from nothing saved, a pick and None again: no change - nothing picked is no text', [fromEmpty, status()],
+      ['1 unsaved change', '']);
+
+// A folder's numbers, keyed by its path: sorted by code point, as the server
+// sorts them - a plain sort puts a character past U+FFFF before U+FF21.
+SETTINGS[MF].value = '{"folders":{"F:\\\\😀":{"at_once":2},"F:\\\\Ａ":{"at_once":1}}}';
+await reopen({ section: 'downloads' });
+pickRoot('Checkpoint', 1);
+await saveFolders();
+check('13. keys sorted by code point, as the server writes them', posted.at(-1),
+      { [MF]: '{"folders":{"F:\\\\Ａ":{"at_once":1},"F:\\\\😀":{"at_once":2}},"targets":{"Checkpoint":"D:\\\\models\\\\Stable-diffusion"}}' });
+
+await reopen({ section: 'downloads' });
+mf()?.querySelector('.mm-settings-reset')?.click();
+check('14. Reset: every type back to None picked', [pickedOf('Checkpoint'), pickedOf('Upscaler'), status()],
+      ['', '', '1 unsaved change']);
+type($('#mm_settings_search'), 'loras_b');
+check('14. a search for a folder\'s path shows the table', shown(MF), true);
+type($('#mm_settings_search'), 'モデル');
+check('14. and one for a path past ASCII', shown(MF), true);
+type($('#mm_settings_search'), 'locon');
+check('14. and one for a type', shown(MF), true);
+type($('#mm_settings_search'), '');
+SETTINGS[MF].value = '';
+await reopen();
 
 // Remove, then the box typed in and emptied: Save still removes the key
 // (#397). Last, so the removal saved here reaches no later check; the key is

@@ -200,8 +200,8 @@ SETTINGS: Tuple[Setting, ...] = (
             args={"minimum": 2, "maximum": 16, "step": 1}, needs=()),
     Setting("model_manager_civitai_folder_template", "downloads", "textbox", "Download folder",
             "Folder a download is filed into",
-            "Where a downloaded model is saved, inside the folder Forge uses for its type: Stable-diffusion for "
-            "checkpoints, Lora for LoRAs, and so on. Write a path, and add any of these to fill in the model's "
+            "Where a downloaded model is saved, inside the folder its type downloads to: Stable-diffusion for "
+            "checkpoints, Lora for LoRAs, and so on, unless Model folders, below, picks another. Write a path, and add any of these to fill in the model's "
             "details: {baseModel} for its base model, {modelName} for its name, {creator} for its creator's user "
             "name and {modelId} for its Civitai id. A model's details can contain spaces, or characters Windows "
             "does not allow in a folder name, such as : or ?. Each of those becomes an underscore: the base model "
@@ -211,8 +211,9 @@ SETTINGS: Tuple[Setting, ...] = (
             (MM, CB, SEND), args={"placeholder": "_{baseModel}/{modelName}"}, needs=()),
     Setting("model_manager_model_folders", "downloads", "folders", "Model folders",
             "Folders each type of model downloads to",
-            "The folders this WebUI loads each type of model from, as its start file gives them, and the one "
-            "each type's downloads go to. With none picked, a download goes where it always has.",
+            "The folders this WebUI loads each type of model from, as its start file gives them. Pick the one a "
+            "type's downloads go to. With None picked, a download goes where it always has: the first of the "
+            "type's folders that is there, else the WebUI's own.",
             (MM, CB, SEND), needs=(), on_page=False),
 
     # -------------------------------------------------- Pages and cards

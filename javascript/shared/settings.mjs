@@ -61,6 +61,7 @@ const K = {
     thumbnailsFolder: 'model_manager_thumbnails_folder',
     queueInputs: 'model_manager_queue_inputs_dir',
     startImages: 'model_manager_generations_inputs_dir',
+    modelFolders: 'model_manager_model_folders',
 };
 const MODULES_PREFIX = 'model_manager_modules_';
 // Send's presets, after its other settings under a name of their own, drawn
@@ -77,7 +78,7 @@ const SHARED_HEADING = 'Shared across tabs';
 // How long a setting a link opened at stays marked (#320).
 const MARKED_MS = 2000;
 // Controls too wide for the row's right-hand column, drawn across it (#320).
-const WIDE_KINDS = ['cardsize', 'folder', 'secret', 'database', 'words', 'path'];
+const WIDE_KINDS = ['cardsize', 'folder', 'secret', 'database', 'words', 'path', 'folders'];
 
 /** Controls that suit a setting better than its kind's default one. */
 const CONTROLS = {
@@ -91,6 +92,8 @@ const CONTROLS = {
     [K.thumbnailsFolder]: { kind: 'path' },
     [K.queueInputs]: { kind: 'path' },
     [K.startImages]: { kind: 'path' },
+    // The roots each type of model downloads to (#470): a table, the setting its JSON text.
+    [K.modelFolders]: { kind: 'folders' },
 };
 
 const CARD_PRESETS = [['Small', 160, 224], ['Medium', 200, 280], ['Large', 260, 364]];
@@ -102,6 +105,37 @@ const CARD_GAP = 15;
 const CARD_PREVIEW_MIN = 50;
 const CARD_PREVIEW_MOST = 30;
 const FOLDER_PLACEHOLDERS = ['{baseModel}', '{modelName}', '{creator}', '{modelId}'];
+
+// Model folders' text (#470): its keys sorted by code point, as Python's
+// json.dumps(sort_keys=True) sorts them - a plain sort compares UTF-16 units,
+// and orders a key holding a character past U+FFFF otherwise - with no
+// spaces; nothing picked is no text. The server writes it so too.
+function byCodePoint(a, b) {
+    const x = Array.from(a), y = Array.from(b);
+    for (let i = 0; i < Math.min(x.length, y.length); i += 1) {
+        const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+        if (d) return d;
+    }
+    return x.length - y.length;
+}
+function sortedJson(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return JSON.stringify(value);
+    return `{${Object.keys(value).sort(byCodePoint)
+        .map((k) => `${JSON.stringify(k)}:${sortedJson(value[k])}`).join(',')}}`;
+}
+function modelFoldersText(data) {
+    const kept = Object.fromEntries(Object.entries(data || {})
+        .filter(([, v]) => v && typeof v === 'object' && Object.keys(v).length));
+    return Object.keys(kept).length ? sortedJson(kept) : '';
+}
+function readModelFolders(text) {
+    let data = {};
+    try { data = text && String(text).trim() ? JSON.parse(text) : {}; } catch (e) { data = {}; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
+    const part = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {});
+    return { targets: part(data.targets), folders: part(data.folders) };
+}
+const samePath = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 function same(a, b) {
     return a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-9);
@@ -507,13 +541,17 @@ function createSettings() {
         const id = `mms_${key}`;
         const wide = WIDE_KINDS.includes(control.kind);
         const tags = (s.tags || []).map((tag) => meta.tag_labels[tag] || tag);
+        // A search for a type or a folder finds the table (#470).
+        const more = control.kind === 'folders'
+            ? (meta.model_folders || []).filter((k) => k.roots.length)
+                .flatMap((k) => [k.label, ...k.roots.map((r) => r.path)]) : [];
         const depth = depthOf(key);
         const drawn = renderControl(key, control, id, label);
         return `
             <div class="mm-settings-field${depth ? ` mm-settings-child mm-settings-child-${Math.min(depth, 2)}` : ''}${
                 wide ? ' mm-settings-wide' : ''}"
                  data-key="${escapeHtml(key)}"
-                 data-search="${escapeHtml([label, s.label, s.info || '', ...tags, ...listedLabels(key)]
+                 data-search="${escapeHtml([label, s.label, s.info || '', ...tags, ...listedLabels(key), ...more]
                      .join(' ').toLowerCase())}">
                 <div class="mm-settings-name">
                     <label for="${id}" class="mm-settings-label">${escapeHtml(label)}</label>${markings(key, headingFor(key))}
@@ -653,6 +691,8 @@ function createSettings() {
             return `<input type="text" id="${id}" class="mm-settings-input" data-key="${escapeHtml(key)}"
                            value="${escapeHtml(v)}" spellcheck="false"
                            placeholder="${escapeHtml(meta.default_folders?.[key] || c.placeholder || '')}">`;
+        case 'folders':
+            return foldersHtml(key, id);
         case 'words':
             return `<textarea id="${id}" class="mm-settings-input" data-key="${escapeHtml(key)}" rows="3"
                               spellcheck="false" placeholder="comma-separated words">${escapeHtml(v)}</textarea>`;
@@ -665,6 +705,67 @@ function createSettings() {
                            value="${escapeHtml(v)}" spellcheck="false" placeholder="${escapeHtml(c.placeholder || '')}">`;
         }
         }
+    }
+
+    // ------------------------------------------------ Model folders (#470)
+    /**
+     * Each type's roots, as the server worked them out: a type with two or
+     * more a block of radios - None picked first, which keeps the rule a
+     * download went by before - and a type with one a row of its own, with
+     * no radio: there is nothing to pick.
+     */
+    function foldersHtml(key, id) {
+        const kinds = (meta.model_folders || []).filter((k) => k.roots.length);
+        const { targets } = readModelFolders(draft[key]);
+        const rowOf = (k, root, i) => {
+            const picked = targets[k.kind] && samePath(targets[k.kind], root.path);
+            const radio = k.roots.length > 1
+                ? `<input type="radio" name="${escapeHtml(`${id}_${k.kind}`)}" data-folders-kind="${escapeHtml(k.kind)}"
+                          value="${escapeHtml(root.path)}" ${picked ? 'checked' : ''}
+                          aria-label="${escapeHtml(`${k.label} downloads go to ${root.path}`)}">`
+                : '<span></span>';
+            return `<label class="mm-settings-folder-row${picked ? ' mm-settings-folder-target' : ''}" data-row="${i}">
+                ${radio}<span class="mm-settings-folder-path">${escapeHtml(root.path)}<span
+                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span></label>`;
+        };
+        const block = (k) => {
+            const none = !targets[k.kind] || !k.roots.some((r) => samePath(r.path, targets[k.kind]));
+            const first = k.roots.length > 1
+                ? `<label class="mm-settings-folder-row mm-settings-folder-none${none ? ' mm-settings-folder-target' : ''}">
+                       <input type="radio" name="${escapeHtml(`${id}_${k.kind}`)}" data-folders-kind="${escapeHtml(k.kind)}"
+                              value="" ${none ? 'checked' : ''}
+                              aria-label="${escapeHtml(`${k.label} downloads go where they always went`)}">
+                       <span class="mm-settings-folder-path">None picked<span class="mm-settings-folder-from">${
+                           'Where downloads have always gone: the first of these that is there, else the WebUI\'s own.'}</span></span></label>`
+                : '';
+            return `<div class="mm-settings-folder-kind" data-folders-type="${escapeHtml(k.kind)}">
+                <div class="mm-settings-folder-type">${escapeHtml(k.label)}</div>
+                ${first}${k.roots.map((r, i) => rowOf(k, r, i)).join('')}</div>`;
+        };
+        if (!kinds.length) {
+            return '<div class="mm-settings-help">The model folders could not be listed; the console says why.</div>';
+        }
+        return `<div class="mm-settings-folders" id="${id}">${kinds.map(block).join('')}</div>`;
+    }
+
+    /**
+     * A root picked, or None picked: the setting's text written again. Only
+     * the roots the answer lists are written (the plan, Part 1): a pick or a
+     * folder's numbers the start file no longer gives go, as the server's
+     * check would refuse them.
+     */
+    function pickFolder(key, kind, path) {
+        const data = readModelFolders(draft[key]);
+        if (path) data.targets[kind] = path;
+        else delete data.targets[kind];
+        const kinds = meta.model_folders || [];
+        const listed = (p) => kinds.some((k) => k.roots.some((r) => samePath(r.path, p)));
+        data.targets = Object.fromEntries(Object.entries(data.targets).filter(([k, p]) =>
+            kinds.some((x) => x.kind === k && x.roots.some((r) => samePath(r.path, p)))));
+        data.folders = Object.fromEntries(Object.entries(data.folders).filter(([p]) => listed(p)));
+        draft[key] = modelFoldersText(data);
+        delete errors[key];
+        redrawField(key);
     }
 
     // ------------------------------------------ text encoders and VAE table
@@ -1049,6 +1150,10 @@ function createSettings() {
         if (t.id === 'mm_settings_search') return;
         if (t.dataset.module) {
             if (e.type === 'change') chooseModule(t.dataset.module, t.dataset.file, t.value);
+            return;
+        }
+        if (t.dataset.foldersKind !== undefined) {
+            if (e.type === 'change' && t.checked) pickFolder(K.modelFolders, t.dataset.foldersKind, t.value);
             return;
         }
         const card = t.dataset.card;
