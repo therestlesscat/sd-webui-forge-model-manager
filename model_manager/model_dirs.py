@@ -282,10 +282,18 @@ def folder_numbers(name: str) -> Dict[str, int]:
     Model folders, by the root's path as saved: only roots given one. A
     value that does not read is no number: the global setting applies.
     """
+    folders = read_model_folders()["folders"]
+    if not folders:
+        return {}
+    # Only roots this WebUI still loads: a saved root the start file no longer
+    # gives does nothing (the plan, Part 1). A number out of bounds is none.
+    loaded = {os.path.normcase(p) for kind in KIND_LABELS for p, _ in download_roots(kind)}
+    low, high = _bounds(name)
     found = {}
-    for root, numbers in read_model_folders()["folders"].items():
+    for root, numbers in folders.items():
         value = numbers.get(name) if isinstance(numbers, dict) else None
-        if isinstance(root, str) and isinstance(value, int) and not isinstance(value, bool):
+        if (isinstance(root, str) and isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+                and os.path.normcase(os.path.abspath(root)) in loaded):
             found[os.path.abspath(root)] = value
     return found
 
@@ -296,6 +304,19 @@ def folder_with_number(path: str, numbers: Dict[str, int]) -> Optional[str]:
     held = [root for root in numbers
             if where == os.path.normcase(root) or where.startswith(os.path.normcase(root).rstrip("\\/") + os.sep)]
     return max(held, key=len) if held else None
+
+
+def root_there(path: str) -> bool:
+    """
+    Whether the root holding `path` - the innermost of the folders this WebUI
+    loads any type from - is still one, and on disk (#470): a folder a
+    download claimed while it waited is written into only then; a root not
+    there is never made.
+    """
+    where = os.path.normcase(os.path.abspath(path))
+    roots = {os.path.normcase(os.path.abspath(p)) for kind in KIND_LABELS for p, _ in download_roots(kind)}
+    held = [r for r in roots if where == r or where.startswith(r.rstrip("\\/") + os.sep)]
+    return bool(held) and os.path.isdir(max(held, key=len))
 
 
 def chosen_away(path: str, model_type: str) -> Optional[str]:

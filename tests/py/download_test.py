@@ -3021,6 +3021,8 @@ if real_part_min is not None:
 # its folder's group before any byte: with no room it waits in its place.
 import json as _json2                                     # noqa: E402
 D_ROOT, E_ROOT = os.path.join(WORK, 'hdd_loras'), os.path.join(WORK, 'nvme_loras')
+# Roots this WebUI loads, as a start file gives them: a saved root it does not load does nothing.
+cmd_opts.lora_dirs = [D_ROOT, E_ROOT]
 claim_gates = {}
 
 
@@ -3122,7 +3124,249 @@ check('#470: a file under a root with its own Connections uses it, another the g
       (connections(os.path.join(D_ROOT, 'x', 'a.safetensors.partial')),
        connections(os.path.join(E_ROOT, 'a.safetensors.partial'))),
       (8, ds.configured_connections_per_file()))
+# The real claim, in download_version: the second download for a folder at its number goes back to waiting,
+# saying which folder, Civitai's answer and its folder kept, and finishes once the place frees.
+hold = threading.Event()
+
+
+class Held(DownloadService):
+    def _download_file(self, url, path, headers, progress, resume_from=0):
+        hold.wait(5)
+        return DownloadService._download_file(self, url, path, headers, progress, resume_from)
+
+
+def named(vid):
+    return version(id=vid, files=[{'id': F(vid), 'name': f'claim_{vid}.safetensors', 'primary': True,
+                                   'downloadUrl': 'https://example.invalid/claim'}])
+
+
+numbers(**{CKPT_DIR: {'at_once': 1}})
+civitai_says(FakeResponse([b'one']), FakeResponse([b'two']))
+real_q = Held(max_concurrent=2)
+real_q.queue_download(810, CHECKPOINT, named(810))
+real_q.queue_download(811, CHECKPOINT, named(811))
+until('the second waits', lambda: real_q.get_progress(F(811)).status == 'pending'
+      and getattr(real_q.get_progress(F(811)), 'waiting_for', None))
+second = real_q.get_progress(F(811))
+check('#470: the real claim: the second for a folder at its number waits, saying which folder and its number, '
+      'Civitai\'s answer and its folder kept',
+      (second.status, getattr(second, 'waiting_for', None), getattr(second, 'waiting_limit', None),
+       real_q._jobs.get(F(811), {}).get('version_data') is not None, bool(real_q._jobs.get(F(811), {}).get('folder'))),
+      ('pending', CKPT_DIR, 1, True, True))
+# Meanwhile checkpoints are picked to go elsewhere: the one waiting keeps the folder it claimed.
+cmd_opts.ckpt_dirs = [OTHER_CKPTS]
+opts.model_manager_model_folders = _json2.dumps({'folders': {CKPT_DIR: {'at_once': 1}},
+                                                 'targets': {'Checkpoint': OTHER_CKPTS}})
+hold.set()
+until('both done', lambda: real_q.get_progress(F(811)).status == 'complete')
+cmd_opts.ckpt_dirs = []
+check('#470: once the place frees, it downloads into the folder it claimed',
+      (real_q.get_progress(F(811)).status, os.path.dirname(real_q.get_progress(F(811)).file_path or '')
+       == os.path.dirname(real_q.get_progress(F(810)).file_path or 'x')), ('complete', True))
+for vid in (810, 811):
+    tidy(real_q.get_progress(F(vid)).file_path or '')
+
+# The root it waited for taken away meanwhile: it is never made again - an Error row saying which, as for a
+# download at its turn.
+PICKED_AWAY = os.path.join(WORK, 'picked_then_away')
+os.makedirs(PICKED_AWAY, exist_ok=True)
+cmd_opts.ckpt_dirs = [PICKED_AWAY]
+opts.model_manager_model_folders = _json2.dumps({'folders': {PICKED_AWAY: {'at_once': 1}},
+                                                 'targets': {'Checkpoint': PICKED_AWAY}})
+hold.clear()
+civitai_says(FakeResponse([b'one']), FakeResponse([b'two']))
+away_q = Held(max_concurrent=2)
+away_q.queue_download(812, CHECKPOINT, named(812))
+away_q.queue_download(813, CHECKPOINT, named(813))
+until('813 waits', lambda: getattr(away_q.get_progress(F(813)), 'waiting_for', None) == PICKED_AWAY
+      and F(813) not in away_q._running)
+removed = shutil.rmtree(PICKED_AWAY, ignore_errors=True) or not os.path.isdir(PICKED_AWAY)
+away_q.start_now(F(813))
+until('813 ends', lambda: away_q.get_progress(F(813)).status not in ('pending', 'downloading'))
+check('#470: the root it waited for taken away: an Error naming it, and the folder not made again',
+      (removed, away_q.get_progress(F(813)).status, 'not there' in (away_q.get_progress(F(813)).error or ''),
+       os.path.isdir(PICKED_AWAY)), (True, 'error', True, False))
+hold.set()
+until('812 ends', lambda: away_q.get_progress(F(812)).status not in ('pending', 'downloading'))
+cmd_opts.ckpt_dirs = []
+shutil.rmtree(PICKED_AWAY, ignore_errors=True)
+
+# Start now runs a waiting download over its folder's number too.
+numbers(**{D_ROOT: {'at_once': 1}})
+forced = Claiming(max_concurrent=2)
+forced.queue_download(820, CHECKPOINT, into(D_ROOT, 820))
+until('820 runs', lambda: running(forced) == [820])
+forced.queue_download(821, CHECKPOINT, into(D_ROOT, 821))
+until('821 waits', lambda: forced.get_progress(F(821)).status == 'pending' and F(821) not in forced._running)
+forced.start_now(F(821))
+until('821 runs', lambda: 821 in running(forced))
+check('#470: Start now runs one over its folder\'s number', running(forced), [820, 821])
+for vid in (820, 821):
+    claim_gates.setdefault(vid, threading.Event()).set()
+until('all done', lambda: not running(forced))
+
+# Queued by its ids, its folder unknown, while a root has a number of its own and the shared group is full
+# (#470): one asks at a time, in the place kept for asking; one whose folder is full fetches no byte, and
+# starts later without asking Civitai again.
+ask_gate = threading.Event()
+
+
+class AskHeld(Claiming):
+    def _fetch_job(self, key, job):
+        ask_gate.wait(5)
+        return Claiming._fetch_job(self, key, job)
+
+
+civitai_pkg.CivitaiClient = TurnClient
+TurnClient.fails, TurnClient.asked = None, []
+TurnClient.model = dict(CHECKPOINT, modelVersions=[into(D_ROOT, v) for v in (901, 902, 911, 914, 917, 920)])
+numbers(**{D_ROOT: {'at_once': 1}})
+asking = AskHeld(max_concurrent=1)
+asking.queue_download(900, CHECKPOINT, into(E_ROOT, 900))
+until('900 runs', lambda: running(asking) == [900])
+queue_by_ids(asking, 901)
+queue_by_ids(asking, 902)
+until('901 asks', lambda: asking._asking == F(901))
+check('#470: queued by ids with the shared group full: one asks, in the place kept for asking, the next waits',
+      (asking._asking, F(901) in asking._running, F(902) in asking._running), (F(901), True, False))
+ask_gate.set()
+until('902 waits for D', lambda: getattr(asking.get_progress(F(902)), 'waiting_for', None) == D_ROOT
+      and F(902) not in asking._running)
+check('#470: each asked once; the first into D runs, the second waits for D\'s place, Civitai\'s answer kept',
+      (TurnClient.asked, running(asking), (asking._jobs.get(F(902)) or {}).get('version_data') is not None),
+      ([42, 42], [900, 901], True))
+claim_gates.setdefault(901, threading.Event()).set()
+until('902 runs', lambda: 902 in running(asking))
+check('#470: once D\'s place frees, it starts without asking Civitai again', (running(asking), TurnClient.asked),
+      ([900, 902], [42, 42]))
+
+# Cancelled while it asks: once its turn ends, nothing is left counted, and the next may ask.
+ask_gate.clear()
+queue_by_ids(asking, 911)
+until('911 asks', lambda: asking._asking == F(911))
+asking.cancel(F(911))
+ask_gate.set()
+until('911 ended', lambda: F(911) not in asking._running)
+check('#470: cancelled while it asks: cancelled, the asking place free, in no group',
+      (getattr(asking.get_progress(F(911)), 'status', None), asking._asking, F(911) in asking._groups),
+      ('cancelled', None, False))
+
+# Pause, Dismiss and Start now pressed while it asks: none takes it from its turn, and after it nothing is left
+# counted - it waits for D's place like any other.
+ask_gate.clear()
+queue_by_ids(asking, 914)
+until('914 asks', lambda: asking._asking == F(914))
+pressed = (asking.pause(F(914)), asking.dismiss(F(914)), asking.start_now(F(914)))
+ask_gate.set()
+until('914 waits for D', lambda: F(914) not in asking._running and getattr(asking.get_progress(F(914)), 'waiting_for', None))
+check('#470: Pause, Dismiss and Start now while it asks do nothing; after its turn it waits for D, counted nowhere',
+      (pressed, asking._asking, F(914) in asking._groups, getattr(asking.get_progress(F(914)), 'status', None),
+       getattr(asking.get_progress(F(914)), 'waiting_for', None)), ((False, [], False), None, False, 'pending', D_ROOT))
+
+# Queued with no file named, by a stand-in key: its turn's answer names the file, and the asking place
+# follows it - no stand-in left counted.
+ask_gate.clear()
+asking.queue_download(917, None, None, model_id=42)
+until('917 asks', lambda: asking._asking is not None and asking._asking < 0)
+ask_gate.set()
+until('917 named and waiting', lambda: F(917) not in asking._running
+      and getattr(asking.get_progress(F(917)), 'waiting_for', None) == D_ROOT)
+check('#470: a stand-in renamed by its turn: the asking place free, no stand-in in any group, it waits for D',
+      (asking._asking, sorted(k for k in set(asking._running) | set(asking._groups) if k < 0),
+       getattr(asking.get_progress(F(917)), 'waiting_for', None)), (None, [], D_ROOT))
+for vid in (900, 902, 914, 917):
+    claim_gates.setdefault(vid, threading.Event()).set()
+until('all done', lambda: not running(asking) and not asking._running, seconds=6)
+
+# The same after a restart: a download queued by its ids, kept, brought back paused and resumed, asks Civitai
+# at its turn, waits for D's place without a byte, and starts later without asking again.
+before_restart = DownloadService(max_concurrent=0)
+queue_by_ids(before_restart, 920)
+before_restart._save()
+after_restart = AskHeld(max_concurrent=2)
+after_restart.restore()
+restored = getattr(after_restart.get_progress(F(920)), 'status', None)
+after_restart.queue_download(921, CHECKPOINT, into(D_ROOT, 921))
+until('921 runs in D', lambda: running(after_restart) == [921])
+TurnClient.asked = []
+after_restart.resume_all()
+until('920 waits for D', lambda: F(920) not in after_restart._running
+      and getattr(after_restart.get_progress(F(920)), 'waiting_for', None) == D_ROOT)
+check('#470: after a restart, resumed: it asks at its turn, then waits for D\'s place',
+      (restored, TurnClient.asked, getattr(after_restart.get_progress(F(920)), 'status', None)),
+      ('paused', [42], 'pending'))
+claim_gates.setdefault(921, threading.Event()).set()
+until('920 runs', lambda: 920 in running(after_restart))
+check('#470: and once D\'s place frees it starts, without asking again', (running(after_restart), TurnClient.asked),
+      ([920], [42]))
+claim_gates.setdefault(920, threading.Event()).set()
+until('all done', lambda: not after_restart._running, seconds=6)
+kept['rows'] = []
+civitai_pkg.CivitaiClient = real_client
+
+# One that leaves a root's own group for another - its folder kept from an earlier turn, its file going
+# elsewhere - frees that root's place: the next for that root starts.
+before_claim = threading.Event()
+
+
+class ClaimHeld(Claiming):
+    def download_version(self, *args, **named):
+        before_claim.wait(5)                 # every pump done first: only the claim's own may start the next
+        return Claiming.download_version(self, *args, **named)
+
+
 numbers()
+leaving = ClaimHeld(max_concurrent=0)
+for vid in (931, 932):
+    leaving.queue_download(vid, CHECKPOINT, into(CKPT_DIR, vid))
+    leaving._jobs[F(vid)]['folder'] = E_ROOT
+numbers(**{E_ROOT: {'at_once': 1}})
+leaving.max_concurrent = 2
+leaving._pump()
+until('931 is the queue\'s', lambda: F(931) in leaving._running)
+check('#470: two kept for E, E\'s number 1: one taken, the other waits', 
+      (F(931) in leaving._running, F(932) in leaving._running), (True, False))
+before_claim.set()
+until('both run', lambda: running(leaving) == [931, 932])
+check('#470: leaving a root\'s own group frees its place: the next for that root starts', running(leaving), [931, 932])
+for vid in (931, 932):
+    claim_gates.setdefault(vid, threading.Event()).set()
+until('all done', lambda: not running(leaving))
+
+# A file under a root with its own Connections is split into, and fetched over, that many.
+numbers(**{CKPT_DIR: {'connections': 2}})
+opts.model_manager_connections_per_file = 4
+saved_requests, saved_part_min = ds.requests, getattr(ds, 'PART_MIN', None)
+ds.PART_MIN = 10
+ds.requests = types.SimpleNamespace(Session=PartsSession, exceptions=real_requests.exceptions)
+try:
+    storage_says(BIG, wait=0.005)
+    by_folder = service.download_version(790, CHECKPOINT, in_parts(790, BIG))
+    check('#470: a file under a root with its own Connections of 2, the global 4: two parts, two at once, whole',
+          (len(PartsSession.asked), PartsSession.most_open, by_folder.sha256), (2, 2, BIG_SHA))
+    tidy(by_folder.file_path or '')
+    # Split into four at its first start; the folder's number lowered to 2 while paused: the split stays,
+    # and at most two of its parts fetch at once, read from the folder's number at the resume.
+    numbers(**{CKPT_DIR: {'connections': 4}})
+    opts.model_manager_connections_per_file = 4
+    storage_says(BIG, script=pause_when_half(791, set()))
+    service.download_version(791, CHECKPOINT, in_parts(791, BIG))
+    numbers(**{CKPT_DIR: {'connections': 2}})
+    storage_says(BIG, wait=0.005)
+    resumed = service.download_version(791, CHECKPOINT, in_parts(791, BIG), resume=True)
+    check('#470: four parts half way, the folder\'s number lowered to 2, resumed: its four parts, two at once, whole',
+          (len(PartsSession.asked), PartsSession.most_open, resumed.sha256), (4, 2, BIG_SHA))
+    tidy(resumed.file_path or '')
+finally:
+    ds.requests = saved_requests
+    if saved_part_min is not None:
+        ds.PART_MIN = saved_part_min
+
+numbers(**{os.path.join(WORK, 'not given'): {'connections': 8}, D_ROOT: {'at_once': 0}})
+check('#470: a number for a root the start file no longer gives, or out of bounds, counts for nothing',
+      (ds.folder_numbers('connections'), ds.folder_numbers('at_once')), ({}, {}))
+numbers()
+cmd_opts.lora_dirs = []
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

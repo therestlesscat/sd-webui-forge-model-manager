@@ -305,7 +305,6 @@ const DOWNLOAD_STATUS_TEXT = {
     complete: 'Complete', error: 'Error', cancelled: 'Cancelled', paused: 'Paused',
 };
 
-/** 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st. */
 /**
  * A waiting row's words: its place in the queue - or, waiting for a place in a
  * folder with its own number of downloads at once (#470), that folder, as one
@@ -318,6 +317,7 @@ function waitingText(dl) {
     return dl.queue_position ? `Waiting - ${ordinal(dl.queue_position)} in the queue` : 'Waiting...';
 }
 
+/** 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st. */
 function ordinal(n) {
     const tens = n % 100;
     const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');

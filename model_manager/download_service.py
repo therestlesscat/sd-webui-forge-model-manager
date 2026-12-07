@@ -35,7 +35,7 @@ from .civitai import api_key_from_settings, paid_access_info
 from .forge_host import DEFAULTS, setting
 from .hashing import HashResult
 from .install import INSTALL_KEY
-from .model_dirs import (FOLDER_FOR_FILE_TYPE, away_words, chosen_away, download_dir, filed_as, folder_numbers,
+from .model_dirs import (FOLDER_FOR_FILE_TYPE, away_words, chosen_away, download_dir, filed_as, folder_numbers, root_there,
                          folder_with_number, held_here, loads_here, proper_place)
 from .storage import download_payload, get_metadata_paths, write_civitai_info
 from .console import say, say_failure
@@ -624,8 +624,8 @@ class DownloadService:
             group = self._group_of(folder, limits)
             if self._groups.get(key) == group:
                 return True
-            # Leaving the shared group, or the asking place, frees a place: the queue looks again.
-            freed = self._groups.pop(key, None) == "" or self._asking == key
+            # Leaving a group, or the asking place, frees a place: the queue looks again.
+            freed = self._groups.pop(key, None) is not None or self._asking == key
             if self._asking == key:
                 self._asking = None
             if forced or self._room(group, limits):
@@ -2014,7 +2014,12 @@ class DownloadService:
                 # Back where the library had it, under the name it had there:
                 # the same row, with its pin and generations, not a second.
                 target_dir, file_name = os.path.split(library_path)
+            elif job.get("folder") and root_there(job["folder"]):
+                # Gone back to waiting for its folder's place (#470): it keeps the folder it claimed,
+                # while its root is still there - else it is placed afresh, and a picked root away refused.
+                target_dir = job["folder"]
             else:
+                job.pop("folder", None)
                 base_path = self.get_base_path(model_type)
                 # A picked root not there is never made (#470): an Error row
                 # saying which, and Retry once it is back.
@@ -2042,7 +2047,7 @@ class DownloadService:
                     progress.waiting_limit = limits.get(root) if root else None
                 if resume:
                     job["resume"] = True
-                say(f"Waiting for a place in {root}: {file_name}")
+                say(f"Waiting for a place in {root or 'the shared group'}: {file_name}")
                 return progress
 
             # One .partial, one download (#395): two different files of one

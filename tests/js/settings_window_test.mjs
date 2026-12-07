@@ -1415,10 +1415,54 @@ check('22. a number typed: one unsaved change, the box keeps its focus', [status
       ['1 unsaved change', true]);
 await saveFolders();
 check('22. saved as that root\'s own number', posted.at(-1), { [MF]: '{"folders":{"E:\\\\loras_b":{"at_once":1}}}' });
+SETTINGS[MF].value = posted.at(-1)?.[MF] ?? SETTINGS[MF].value;
+await reopen({ section: 'downloads' });
+const emptied = boxOf(hdd, 'at_once');
+check('22. reopened: the saved number in its box', emptied?.value, '1');
+// Half written ("1e", "-") a number box reads empty, with badInput set: its number stays (linkedom has no validity).
+const unchanged = status();
+if (emptied) {
+    emptied.focus();
+    Object.defineProperty(emptied, 'validity', { value: { badInput: true }, configurable: true });
+    type(emptied, '');
+}
+check('22. a box half written: its number kept - nothing unsaved', status(), unchanged);
+if (emptied) { delete emptied.validity; emptied.focus(); type(emptied, ''); }
+check('22. a box emptied: one unsaved change, the number gone from the setting, the global one\'s hint back',
+      [status(), (SETTINGS[MF].value || '').includes('at_once'), /at_once/.test(JSON.stringify(posted.at(-1) || {})),
+       boxOf(hdd, 'at_once')?.placeholder], ['1 unsaved change', true, true, `${SETTINGS.model_manager_downloads_at_once.value} (all)`]);
+await saveFolders();
+check('22. saved: the root\'s own number gone', JSON.stringify(posted.at(-1)?.[MF] ?? null).includes('at_once'), false);
+const globalBox = $('.mm-settings-field[data-key="model_manager_downloads_at_once"] input');
+if (globalBox) type(globalBox, '7');
+check('22. the global number typed: the table\'s hints follow it, unsaved', boxOf(hdd, 'at_once')?.placeholder, '7 (all)');
 SETTINGS.model_manager_download_in_parts.value = false;
 await reopen({ section: 'downloads' });
-check('22. Connections greyed while Download large files in parts is off', [boxOf(hdd, 'connections')?.disabled,
-      boxOf(hdd, 'at_once')?.value], [true, '1']);
+check('22. Connections greyed while Download large files in parts is off, At once not', [boxOf(hdd, 'connections')?.disabled,
+      boxOf(hdd, 'at_once')?.disabled], [true, false]);
+// A type with one root: a row with no radio, so no <label> to send a click on its path to its first box.
+const vaeRow = boxOf('C:\\webui\\models\\VAE', 'at_once')?.closest('.mm-settings-folder-row');
+check('22. a one-root row is no label', vaeRow?.tagName?.toLowerCase(), 'div');
+// A value saved by hand, not a number, is drawn as text in its box.
+SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { at_once: '"><i id="mm_injected">' } } });
+await reopen({ section: 'downloads' });
+check('22. a value saved by hand is escaped: drawn as the box\'s text, no markup made',
+      [boxOf(hdd, 'at_once')?.getAttribute('value'), Boolean($('#mm_injected'))], ['"><i id="mm_injected">', false]);
+// Reset: the folders' numbers back to none, unsaved.
+SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { at_once: 1 } } });
+await reopen({ section: 'downloads' });
+mf()?.querySelector('.mm-settings-reset')?.click();
+check('22. Reset: the numbers back to none, unsaved', [boxOf(hdd, 'at_once')?.value, status()], ['', '1 unsaved change']);
+// A folder two types load from: a box in each block, and a number typed in one shows in the other.
+MODEL_FOLDERS[3].roots = [{ path: hdd, source: '--embeddings-dir' }];
+SETTINGS[MF].value = '';
+await reopen({ section: 'downloads' });
+const twins = () => Array.from(mf()?.querySelectorAll('input[data-folders-number="at_once"]') || [])
+    .filter((i) => i.dataset.foldersRoot === hdd);
+if (twins()[0]) { twins()[0].focus(); type(twins()[0], '3'); }
+check('22. a folder two types load from: the number typed in one box shows in the other', twins().map((i) => i.value),
+      ['3', '3']);
+MODEL_FOLDERS[3].roots = [];
 SETTINGS.model_manager_download_in_parts.value = true;
 SETTINGS[MF].value = '';
 await reopen();

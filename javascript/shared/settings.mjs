@@ -725,7 +725,7 @@ function createSettings() {
             const value = own(path)[name];
             return `<input type="number" class="mm-settings-input mm-settings-num" data-folders-number="${name}"
                            data-folders-root="${escapeHtml(path)}" min="${bounds[0]}" max="${bounds[1]}" step="1"
-                           value="${value ?? ''}" placeholder="${off ? 'off' : `${escapeHtml(global)} (all)`}"
+                           value="${escapeHtml(value ?? '')}" placeholder="${off ? 'off' : `${escapeHtml(global)} (all)`}"
                            ${off ? 'disabled title="Applies while Download large files in parts is on."' : ''}
                            aria-label="${escapeHtml(`${name === 'at_once' ? 'Downloads at once' : 'Connections per file'} into ${path}`)}">`;
         };
@@ -738,9 +738,10 @@ function createSettings() {
                           value="${escapeHtml(root.path)}" ${picked ? 'checked' : ''}
                           aria-label="${escapeHtml(`${k.label} downloads go to ${root.path}`)}">`
                 : '<span></span>';
-            return `<label class="mm-settings-folder-row${picked ? ' mm-settings-folder-target' : ''}" data-row="${i}">
+            const tag = k.roots.length > 1 ? 'label' : 'div';   // a row with no radio focuses no box from its path
+            return `<${tag} class="mm-settings-folder-row${picked ? ' mm-settings-folder-target' : ''}" data-row="${i}">
                 ${radio}<span class="mm-settings-folder-path">${escapeHtml(root.path)}<span
-                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span>${boxes(root.path)}</label>`;
+                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span>${boxes(root.path)}</${tag}>`;
         };
         const block = (k) => {
             const none = !targets[k.kind] || !k.roots.some((r) => samePath(r.path, targets[k.kind]));
@@ -787,6 +788,10 @@ function createSettings() {
         else numbers[name] = Number(value);
         data.folders[at] = numbers;
         writeFolders(key, data);
+        // A folder several types load from has a box in each type's block: the others show the number too.
+        for (const box of root.querySelectorAll(`input[data-folders-number="${name}"]`)) {
+            if (box !== document.activeElement && samePath(box.dataset.foldersRoot, path)) box.value = value;
+        }
         refresh();
     }
 
@@ -1190,7 +1195,10 @@ function createSettings() {
             return;
         }
         if (t.dataset.foldersNumber) {
-            if (e.type === 'input') setFolderNumber(K.modelFolders, t.dataset.foldersRoot, t.dataset.foldersNumber, t.value);
+            // A box half typed ("1e", "-") reads as empty: only one really emptied clears the number.
+            if (e.type === 'input' && (t.value !== '' || !t.validity?.badInput)) {
+                setFolderNumber(K.modelFolders, t.dataset.foldersRoot, t.dataset.foldersNumber, t.value);
+            }
             return;
         }
         const card = t.dataset.card;
