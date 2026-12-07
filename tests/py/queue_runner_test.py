@@ -1514,8 +1514,8 @@ calls_clear()
 left_paused = batch_task('left paused by a restart')
 with db._cursor() as cursor:
     cursor.execute("UPDATE tasks SET status = 'paused' WHERE id = ?", (left_paused,))
-check('168. a restart while paused: the task Stopped at startup (#155)', (runner.recover(), status_of(left_paused)),
-      (1, 'stopped'))
+check('168. a restart, a Paused task with no place - paused by a version before 0.96.5: Stopped at startup (#155)',
+      (runner.recover(), status_of(left_paused)), (1, 'stopped'))
 
 calls_clear()
 switched = batch_task(count=3)
@@ -1548,7 +1548,7 @@ calls.during[1] = lambda: runner.pause()
 runner.start()
 paused_now(watched)
 seen.append(kept_state())
-calls.during[2] = lambda: seen.append(kept_state())
+calls.during[2] = lambda: (wait_until(lambda: kept_state() == 'running', 2), seen.append(kept_state()))
 runner.resume()
 wait_until(lambda: status_of(watched) == 'completed')
 jobs.join(10)
@@ -1734,6 +1734,194 @@ check("168. another install's state row: untouched by this install's restart, an
       (kept_state('another-install'), kept_state(), jobs.running('queue')), ('running', 'stopped', False))
 if jobs.running('queue'):
     ended()
+
+# ---------------------------------------------- a task's place kept (#168)
+# Written on the run's row after each call another follows; a restart with the
+# queue kept running or paused finds the task Paused at it.
+def place_now(task_id):
+    return getattr(db, 'task_place', lambda t: None)(task_id)
+
+
+def set_status(task_id, status):
+    with db._cursor() as cursor:
+        cursor.execute('UPDATE tasks SET status = ? WHERE id = ?', (status, task_id))
+
+
+def keep_at(task_id, done, seed, generation=None):
+    """A place as the queue writes it after a call, with the first seed 1000 (set apart: HEAD's write takes none)."""
+    db.keep_task_place(task_id, 0, done, seed, None, generation)
+    with db._cursor() as cursor:
+        cursor.execute('UPDATE tasks SET first_seed = COALESCE(first_seed, 1000) WHERE id = ?', (task_id,))
+
+
+calls_clear()
+calls.batch_size = 2
+placed = batch_task('its place kept')
+seen_place = []
+calls.during[2] = lambda: seen_place.append((place_now(placed), db.get_task(placed)['first_seed'],
+                                             len(calls.named)))
+run_queue()
+check('168. the place after call 2, read during call 3 - as a crash there would leave it: 2 done, seed 1004 next; '
+      'the first seed written with it; calls 1 and 2 recorded by then',
+      [((p or {}).get('done'), (p or {}).get('seed'), first, rec) for p, first, rec in seen_place],
+      [(2, 1004, 1000, 2)])
+check('168. and none once the run is finished: its row\'s place columns cleared',
+      [tuple(r) for r in db._get_connection().execute(
+          'SELECT done, next_seed, next_subseed, generation_id FROM task_checkpoints WHERE task_id = ?', (placed,))],
+      [(None, None, None, None)])
+
+calls_clear()
+whole = batch_task('a {red|blue} apple, a task that runs whole: no place')
+real_keep_whole = getattr(db, 'keep_task_place', None)
+places_written = []
+if real_keep_whole:
+    db.keep_task_place = lambda task_id, *a: places_written.append(task_id) or real_keep_whole(task_id, *a)
+try:
+    run_queue()
+finally:
+    if real_keep_whole:
+        db.keep_task_place = real_keep_whole
+check('168. a task that runs whole: one call, no place ever written for it',
+      (len(calls.sent), places_written, status_of(whole)), (1, [], 'completed'))
+
+calls_clear()
+failing = batch_task('a place write fails')
+real_keep = getattr(db, 'keep_task_place', None)
+if real_keep:
+    db.keep_task_place = lambda task_id, place, done, *a: (
+        (_ for _ in ()).throw(OSError('disk full')) if done == 2 else real_keep(task_id, place, done, *a))
+said_from = console.said()
+failed_place = []
+calls.during[2] = lambda: failed_place.append((place_now(failing) or {}).get('done'))
+try:
+    run_queue()
+finally:
+    if real_keep:
+        db.keep_task_place = real_keep
+check('168. a place write that fails: said in the console, the queue goes on, the place stays at the last written',
+      (any('could not keep its place' in l['text'] for l in console.since(said_from)[0]), status_of(failing),
+       failed_place), (True, 'completed', [1]))
+
+
+def restart():
+    """A restart, stood in: no queue running, recover() over the same database."""
+    jobs.join(5)
+    if jobs.running('queue'):
+        runner.stop()
+        jobs.join(5)
+    return runner.recover()
+
+
+calls_clear()
+kept_paused = batch_task('paused at a restart')
+running_placed = batch_task('running with a place at a restart')
+running_bare = batch_task('running with no place at a restart')
+whole_running = batch_task('a {red|blue} apple, a task that runs whole, running at a restart')
+for t in (kept_paused, running_placed, running_bare, whole_running):
+    db.start_task(t)
+set_status(kept_paused, 'paused')
+keep_at(kept_paused, 2, 1002, None)
+keep_at(running_placed, 1, 1001, None)
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'running')
+restart()
+check('168. a restart, the queue kept running: a Paused task stays Paused, a Running one with a place is Paused at '
+      'it, one with none and one that runs whole Stopped',
+      [status_of(t) for t in (kept_paused, running_placed, running_bare, whole_running)],
+      ['paused', 'paused', 'stopped', 'stopped'])
+check('168. the queue brought back Paused: nothing made', (state(), len(calls.sent)), ('paused', 0))
+later = batch_task('Run next while one is Paused, after a restart')
+runner.run_next([later])
+check('168. Run next on the queue brought back paused: its task runs at once, the Paused ones wait',
+      (wait_until(lambda: status_of(later) == 'completed'), status_of(kept_paused), status_of(running_placed)),
+      (True, 'paused', 'paused'))
+calls.sent.clear()
+calls.named.clear()
+runner.resume()
+wait_until(lambda: status_of(running_placed) == 'completed')
+check('168. Resume carries them on first, oldest first, each at its place: the first from seed 1002 after 2 batches, '
+      'the second from 1001 after 1; each first seed kept',
+      ([(c['n_iter'], c['seed']) for c in calls.sent][:5],
+       db.get_task(kept_paused)['first_seed'], db.get_task(running_placed)['first_seed']),
+      ([(1, 1002), (1, 1003), (1, 1001), (1, 1002), (1, 1003)], 1000, 1000))
+jobs.join(10)
+
+calls_clear()
+named_after = batch_task('its generation kept across a restart')
+db.start_task(named_after)
+set_status(named_after, 'paused')
+keep_at(named_after, 2, 1002, 777)
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'paused')
+restart()
+runner.resume()
+wait_until(lambda: status_of(named_after) == 'completed')
+check("168. Resume after a restart: the rest named to the place's generation, after the batches made",
+      calls.named, [(777, 2), (777, 3)])
+jobs.join(10)
+
+calls_clear()
+stopped_kept = batch_task('a queue kept stopped')
+db.start_task(stopped_kept)
+set_status(stopped_kept, 'paused')
+keep_at(stopped_kept, 2, 1002, None)
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'stopped')
+restart()
+check('168. a restart, the queue kept stopped: a Paused task with a place Stopped, its place cleared',
+      (status_of(stopped_kept), jobs.running('queue'), place_now(stopped_kept),
+       db._get_connection().execute('SELECT done FROM task_checkpoints WHERE task_id = ?',
+                                    (stopped_kept,)).fetchone()[0]), ('stopped', False, None, None))
+
+calls_clear()
+found_paused = batch_task('found Paused at startup, then Stop')
+db.start_task(found_paused)
+set_status(found_paused, 'paused')
+keep_at(found_paused, 2, 1002, None)
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'paused')
+restart()
+runner.stop()
+jobs.join(10)
+check('168. Stop on a queue brought back Paused: the Paused task it found Stopped, the state stopped',
+      (status_of(found_paused), kept_state()), ('stopped', 'stopped'))
+check('168. and its row ended Stopped, its place cleared', [tuple(r) for r in db._get_connection().execute(
+    'SELECT status, done, next_seed, generation_id FROM task_checkpoints WHERE task_id = ?', (found_paused,))],
+      [('stopped', None, None, None)])
+
+calls_clear()
+gone_script = batch_task('its script is gone since the restart')
+task = db.get_task(gone_script)
+task['inputs']['script'] = 'An extension that is gone'
+with db._cursor() as cursor:
+    cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), gone_script))
+db.start_task(gone_script)
+set_status(gone_script, 'paused')
+keep_at(gone_script, 2, 1002, None)
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'paused')
+restart()
+resume_queue = getattr(runner, 'resume_queue', lambda force=False: {'acted': runner.resume(), 'missing': []})
+asked = resume_queue()
+time.sleep(0.3)
+check('168. Resume with a Paused task whose script is gone: answered missing, nothing runs',
+      ([m['task'] for m in asked.get('missing', [])], len(calls.sent), status_of(gone_script)),
+      ([gone_script], 0, 'paused'))
+resume_queue(True)
+check('168. asked again, forced, it carries it on', wait_until(lambda: status_of(gone_script) == 'completed'), True)
+jobs.join(10)
+
+calls_clear()
+pending_gone = batch_task('pending, its script gone since the restart')
+task = db.get_task(pending_gone)
+task['inputs']['script'] = 'An extension that is gone'
+with db._cursor() as cursor:
+    cursor.execute('UPDATE tasks SET inputs = ? WHERE id = ?', (json.dumps(task['inputs']), pending_gone))
+getattr(db, 'save_queue_state', lambda *a: None)(INSTALL_KEY, 'running')
+restart()
+asked = resume_queue()
+time.sleep(0.3)
+check('168. the first Resume of a queue a restart brought back asks about its pending tasks too, as Start does',
+      ([m['task'] for m in asked.get('missing', [])], len(calls.sent), status_of(pending_gone)),
+      ([pending_gone], 0, 'pending'))
+resume_queue(True)
+wait_until(lambda: status_of(pending_gone) == 'completed')
+jobs.join(10)
 
 # What the rest of the suite stands on, put back.
 modules.shared.opts = kept_opts

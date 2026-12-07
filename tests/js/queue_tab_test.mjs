@@ -78,6 +78,7 @@ const asked = [];
 const posted = [];
 const bodies = [];
 let startAnswers = [];
+let resumeAnswers = [];
 let runNextAnswers = [];
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
@@ -89,6 +90,7 @@ globalThis.fetch = async (url, init = {}) => {
         bodies.push(body);
         const ids = (body.ids || '').split(',').filter(Boolean).map(Number);
         if (href.includes('/queue/start')) return reply(startAnswers.shift() || { success: true, started: true, missing: [] });
+        if (href.includes('/queue/resume')) return reply(resumeAnswers.shift() || { success: true, acted: true, missing: [] });
         if (href.includes('/queue/retry')) return reply({ success: true, queued: ids.map((_, i) => 30 + i), skipped: [] });
         if (href.includes('/queue/cancel')) return reply({ success: true, cancelled: ids, skipped: [] });
         if (href.includes('/queue/unhide')) return reply({ success: true, unhidden: ids, skipped: [] });
@@ -593,6 +595,28 @@ await waitFor('the question again', () => document.querySelector('.queue-dialog'
 [...document.querySelectorAll('.queue-dialog button')].find((b) => b.textContent === 'Run anyway').click();
 await waitFor('the forced start', () => posted.length === 2);
 check('Run anyway forces it', posted, ['/model-manager/queue/start', '/model-manager/queue/start?force=true']);
+
+// Resume with a paused task whose script is gone since a restart asks as Start does (#168).
+resumeAnswers = [{ success: true, acted: false, missing: [{ task: 18, prompt: 'paused', missing: ['Gone Extension'] }] }];
+posted.length = 0;
+act('queue.resume');
+await waitFor('the question on Resume, to cancel', () => document.querySelector('.queue-dialog'));
+[...document.querySelectorAll('.queue-dialog button')].find((b) => b.textContent === 'Cancel')?.click();
+await new Promise((resolve) => setTimeout(resolve, 100));
+check('168. Cancel on Resume\'s question resumes nothing', posted, ['/model-manager/queue/resume']);
+
+resumeAnswers = [{ success: true, acted: false, missing: [{ task: 18, prompt: 'paused', missing: ['Gone Extension'] }] },
+                 { success: true, acted: true, missing: [] }];
+posted.length = 0;
+act('queue.resume');
+await waitFor('the question on Resume', () => document.querySelector('.queue-dialog'));
+check('168. Resume answered missing: the window Start opens, naming the task and its extension',
+      [document.querySelector('.queue-dialog .mm-question-list li span')?.textContent.startsWith('#18 '),
+       document.querySelector('.queue-dialog .mm-question-list .mm-question-detail')?.textContent],
+      [true, 'Gone Extension']);
+[...document.querySelectorAll('.queue-dialog button')].find((b) => b.textContent === 'Run anyway')?.click();
+await waitFor('the forced resume', () => posted.length === 2);
+check('168. Run anyway resumes it, forced', posted, ['/model-manager/queue/resume', '/model-manager/queue/resume?force=true']);
 
 posted.length = 0;
 await act('queue.pause');

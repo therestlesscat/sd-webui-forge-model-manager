@@ -94,8 +94,9 @@ switch(GALLERY, False)
 # Queued tasks a restart left running are stopped at startup: seen where it
 # reaches the database. The rest of the startup is checked further down.
 recovered = []
-real_stop_running = db.stop_running_tasks
-db.stop_running_tasks = lambda install: recovered.append(install) or 0
+real_recover_tasks = db.recover_tasks
+# The startup's recovery reads the queue's kept state, then this (#168).
+db.recover_tasks = lambda install, keep: recovered.append(install) or (0, 0)
 real_restamp, real_update_check = api.prompt_levels.start_in_background, api.update_check.start_in_background
 api.prompt_levels.start_in_background = lambda: None
 api.update_check.start_in_background = lambda: None
@@ -105,7 +106,7 @@ check('the Queue off: its tasks are not recovered at startup', len(recovered), 0
 switch(QUEUE, True)
 api.on_app_started(None, FastAPI())
 check('on: they are', len(recovered), 1)
-db.stop_running_tasks = real_stop_running
+db.recover_tasks = real_recover_tasks
 api.prompt_levels.start_in_background, api.update_check.start_in_background = real_restamp, real_update_check
 
 # ---------------------------------------------------------- every route's area

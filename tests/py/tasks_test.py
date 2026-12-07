@@ -130,11 +130,24 @@ failed = db.get_task(b)
 check("a failed task keeps Forge's error", (failed['status'], failed['error']), ('failed', 'boom'))
 
 # -------------------------------------------------------------- restart
+# Before #168 the startup stopped them all (stop_running_tasks): so the suite runs on that code too.
+recover_tasks = getattr(db, 'recover_tasks', None) or (lambda install, keep: (0, db.stop_running_tasks(install)))
 db.start_task(c)
 db.start_task(x)
-check("at startup, this install's running task is stopped", db.stop_running_tasks(HERE_INSTALL), 1)
+check("at startup, the queue kept stopped: this install's running task is stopped",
+      recover_tasks(HERE_INSTALL, False), (0, 1))
 check('it is then stopped', db.get_task(c)['status'], 'stopped')
 check("another install's running task is left alone", db.get_task(x)['status'], 'running')
+# The queue kept running (#168): another install's tasks, each with a place, are left alone too.
+y = queue(9, install=OTHER_INSTALL)
+db.start_task(y)
+with db._cursor() as cursor:
+    cursor.execute("UPDATE tasks SET status = 'paused' WHERE id = ?", (y,))
+for t in (x, y):
+    db.keep_task_place(t, 0, 2, 1002, None, None)
+check("168. the queue kept running: another install's Running and Paused tasks with a place are left alone",
+      (recover_tasks(HERE_INSTALL, True), db.get_task(x)['status'], db.get_task(y)['status'],
+       db.task_place(x)['done'], db.task_place(y)['done']), ((0, 0), 'running', 'paused', 2, 2))
 
 # ----------------------------------------------------------------- lists
 d, e = queue(4), queue(5)

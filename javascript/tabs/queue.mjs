@@ -630,6 +630,17 @@ async function startQueue() {
     await refresh();
 }
 
+/** Resume: a paused task whose script is gone since a restart is asked about first, as Start asks (#168). */
+async function resumeQueue() {
+    let answer = await post('/model-manager/queue/resume');
+    if (answer?.success && !answer.acted && answer.missing?.length) {
+        if (!await runAnyway(answer.missing)) return;
+        answer = await post('/model-manager/queue/resume?force=true');
+    }
+    if (!answer?.success) console.warn('[ModelManager] Could not resume the queue:', answer?.error);
+    await refresh();
+}
+
 // The Queue Tab's switch, which Run next's "the queue is off" links to (#320).
 const QUEUE_SETTING = 'model_manager_queue_enabled';
 
@@ -1162,7 +1173,7 @@ work.listen(window, 'mm-settings-page-applied', (event) => {
 // ---------------------------------------------------------------- markup
 work.provide('queue.start', () => startQueue());
 work.provide('queue.pause', () => control('pause'));
-work.provide('queue.resume', () => control('resume'));
+work.provide('queue.resume', () => resumeQueue());
 work.provide('queue.stop', () => control('stop'));
 work.provide('queue.refresh', () => refresh());
 work.provide('queue.details', (data) => rowClicked(data));

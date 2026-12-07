@@ -54,11 +54,12 @@ as it was in one call.
 
 Pause (#168) stops a task after the batch being made: the task is Paused,
 its place - the batches made, the seeds the next starts at, its generation
-- kept in memory (Queue.places), and the queue paused. A task that runs
-whole finishes first. Resume carries the Paused tasks on, oldest first, at
-their place, then goes on; Run next while paused runs its tasks at once,
-and Pause pressed in one pauses it too. Stop ends the Paused tasks Stopped,
-and so does a restart (recover): their places were in memory.
+- kept in memory (Queue.places) and on the run's row after each call
+(write_place), and the queue paused. A task that runs whole finishes
+first. Resume carries the Paused tasks on, oldest first, at their place,
+then goes on; Run next while paused runs its tasks at once, and Pause
+pressed in one pauses it too. Stop ends the Paused tasks Stopped. Resume
+asks first about a Paused task whose script is gone (resume_queue).
 
 A run of several calls keeps its task's checkpoint across them (#168,
 Question 16): Forge would put the selection back after each call and the
@@ -90,8 +91,10 @@ sharing a database must take.
 The queue's state - running, paused or stopped, and what it was started for
 - is kept per install in task_queue at each change (#168): after a restart
 a queue kept running or paused comes back Paused, and makes nothing until
-Resume (recover). Run next's order lives in memory. The tasks a restart
-left running or paused are marked stopped at startup (#155).
+Resume (recover). Run next's order lives in memory. With the queue kept
+running or paused, a task a restart left with a place is Paused at it, and
+carried on from it on Resume; every other left running or paused, and all
+of them with the queue kept stopped, is marked stopped at startup (#155).
 """
 import contextlib
 import copy
@@ -138,6 +141,10 @@ _first_lock = threading.Lock()
 _state_seq = 0
 _state_written = 0
 _state_lock = threading.Lock()
+
+# Paused tasks a Stop ends, from the press until its queue's end has ended
+# them: no queue Run next starts meanwhile carries them on (#168).
+_stopping: Set[int] = set()
 
 
 def _number() -> int:
@@ -210,6 +217,8 @@ class Queue(object):
         # Brought back after a restart, a queue starts paused (#168).
         self._paused = paused
         self.progress.state = "paused" if paused else "running"
+        # Never started: its pending tasks' scripts are asked about at its first Resume.
+        self.unchecked = paused
         self._ending = False
         self._end_seq: Optional[int] = None
         self._person_seen = 0.0
@@ -219,6 +228,7 @@ class Queue(object):
         # Pause presses counted: one that lands while a task is being started,
         # before its run is published, still pauses that task.
         self._pauses = 0
+        self._stop_ids: Set[int] = set()
 
     def cancel(self) -> None:
         self.stop()
@@ -249,6 +259,15 @@ class Queue(object):
         with _first_lock:
             if self._end_seq is None:
                 self._end_seq = _number()
+        try:
+            # The paused tasks Stop ends: this queue's, and those it found at
+            # startup (#168) - taken now, before Run next can start another.
+            found = set(get_models_db().paused_tasks(INSTALL_KEY))
+            with _first_lock:
+                self._stop_ids = set(self.places) | found
+                _stopping.update(self._stop_ids)
+        except Exception as e:
+            say_failure(f"Queue: could not read its paused tasks: {type(e).__name__}: {e}")
         self._stop.set()
         self._wake.set()
         run = self.run_now
@@ -327,20 +346,32 @@ class Queue(object):
             seq, only = self._end_seq, self.only
             alone = sorted(self.alone) if self.alone is not None else None
         stopped = self._stop.is_set()
-        held = list(self.places)
+        with _first_lock:
+            held = sorted(set(self.places) | self._stop_ids)
         ended: List[int] = []
         if stopped:
-            # Stop ends the tasks this queue paused, by their ids, keeping what
-            # they made, in the state's transaction. When a newer queue's state
-            # was written first, that queue takes them first, its places none
-            # of theirs, and ends them Stopped (_run_task).
+            # Stop ends the tasks this queue paused, and those it found paused
+            # at startup, by their ids, keeping what they made, in the state's
+            # transaction. No queue Run next starts meanwhile takes them
+            # (_stopping).
             _write_state(seq, lambda db: ended.append(db.stop_queue(INSTALL_KEY, only, alone, held)))
+            if held and not ended:
+                # A newer queue's state was written first: these are still this queue's to end.
+                try:
+                    ended.append(get_models_db().stop_queue_tasks(held))
+                except Exception as e:
+                    say_failure(f"Queue: could not stop its paused tasks: {type(e).__name__}: {e}")
+            with _first_lock:
+                _stopping.difference_update(held)
             self.places.clear()
             self.progress.stopped += sum(ended)
             if sum(ended):
                 say(f"Queue: {sum(ended)} paused task(s) stopped")
         else:
             _write_state(seq, lambda db: db.save_queue_state(INSTALL_KEY, "stopped", only, alone))
+            with _first_lock:
+                # A Stop pressed as the queue ended by itself.
+                _stopping.difference_update(self._stop_ids)
         self.progress.holding = False
         self.progress.state = "stopped"
 
@@ -381,6 +412,9 @@ class Queue(object):
         """
         if not self._paused:
             for task_id in db.paused_tasks(INSTALL_KEY):
+                with _first_lock:
+                    if task_id in _stopping:
+                        continue      # a Stop's, ending
                 task = db.get_task(task_id)
                 if task is not None and task.get("status") == "paused":
                     return task
@@ -407,7 +441,13 @@ class Queue(object):
 
     def _run_task(self, db, task: Dict[str, Any], pauses: Optional[int] = None) -> None:
         task_id = task["id"]
-        place = self.places.pop(task_id, None) if task.get("status") == "paused" else None
+        place = None
+        if task.get("status") == "paused":
+            # Its place as this queue kept it, else as the database keeps it:
+            # paused before a restart (#168).
+            with _first_lock:
+                place = self.places.pop(task_id, None)
+            place = place or kept_place(db, task)
         if not (db.resume_task(task_id) if task.get("status") == "paused" else db.start_task(task_id)):
             return
         if task.get("status") == "paused" and place is None:
@@ -534,10 +574,11 @@ class Queue(object):
                         pass
                     if run.get("pause") and not run["stop"]:
                         # Paused between two batches (#168): its place, kept for Resume.
-                        self.places[task["id"]] = {"done": call, "batches": calls, "seed": seed,
-                                                   "subseed": subseed, "generation": run.get("generation"),
-                                                   "first_seed": first_seed,
-                                                   "rest_whole": run.get("rest_whole", False)}
+                        with _first_lock:
+                            self.places[task["id"]] = {"done": call, "batches": calls, "seed": seed,
+                                                       "subseed": subseed, "generation": run.get("generation"),
+                                                       "first_seed": first_seed,
+                                                       "rest_whole": run.get("rest_whole", False)}
                         return "paused", None, first_seed
                     run["job"] = run_id(task["id"], run.get("place", 0), run.get("runs", 1), call)
                     self.progress.job = run["job"]
@@ -582,11 +623,44 @@ class Queue(object):
                     say(f"Queue: task {task['id']}: an extension changed the seeds; the rest is made in one call")
                     run["rest_whole"] = True
                     self.progress.batches = call + 2
+                write_place(task["id"], row.get("place", run.get("place", 0)), call + 1, seed, subseed,
+                            run.get("generation"), first_seed)
                 call += 1
             return "completed", None, first_seed
         finally:
             run.pop("rest_whole", None)
             put_back()
+
+
+# ------------------------------------------------- a task's place (#168)
+
+def write_place(task_id: int, place: int, done: int, seed: Optional[int], subseed: Optional[int],
+                generation_id: Optional[int], first_seed: Optional[int]) -> None:
+    """
+    Keep where a run stands, after each call another follows, with the
+    task's first seed. A write that fails is said and the queue goes on: the
+    place stays at the last one written, and after a restart every batch
+    since that write is made again.
+    """
+    try:
+        get_models_db().keep_task_place(task_id, place, done, seed, subseed, generation_id, first_seed)
+    except Exception as e:
+        say_failure(f"Queue: task {task_id}: could not keep its place after {done} batches: "
+                    f"{type(e).__name__}: {e}")
+
+
+def kept_place(db, task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A paused task's place as the database keeps it, in the shape Queue.places holds; None if none."""
+    try:
+        found = db.task_place(task["id"])
+    except Exception as e:
+        say_failure(f"Queue: task {task['id']}: could not read its place: {type(e).__name__}: {e}")
+        return None
+    if found is None:
+        return None
+    return {"done": found["done"], "batches": _count(((task.get("inputs") or {}).get("fixed") or {}).get("n_iter")),
+            "seed": found["seed"], "subseed": found["subseed"], "generation": found.get("generation_id"),
+            "first_seed": task.get("first_seed"), "rest_whole": False}
 
 
 # ------------------------------- a run's generation, handed over (#168)
@@ -1269,6 +1343,34 @@ def resume() -> bool:
     return queue is not None
 
 
+def resume_queue(force: bool = False) -> Dict[str, Any]:
+    """
+    Resume, as the page asks it (#168): unless forced, not while a Paused task
+    uses a script that is gone since a restart - nor, at the first Resume of
+    a queue a restart brought back, a pending task it would run - those come
+    back, for the page to ask as Start does. `acted` is false with no queue
+    running.
+    """
+    queue = _running()
+    if queue is None:
+        return {"acted": False, "missing": []}
+    if not force:
+        db = get_models_db()
+        asked = [db.get_task(t) for t in db.paused_tasks(INSTALL_KEY)]
+        if queue.unchecked:
+            # Brought back after a restart, never started: its pending tasks
+            # were never asked about, as Start asks.
+            tasks, _total = db.list_tasks(INSTALL_KEY, "active")
+            asked += [t for t in tasks if t["status"] == "pending"
+                      and (queue.alone is None or t["id"] in queue.alone)]
+        missing = _missing([t for t in asked if t is not None])
+        if missing:
+            return {"acted": False, "missing": missing}
+    queue.unchecked = False
+    queue.resume()
+    return {"acted": True, "missing": []}
+
+
 def status() -> Dict[str, Any]:
     """The queue's state and progress, and how many tasks have each status."""
     return {"running": jobs.running(KIND),
@@ -1288,11 +1390,15 @@ def recover() -> int:
     if not queue_enabled() or jobs.running(KIND):
         return 0
     db = get_models_db()
-    count = db.stop_running_tasks(INSTALL_KEY)
+    kept = db.queue_state(INSTALL_KEY)
+    keep = bool(kept and kept.get("state") in ("running", "paused"))
+    # A task with a place is Paused at it; every other is Stopped (#168).
+    paused, count = db.recover_tasks(INSTALL_KEY, keep)
     if count:
         say(f"Queue: {count} task(s) left running by a restart are now stopped")
-    kept = db.queue_state(INSTALL_KEY)
-    if kept and kept.get("state") in ("running", "paused"):
+    if paused:
+        say(f"Queue: {paused} task(s) a restart left in the middle are Paused at their place")
+    if keep:
         alone = kept.get("alone")
         if alone:
             # A Generate for several checkpoints' tasks: Run next's list for them again.

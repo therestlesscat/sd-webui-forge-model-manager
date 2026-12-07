@@ -50,6 +50,8 @@ _JSON_COLUMNS = {"inputs"}
 # an empty list: a press with no VAE / text encoders named sent [].
 _CHECKPOINT_COLUMNS = ("checkpoint", "modules", "settings")
 _CHECKPOINT_JSON = {"modules", "settings"}
+# A run's place (#168), forgotten once its row is finished or its task ended.
+_NO_PLACE = "done = NULL, next_seed = NULL, next_subseed = NULL, generation_id = NULL"
 
 
 # What the queue can be, as kept across a restart (#168).
@@ -241,11 +243,15 @@ class TasksOps:
                            (status, error, _now(), first_seed, task_id))
 
     def finish_checkpoint(self, task_id: int, place: int, status: str, error: Optional[str] = None) -> None:
-        """How one checkpoint's run of a task ended (#400): completed, failed or stopped."""
+        """
+        How one checkpoint's run of a task ended (#400): completed, failed or
+        stopped. Its place goes with it (#168).
+        """
         if status not in ("completed", "failed", "stopped"):
             raise ValueError(f"a checkpoint's run cannot end as {status!r}")
         with self._cursor() as cursor:
-            cursor.execute("UPDATE task_checkpoints SET status = ?, error = ? WHERE task_id = ? AND place = ?",
+            cursor.execute("UPDATE task_checkpoints SET status = ?, error = ?, done = NULL, next_seed = NULL, "
+                           "next_subseed = NULL, generation_id = NULL WHERE task_id = ? AND place = ?",
                            (status, error, task_id, place))
 
     def cancel(self, install: str, task_id: int) -> bool:
@@ -260,20 +266,32 @@ class TasksOps:
                            (_now(), task_id, install))
             return cursor.rowcount == 1
 
-    def stop_running(self, install: str) -> int:
+    def recover(self, install: str, keep_places: bool) -> Tuple[int, int]:
         """
-        Mark this install's running and paused tasks stopped. At startup
-        nothing is running: a task still marked so was ended by a restart or
-        a crash, and left running it could be neither deleted, retried nor
-        run (#155); a paused one's place was in the queue's memory (#168).
+        At startup (#155, #168): with the queue kept running or paused, each of
+        this install's Running or Paused tasks with a place becomes, or stays,
+        Paused at it; every other becomes Stopped - one that runs whole, one
+        whose first call had not ended. With the queue kept stopped, every one
+        becomes Stopped, as a Stop a crash cut short asked. In one transaction.
 
         Returns:
-            How many were stopped.
+            (how many are Paused, how many Stopped)
         """
+        placed = "id IN (SELECT task_id FROM task_checkpoints WHERE status IS NULL AND done IS NOT NULL)"
+        paused = 0
         with self._cursor() as cursor:
-            cursor.execute("UPDATE tasks SET status = 'stopped', finished_at = ? "
-                           "WHERE install = ? AND status IN ('running', 'paused')", (_now(), install))
-            return cursor.rowcount
+            if keep_places:
+                cursor.execute(f"UPDATE tasks SET status = 'paused' WHERE install = ? "
+                               f"AND status IN ('running', 'paused') AND {placed}", (install,))
+                paused = cursor.rowcount
+            left = f" AND NOT {placed}" if keep_places else ""
+            stopping = f"install = ? AND status IN ('running', 'paused'){left}"
+            # A Stopped task keeps no place: nothing carries it on (#168).
+            cursor.execute(f"UPDATE task_checkpoints SET {_NO_PLACE} WHERE status IS NULL "
+                           f"AND task_id IN (SELECT id FROM tasks WHERE {stopping})", (install,))
+            cursor.execute(f"UPDATE tasks SET status = 'stopped', finished_at = ? WHERE {stopping}",
+                           (_now(), install))
+            return paused, cursor.rowcount
 
     def link_generation(self, task_id: int, generation_id: int) -> None:
         """Note that a generation was made by this task's run."""
@@ -402,17 +420,22 @@ class TasksOps:
     # -------------------------------------------- kept across a restart (#168)
 
     def keep_place(self, task_id: int, place: int, done: int, seed: Optional[int],
-                   subseed: Optional[int], generation_id: Optional[int] = None) -> None:
+                   subseed: Optional[int], generation_id: Optional[int] = None,
+                   first_seed: Optional[int] = None) -> None:
         """
         Where a task's run stands, on its checkpoint row: its batches done,
         the seed and variation seed its next batch starts at, and the
         generation its batches are recorded into. The seeds kept as text, so
-        a seed of 2^63 or more is kept whole.
+        a seed of 2^63 or more is kept whole. The task's first seed with it,
+        kept once (finish_task), so Retry has it whatever ends the task (#168).
         """
         with self._cursor() as cursor:
             cursor.execute("UPDATE task_checkpoints SET done = ?, next_seed = ?, next_subseed = ?, "
                            "generation_id = ? WHERE task_id = ? AND place = ?",
                            (done, _seed_text(seed), _seed_text(subseed), generation_id, task_id, place))
+            if first_seed is not None:
+                cursor.execute("UPDATE tasks SET first_seed = COALESCE(first_seed, ?) WHERE id = ?",
+                               (first_seed, task_id))
 
     def place_of(self, task_id: int) -> Optional[Dict[str, Any]]:
         """
@@ -478,13 +501,19 @@ class TasksOps:
                             _now()))
             return self._stop_paused(cursor, task_ids or [])
 
+    def stop_tasks(self, task_ids: List[int]) -> int:
+        """These paused tasks ended Stopped, their paused runs with them (#168). Returns how many."""
+        with self._cursor() as cursor:
+            return self._stop_paused(cursor, task_ids)
+
     @staticmethod
     def _stop_paused(cursor, task_ids: List[int]) -> int:
         if not task_ids:
             return 0
         marks = _marks(task_ids)
-        cursor.execute(f"UPDATE task_checkpoints SET status = 'stopped' WHERE status IS NULL AND task_id IN "
-                       f"(SELECT id FROM tasks WHERE status = 'paused' AND id IN ({marks}))", list(task_ids))
+        cursor.execute(f"UPDATE task_checkpoints SET status = 'stopped', {_NO_PLACE} WHERE status IS NULL "
+                       f"AND task_id IN (SELECT id FROM tasks WHERE status = 'paused' AND id IN ({marks}))",
+                       list(task_ids))
         cursor.execute(f"UPDATE tasks SET status = 'stopped', finished_at = ? WHERE status = 'paused' "
                        f"AND id IN ({marks})", [_now(), *task_ids])
         return cursor.rowcount

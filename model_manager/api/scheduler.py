@@ -184,9 +184,16 @@ def register(app: FastAPI):
 
     @app.post("/model-manager/queue/resume")
     @gate("queue")
-    def resume():
-        """Go on with the next pending task (#153)."""
-        return _act("resume")
+    def resume(force: bool = False):
+        """
+        Carry the paused tasks on, then go on (#153, #168). Unless forced, not
+        while a paused task uses a script that is gone: those are answered,
+        for the page to ask, as Start's are.
+        """
+        try:
+            return JSONResponse({"success": True, **runner.resume_queue(force)})
+        except Exception as e:
+            return failed(e, "Queue resume error")
 
     @app.get("/model-manager/queue/tasks")
     @gate("queue")

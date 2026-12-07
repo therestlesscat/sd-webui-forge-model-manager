@@ -844,9 +844,13 @@ class ModelsDatabase:
         """Take a pending task out of the queue (#177). See TasksOps.cancel()."""
         return self._tasks.cancel(install, task_id)
 
-    def stop_running_tasks(self, install: str) -> int:
-        """At startup, mark this install's running and paused tasks stopped (#155, #168)."""
-        return self._tasks.stop_running(install)
+    def stop_queue_tasks(self, task_ids: List[int]) -> int:
+        """These paused tasks ended Stopped (#168). See TasksOps.stop_tasks()."""
+        return self._tasks.stop_tasks(task_ids)
+
+    def recover_tasks(self, install: str, keep_places: bool) -> Tuple[int, int]:
+        """At startup, the tasks a restart left running or paused (#155, #168). See TasksOps.recover()."""
+        return self._tasks.recover(install, keep_places)
 
     def link_task_generation(self, task_id: int, generation_id: int) -> None:
         """Note that a generation was made by this task's run."""
@@ -882,9 +886,10 @@ class ModelsDatabase:
         return self._tasks.checkpoint_counts(task_ids)
 
     def keep_task_place(self, task_id: int, place: int, done: int, seed: Optional[int],
-                        subseed: Optional[int], generation_id: Optional[int] = None) -> None:
-        """Where a task's run stands (#168). See TasksOps.keep_place()."""
-        self._tasks.keep_place(task_id, place, done, seed, subseed, generation_id)
+                        subseed: Optional[int], generation_id: Optional[int] = None,
+                        first_seed: Optional[int] = None) -> None:
+        """Where a task's run stands, with its first seed (#168). See TasksOps.keep_place()."""
+        self._tasks.keep_place(task_id, place, done, seed, subseed, generation_id, first_seed)
 
     def task_place(self, task_id: int) -> Optional[Dict[str, Any]]:
         """The place of a task's first unfinished run that has one (#168). See TasksOps.place_of()."""

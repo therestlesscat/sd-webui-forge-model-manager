@@ -135,12 +135,17 @@ calls = []
 runner.start = lambda force=False: calls.append(('start', force)) or {'started': force, 'missing': [] if force else [{'task': 1}]}
 for action in ('stop', 'pause', 'resume'):
     setattr(runner, action, (lambda a: lambda: calls.append((a,)) or a != 'resume')(action))
+# Resume asks first for a paused task whose script is gone (#168).
+runner.resume_queue = lambda force=False: calls.append(('resume',) if not force else ('resume', True)) or {
+    'acted': False, 'missing': []}
 check('Start asks the runner, not forced', client.post('/model-manager/queue/start').json(),
       {'success': True, 'started': False, 'missing': [{'task': 1}]})
 check('Run anyway forces it', client.post('/model-manager/queue/start', params={'force': 'true'}).json()['started'], True)
 check('Stop, Pause and Resume reach the runner',
       [post(f'/model-manager/queue/{a}')['acted'] for a in ('stop', 'pause', 'resume')], [True, True, False])
 check('in that order', calls, [('start', False), ('start', True), ('stop',), ('pause',), ('resume',)])
+client.post('/model-manager/queue/resume', params={'force': 'true'})
+check('168. Run anyway on Resume forces it', calls[-1], ('resume', True))
 real_run_next = runner.run_next
 runner.run_next = lambda ids, force=False: calls.append(('run_next', ids, force)) or {
     'first': ids, 'after': None, 'skipped': [], 'missing': []}
