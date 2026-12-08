@@ -2172,9 +2172,10 @@ async function deleteModel(scope = 'version', file = null) {
             // The model file is named by the line already; a folder the download made, as a folder.
             for (const entry of data.deleted || []) {
                 const text = String(entry);
-                const name = text.replace(/^\[folder\]\s*/, '').replace(/[\\/]+$/, '').split(/[\\/]/).pop();
-                if (text.startsWith('[folder]')) removed.push(`the folder ${name}`);
-                else if (name !== String(version.file_path || '').split(/[\\/]/).pop()) removed.push(name);
+                const path = text.replace(/^\[folder\]\s*/, '').replace(/[\\/]+$/, '');
+                const name = path.split(/[\\/]/).pop();
+                if (text.startsWith('[folder]')) removed.push({ name, path, folder: true });
+                else if (name !== String(version.file_path || '').split(/[\\/]/).pop()) removed.push({ name, path });
             }
             for (const item of data.not_removed || []) left.push(`Could not remove ${item.file}: ${item.reason}`);
             left.push(...(data.notes || []));
@@ -2191,8 +2192,12 @@ async function deleteModel(scope = 'version', file = null) {
     const deletedName = versions > 1 && scope !== 'all' ? ` (${name(shown)})` : '';
     // After the line that ends the press, its own closing period or not.
     const said = [...left, ...kept];
+    // Each by its name; two of one name - a version's files in two folders - by their whole path, or the
+    // line would name one file twice.
+    const twice = (n) => removed.filter((r) => r.name === n).length > 1;
+    const removedNames = removed.map((r) => `${r.folder ? 'the folder ' : ''}${twice(r.name) ? r.path : r.name}`);
     // Eight names at most: a delete of every version names the rest by their number.
-    const shownRemoved = removed.length > 8 ? [...removed.slice(0, 8), `${removed.length - 8} more`] : removed;
+    const shownRemoved = removedNames.length > 8 ? [...removedNames.slice(0, 8), `${removedNames.length - 8} more`] : removedNames;
     const listed = shownRemoved.length > 1
         ? `${shownRemoved.slice(0, -1).join(', ')} and ${shownRemoved.at(-1)}` : shownRemoved[0];
     const named = (line) => (removed.length ? `${line.replace(/\.$/, '')}. Removed with it: ${listed}.` : line);

@@ -223,7 +223,7 @@ def _clear_beside(path: str, made: List[str], deleted_files: List[str], not_remo
                 shutil.rmtree(side)      # CiviMeta's `<name>.safetensors.civitai` folder (#470)
             else:
                 os.remove(side)
-            deleted_files.append(os.path.basename(side))
+            deleted_files.append(side)
             say(f"Deleted: {side}")
         except OSError as e:
             say(f"Failed to delete {side}: {e}")
@@ -245,7 +245,7 @@ def _clear_beside(path: str, made: List[str], deleted_files: List[str], not_remo
             say(f"Failed to delete folder {folder}: {e}")
             not_removed.append({"file": f"{os.path.basename(folder)}/", "reason": _why(e)})
             break
-        deleted_files.append(f"[folder] {os.path.basename(folder)}/")
+        deleted_files.append(f"[folder] {folder}/")
         say(f"Deleted empty folder: {folder}")
 
 def register(app: FastAPI):
@@ -697,7 +697,7 @@ def register(app: FastAPI):
                      "error": f"Could not delete {os.path.basename(path)}: {_why(e)}. Nothing was removed."},
                     status_code=409
                 )
-            deleted_files.append(os.path.basename(path))
+            deleted_files.append(path)
             say(f"Deleted: {path}")
 
             # From here the file is gone, and the answer is a success: what

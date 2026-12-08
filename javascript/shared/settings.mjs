@@ -31,7 +31,7 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { TIMING, escapeHtml, formatBytes, safeUrl, setText } = await shared('core.mjs');
+const { TIMING, escapeHtml, safeUrl, setText, sizeText } = await shared('core.mjs');
 const { ready, call } = await shared('calls.mjs');
 // The upkeep panel's own `ask` polls the server: the question is askUser here.
 const { ask: askUser, openDialog } = await shared('dialog.mjs');
@@ -1606,8 +1606,6 @@ function createSettings() {
 // Seconds a compact takes per byte kept, on a fast disk: 17.4 s for 1.76 GB.
 const COMPACT_SECONDS_PER_BYTE = 17.4 / 1.76e9;
 
-// formatBytes says "Unknown" for 0: here 0 is known.
-const sizeText = (bytes) => (bytes > 0 ? formatBytes(bytes) : '0 B');
 
 /** When a backup was made, as its line says it: "15 Oct 2026, 23:39". */
 function backupMade(made) {

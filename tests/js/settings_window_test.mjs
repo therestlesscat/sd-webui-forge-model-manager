@@ -1665,6 +1665,10 @@ movePress('Move');
 releaseStart();
 moveStartHeld = null;
 await waitFor('the move followed', () => moveDialog()?.querySelector('[data-move-file-label]')?.textContent.includes('x.safetensors'));
+check('42. nothing moved yet reads 0 B, not Unknown',
+      [moveDialog()?.querySelector('[data-move-file-label]')?.textContent,
+       moveDialog()?.querySelector('[data-move-all-label]')?.textContent],
+      ['x.safetensors - 0 B of 1.00 GB', '0 of 1 files - 0 B of 1.00 GB']);
 check('42. a Move pressed while the start was on its way asked nothing more',
       moveAsked.filter((a) => a.startsWith('POST / ')).length, startsBefore + 1);
 escape();

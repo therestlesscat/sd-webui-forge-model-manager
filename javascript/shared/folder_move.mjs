@@ -17,7 +17,7 @@ const shared = (name) => {
     return asked.get(url);
 };
 
-const { escapeHtml, formatBytes, setText } = await shared('core.mjs');
+const { escapeHtml, setText, sizeText: bytes } = await shared('core.mjs');
 const { openDialog } = await shared('dialog.mjs');
 const { refreshWebUiModelLists } = await shared('forge.mjs');
 
@@ -122,10 +122,10 @@ export function openMove({ kind, label, source, targets, also = [], shared: shar
             return;
         }
         setText($('[data-move-file-label]'), p.file_name
-            ? `${p.file_name} - ${formatBytes(p.file_done)} of ${formatBytes(p.file_bytes)}` : '');
+            ? `${p.file_name} - ${bytes(p.file_done)} of ${bytes(p.file_bytes)}` : '');
         $('[data-move-file-bar]').style.width = `${percent(p.file_done, p.file_bytes)}%`;
         setText($('[data-move-all-label]'), `${p.done_files} of ${p.total_files} files - `
-            + `${formatBytes(p.done_bytes)} of ${formatBytes(p.total_bytes)}`);
+            + `${bytes(p.done_bytes)} of ${bytes(p.total_bytes)}`);
         $('[data-move-all-bar]').style.width = `${percent(p.done_bytes, p.total_bytes)}%`;
         if (!ENDED.has(p.phase)) setText($('[data-move-status]'), '');
     }

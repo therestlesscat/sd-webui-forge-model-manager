@@ -422,6 +422,11 @@ export function formatNumber(value) {
  * Bytes as a version's files read: "1.99 GB". A number first - what is not
  * one is Unknown - and never escaped here: some callers write it as text.
  */
+/** A size that is known: none is 0 B, where formatBytes reads 0 as not known. */
+export function sizeText(value) {
+    return Number(value) > 0 ? formatBytes(value) : '0 B';
+}
+
 export function formatBytes(value) {
     const bytes = Number(value);
     if (!bytes) return 'Unknown';

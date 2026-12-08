@@ -779,8 +779,9 @@ import model_manager.api.models as models_api            # noqa: E402
 os.remove(style)                                           # a delete removes the model file first
 deleted, not_removed, kept = [], [], {}
 models_api._clear_beside(style, [], deleted, not_removed, kept)
-check('41. a delete removes the same files, the side folder too, and leaves the rest',
-      (sorted(deleted), sorted(os.listdir(SIDES)), not_removed), (GOES, LEFT, []))
+check('41. a delete removes the same files, the side folder too, and leaves the rest, each said by its path',
+      (sorted(deleted), sorted(os.listdir(SIDES)), not_removed),
+      (sorted(os.path.join(SIDES, g) for g in GOES), LEFT, []))
 # Move misplaced files moves the same (relocate).
 style = lay_out()
 moved_to = os.path.join(WORK, 'misplaced_to', 'style.safetensors')

@@ -36,7 +36,8 @@ globalThis.fetch = async (url, init = {}) => {
         const path = new URLSearchParams(String(init.body || '')).get('path');
         if (path === refuse) return reply({ success: false, error: refuseError });
         deleted.push(path);
-        return reply({ success: true, deleted: [path, ...sidesRemoved], ...(leftBehind || {}) });
+        const sides = typeof sidesRemoved === 'function' ? sidesRemoved(path) : sidesRemoved;
+        return reply({ success: true, deleted: [path, ...sides], ...(leftBehind || {}) });
     }
     if (href.includes('/model-manager/models/versions')) return reply({ success: true, versions });
     if (href.includes('/model-manager/models/details')) return reply({ success: true, model: { images: [] } });
@@ -169,21 +170,38 @@ check('the model, both its files', deleted, ['C:/models/v1.safetensors', 'C:/mod
 const statusText = () => document.getElementById('mm_status')?.textContent.trim();
 // #470: the result names each file removed, the model's and its side files, from the route's answer.
 versions = [version(501, 'v1')];
-sidesRemoved = ['v1.json', 'v1.preview.png'];
+sidesRemoved = ['C:/models/v1.json', 'C:/models/v1.preview.png'];
 await open();
 await pressLabelled('Delete Model');
 check('#470: the result names each file removed with it, not the model file again', statusText(),
       'Deleted: A Model. Removed with it: v1.json and v1.preview.png.');
-sidesRemoved = ['v1.json', '[folder] My_Style/'];
+sidesRemoved = ['C:/models/v1.json', '[folder] C:/models/My_Style/'];
 await open();
 await pressLabelled('Delete Model');
 check('#470: the folder its download made, named as a folder', statusText(),
       'Deleted: A Model. Removed with it: v1.json and the folder My_Style.');
-sidesRemoved = Array.from({ length: 11 }, (_, n) => `v1.side${n}.json`);
+// One version's file in two folders, the same name in each: each side file by its whole path, as one name
+// twice would read as one file.
+versions = [version(501, 'v1'), { ...version(501, 'v1'), file_path: 'D:/other/v1.safetensors' }];
+// The route answers each by its whole path (models.py); the page names one by its name unless two share it.
+sidesRemoved = (path) => [path.replace(/\.safetensors$/, '.civitai.info'),
+                          ...(path.startsWith('C:') ? ['C:/models/v1.json', '[folder] C:/models/My_Style/'] : [])];
+await open();
+await pressLabelled('Delete Model');
+check('#470: two side files of one name, each by its whole path; one of its own name by its name', statusText(),
+      'Deleted 2 files of A Model. Removed with it: C:/models/v1.civitai.info, v1.json, the folder My_Style '
+      + 'and D:/other/v1.civitai.info.');
+sidesRemoved = (path) => [`[folder] ${path.replace(/\/v1\.safetensors$/, '')}/Style/`];
+await open();
+await pressLabelled('Delete Model');
+check('#470: two folders of one name, each by its whole path', statusText(),
+      'Deleted 2 files of A Model. Removed with it: the folder C:/models/Style and the folder D:/other/Style.');
+versions = [version(501, 'v1')];
+sidesRemoved = Array.from({ length: 11 }, (_, n) => `C:/models/v1.side${n}.json`);
 await open();
 await pressLabelled('Delete Model');
 check('#470: eight names at most, the rest by their number', statusText(),
-      `Deleted: A Model. Removed with it: ${sidesRemoved.slice(0, 8).join(', ')} and 3 more.`);
+      `Deleted: A Model. Removed with it: ${sidesRemoved.slice(0, 8).map((p) => p.split('/').pop()).join(', ')} and 3 more.`);
 sidesRemoved = [];
 versions = [version(501, 'v1')];
 leftBehind = { not_removed: [{ file: 'v1.preview.png', reason: '[WinError 5] Access is denied' }],
