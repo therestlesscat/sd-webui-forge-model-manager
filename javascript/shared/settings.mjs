@@ -37,6 +37,7 @@ const { ready, call } = await shared('calls.mjs');
 const { ask: askUser, openDialog } = await shared('dialog.mjs');
 const { refreshWebUiModelList } = await shared('forge.mjs');
 const { showNotice } = await shared('notices.mjs');
+const { openMove } = await shared('folder_move.mjs');
 
 // Forge's refresh, pressed from the presets' Refresh, waits on the watcher of
 // Forge's calls, which it starts; the re-judging notice's end joins the
@@ -136,6 +137,19 @@ function readModelFolders(text) {
     return { targets: part(data.targets), folders: part(data.folders) };
 }
 const samePath = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+
+/**
+ * Move (#470) from `path`, a root of `kind`: every type loaded from that folder, and the folders a move can
+ * go to - the kind's other roots that every one of those types loads from. A move takes every model file in
+ * the folder, whatever its type: a folder only one of them loads would leave the others' files unloaded.
+ */
+function moveFor(kinds, kind, path) {
+    const loading = kinds.filter((k) => k.roots.some((r) => samePath(r.path, path)));
+    const own = kinds.find((k) => k.kind === kind);
+    const targets = (own?.roots || []).map((r) => r.path).filter((p) => !samePath(p, path)
+        && loading.every((k) => k.roots.some((r) => samePath(r.path, p))));
+    return { own, labels: loading.map((k) => k.label), targets };
+}
 
 function same(a, b) {
     return a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-9);
@@ -747,7 +761,12 @@ function createSettings() {
             const tag = k.roots.length > 1 ? 'label' : 'div';   // a row with no radio focuses no box from its path
             return `<${tag} class="mm-settings-folder-row${picked ? ' mm-settings-folder-target' : ''}" data-row="${i}">
                 ${radio}<span class="mm-settings-folder-path">${escapeHtml(root.path)}<span
-                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span>${boxes(root.path)}</${tag}>
+                    class="mm-settings-folder-from">${escapeHtml(root.source)}</span></span>${boxes(root.path)}${
+                    k.roots.length > 1 ? `<button type="button" class="mm-btn mm-btn-small" data-folders-move
+                        ${moveFor(meta.model_folders || [], k.kind, root.path).targets.length ? ''
+                            : 'disabled title="No other folder of this type is loaded for every type that loads this one."'}
+                        data-folders-move-kind="${escapeHtml(k.kind)}" data-folders-root="${escapeHtml(root.path)}"
+                        aria-label="${escapeHtml(`Move the ${k.label} files in ${root.path}`)}">Move…</button>` : '<span></span>'}</${tag}>
                 <div class="mm-settings-folder-problem" data-folders-problem="${escapeHtml(root.path)}">${
                     escapeHtml(problemOf(root.path))}</div>`;
         };
@@ -759,7 +778,7 @@ function createSettings() {
                               value="" ${none ? 'checked' : ''}
                               aria-label="${escapeHtml(`${k.label} downloads go where they always went`)}">
                        <span class="mm-settings-folder-path">None picked<span class="mm-settings-folder-from">${
-                           'Where downloads have always gone: the first of these that is there, else the WebUI\'s own.'}</span></span><span></span><span></span><span></span></label>`
+                           'Where downloads have always gone: the first of these that is there, else the WebUI\'s own.'}</span></span><span></span><span></span><span></span><span></span></label>`
                 : '';
             return `<div class="mm-settings-folder-kind" data-folders-type="${escapeHtml(k.kind)}">
                 <div class="mm-settings-folder-type">${escapeHtml(k.label)}</div>
@@ -769,7 +788,7 @@ function createSettings() {
             return '<div class="mm-settings-help">The model folders could not be listed; the console says why.</div>';
         }
         return `<div class="mm-settings-folders" id="${id}">
-            <div class="mm-settings-folder-cols"><span></span><span>Folder</span><span>At once</span><span>In parts</span><span>Connections</span></div>
+            <div class="mm-settings-folder-cols"><span></span><span>Folder</span><span>At once</span><span>In parts</span><span>Connections</span><span></span></div>
             ${kinds.map(block).join('')}</div>`;
     }
 
@@ -1327,6 +1346,17 @@ function createSettings() {
     function onClick(e) {
         const t = e.target.closest('button, [data-act]') || e.target;
         const act = t.dataset?.act;
+        if (t.dataset?.foldersMove !== undefined) {
+            // Move (#470): a dialog of its own over the window; a move happens when pressed, not on Save.
+            const { own, labels, targets } = moveFor(meta.model_folders || [], t.dataset.foldersMoveKind,
+                                                     t.dataset.foldersRoot);
+            if (own && targets.length) {
+                openMove({ kind: own.kind, label: own.label, source: t.dataset.foldersRoot, targets,
+                           also: labels.filter((l) => l !== own.label),
+                           shared: Boolean(String(meta.settings[K.database]?.value || '').trim()) });
+            }
+            return;
+        }
         if (act === 'cancel') close();
         else if (act === 'save') save();
         else if (act === 'band' || act === 'changed') {

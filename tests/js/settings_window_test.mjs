@@ -2,7 +2,7 @@
 // applies, saving only what changed - and telling the Settings page, whose
 // Apply button would otherwise send back the values it loaded with.
 import { readFileSync } from 'fs';
-import { ROOT, answerQuestions, call, checker, forgeRefreshButtons, mountTab, sharedModule, startTab, tabMarkup }
+import { ROOT, answerQuestions, call, checker, escape, forgeRefreshButtons, mountTab, sharedModule, startTab, tabMarkup }
     from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
@@ -131,8 +131,23 @@ const NOTES = [
     { id: 'a', version: '0.40.11', kind: 'action', title: 'Run Scan Disk once',
       text: 'With Re-evaluate file headers ticked.', dismissed: true },
 ];
+// Move's routes (#470): what the dialog asked, the start's answer, and the job's answers in turn.
+const moveAsked = [];
+let moveStart = { success: true };
+let moveAnswers = [];
+let moveStartHeld = null;
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
+    if (href.includes('/model-manager/folders/move')) {
+        moveAsked.push(`${init.method || 'GET'} ${href.replace(/^.*\/folders\/move/, '') || '/'} ${String(init.body || '')}`);
+        if (href.endsWith('/progress')) {
+            const progress = moveAnswers.length > 1 ? moveAnswers.shift() : moveAnswers[0];
+            return { ok: true, json: async () => ({ success: true, progress }) };
+        }
+        if (href.endsWith('/cancel')) return { ok: true, json: async () => ({ success: true }) };
+        if (moveStartHeld) await moveStartHeld;
+        return { ok: true, json: async () => moveStart };
+    }
     if (href.includes('/model-manager/notes')) {
         return { ok: true, json: async () => ({ success: true, notes: NOTES }) };
     }
@@ -1574,6 +1589,118 @@ pickRoot('Checkpoint', 1);
 $('#mm_settings_save').click();
 check('28. a save of Model folders with it: nothing sent, the footer names it',
       [posted.length - postedBefore, status()], [0, `Not saved: ${handSaved}`]);
+
+// 42. Move's dialog (#470, the plan's 32).
+SETTINGS[MF].value = '';
+await reopen({ section: 'downloads' });
+const moveButtons = () => Array.from(mf()?.querySelectorAll('[data-folders-move]') || []);
+check('42. Move is offered on each folder of a type with two or more, and on no one-folder type',
+      [moveButtons().map((b) => b.dataset.foldersRoot).sort(), Boolean(boxOf('C:\\webui\\models\\VAE', 'at_once')
+          ?.closest('.mm-settings-folder-row')?.querySelector('[data-folders-move]'))],
+      [['C:\\webui\\models\\Lora', 'D:\\モデル\\Lora', 'E:\\loras_b', 'C:\\webui\\models\\Stable-diffusion',
+        'D:\\models\\Stable-diffusion', 'F:\\Ａ', 'F:\\😀'].sort(), false]);
+const moveDialog = () => document.querySelector('.mm-move-dialog');
+const moveFrom = moveButtons().find((b) => b.dataset.foldersRoot === hdd);
+moveFrom?.click();
+await waitFor('the Move dialog', () => moveDialog());
+check('42. the dialog opens over the window asking the server nothing, naming the folder and the others to move to',
+      [moveAsked.length, moveDialog()?.querySelector('.mm-move-from')?.textContent.includes(hdd),
+       Array.from(moveDialog()?.querySelectorAll('[data-move-to] option') || []).map((o) => o.value)],
+      [0, true, ['C:\\webui\\models\\Lora', 'D:\\モデル\\Lora']]);
+// A refused start: the server's words, and Move to press again.
+moveStart = { success: false, error: 'Forge is generating: a move waits for it to end.' };
+const movePress = (text) => Array.from(moveDialog()?.querySelectorAll('[data-move-actions] button') || [])
+    .find((b) => b.textContent === text)?.click();
+movePress('Move');
+await waitFor('the refusal', () => moveDialog()?.querySelector('[data-move-status]')?.textContent.includes('Forge is generating'));
+check('42. a refused move: the server\'s words, nothing started, Move still offered',
+      [moveDialog()?.querySelector('[data-move-status]')?.textContent, Boolean(Array.from(
+          moveDialog()?.querySelectorAll('[data-move-actions] button') || []).find((b) => b.textContent === 'Move'))],
+      ['Forge is generating: a move waits for it to end.', true]);
+const GB = 1024 ** 3;
+moveStart = { success: true };
+moveAnswers = [
+    { phase: 'finding', found: 2, total_files: 0 },
+    { phase: 'moving', found: 3, total_files: 3, total_bytes: 6 * GB, done_files: 1, done_bytes: 3 * GB,
+      file_name: 'big.safetensors', file_bytes: 2 * GB, file_done: GB, moved: [], left: [], failed: [] },
+    { phase: 'done', found: 3, total_files: 3, total_bytes: 6 * GB, done_files: 3, done_bytes: 6 * GB, file_name: '',
+      file_bytes: 0, file_done: 0, moved: ['E:\\loras_b\\a.safetensors', 'E:\\loras_b\\big.safetensors'],
+      left: [['E:\\loras_b\\c.safetensors', 'D:\\x\\c.safetensors is already there']], failed: [],
+      tasks_pointed: 1, forge_pointed: ['forge_additional_modules'] },
+];
+// Forge's refresh buttons answering again: an earlier check left ones that never answer.
+$('#forge_refresh_checkpoint')?.remove();
+$('#txt2img_lora_extra_refresh_internal')?.remove();
+const moveRefreshed = forgeRefreshButtons(document, window);
+movePress('Move');
+await waitFor('the file being moved', () => moveDialog()?.querySelector('[data-move-file-label]')?.textContent.includes('big.safetensors'));
+check('42. the two bars by bytes: the file being moved, and the whole move',
+      [moveDialog()?.querySelector('[data-move-file-label]')?.textContent, moveDialog()?.querySelector('[data-move-file-bar]')?.style.width,
+       moveDialog()?.querySelector('[data-move-all-label]')?.textContent, moveDialog()?.querySelector('[data-move-all-bar]')?.style.width],
+      ['big.safetensors - 1.00 GB of 2.00 GB', '50%', '1 of 3 files - 3.00 GB of 6.00 GB', '50%']);
+await waitFor('the end', () => moveDialog()?.querySelector('[data-move-status]')?.textContent.includes('Moved 2 files'));
+check('42. at the end: what moved, each file left where it was and why, what was pointed at the new place',
+      Array.from(moveDialog()?.querySelectorAll('[data-move-status] div') || []).map((d) => d.textContent),
+      ['Moved 2 files.', 'Left where it was: E:\\loras_b\\c.safetensors - D:\\x\\c.safetensors is already there.',
+       "Pointed at the new place: 1 queued task and Forge's saved VAE / text encoder choice."]);
+await waitFor('Forge\'s refresh', () => moveRefreshed.length > 0);
+check('42. Forge\'s lists refreshed once the move ends', moveRefreshed.slice(0, 1), ['checkpoints']);
+movePress('Close');
+await waitFor('the dialog closed', () => !moveDialog());
+
+// A start on its way, Esc while the move runs, and a move the WebUI no longer has (restarted, say).
+let releaseStart;
+moveStartHeld = new Promise((r) => { releaseStart = r; });
+moveAnswers = [{ phase: 'moving', found: 1, total_files: 1, total_bytes: GB, done_files: 0, done_bytes: 0,
+                 file_name: 'x.safetensors', file_bytes: GB, file_done: 0, moved: [], left: [], failed: [] }];
+const startsBefore = moveAsked.filter((a) => a.startsWith('POST / ')).length;
+moveButtons().find((b) => b.dataset.foldersRoot === hdd)?.click();
+await waitFor('the Move dialog again', () => moveDialog());
+movePress('Move');
+await waitFor('the start asked', () => moveAsked.filter((a) => a.startsWith('POST / ')).length > startsBefore);
+check('42. while the start is on its way, neither Cancel nor Move can be pressed',
+      Array.from(moveDialog()?.querySelectorAll('[data-move-actions] button') || []).map((b) => [b.textContent, b.disabled]),
+      [['Cancel', true], ['Move', true]]);
+movePress('Move');
+releaseStart();
+moveStartHeld = null;
+await waitFor('the move followed', () => moveDialog()?.querySelector('[data-move-file-label]')?.textContent.includes('x.safetensors'));
+check('42. a Move pressed while the start was on its way asked nothing more',
+      moveAsked.filter((a) => a.startsWith('POST / ')).length, startsBefore + 1);
+escape();
+const afterEsc = [Boolean(moveDialog()), moveDialog()?.querySelector('[data-move-status]')?.textContent];
+// Pressed again only on the move's dialog: under it is the settings window, whose Esc asks to discard.
+if (moveDialog()) escape();
+check('42. Esc, twice, while the move runs: the dialog stays, and says how to stop it',
+      [...afterEsc, Boolean(moveDialog())],
+      [true, 'A move is running: press Cancel the move to stop it first.', true]);
+moveAnswers = [null];
+await waitFor('the move gone', () => moveDialog()?.querySelector('[data-move-status]')?.textContent.includes('no longer running'));
+check('42. a move the WebUI no longer has: said, and Close offered',
+      [moveDialog()?.querySelector('[data-move-status]')?.textContent,
+       Array.from(moveDialog()?.querySelectorAll('[data-move-actions] button') || []).map((b) => b.textContent)],
+      ['The move is no longer running here.', ['Close']]);
+movePress('Close');
+await waitFor('the dialog closed again', () => !moveDialog());
+
+// A folder two types load from: the move takes every model file in it, so only a folder both load is offered.
+const embeddingRoots = MODEL_FOLDERS[3].roots;
+MODEL_FOLDERS[3].roots = [{ path: hdd, source: '--embeddings-dir' }, { path: 'C:\\webui\\models\\Lora', source: '--embeddings-dir' }];
+await reopen({ section: 'downloads' });
+const loraMove = () => moveButtons().find((b) => b.dataset.foldersMoveKind === 'LORA' && b.dataset.foldersRoot === hdd);
+loraMove()?.click();
+await waitFor('the Move dialog of a shared folder', () => moveDialog());
+check('42. a folder two types load from: both named, and only a folder both load from offered',
+      [moveDialog()?.querySelector('h3')?.textContent, /LoRA, LoCon, DoRA and Embedding/.test(
+          moveDialog()?.querySelector('[data-move-what]')?.textContent.replace(/\s+/g, ' ') || ''),
+       Array.from(moveDialog()?.querySelectorAll('[data-move-to] option') || []).map((o) => o.value)],
+      ['Move the model files in this folder', true, ['C:\\webui\\models\\Lora']]);
+movePress('Cancel');
+await waitFor('the dialog closed a third time', () => !moveDialog());
+MODEL_FOLDERS[3].roots = [{ path: hdd, source: '--embeddings-dir' }];
+await reopen({ section: 'downloads' });
+check('42. no other folder both types load from: Move… offered, disabled', [Boolean(loraMove()), loraMove()?.disabled], [true, true]);
+MODEL_FOLDERS[3].roots = embeddingRoots;
 
 SETTINGS.model_manager_download_in_parts.value = true;
 SETTINGS[MF].value = '';

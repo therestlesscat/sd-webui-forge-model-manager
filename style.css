@@ -5584,7 +5584,7 @@ textarea.mm-settings-input {
 .mm-settings-folder-cols,
 .mm-settings-folder-row {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) 84px 56px 84px;
+    grid-template-columns: 22px minmax(0, 1fr) 84px 56px 84px 72px;
     align-items: center;
     gap: 4px 10px;
     padding: 4px 6px;
@@ -7781,4 +7781,72 @@ body.mm-several #txt2img_queue {
 
 .dark .newer-database h3 {
     color: #fcd34d !important;
+}
+
+/* Move (#470): the dialog over the settings window - where a type's files go, then two bars by bytes. */
+.mm-dialog.mm-move-dialog {
+    max-width: 560px;
+}
+
+.mm-move-from {
+    margin-bottom: 12px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.mm-move-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    font-size: 13px;
+}
+
+.mm-move-row .mm-dialog-select {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    padding: 5px 24px 5px 8px;
+}
+
+.mm-move-follow {
+    margin: 6px 0 0;
+    padding-left: 18px;
+}
+
+.mm-move-label {
+    min-height: 18px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.mm-move-bar {
+    height: 8px;
+    margin: 4px 0 10px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.08);
+    overflow: hidden;
+}
+
+.dark .mm-move-bar {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.mm-move-bar > span {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--primary-500, #3b82f6);
+    transition: width 0.3s;
+}
+
+.mm-move-status {
+    margin-bottom: 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.mm-move-status:empty {
+    display: none;
 }

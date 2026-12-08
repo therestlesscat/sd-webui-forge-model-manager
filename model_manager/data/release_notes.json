@@ -1,5 +1,22 @@
 [
     {
+        "id": "model-folders-0-97-9",
+        "version": "0.97.9",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "model_manager",
+            "civitai_browser"
+        ],
+        "title": "Choose where each type of model downloads, and move a folder's models",
+        "text": "Model folders, in the settings' Downloads group, lists the folders this WebUI loads each type of model from. Pick the one a type's downloads go to, give a folder its own number of downloads at once and its own connections, and say whether its large files download in parts. Move… takes every model of a type in one folder to another, with the files beside them, and keeps your library, pins and generations, the VAE and text encoders of tasks waiting in the queue, and Forge's VAE / text encoder choice pointing at them. Delete now removes the same files a move takes with a model: the files beside it named after it.",
+        "action": {
+            "id": "settings",
+            "label": "Open Downloads settings",
+            "section": "downloads"
+        }
+    },
+    {
         "id": "pause-mid-task-0-96-8",
         "version": "0.96.8",
         "kind": "feature",
