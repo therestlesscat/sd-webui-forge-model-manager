@@ -26,12 +26,20 @@ const stored = (id) => ({
 const drawn = (id) => ({ id, url: `https://image.civitai.com/x/original=true/${id}.jpeg`, width: 832, height: 1216,
                          baseModel: 'SDXL 1.0', type: 'image', mm_level: 1, meta: { prompt: `a harbour ${id}` } });
 
-// What a stream sends: its status lines, then - once the gate opens - its answer.
-const streamed = (lines, gate) => new Response(new ReadableStream({
+// What a stream sends: its lines, each 'GATE' waiting on its gate.
+const streamed = (lines, gate, between = null) => new Response(new ReadableStream({
     async start(controller) {
         const encoder = new TextEncoder();
         for (const line of lines) {
             if (line === 'GATE') await gate;
+            else if (line === 'BETWEEN') await between;
+            else if (line === 'CUT') {
+                // The connection lost mid-part: the stream errors, no answer - once
+                // the lines before have been read, as an error drops what is queued.
+                await new Promise((resolve) => setTimeout(resolve, 30));
+                controller.error(new Error('network cut'));
+                return;
+            }
             else controller.enqueue(encoder.encode(JSON.stringify(line) + '\n'));
         }
         controller.close();
@@ -44,7 +52,11 @@ const seedPosts = [];
 const enumsAsked = [];
 const menuAsks = [];
 const planHrefs = [];
-let drawGate = null;          // while a promise, each draw's answer waits on it
+let drawGate = null;          // while a promise, each draw's images and answer wait on it
+let drawBetween = null;       // while a promise, a draw's second images line waits on it
+let oldServer = false;        // the answer holding its images, no images lines: a server before 0.98.4
+let cutAfterFirst = false;    // the stream cut after its first images line
+let failAfterLines = false;   // the answer a failure with no counts, after its images lines
 let drawEnded = '';           // how the next part ends: '', 'limit' or 'rate'
 let drawWait = 1;             // at 'rate': the wait the server says, and whether Civitai gave it
 let drawWaitGiven = true;
@@ -56,21 +68,31 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/gallery/draw')) {
         const params = new URL(href, 'http://webui').searchParams;
         draws.push({ params, signal: init.signal });
-        // Past 24 draws, a page that never stops asking is refused: a check fails rather than the suite running on.
-        if (draws.length > 24) return streamed([{ type: 'result', result: { success: false, error: 'too many draws', draw: {} } }]);
+        // Past 40 draws, a page that never stops asking is refused: a check fails rather than the suite running on.
+        if (draws.length > 40) return streamed([{ type: 'result', result: { success: false, error: 'too many draws', draw: {} } }]);
         const count = Number(params.get('count'));
         const seed = Number(params.get('seed')) || 4242;
         const images = Array.from({ length: count }, () => drawn(nextId++));
         const ended = drawEnded;
-        const answer = { success: true, images,
-            draw: { seed, place: Number(params.get('place')) + 100, count, requests: 2, drawn: count + 3, shown: count,
-                    hidden_level: 3, hidden_promptless: 0, ended,
+        // Its images in two lines as the batches find them (0.98.4), the answer holding none.
+        const half = Math.ceil(images.length / 2);
+        const sofar = (requests, shown) => ({ seed, place: Number(params.get('place')) + 50 * requests, count, requests,
+                                              drawn: shown + requests + (requests === 2 ? 1 : 0), shown,
+                                              hidden_level: requests + (requests === 2 ? 1 : 0), hidden_promptless: 0 });
+        const lines = oldServer ? [] : [{ type: 'images', images: images.slice(0, half), draw: sofar(1, half) },
+                                        ...(drawBetween ? ['BETWEEN'] : []), ...(cutAfterFirst ? ['CUT'] : []),
+                                        { type: 'images', images: images.slice(half), draw: sofar(2, images.length) }];
+        // The answer's counts past the last line's: a third batch, all hidden, sends no line.
+        const answer = failAfterLines ? { success: false, error: 'boom' } : { success: true, images: oldServer ? images : [],
+            draw: { seed, place: Number(params.get('place')) + 100, count, requests: 3, drawn: count + 6, shown: count,
+                    hidden_level: 6, hidden_promptless: 0, ended,
                     ...(ended === 'rate' ? { wait: drawWait, wait_given: drawWaitGiven } : {}) },
             ended: ended === 'limit' ? 'Stopped at the 15 s limit with 3 images in 11 requests: few images match '
                 + 'these filters. Scroll down for more.'
                 : ended === 'rate' ? 'Civitai is limiting requests: the draw goes on when it allows.' : '' };
         return streamed([{ type: 'status', text: `Drawing: 3 of ${count} images in 1 request`, wait: null },
-                         ...(drawGate ? ['GATE'] : []), { type: 'result', result: answer }], drawGate);
+                         ...(drawGate ? ['GATE'] : []), ...lines, { type: 'result', result: answer }],
+                        drawGate, drawBetween);
     }
     if (href.includes('/model-manager/gallery/browse')) {
         browses.push(new URL(href, 'http://webui').searchParams);
@@ -162,6 +184,9 @@ drawGate = null;
 drawEnded = 'limit';
 act('gallery.newSeed');
 await waitFor('the new seed\'s draw', () => draws.length === 2 && tileEls().length >= 12);
+// No tile drawn - the images' lines not read - every later wait would run out: the suite ends here.
+check('a draw\'s images drawn from its lines', tileEls().length >= 12, true);
+if (tileEls().length < 12) done();
 check('New seed in Civitai mode keeps Civitai mode\'s seed', seedPosts.at(-1)?.get('mode'), 'civitai');
 check('the part still running is aborted, so the server stops it', draws[0]?.signal?.aborted, true);
 check('the new draw from its start, with the new seed', [draws[1]?.params.get('seed'), draws[1]?.params.get('place')],
@@ -177,7 +202,7 @@ check('a part that stopped at the limit: the next waits for a scroll, not the gr
 // Drawn on its own past the limit, every later count is off and each wait would run out: the suite ends here.
 if (draws.length !== 2) done();
 check('the banner: the seed, what was drawn, in how many requests, how many shown and hidden',
-      /Seed 5151: 15 images drawn from Civitai in 2 requests · 12 shown · 3 hidden by the NSFW filter/
+      /Seed 5151: 18 images drawn from Civitai in 3 requests · 12 shown · 6 hidden by the NSFW filter/
           .test($('gal_banner')?.textContent || ''), true);
 check('and how the part ended early, on a line of its own',
       $('gal_banner')?.querySelector('.filter-banner-note')?.textContent || '', 'Stopped at the 15 s limit with 3 '
@@ -283,14 +308,72 @@ check('a typed seed is kept as Civitai mode\'s, and draws from the start',
       [seedPosts.at(-1)?.get('mode'), seedPosts.at(-1)?.get('seed'), draws.at(-1)?.params.get('place')], ['civitai', '777', '0']);
 await waitFor('drawn', () => tileEls().length >= 12);
 
-// The viewer of a drawn image: no Show model, no rating row.
-act('gallery.view', { tile: 0 });
-await waitFor('the viewer', () => !!document.querySelector('.mm-viewer'));
-check('the viewer of a drawn image: Send, no Show model, no rating row',
-      [!!document.querySelector('.mm-viewer [data-gal-send]'), !!document.querySelector('.mm-viewer [data-gal-model]'),
-       !!document.querySelector('.mm-viewer .mm-rate')], [true, false, false]);
-escape();
-await waitFor('the viewer closed', () => !document.querySelector('.mm-viewer'));
+// The viewer of a drawn image: no Show model, no rating row. With no tile
+// drawn - a break - a check fails, not the suite.
+try {
+    act('gallery.view', { tile: 0 });
+    await waitFor('the viewer', () => !!document.querySelector('.mm-viewer'));
+    check('the viewer of a drawn image: Send, no Show model, no rating row',
+          [!!document.querySelector('.mm-viewer [data-gal-send]'), !!document.querySelector('.mm-viewer [data-gal-model]'),
+           !!document.querySelector('.mm-viewer .mm-rate')], [true, false, false]);
+    escape();
+    await waitFor('the viewer closed', () => !document.querySelector('.mm-viewer'));
+} catch (error) {
+    check('the viewer of a drawn image', String(error), null);
+}
+
+// ------------------------------------------------------------- images as they are found (#481's follow-up)
+// A part's images come in a line for each batch that found any: drawn as the
+// line comes, the banner's counts with them, before the part's answer.
+try {
+    drawEnded = 'limit';
+    let letSecondGo = null;
+    drawBetween = new Promise((resolve) => { letSecondGo = resolve; });
+    const before = draws.length;
+    act('gallery.refresh');
+    await waitFor('the first line\'s tiles', () => draws.length === before + 1 && tileEls().length === 6);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    check('a batch\'s images drawn as its line comes, the part not yet answered: its tiles, and the counts so far',
+          [tileEls().length, /in 1 request · 6 shown/.test($('gal_banner')?.textContent || '')], [6, true]);
+    drawBetween = null;
+    letSecondGo();
+    await waitFor('the second line and the answer', () => tileEls().length === 12);
+    check('    the next line adds its own, the answer\'s counts the part\'s last, none added twice',
+          /18 images drawn from Civitai in 3 requests · 12 shown · 6 hidden/.test($('gal_banner')?.textContent || ''), true);
+    // A server not restarted onto the lines: its answer holds the images.
+    oldServer = true;
+    const asked = draws.length;
+    act('gallery.refresh');
+    await waitFor('the old answer\'s tiles', () => draws.length === asked + 1 && tileEls().length === 12);
+    check('an answer that holds its images - a server before the lines - still draws them',
+          /12 shown/.test($('gal_banner')?.textContent || ''), true);
+    oldServer = false;
+    // A failure answered after its lines, with no counts: the lines' counts kept, not set back.
+    failAfterLines = true;
+    const failing = draws.length;
+    act('gallery.refresh');
+    await waitFor('the failing part\'s lines', () => draws.length === failing + 1 && tileEls().length === 12);
+    await waitFor('its answer', () => /boom/.test($('gal_banner')?.textContent || ''));
+    check('a failure after its lines keeps the lines\' counts',
+          /15 images drawn from Civitai in 2 requests · 12 shown/.test($('gal_banner')?.textContent || ''), true);
+    failAfterLines = false;
+    // The stream cut after a line: its tiles stay, and the draw goes on from that line's place - no image twice.
+    drawEnded = 'limit';
+    const placed = draws.length;
+    act('gallery.refresh');
+    await waitFor('drawn again', () => draws.length === placed + 1 && tileEls().length === 12);
+    cutAfterFirst = true;
+    window.dispatchEvent(new window.Event('scroll'));
+    await waitFor('the part cut after its first line', () => draws.length === placed + 2 && tileEls().length === 18);
+    cutAfterFirst = false;
+    await waitFor('the next part', () => draws.length === placed + 3
+        || (window.dispatchEvent(new window.Event('scroll')), false));
+    check('the next part after a cut goes on from the last line\'s place', draws.at(-1)?.params.get('place'), '150');
+} catch (error) {
+    check('images as they are found', String(error), null);
+}
+drawBetween = null;
+oldServer = false;
 
 // ------------------------------------------------------------- Civitai's 429 (#481's follow-up)
 // A part ended by Civitai's limit: the draw goes on once its wait is over, and nothing is asked in it.

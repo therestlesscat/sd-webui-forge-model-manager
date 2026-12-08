@@ -119,7 +119,8 @@ export async function readEvents(response, handle) {
  * answer at the end. `form` sends a POST's fields. A reply that is no
  * stream is read as apiCall reads one.
  */
-export async function apiCallTelling({ endpoint, params = {}, form = null, onStatus = () => {}, signal = undefined }) {
+export async function apiCallTelling({ endpoint, params = {}, form = null, onStatus = () => {}, onEvent = () => {},
+                                       signal = undefined }) {
     // `signal` aborts the request: the server's stream closes with it, and a
     // draw it carries stops (#481, api/gallery.draw_lines).
     const response = await fetch(apiUrl(endpoint, params), form
@@ -128,9 +129,12 @@ export async function apiCallTelling({ endpoint, params = {}, form = null, onSta
         : { headers: { Accept: 'application/x-ndjson' }, signal });
     if (!String(response.headers?.get?.('content-type') || '').includes('ndjson')) return response.json();
     let answer;
+    // A line of another kind - a draw's images as they are found (#481's
+    // follow-up) - goes to `onEvent`, which a caller that sends none never gets.
     await readEvents(response, (event) => {
         if (event.type === 'status') onStatus(event);
         else if (event.type === 'result') answer = event.result;
+        else onEvent(event);
     });
     if (answer === undefined) throw new Error('the answer stopped before it was complete');
     return answer;

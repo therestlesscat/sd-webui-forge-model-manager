@@ -205,12 +205,14 @@ class Part:
             else:
                 self.images.append(raw)
 
-    def run(self, stop: Optional[threading.Event] = None) -> None:
+    def run(self, stop: Optional[threading.Event] = None,
+            on_batch: Optional[Callable[[List[Dict[str, Any]]], None]] = None) -> None:
         """
         Ask batch after batch, saying the count between them (`tell`), until
         enough are shown or the part has to stop: `stop` set - the page
         dropped the part - is read between batches. Each request is tried
-        once, bounded by what is left of the limit.
+        once, bounded by what is left of the limit. `on_batch` is handed each
+        batch's images the switches show, as they are found (#481's follow-up).
         """
         level = civitai_level(self.mode, self.picks)
         if self._inside_wait():
@@ -242,7 +244,10 @@ class Part:
                     by_id = {image.get("id"): image for image in answer if isinstance(image.get("id"), int)}
                     batch = [by_id[i] for i in ids if i in by_id]
                     self.drawn += len(batch)
+                    kept = len(self.images)
                     self.judge(batch)
+                    if on_batch is not None and len(self.images) > kept:
+                        on_batch(self.images[kept:])
                     if len(self.images) < self.count:
                         tell(f"Drawing: {len(self.images)} of {self.count} images "
                              f"in {self.requests} request{'s' if self.requests != 1 else ''}")

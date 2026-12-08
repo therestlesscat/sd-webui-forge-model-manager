@@ -744,20 +744,46 @@ async function drawNext() {
     drawAbort = abort;
     if (tiles.length) setStatus('Drawing more...');
     let ended = '';
+    // The draw's counts before this part: each line's counts are the part's so
+    // far, set on top of them, never added up twice.
+    const base = { ...drawState };
+    let shownHere = 0;
+    const counted = (draw) => {
+        drawState.requests = base.requests + (Number(draw.requests) || 0);
+        drawState.hidden = base.hidden + (Number(draw.hidden_level) || 0) + (Number(draw.hidden_promptless) || 0);
+        drawState.drawn = base.drawn + (Number(draw.drawn) || 0);
+    };
+    // The images as the part finds them (#481's follow-up), added to the grid at once.
+    const add = (images) => {
+        if (!images?.length) return;
+        shownHere += images.length;
+        drawState.shown = base.shown + shownHere;
+        const first = tiles.length;
+        tiles = tiles.concat(images.map((image) => ({ kind: 'image', image, drawn: true })));
+        appendTiles(first);
+    };
     try {
         const data = await apiCallTelling({
             endpoint: '/model-manager/gallery/draw',
             params: { seed: civitaiSeed ?? 0, place: drawPlace, count: toFill(), nsfw_images: nsfwMode, ...drawParams() },
             signal: abort.signal,
             onStatus: (said) => { if (asked === request && said?.text) setStatus(said.text); },
+            onEvent: (event) => {
+                // A line of a part dropped is not drawn, as its answer is not.
+                if (asked !== request || event?.type !== 'images') return;
+                // Its place is past its batch: a part cut after it goes on from there, its tiles not drawn twice.
+                drawPlace = Number(event.draw?.place) || drawPlace;
+                counted(event.draw || {});
+                add(event.images);
+                renderBanner();
+            },
         });
         if (asked !== request) return;
         const draw = data.draw || {};
         ended = draw.ended || '';
         if (draw.seed) showCivitaiSeed(draw.seed);
-        drawState.requests += Number(draw.requests) || 0;
-        drawState.hidden += (Number(draw.hidden_level) || 0) + (Number(draw.hidden_promptless) || 0);
-        drawState.drawn += Number(draw.drawn) || 0;
+        // A failure with no counts - an error after its lines - leaves the lines' counts as they are.
+        if (data.draw) counted(draw);
         if (!data.success) {
             drawState.ended = data.error || 'Could not draw from Civitai.';
             more = false;
@@ -773,11 +799,8 @@ async function drawNext() {
         // ends the part, not the draw: it goes on once Civitai's wait is over.
         more = !['refused', 'error'].includes(ended);
         drawWaits = ended === 'limit';
-        const images = data.images || [];
-        drawState.shown += images.length;
-        const first = tiles.length;
-        tiles = tiles.concat(images.map((image) => ({ kind: 'image', image, drawn: true })));
-        appendTiles(first);
+        // An answer holding its images - a server not restarted onto the lines - still draws them.
+        add(data.images || []);
         renderBanner();
         setStatus(tiles.length ? '' : emptyText());
         // The server always says the wait at a 429; 60 s only for an answer that does not.

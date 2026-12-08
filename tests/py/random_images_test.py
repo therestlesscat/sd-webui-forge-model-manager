@@ -450,7 +450,7 @@ check('a prompt only in the ComfyUI graph is judged: explicit, hidden in Safe, s
       (judged(graphed, nsfw='safe'), judged(graphed, nsfw='nsfw')), (0, 4))
 
 # ------------------------------------------------------------ the route's part
-def route_part(count=100, stop=None, picks=None, nsfw='all', hook=None, **kw):
+def route_part(count=100, stop=None, picks=None, nsfw='all', hook=None, send=None, **kw):
     clk, made = Clock(), []
     def from_settings():
         made.append(Civitai(clock=clk, **kw))
@@ -465,8 +465,9 @@ def route_part(count=100, stop=None, picks=None, nsfw='all', hook=None, **kw):
     try:
         ri.forget_newest()
         got = api_gallery.draw_part(stop or threading.Event(), 12345, 0, count, nsfw, picks, ['SDXL 1.0'],
-                                    ['video'], False, clock=clk)
-    except AssertionError as e:
+                                    ['video'], False, clock=clk, **({'send': send} if send else {}))
+    except (AssertionError, TypeError) as e:
+        # TypeError: a draw_part that takes no `send` - a check fails, not the suite.
         got = {'error': str(e)}
     finally:
         api_gallery.CivitaiClient.from_settings, api_gallery.get_models_db = real
@@ -525,7 +526,7 @@ except ValueError:
 import asyncio                                            # noqa: E402
 from model_manager.civitai.client import tell              # noqa: E402
 stopped = []
-def work(stop):
+def work(stop, send):
     tell('Drawing: 3 of 20 images in 1 request')
     stopped.append(stop.wait(5))
     return {'success': True}
@@ -555,6 +556,61 @@ for _ in range(50):
         break
     threading.Event().wait(0.02)
 check('a dropped request sets the stop flag its work reads', stopped, [True])
+
+# A part's images as they are found (#481's follow-up): a line of their own
+# for each batch that found any, between the status lines and the answer.
+def sending(stop, send):
+    tell('Drawing: 0 of 20 images in 1 request')
+    send({'type': 'images', 'images': [{'id': 1}], 'draw': {'requests': 1}})
+    tell('Drawing: 1 of 20 images in 2 requests')
+    send({'type': 'images', 'images': [{'id': 2}], 'draw': {'requests': 2}})
+    return {'success': True, 'images': []}
+
+async def read_all(work_):
+    return [json.loads(line) async for line in api_gallery.draw_lines(work_)]
+
+kinds = [line.get('type') for line in asyncio.run(read_all(sending))]
+check('the stream: status lines, the images lines in their place, then the answer',
+      kinds, ['status', 'images', 'status', 'images', 'result'])
+sent = {}
+def changing(stop, send):
+    sent['line'] = {'type': 'images', 'images': [{'id': 1}], 'draw': {'requests': 1}}
+    send(sent['line'])
+    sent['line']['images'].append({'id': 99})      # changed after it was sent
+    return {'success': True}
+check('a line is its event as it was sent: changed after, the line is not',
+      [len(line.get('images', [])) for line in asyncio.run(read_all(changing)) if line.get('type') == 'images'], [1])
+
+def unwritable(stop, send):
+    return {'success': True, 'images': [], 'odd': object()}
+async def within(seconds, work_):
+    try:
+        return await asyncio.wait_for(read_all(work_), seconds)
+    except asyncio.TimeoutError:
+        return [{'type': 'no end in %d s' % seconds}]
+    except Exception as e:                                  # noqa: BLE001 - a check fails, not the suite
+        return [{'type': 'raised %s' % type(e).__name__}]
+ends = asyncio.run(within(3, unwritable))
+check('an answer that cannot be a line still ends the stream, as a failure',
+      [(line.get('type'), (line.get('result') or {}).get('success')) for line in ends][-1:], [('result', False)])
+
+collected = []
+answer5, civ5, _ = route_part(count=200, send=collected.append)
+check('a part of three batches tells three images lines, in order, each its batch\'s and the counts so far',
+      ([line['draw']['requests'] for line in collected], len(civ5.asked),
+       sum(len(line['images']) for line in collected) == (answer5.get('draw') or {}).get('shown')),
+      ([1, 2, 3], 3, True))
+check('   each line\'s images stamped and resolved, as the answer\'s were',
+      bool(collected) and all('mm_level' in img and 'metaPublic' not in img
+                              for line in collected for img in line['images']), True)
+check('   and the answer holds none of them, its counts the part\'s last',
+      (answer5.get('images'), (answer5.get('draw') or {}).get('requests')), ([], 3))
+collected = []
+stop = threading.Event()
+route_part(count=500, stop=stop, send=collected.append,
+           hook=lambda c: setattr(c, 'on_request', lambda n: n == 2 and stop.set()))
+# Dropped while its second batch is asked: the first batch's line, none after.
+check('a part the page dropped: no images line after the stop', len(collected), 1)
 
 # ------------------------------------------------------------ the route itself
 try:

@@ -456,7 +456,8 @@ def _state(counts: Dict[str, int], nsfw: Any, picks: Optional[Tuple[List[int], b
 
 def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: Any,
               picks: Optional[List[int]], base_models: List[str], media: List[str],
-              hide_promptless: bool, clock: Callable[[], float] = time.monotonic) -> Dict[str, Any]:
+              hide_promptless: bool, clock: Callable[[], float] = time.monotonic,
+              send: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
     """
     One part of Civitai mode's draw (#481, civitai/random_images.py): the
     images the seed's next ids bring that the switches show, at least `count`
@@ -464,7 +465,9 @@ def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: An
     no rating, as Civitai mode reads nothing of the library. Their resources
     are not filled: no request of the draw's goes on them; Send, which fetches
     the image again, fills it and hands the list back (#481's follow-up).
-    Nothing is stored.
+    Nothing is stored. With `send`, each batch's images go as they are found,
+    in a line of their own with the part's counts so far, and the answer
+    holds none of them; without it, the answer holds them all.
     """
     client = CivitaiClient.from_settings()
     client.wait_on_rate_limit = False
@@ -472,26 +475,36 @@ def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: An
         part = random_images.Part(client, seed, place, count, nsfw=nsfw, picks=picks,
                                   base_models=base_models, media=media[0] if len(media) == 1 else "",
                                   hide_promptless=hide_promptless, clock=clock)
-        part.run(stop)
+        def found(batch: List[Dict[str, Any]]) -> None:
+            # A part the page dropped sends nothing more.
+            if stop.is_set():
+                return
+            send({"type": "images", "draw": part.summary(),
+                  "images": stamp_readings(fill_images(stamp_levels(resolve_images(batch), filled=True)))})
+
+        part.run(stop, on_batch=found if send else None)
         if part.ended == "stopped":
             # The page dropped it: nothing more is asked of Civitai for it.
             return {"success": True, "images": [], "draw": part.summary(), "ended": ""}
         # A 429 is no failure: the draw goes on after Civitai's wait, which the summary says.
         if not part.images and part.ended in ("refused", "error"):
             return {"success": False, "error": random_images.ended_text(part), "draw": part.summary()}
-        images = stamp_readings(fill_images(stamp_levels(resolve_images(part.images), filled=True)))
+        images = [] if send else stamp_readings(fill_images(stamp_levels(resolve_images(part.images), filled=True)))
         return {"success": True, "images": images, "draw": part.summary(),
                 "ended": random_images.ended_text(part)}
     finally:
         client.close()
 
 
-def draw_lines(work: Callable[[threading.Event], Any]) -> AsyncIterator[str]:
+def draw_lines(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]], Any]) -> AsyncIterator[str]:
     """
-    `work` on a thread of its own, its waits and counts as status lines, then
-    its answer - the lines streams_status sends (api/common.py), so the page
-    reads them alike. When the page drops the request the stream is
-    cancelled, and its end sets the stop flag `work` is handed: a part the
+    `work` on a thread of its own, its waits and counts as status lines, the
+    lines it sends itself (`send`: a part's images as they are found, #481's
+    follow-up), then its answer - the lines streams_status sends
+    (api/common.py), so the page reads them alike. Each is made into its
+    text on the worker thread, as it is sent: a dict changed after it was
+    sent cannot change its line. When the page drops the request the stream
+    is cancelled, and its end sets the stop flag `work` is handed: a part the
     page dropped stops at its next batch. A generator read on a worker
     thread, as streams_status reads its lines, is never closed when the
     browser hangs up - on a real server its work ran on, probed - so these
@@ -500,25 +513,32 @@ def draw_lines(work: Callable[[threading.Event], Any]) -> AsyncIterator[str]:
     events: "queue.Queue" = queue.Queue()
     stop = threading.Event()
 
+    def put(event: Dict[str, Any], last: bool = False) -> None:
+        events.put((json.dumps(event) + "\n", last))
+
     def run():
-        with telling(lambda said: events.put({"type": "status", **said})):
+        with telling(lambda said: put({"type": "status", **said})):
             try:
-                reply = work(stop)
+                reply = work(stop, put)
             except Exception as e:
                 reply = failed(e, "Civitai draw")
-        events.put({"type": "result", "result": json.loads(reply.body) if isinstance(reply, Response) else reply})
+        try:
+            put({"type": "result", "result": json.loads(reply.body) if isinstance(reply, Response) else reply},
+                last=True)
+        except Exception as e:  # noqa: BLE001 - an answer that cannot be a line still ends the stream
+            put({"type": "result", "result": json.loads(failed(e, "Civitai draw").body)}, last=True)
 
     async def lines():
         threading.Thread(target=run, daemon=True, name="mm-civitai-draw").start()
         try:
             while True:
                 try:
-                    event = events.get_nowait()
+                    line, last = events.get_nowait()
                 except queue.Empty:
                     await asyncio.sleep(DRAW_LOOK_SECONDS)
                     continue
-                yield json.dumps(event) + "\n"
-                if event["type"] == "result":
+                yield line
+                if last:
                     return
         finally:
             stop.set()
@@ -526,7 +546,7 @@ def draw_lines(work: Callable[[threading.Event], Any]) -> AsyncIterator[str]:
     return lines()
 
 
-def draw_stream(work: Callable[[threading.Event], Any]) -> StreamingResponse:
+def draw_stream(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]], Any]) -> StreamingResponse:
     """draw_lines() as the answer, unbuffered: proxies would otherwise hold the lines back."""
     return StreamingResponse(draw_lines(work), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -567,9 +587,9 @@ def register(app: FastAPI) -> None:
             nsfw, _ = gallery_switches(nsfw_images, None)
         except ValueError as e:
             return JSONResponse({"success": False, "error": str(e)}, status_code=400)
-        return draw_stream(lambda stop: draw_part(stop, seed, place, count, nsfw, picked or None,
-                                                  [b for b in filters["base_models"] if b],
-                                                  filters["media"], hide_promptless_images))
+        return draw_stream(lambda stop, send: draw_part(stop, seed, place, count, nsfw, picked or None,
+                                                        [b for b in filters["base_models"] if b],
+                                                        filters["media"], hide_promptless_images, send=send))
 
     @app.get("/model-manager/gallery/browse")
     @gate("gallery")
