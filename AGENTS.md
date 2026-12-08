@@ -787,6 +787,14 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   empty folder at the start lands in that folder too. The start file
   changes to the WebUI's folder first: `webui.bat` runs `launch.py` from
   there.
+- **env.19** **On 7880, Delete reaches other WebUIs' files.** Its usual
+  start file (`webui-user.bat`) loads 7870's `models\Lora` and the original
+  Forge's LoRA folder, so its database holds rows for files there, and a
+  version's or a model's Delete removes every file the library holds for it,
+  whatever its folder (#482). A live check's cleanup there removes its own
+  files by path, never with Delete; a download for a check is picked by
+  version, after reading every file row of that version in 7880's database
+  and in the live one (`mode=ro`), not by one file id.
 
 ## Branches
 

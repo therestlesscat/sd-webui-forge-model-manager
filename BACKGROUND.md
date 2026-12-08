@@ -1106,6 +1106,19 @@ was asked to reselect them; the owner chose to leave them.
   folder at the start. `path_roots` then lists only the WebUI's own folder,
   as a folder inside it is named by that root.
 
+**env.19**
+
+- **#470's live check reached a file of 7870's library** (2026-12-08). 7880
+  was started with LoRA folders of its own for the check; a download for it
+  was picked by one file id that 7880's database did not hold, but the
+  version pressed was its sibling, which it did hold - in 7870's
+  `models\Lora`, a row 7880's database keeps because its usual start file
+  loads that folder. The cleanup's Delete of that version removed both of its
+  files, 7870's and its `.civitai.info` included, as Delete takes every file
+  of a version whatever its folder (#482). The file was restored by
+  downloading it again: its SHA-256 matched the one the live library stored,
+  and no database was written.
+
 ## Branches
 
 **branch.3**
@@ -2267,6 +2280,16 @@ See workflow.6.preparecommit.1.
 *From the owner, on this file's plan, 2026-11-26:*
 
 - **9.4 Changes to the loop go here, never to memory.** The owner, 2026-11-26, while this file was planned: "i think we should mention new rule for workflow saying all changes to workflow goes to workflow.md, never to memory". The plan behind this file had found 29 memory notes holding rules of the loop that no AGENTS.md held, so Codex and other sessions never saw them.
+
+**workflow.9.afterlastcommit.5**
+
+*From the owner, during #470, 2026-12-07:*
+
+- **9.5 Learnings after the last commit, not mid-plan.** During #470, 9
+  replies proposed `/learnings`, 8 of them before the plan's last commit, to
+  make room in a long session. The owner declined each time - "continue",
+  "lets continue this session, whats next", "no, start 7 now" - and then
+  asked: "then we do that now, why's youn suggest learnings in mid plan?"
 
 ### workflow.A.agents - A. Agents in the loop
 
