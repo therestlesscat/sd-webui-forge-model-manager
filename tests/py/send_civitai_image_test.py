@@ -246,6 +246,75 @@ check('   in one /models request, nothing asked alone',
       [(route, asked) for route, asked, _ in stand.calls if route in ('models', 'version')],
       [('models', [4001, 4002, 4003, 4004])])
 
+# ----------------------------------- 10. the plan of a drawn image (#481's follow-up)
+# The draw no longer fills a drawn image's resources: the page's copy lists
+# its checkpoint by version alone, and sends no id for it. The plan takes the
+# checkpoint from the record it fetched and filled, and answers that list,
+# for the page to complete its copy. The plan's own lookups are stood in:
+# what it is asked with is what is checked.
+from model_manager.civitai.prompt_filter import fill_public_resources  # noqa: E402
+import copy                                              # noqa: E402
+# A fresh copy each time: a fetch fills the record's list in place, and the
+# stand-in hands out the image's own meta.
+drawn = lambda **extra: copy.deepcopy({**IMAGE, 'meta': {'prompt': 'a lily field', **extra, 'civitaiResources': [  # noqa: E731
+    {'modelVersionId': 4001, 'weight': 1}, {'modelVersionId': 4002, 'weight': 0.6},
+    {'type': 'upscaler', 'modelVersionId': 4003}, {'modelVersionId': 4004, 'weight': 1}]}})
+asked_plans = []
+real = send.civitai_plan, send.civitai_settings, send.prompt_problem
+send.civitai_plan = lambda db, file_path, base_model, version_ids, *rest, **kw: asked_plans.append(version_ids) or {}
+send.civitai_settings = lambda *a, **kw: {}
+send.prompt_problem = lambda settings: None
+try:
+    serve(image=drawn(), data=None)
+    stand.versions.update({4001: {'type': 'Checkpoint', 'name': 'Red Lily', 'modelId': 41, 'modelVersionName': 'v1.0'}})
+    answer = attempt(lambda: send.plan(None, {'kind': 'civitai', 'image': 7101, 'live': True}))
+    check('10. a drawn image\'s plan, the page naming no checkpoint: looked up by the one its filled record types',
+          asked_plans[-1:], ['4001'])
+    check('    its answer lists the resources as filled, for the page to complete its copy',
+          [(r.get('modelVersionId'), r.get('type')) for r in (answer or {}).get('resources') or []]
+          if isinstance(answer, dict) else answer, [(4001, 'Checkpoint'), (4002, 'LORA'), (4003, 'upscaler'), (4004, None)])
+    serve(image=drawn(), data=None)
+    attempt(lambda: send.plan(None, {'kind': 'civitai', 'image': 7101, 'live': True, 'version_ids': '4001,9'}))
+    check('    the page\'s ids kept, each once, the record\'s added', asked_plans[-1:], ['4001,9'])
+    stored = attempt(lambda: send.plan(stored_db, {'kind': 'civitai', 'image': 7101, 'version_ids': '77'}))
+    check('    a stored image\'s plan: the page\'s ids alone, and no list',
+          (asked_plans[-1:], 'resources' in (stored or {}) if isinstance(stored, dict) else stored), (['77'], False))
+finally:
+    send.civitai_plan, send.civitai_settings, send.prompt_problem = real
+
+# A fill Civitai refuses at Send: where nothing else names the checkpoint,
+# said - not "names no checkpoint"; where a hash names it, Send goes on.
+serve(image=drawn(), data=None)
+stand.fail['models'] = CivitaiRateLimitError('Civitai is limiting requests. It asked to wait 20 s; tried 1 time.')
+got = attempt(lambda: fetch(7101))
+check('    the fill refused, the checkpoint listed by version alone: a problem, said as Civitai not saying',
+      (reason_of(got[1]) if isinstance(got, tuple) else got,
+       'did not say what this image\'s resources are' in str((got[1] or {}).get('message')) if isinstance(got, tuple) else got),
+      ('resources', True))
+serve(image=drawn(**{'Model hash': 'abcd1234'}), data=None)
+stand.fail['models'] = CivitaiRateLimitError('Civitai is limiting requests. It asked to wait 20 s; tried 1 time.')
+got = attempt(lambda: fetch(7101))
+check('    refused where a hash names the checkpoint: the record, sent on',
+      (got[1], ((got[0] or {}).get('meta') or {}).get('Model hash')) if isinstance(got, tuple) else got, (None, 'abcd1234'))
+
+
+# Its ComfyUI graph naming the checkpoint: judged as the page judges it, the
+# graph filled in first - sent on, looked up by that name.
+serve(image=drawn(comfy={'prompt': GRAPH}), data=None)
+stand.fail['models'] = CivitaiRateLimitError('Civitai is limiting requests. It asked to wait 20 s; tried 1 time.')
+got = attempt(lambda: fetch(7101))
+check('    refused where its ComfyUI graph names the checkpoint: the record, sent on',
+      got[1] if isinstance(got, tuple) else got, None)
+
+
+class Refusing:
+    def resource_details(self, version_ids, alone=True, strict=False):
+        raise RuntimeError('refused')
+
+
+bare_images = [{'metaPublic': {'civitaiResources': [{'modelVersionId': 4001}]}}]
+check('    a sync\'s fill refused: said and passed, as before', attempt(lambda: fill_public_resources(Refusing(), bare_images)), 0)
+
 stand.restore()
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

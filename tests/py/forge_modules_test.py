@@ -848,8 +848,11 @@ stand.images[990004] = {**live_item, 'meta': None}
 stand.data[990004] = {'meta': {'prompt': 'another prompt at Civitai', 'steps': 50}}
 live_plan = client.get('/model-manager/send/plan',
                        params={'kind': 'civitai', 'image': 990010, 'live': 'true', **asked}).json()
-check('458. a Browser image\'s plan: the stored copy\'s, its weight question (#315) included',
-      live_plan, refused_plan)
+# Live, the plan also hands back the record's resource list as filled, for
+# the page to complete its copy (#481's follow-up): everything else the stored copy's.
+check('458. a Browser image\'s plan: the stored copy\'s, its weight question (#315) included - and its resource list',
+      ({k: v for k, v in live_plan.items() if k != 'resources'}, live_plan.get('resources')),
+      (refused_plan, stored_990004['meta'].get('civitaiResources') or []))
 check('    Civitai asked once for the request - the image, with its data (#459) - the weight check included',
       [c[0] for c in stand.calls], ['image'])
 stand.calls.clear()

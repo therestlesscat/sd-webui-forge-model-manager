@@ -26,6 +26,7 @@ document.body.insertAdjacentHTML('afterbegin', `
     </div>
     <div id="txt2img_prompt"><textarea></textarea></div>
     <div id="txt2img_neg_prompt"><textarea></textarea></div>
+    <div id="txt2img_neg_prompt_row"></div>
     <div id="txt2img_tools"><button id="paste"></button></div>
     <div id="img2img_prompt"><textarea></textarea></div>
     <div id="img2img_tools"><button id="paste"></button></div>
@@ -56,6 +57,21 @@ const IMAGE = {
 // One Civitai gave no generation data: nothing to send.
 const BARE = { id: 2, url: 'https://example.invalid/2.jpeg', nsfwLevel: 1, browsingLevel: 1, mm_level: 1,
                mm_level_from_prompt: false, width: 512, height: 512, meta: null };
+// Made on Civitai's generator: its resources listed by version alone, as a
+// drawn image's come once the draw fills nothing (#481's follow-up) - but one,
+// named by its maker. Its plan's answer lists them as the server filled them.
+const BARE_CP = { id: 3, url: 'https://example.invalid/3.jpeg', nsfwLevel: 1, browsingLevel: 1, mm_level: 1,
+                  mm_level_from_prompt: false, width: 832, height: 1216,
+                  meta: { prompt: 'a lily field', steps: 20,
+                          civitaiResources: [{ modelVersionId: 4005, weight: 1 }, { modelVersionId: 5001, weight: 0.7 },
+                                             { modelVersionId: 6001, name: 'My Own' }] } };
+const FILLED_3 = [{ modelVersionId: 4005, weight: 1, type: 'Checkpoint', name: 'Lily Base', modelId: 405, modelVersionName: 'v1' },
+                  { modelVersionId: 5001, weight: 0.7, type: 'LORA', name: 'Lily Glow', modelId: 501, modelVersionName: 'v2' },
+                  { modelVersionId: 6001, type: 'LORA', name: 'Theirs', modelId: 601, modelVersionName: 'v3' }];
+// The same kind of image, its checkpoint one the library holds.
+const BARE_HELD = { id: 4, url: 'https://example.invalid/4.jpeg', nsfwLevel: 1, browsingLevel: 1, mm_level: 1,
+                    mm_level_from_prompt: false, width: 832, height: 1216,
+                    meta: { prompt: 'a reed bank', steps: 20, civitaiResources: [{ modelVersionId: 4006, weight: 1 }] } };
 const PICK = { name: 'pick_v1.safetensors [aa]', file: 'pick_v1.safetensors', family: 'xl', read: true, supported: true,
                model: 'Pick', version: 'v1', base_model: 'SDXL 1.0' };
 const PLAN_OK = { success: true, kind: 'civitai', preset: null, checkpoint: null, target: [], modules_missing: [] };
@@ -67,6 +83,7 @@ let textMode = 'ok';
 const plans = [];
 const texts = [];
 const usualAsked = [];
+const listsAsked = [];
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const reply = (body) => ({ ok: true, json: async () => structuredClone(body) });
@@ -98,9 +115,10 @@ globalThis.fetch = async (url, init = {}) => {
             return reply({ ...PLAN_OK, checkpoint_problem: { reason: 'unseen', name: 'base_xl.safetensors',
                                                              path: 'X:\\sd\\base_xl.safetensors' } });
         }
-        return reply(PLAN_OK);
+        return reply(params.image === '3' ? { ...PLAN_OK, resources: FILLED_3 } : PLAN_OK);
     }
     if (href.includes('/model-manager/send/checkpoints')) {
+        listsAsked.push(Object.fromEntries(new URL(href, 'http://x').searchParams));
         return reply({ success: true, checkpoints: [PICK], suggested: [], picked: null, loaded: null,
                        same_base: { base_model: null, names: [] }, family: 'xl' });
     }
@@ -110,15 +128,32 @@ globalThis.fetch = async (url, init = {}) => {
     }
     if (href.includes('/resolve-hashes')) return reply({ success: true, resolved: {}, deferred: [] });
     if (href.includes('/missing-resources')) {
-        return reply({ success: true, versions: { 4001: { model_id: 400, base_model: 'SDXL 1.0' } } });
+        // Only what is asked, as the server answers: each dialog's lookup
+        // then types its own rows.
+        const asked = JSON.parse(new URLSearchParams(String(init.body || '')).get('versions') || '[]')
+            .map((v) => String(v.version_id));
+        // The images listed by version alone: Civitai answers after the
+        // library has, so the box is started from rows its lookup has not typed.
+        if (asked.some((id) => id === '4005' || id === '4006')) await new Promise((resolve) => setTimeout(resolve, 80));
+        const known = {
+            4001: { model_id: 400, base_model: 'SDXL 1.0', file_type: 'Checkpoint', name: 'Base XL', version_name: 'v1' },
+            4005: { model_id: 405, base_model: 'SDXL 1.0', file_type: 'Checkpoint', name: 'Lily Base', version_name: 'v1' },
+            4006: { model_id: 406, base_model: 'SDXL 1.0', file_type: 'Checkpoint', name: 'Reed Base', version_name: 'v1' },
+            5001: { model_id: 501, base_model: 'SDXL 1.0', file_type: 'LORA', name: 'Lily Glow', version_name: 'v2',
+                    file_stem: 'lily_glow_v2' },
+            6001: { model_id: 601, base_model: 'SDXL 1.0', file_type: 'LORA', name: 'Theirs', version_name: 'v3',
+                    file_stem: 'theirs_v3' } };
+        return reply({ success: true, versions: Object.fromEntries(asked.filter((id) => known[id]).map((id) => [id, known[id]])) });
     }
     // The image's checkpoint, Base XL, held in the library: the dialog's Send unticked goes with it.
     if (href.includes('/image-resources')) {
         return reply({ success: true, hashes: {}, other_files: {}, names: {}, embeddings: [],
                        versions: { 4001: { file_path: 'C:/models/Stable-diffusion/base_xl.safetensors',
-                                           file_name: 'base_xl.safetensors', model_type: 'Checkpoint' } } });
+                                           file_name: 'base_xl.safetensors', model_type: 'Checkpoint' },
+                                   4006: { file_path: 'C:/models/Stable-diffusion/reed_base.safetensors',
+                                           file_name: 'reed_base.safetensors', model_type: 'Checkpoint' } } });
     }
-    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE, BARE]));
+    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE, BARE, BARE_CP, BARE_HELD]));
     if (href.includes('/model-manager/civitai/models')) {
         return reply({ success: true, nextCursor: null, pageSize: 20,
             models: [{ id: 7, name: 'Sea Spray', type: 'LORA', stats: {}, creator: {},
@@ -496,6 +531,97 @@ await leftForModelManager;
 check('    Show in Model Manager: the height noted, no image',
       [localStorage.getItem('cb_scroll_position'), localStorage.getItem('cb_scroll_target'), showing()],
       ['1500', null, true]);
+
+// -------- 26. an image whose resources are listed by version alone (#481's follow-up)
+// The Resources dialog opened before any Send: its own lookup types its rows,
+// and the line takes the image's checkpoint from them - the image's copy
+// names none, and the dialog writes nothing into it.
+const card3Button = (label) => Array.from(cards()[2]?.querySelectorAll('.mm-image-actions button') || [])
+    .find((b) => b.textContent.trim().startsWith(label));
+const showAllText = async () => {
+    tap(card3Button('Show All'));
+    await waitFor('Show All', () => document.getElementById('mm_meta_modal'));
+    const text = document.getElementById('mm_meta_modal')?.textContent || '';
+    document.querySelector('#mm_meta_modal .mm-modal-close')?.click();
+    return text;
+};
+try {
+closeDialogs();
+tap(card3Button('Resources'));
+await waitFor('its dialog', () => dialog()?.querySelector('[data-action="resources.sendAgain"]'));
+// Its checkpoint, not in the library, is named by the dialog's own rows once
+// its lookup answers: the line never says the image names none.
+await waitFor('the list asked once the lookup typed the rows', () => listsAsked.some((asked) => asked.version_ids === '4005'));
+await waitFor('the list', () => dialog()?.querySelector('.mm-pick-row'));
+const tickedByItself = dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked;
+setChoose(false);
+await waitFor('the unticked line', () => line() && line() !== 'Pick a checkpoint to send with.');
+check('26. the dialog before any Send, its checkpoint by version alone and not held: ticked, and unticked not said to name none',
+      [tickedByItself, line() === 'This image names no checkpoint: pick one of yours.'], [true, false]);
+setChoose(true);
+check('    its checkpoint list asked with the checkpoint its rows found', listsAsked.at(-1)?.version_ids, '4005');
+const allTab = dialog().querySelector('[data-action="resources.pickTab"][data-family="all"]');
+if (allTab) press(allTab);
+const pickRadio = Array.from(dialog().querySelectorAll('.mm-pick-row input')).find((i) => i.value === PICK.name);
+if (pickRadio) {
+    pickRadio.checked = true;
+    press(pickRadio);
+}
+await waitFor('the pick\'s usual settings', () => usualAsked.at(-1)?.checkpoint === PICK.name);
+check('    the pick\'s usual settings asked with it too', usualAsked.at(-1)?.version_ids, '4005');
+closeDialogs();
+check('    the dialog writes nothing into the image', /Lily Glow|Lily Base/.test(await showAllText()), false);
+
+// Its checkpoint held: once the lookup has typed the row, the box starts
+// again from it - unticked, sent with the image's own checkpoint.
+const card4Resources = () => Array.from(cards()[3]?.querySelectorAll('.mm-image-actions button') || [])
+    .find((b) => b.textContent.trim().startsWith('Resources'));
+closeDialogs();
+tap(card4Resources());
+await waitFor('its dialog', () => dialog()?.querySelector('[data-action="resources.sendAgain"]'));
+await waitFor('the line, once the lookup typed the row', () => line() === 'Sends with the image\'s own checkpoint.');
+check('    its checkpoint held, by version alone: unticked by itself, sent with it',
+      [line(), dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked, dialogSend()?.disabled],
+      ['Sends with the image\'s own checkpoint.', false, false]);
+setChoose(true);
+await waitFor('its list', () => listsAsked.some((asked) => asked.version_ids === '4006'));
+check('    and its list, ticked, asked with that checkpoint', listsAsked.at(-1)?.version_ids, '4006');
+closeDialogs();
+
+// Send: the plan's answer completes the image before anything reads it.
+const plansBefore3 = plans.length;
+const loadsBefore3 = loaderAsked.length;
+tap(card3Button('Send'));
+await waitFor('its paste', () => loaderAsked.length > loadsBefore3);
+check('    its Send asks with no checkpoint id - the page\'s copy names none, the dialog having written nothing',
+      'version_ids' in (plans[plansBefore3] || {}), false);
+await waitFor('its chips, the missing LoRA among them', () => /lily_glow_v2/.test(
+    document.getElementById('mm_resource_chips_txt2img')?.textContent || ''));
+check('    a LoRA listed by version alone, which the library lacks, has its chip',
+      /lily_glow_v2/.test(document.getElementById('mm_resource_chips_txt2img')?.textContent || ''), true);
+const after = await showAllText();
+check('    the image completed in place, each entry only where it lacked: its maker\'s name kept',
+      [/Lily Glow/.test(after), /My Own/.test(after), /Theirs/.test(after)], [true, true, false]);
+
+// Send as…: the pick goes with the checkpoint's id, read from the completed image.
+const loadsBeforePick = loaderAsked.length;
+tap(card3Button('Send as'));
+await waitFor('the dialog, its list ticked', () => dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked);
+await waitFor('the list', () => dialog()?.querySelector('.mm-pick-row'));
+const allTab2 = dialog().querySelector('[data-action="resources.pickTab"][data-family="all"]');
+if (allTab2) press(allTab2);
+const pick2 = Array.from(dialog().querySelectorAll('.mm-pick-row input')).find((i) => i.value === PICK.name);
+if (pick2) {
+    pick2.checked = true;
+    press(pick2);
+}
+await waitFor('Send enabled for the pick', () => dialogSend() && !dialogSend().disabled);
+tap(dialogSend());
+await waitFor('the pick\'s paste', () => loaderAsked.length > loadsBeforePick);
+check('    a pick sends the image\'s checkpoint id', loaderAsked.at(-1)?.source?.version_ids, '4005');
+} catch (error) {
+    check('26. an image whose resources are listed by version alone', String(error), null);
+}
 
 // The Resources dialog's View, leaving for another model: the image whose dialog it was.
 localStorage.removeItem('cb_scroll_target');

@@ -54,10 +54,9 @@ MOST_NUMBERS = 1_000_000
 # Each request's own limit, as Send's fetch of a live image keeps one (send.py):
 # what is left of the part beyond it is the wait for a turn.
 REQUEST_SECONDS = 7.0
-# How long a part may take, its resource fill included (Decided 4)...
+# How long a part may take (Decided 4): its batches, as the draw fills no
+# resources - Send does, for the image sent (#481's follow-up).
 LIMIT_SECONDS = 15.0
-# ...of which the fill is kept this much: the batches stop with it left.
-FILL_SECONDS = 3.0
 # How long the newest image's id is taken as the newest.
 NEWEST_ID_SECONDS = 60 * 60
 # Civitai's wait at least: a Retry-After of 0 or 1 would have the page ask again
@@ -168,8 +167,8 @@ class Part:
         self.wait: Optional[float] = None   # at "rate": the seconds until Civitai takes requests again
         self.wait_given = False             # ...and whether Civitai gave them
 
-    def _left(self, keep: float = FILL_SECONDS) -> float:
-        return self.deadline - self.clock() - keep
+    def _left(self) -> float:
+        return self.deadline - self.clock()
 
     def _bound(self, left: float) -> None:
         """
@@ -288,10 +287,6 @@ class Part:
         self.wait = left
         self.wait_given = given
         return True
-
-    def fill_time(self) -> None:
-        """What is left of the limit, for the resource fill after the batches."""
-        self._bound(self._left(keep=0.0))
 
     def summary(self) -> Dict[str, Any]:
         return {

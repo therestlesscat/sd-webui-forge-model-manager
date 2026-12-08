@@ -733,13 +733,14 @@ def _missing(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _names_checkpoint(meta: Dict[str, Any]) -> bool:
+def names_checkpoint(meta: Dict[str, Any]) -> bool:
     """Whether the page finds a checkpoint for the image without the fill -
     imageCheckpoint (send.mjs): its Model, Model hash, a `model` resource with
     a hash, or a checkpoint in civitaiResources with a version id - so the
     fill and the page never disagree on it. The page's rule is in JavaScript
     and this one here: a change to either is made to both, and
-    comfy_fill_test holds each of the four."""
+    comfy_fill_test holds each of the four. Send asks it too, of a live
+    image whose resources Civitai would not fill (send.fetch_civitai_image)."""
     if not _missing(meta.get("Model")) or not _missing(meta.get("Model hash")):
         return True
     resources = meta.get("resources") if isinstance(meta.get("resources"), list) else []
@@ -774,7 +775,7 @@ def fill(meta: Any) -> Any:
     folded into Civitai's sampler name ("DPM++ 2M Karras") is never
     overridden by a filled `scheduler`. `Model`, the checkpoint's file stem,
     only where the page finds no checkpoint for the image
-    (_names_checkpoint). LoRAs are not added: Civitai's resources are the
+    (names_checkpoint). LoRAs are not added: Civitai's resources are the
     image's. Where anything was filled, its Read from says so - "Civitai,
     workflow". The data as it is where there is no graph, or nothing to
     fill; never the same object once anything is filled. The same answer
@@ -812,7 +813,7 @@ def _fill_now(meta: Dict[str, Any]) -> Any:
         filled["sampler"] = found["sampler"]
         if found.get("scheduler") and _missing(meta.get("scheduler")):
             filled["scheduler"] = found["scheduler"]
-    if found.get("checkpoint") and not _names_checkpoint(meta):
+    if found.get("checkpoint") and not names_checkpoint(meta):
         filled["Model"] = found["checkpoint"]
     if not filled:
         return meta

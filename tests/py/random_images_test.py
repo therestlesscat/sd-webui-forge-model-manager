@@ -303,8 +303,9 @@ p = ri.Part(c, 12345, 0, 20, clock=clock)
 ri.forget_newest()
 p.run()
 check('a filter matching nothing: it stops at the limit', p.ended, 'limit')
-check('stopped at the limit with time kept for the fill',
-      clock.now - 1000.0 <= ri.LIMIT_SECONDS - ri.FILL_SECONDS + 1.0, True)
+# The draw fills no resources (#481's follow-up): no time is held back from its batches.
+check('stopped at the limit, the whole of it spent on batches',
+      ri.LIMIT_SECONDS - 1.0 <= clock.now - 1000.0 <= ri.LIMIT_SECONDS + 1.0, True)
 check('and says how many it found in how many requests', 'in %d requests' % p.requests in ri.ended_text(p), True)
 
 c = Civitai(clock=Clock(), fail_at=2)
@@ -399,8 +400,8 @@ c = Civitai(clock=clock, spend=True)
 ri.forget_newest()
 p = ri.Part(c, 12345, 0, 20, clock=clock)
 p.run()
-check('a slow Civitai: the part ends by the limit, the fill\'s share kept',
-      (p.ended, clock.now - 1000.0 <= ri.LIMIT_SECONDS - ri.FILL_SECONDS + 1e-6), ('error', True))
+check('a slow Civitai: the part ends at the limit, none of it held back',
+      (p.ended, abs(clock.now - 1000.0 - ri.LIMIT_SECONDS) < 1e-6), ('error', True))
 
 # ------------------------------------------------------------ what a part asks, and says
 c = Civitai(clock=Clock())
@@ -479,17 +480,16 @@ images = answer.get('images') or []
 check('every image carries its stamped level and readings',
       bool(images) and all('mm_level' in img and 'mm_sampler' in img for img in images), True)
 check('every image reaches the page resolved', all('metaPublic' not in img for img in images), True)
+check('its resources as Civitai gave them, by version alone',
+      bool(images) and all(r.get('type') is None for img in images for r in img['meta'].get('civitaiResources') or []
+                           if img.get('meta')), True)
 check('the route\'s part took more than one batch', len(civ.asked) > 1, True)
-check('resources filled once for the whole part, by Civitai\'s batch alone',
-      (len(civ.details_asked), civ.details_asked[0][1] if civ.details_asked else None), (1, False))
+check('the draw asks Civitai for no resource details: Send fills the image it sends',
+      civ.details_asked, [])
 check('Filters\' base models and one kind of media go to Civitai',
       (civ.asked[0][1]['base_models'], civ.asked[0][1]['media']) if civ.asked else None, (['SDXL 1.0'], 'video'))
 check('the answer says where the next part starts', answer.get('draw', {}).get('place', 0) > 0, True)
 check('a 429 is not waited out', civ.wait_on_rate_limit, False)
-fill = civ.fills[0] if civ.fills else (None, 0, 0, False)
-check('the fill is given what is left of the limit, inside once()',
-      (fill[0] is not None and abs(fill[1] + fill[2] - (1000.0 + ri.LIMIT_SECONDS - fill[0])) < 1e-6, fill[3]),
-      (True, True))
 stop = threading.Event()
 answer2, civ2, _ = route_part(stop=stop, hook=lambda c: setattr(c, 'on_request', lambda n: stop.set()))
 check('a part the page dropped asks Civitai for no resources', (civ2.details_asked, answer2.get('images')), ([], []))

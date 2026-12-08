@@ -937,6 +937,38 @@ function promptsOnlyNotice(meta) {
     return `${read}; its other settings are the checkpoint's usual ones where ticked, else as Forge has them.`;
 }
 
+// A resource's fields the server's fill completes, as it does (prompt_filter.RESOURCE_FIELDS).
+const RESOURCE_FIELDS = ['type', 'name', 'modelId', 'modelVersionName'];
+
+/**
+ * The image completed from its plan's answer, and the plan handed on: a live
+ * image's answer lists its resources as the server filled them (`resources`),
+ * where Civitai's generator listed some by their version alone, and the draw
+ * no longer fills them (#481's follow-up). The fill's own rule: an entry
+ * whose version is a number takes each field it lacks from the answer's entry
+ * of the same version, where that has it; nothing it has is changed. In
+ * place, in the image's own list - the chips, a pick and every later press
+ * read the same object.
+ */
+function completedBy(img, plan) {
+    const listed = img?.meta?.civitaiResources;
+    if (!Array.isArray(listed) || !Array.isArray(plan?.resources)) return plan;
+    const filled = new Map();
+    for (const entry of plan.resources) {
+        const id = Number(entry?.modelVersionId);
+        if (Number.isInteger(id) && id > 0 && !filled.has(id)) filled.set(id, entry);
+    }
+    for (const entry of listed) {
+        const id = Number(entry?.modelVersionId);
+        const from = entry && Number.isInteger(id) && id > 0 ? filled.get(id) : null;
+        if (!from) continue;
+        for (const field of RESOURCE_FIELDS) {
+            if (!entry[field] && from[field] !== null && from[field] !== undefined && from[field] !== '') entry[field] = from[field];
+        }
+    }
+    return plan;
+}
+
 /**
  * The checkpoint an image names: the Civitai version ids of its resources
  * filed as checkpoints, the hashes its generation data gives the model, and
@@ -2101,7 +2133,8 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
         // Forge's UI preset first: changing it resets what the image is about
         // to set. The chips' resources are asked meanwhile.
         const filesAsked = fetchImageFiles(img);
-        const askPlan = () => fetchSendPlan(model, version, img, pick, live);
+        // Each answer completes the image before anything reads it (#481's follow-up).
+        const askPlan = async () => completedBy(img, await fetchSendPlan(model, version, img, pick, live));
         const plan = await whenListed(await askPlan(), askPlan);
         // A Browser image's popup covers its fetch alone: the dialog, a
         // question or Forge's switch may come next (#458).

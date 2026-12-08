@@ -1210,11 +1210,40 @@ function imageModel() {
     return row.modelId || civitaiModels.get(row.versionId)?.modelId || null;
 }
 
+/**
+ * The image's checkpoint version as the dialog's own rows have it, typed by its
+ * lookup: Civitai's generator lists a resource by its version alone, so a
+ * drawn image's copy can name none the dialog has learnt (#481's follow-up).
+ * The dialog writes nothing into the image: Send completes it.
+ */
+function rowCheckpointId() {
+    return resourcesRows.find((r) => isCheckpoint(r.type))?.versionId || null;
+}
+
+/** The line's ids, or - where the image's copy names none - the dialog's checkpoint row's, read when asked. */
+const withRowCheckpoint = (params) => (params?.version_ids || !rowCheckpointId() ? params
+    : { ...params, version_ids: String(rowCheckpointId()) });
+
+/** The usual settings' source, read when asked (askUsual, severalSource). */
+const usualSourceOf = (line) => withRowCheckpoint(line.usualSource);
+
+/**
+ * Once the lookup has typed the rows: a checkpoint row the image's copy did not
+ * name makes the line name one, and the box starts again from the row - it ran
+ * after the library's answer, when the row was still untyped.
+ */
+function rowsTyped() {
+    const line = resourcesSend;
+    if (!line || !rowCheckpointId()) return;
+    if (line.named === false) line.named = true;
+    startBox(line);
+}
+
 /** What the list is asked with: the image's checkpoint as the dialog's lookup learnt it. */
 function pickListParams(line) {
     const row = resourcesRows.find((r) => isCheckpoint(r.type));
     const civitai = row ? civitaiModels.get(row.versionId) : null;
-    return { ...line.list, model_id: imageModel() || '', base_model: civitai?.baseModel || '',
+    return { ...withRowCheckpoint(line.list), model_id: imageModel() || '', base_model: civitai?.baseModel || '',
              same_file: civitai?.sameFile?.version_id || '' };
 }
 
@@ -1355,7 +1384,7 @@ function severalHtml(line) {
 }
 
 /** Where a list ticked in the dialog comes from, as Queue for N is handed it: the image, as send/usual is asked. */
-const severalSource = (line) => ({ image: { ...line.usualSource, image_model: imageModel() || '' } });
+const severalSource = (line) => ({ image: { ...usualSourceOf(line), image_model: imageModel() || '' } });
 
 /**
  * Ask what each ticked one runs with (#407), and draw the block: with two or
@@ -1397,7 +1426,7 @@ function redrawUsual() {
 function askUsual(line, name) {
     if (!line?.usualSource || !name || line.usualAnswers.has(name)) return;
     const ask = async () => {
-        const params = { ...line.usualSource, checkpoint: name, image_model: imageModel() || '' };
+        const params = { ...usualSourceOf(line), checkpoint: name, image_model: imageModel() || '' };
         let answer;
         try {
             const data = await apiCall({ endpoint: '/model-manager/send/usual', params });
@@ -1617,6 +1646,7 @@ let viewing = null;
 function askCivitaiModels(resources) {
     // A version answered before - in this dialog or another - names its rows now.
     for (const resource of resources) if (withKnownNames(resource)) redrawView(resource.versionId, resource);
+    rowsTyped();
     const again = (id) => !reaskedVersions.has(id) && Boolean(civitaiModels.get(id)?.versionGone && civitaiModels.get(id).newest);
     const versions = resources.filter((r) => r.versionId && (!civitaiModels.has(r.versionId) || again(r.versionId))
                                              && !askingVersions.has(r.versionId))
@@ -1661,6 +1691,7 @@ function askCivitaiModels(resources) {
                 redrawResourceDownload(id, resource);
             }
         }
+        rowsTyped();
         // The line at the top waits for every row's answer (#451).
         redrawDownloadsOff();
     })();

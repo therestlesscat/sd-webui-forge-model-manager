@@ -511,7 +511,8 @@ class CivitaiClient:
         except CivitaiNotFoundError:
             return None
 
-    def resource_details(self, version_ids: Iterable[int], alone: bool = True) -> Dict[int, Optional[Dict[str, Any]]]:
+    def resource_details(self, version_ids: Iterable[int], alone: bool = True,
+                         strict: bool = False) -> Dict[int, Optional[Dict[str, Any]]]:
         """
         What Civitai says of each version, in the website route's shape for an
         image's resource - {type, name, modelId, modelVersionName} - or None
@@ -524,7 +525,9 @@ class CivitaiClient:
         the WebUI's run. A 429 is not waited out, and ends the asking: what is
         not answered now stays unfilled, and is asked at the next fetch. Not
         `alone`, what the batch leaves out is not asked alone: Send, which the
-        page waits on, asks the batch only.
+        page waits on, asks the batch only. `strict`: a failure of the batch is
+        raised, not said and passed - Send says it, where a bare checkpoint
+        would otherwise read as none named (#481's follow-up).
         """
         wanted = list(dict.fromkeys(int(v) for v in version_ids if str(v).isdigit() and int(v) > 0))
         answers: Dict[int, Optional[Dict[str, Any]]] = {}
@@ -546,6 +549,8 @@ class CivitaiClient:
                     data = self._request("GET", "/models", {"modelVersionIds": ",".join(str(v) for v in batch),
                                                             "limit": self.MODELS_BY_ID_BATCH, "nsfw": "true"})
                 except CivitaiAPIError as e:
+                    if strict:
+                        raise
                     say(f"Resources of the images could not be asked: {e}")
                     return answers
                 asked = set(batch)

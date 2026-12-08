@@ -511,7 +511,8 @@ def _unfilled(entry: Any) -> bool:
             and any(not entry.get(field) for field in RESOURCE_FIELDS))
 
 
-def fill_public_resources(client: Any, images: List[Dict[str, Any]], alone: bool = True) -> int:
+def fill_public_resources(client: Any, images: List[Dict[str, Any]], alone: bool = True,
+                          strict: bool = False) -> int:
     """
     Each resource an image's public meta lists without the website route's
     fields - Civitai's generator writes `{modelVersionId, weight}` alone, so
@@ -521,7 +522,8 @@ def fill_public_resources(client: Any, images: List[Dict[str, Any]], alone: bool
     Inside `metaPublic`, in place, at the fetch that stores, shows or sends
     the images: one request per hundred versions across them all; `alone`, as
     client.resource_details takes it. A version Civitai no longer has stays as
-    given. An extra: a failure is said and fills nothing. Returns how many entries were filled.
+    given. An extra: a failure is said and fills nothing - or, `strict`, is
+    raised, for a caller that says it itself (Send). Returns how many entries were filled.
     """
     details_of = getattr(client, "resource_details", None)
     lists = [image["metaPublic"]["civitaiResources"] for image in images
@@ -531,7 +533,7 @@ def fill_public_resources(client: Any, images: List[Dict[str, Any]], alone: bool
     if not wanted or details_of is None:
         return 0
     try:
-        details = details_of(wanted, alone=alone)
+        details = details_of(wanted, alone=alone, strict=True) if strict else details_of(wanted, alone=alone)
         filled = 0
         for listed in lists:
             for index, entry in enumerate(listed):
@@ -543,6 +545,8 @@ def fill_public_resources(client: Any, images: List[Dict[str, Any]], alone: bool
                     filled += 1
         return filled
     except Exception as e:  # noqa: BLE001 - an answer of another shape fills nothing, never fails the fetch
+        if strict:
+            raise
         say_failure(f"The images' resources could not be filled: {e}")
         return 0
 

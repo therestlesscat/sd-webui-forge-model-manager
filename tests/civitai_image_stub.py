@@ -36,7 +36,7 @@ class Stand(object):
         self.versions = {}
         self.hidden = set()
         self.key = 'a key'          # the API key the settings hold; None for none
-        self.fail = {}              # 'image' -> an exception the route raises
+        self.fail = {}              # 'image' or 'models' -> an exception the route raises
         self.calls = []             # (route, what was asked, the client's settings at the call)
         self.delay = {}             # 'image' -> seconds the route takes
         self.clients = []
@@ -96,6 +96,8 @@ class StoodInClient(client_module.CivitaiClient):
         if endpoint == '/models' and (params or {}).get('modelVersionIds'):
             asked = [int(v) for v in str(params['modelVersionIds']).split(',')]
             self.stand.calls.append(('models', asked, self._settings()))
+            if self.stand.fail.get('models'):
+                raise self.stand.fail['models']
             models = {}
             for version_id in asked:
                 found = self.stand.versions.get(version_id)

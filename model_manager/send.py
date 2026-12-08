@@ -64,8 +64,21 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             return {"kind": kind, "image_problem": problem}
         if record is None:
             return None
+        version_ids = source.get("version_ids") or ""
+        resources = None
+        if is_live(source):
+            # A Civitai Browser or drawn image: its record fetched and filled
+            # here. The checkpoint is the page's ids and those the filled record
+            # types; the filled list goes back, for the page to complete its
+            # copy (#481's follow-up) - the draw no longer fills it.
+            meta = record.get("meta") if isinstance(record.get("meta"), dict) else {}
+            ids = [v.strip() for v in str(version_ids).split(",") if v.strip()]
+            ids += [str(v) for v in record_checkpoint_ids(meta) if str(v) not in ids]
+            version_ids = ",".join(ids)
+            listed = meta.get("civitaiResources")
+            resources = listed if isinstance(listed, list) else []
         answer = civitai_plan(db, source.get("file_path") or "", source.get("base_model") or "",
-                              source.get("version_ids") or "", source.get("hashes") or "",
+                              version_ids, source.get("hashes") or "",
                               source.get("model_name") or "", "", named_modules(record.get("meta")),
                               source.get("use_checkpoint") or "", vae_keys(record.get("meta")),
                               image_model, checkpoint_names(record.get("meta")))
@@ -73,6 +86,8 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         # Encoder control: the page selects it by name, as it always did -
         # none with a pick of another model, of whose family it is not (#377).
         answer["named_vae"] = None if answer.get("other_model") else named_vae(record.get("meta"))
+        if resources is not None:
+            answer["resources"] = resources
         # A weight Forge's paste would refuse, asked before anything in Forge
         # changes (#315): of the text the loader builds, none of the page's
         # extras touching a weight.
@@ -116,7 +131,22 @@ LIVE_PROBLEMS = {
     "gone": "Civitai no longer has this image, so it cannot be sent.",
     "no_data": "Civitai gave no generation data for this image, so there is nothing to send.",
     "failed": "Could not fetch this image from Civitai ({error}). Press Send again to try once more.",
+    # Its checkpoint listed by version alone, and Civitai not saying what that is (#481's follow-up).
+    "resources": "Civitai did not say what this image's resources are ({error}): press Send again in a moment.",
 }
+
+
+def record_checkpoint_ids(meta: Any) -> List[int]:
+    """The version ids an image's resource list types as checkpoints, each once, in its order."""
+    ids: List[int] = []
+    for entry in (meta.get("civitaiResources") if isinstance(meta, dict) else None) or []:
+        if not isinstance(entry, dict) or str(entry.get("type") or "").lower() != "checkpoint":
+            continue
+        version_id = entry.get("modelVersionId")
+        if str(version_id or "").isdigit() and int(version_id) not in ids:
+            ids.append(int(version_id))
+    return ids
+
 
 
 def is_live(source: Dict[str, Any]) -> bool:
@@ -168,7 +198,18 @@ def fetch_civitai_image(image_id: int) -> Tuple[Optional[Dict[str, Any]], Option
             # image's checkpoint by its type. The batch alone, in its own turn:
             # the page waits on the whole fetch.
             client.turn_timeout = turn_wait(1)
-            fill_public_resources(client, [image], alone=False)
+            try:
+                fill_public_resources(client, [image], alone=False, strict=True)
+            except Exception as e:  # noqa: BLE001 - said: a problem where nothing else names the checkpoint
+                # The draw no longer fills first (#481's follow-up): unfilled,
+                # a checkpoint listed by version alone would read as none named.
+                # Judged as the page judges it, the image's graph filled in first,
+                # as image_record fills it after (comfy_graph.names_checkpoint).
+                from .comfy_graph import fill, names_checkpoint
+                meta = with_resolved(image).get("meta")
+                if not names_checkpoint(fill(meta) if isinstance(meta, dict) else {}):
+                    return None, image_problem("resources", e)
+                say(f"This image's resources could not be asked of Civitai: {e}")
         # Its public half (metaPublic) is what Civitai gives: an image with
         # settings and no prompt is sent with its settings.
         record = with_resolved(image)

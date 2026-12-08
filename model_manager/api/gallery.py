@@ -34,7 +34,7 @@ from ..comfy_graph import fill_images
 from ..console import say_failure
 from ..civitai import random_images
 from ..civitai.client import CivitaiClient, telling
-from ..civitai.prompt_filter import fill_public_resources, resolve_images
+from ..civitai.prompt_filter import resolve_images
 from . import levels
 from .common import failed, gate
 from .images import gallery_switches
@@ -460,8 +460,10 @@ def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: An
     """
     One part of Civitai mode's draw (#481, civitai/random_images.py): the
     images the seed's next ids bring that the switches show, at least `count`
-    of them unless it had to stop, then filled and stamped as a model's live
-    gallery is - with no rating, as Civitai mode reads nothing of the library.
+    of them unless it had to stop, stamped as a model's live gallery is - with
+    no rating, as Civitai mode reads nothing of the library. Their resources
+    are not filled: no request of the draw's goes on them; Send, which fetches
+    the image again, fills it and hands the list back (#481's follow-up).
     Nothing is stored.
     """
     client = CivitaiClient.from_settings()
@@ -477,11 +479,6 @@ def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: An
         # A 429 is no failure: the draw goes on after Civitai's wait, which the summary says.
         if not part.images and part.ended in ("refused", "error"):
             return {"success": False, "error": random_images.ended_text(part), "draw": part.summary()}
-        # Not inside the wait Civitai just asked for.
-        if part.ended != "rate":
-            part.fill_time()
-            with client.once():
-                fill_public_resources(client, part.images, alone=False)
         images = stamp_readings(fill_images(stamp_levels(resolve_images(part.images), filled=True)))
         return {"success": True, "images": images, "draw": part.summary(),
                 "ended": random_images.ended_text(part)}
