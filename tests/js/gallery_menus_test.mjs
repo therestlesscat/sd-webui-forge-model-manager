@@ -123,9 +123,14 @@ if (!byId('gal_order') || !byId('gal_filters')) {
 const textPart = (id) => byId(id).querySelector('.gen-group-text')?.textContent ?? null;
 const wordsBeside = (selector) => [...document.querySelector(selector).childNodes]
     .filter((node) => node.nodeType === 3).map((node) => node.textContent.trim()).join('');
-check('444. the search box first in the toolbar, then Order, as the Generations tab\'s starts with its search box',
-      [...document.querySelectorAll('#gallery_app .gen-toolbar input, #gallery_app .gen-toolbar button')].slice(0, 2).map((el) => el.id),
+check('444. the search box first in the toolbar after the mode switch (#481), then Order, as the Generations tab\'s '
+      + 'starts with its search box',
+      [...document.querySelectorAll('#gallery_app .gen-toolbar input:not([name="gal_mode"]), #gallery_app .gen-toolbar button')]
+          .slice(0, 2).map((el) => el.id),
       ['gal_search', 'gal_order']);
+check('481. the mode switch first in the toolbar: Library, then Civitai',
+      [...document.querySelectorAll('#gallery_app .gen-toolbar input')].slice(0, 2).map((el) => el.value),
+      ['library', 'civitai']);
 check('444. Order\'s and Group by\'s words are inside their buttons, none beside them, and their wrappers hold no title',
       [wordsBeside('#gallery_app .gen-order-menu'), wordsBeside('#gallery_app .gen-group-menu'),
        document.querySelector('#gallery_app .gen-order-menu').hasAttribute('title'),

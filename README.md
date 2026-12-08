@@ -23,14 +23,16 @@ nothing it holds:
 
 ## What's new
 
-**Civitai Images (0.57, 0.60, 0.87, 0.92).** A tab of every Civitai image stored for the
+**Civitai Images (0.57, 0.60, 0.87, 0.92, 0.98).** A tab of every Civitai image stored for the
 models in your library, laid out as the Generations tab lays out your own. Search them by
 prompt, group them two levels deep - by model, base model, type, size, prompt, LoRAs or
 day - and narrow them with Filters: models by name, base models, commercial uses, types,
 images or videos. Order puts them newest first, oldest first, by their checkpoint's name or
 by image id, or shuffled by a seed. Rate gives an image the NSFW level you see in it, or
-hides it from every gallery. The tab is off until you turn it on, in the settings window's
-Tabs group.
+hides it from every gallery. Civitai mode, beside Library, draws images at random from all
+of Civitai by a seed: the same seed and filters bring the same images back in their order,
+with newer ones among them, and nothing is stored. The tab is off until you turn it on, in
+the settings window's Tabs group.
 
 **A queue for your generations (0.50, 0.82).** Press Queue beside Generate, in txt2img or
 img2img, and the generation is kept as a task instead of run: its checkpoint, VAE and text

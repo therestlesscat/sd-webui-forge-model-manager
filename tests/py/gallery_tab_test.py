@@ -153,6 +153,29 @@ check('New seed: another, kept', (isinstance(fresh, int) and 1 <= fresh <= 2 ** 
                                   db.get_info('gallery_seed') == str(fresh)), (True, True))
 client.post('/model-manager/gallery/seed', data={'seed': str(seed)})
 
+# Civitai mode's seed (#481): kept apart from Library mode's, to 2,147,483,646.
+answer = client.post('/model-manager/gallery/seed', data={'seed': '777', 'mode': 'civitai'})
+check('481. Civitai mode\'s seed is kept apart: Library mode\'s stays',
+      (answer.json().get('seed'), db.get_info('gallery_civitai_seed'), db.get_info('gallery_seed')), (777, '777', str(seed)))
+answer = client.post('/model-manager/gallery/seed', data={'seed': str(2 ** 31 - 1), 'mode': 'civitai'})
+check('481. Civitai mode\'s seed held to 2,147,483,646', answer.json().get('seed'), 2 ** 31 - 2)
+answer = client.post('/model-manager/gallery/seed', data={'mode': 'civitai'})
+fresh_civitai = answer.json().get('seed')
+check('481. New seed in Civitai mode: another, kept apart', (isinstance(fresh_civitai, int) and 1 <= fresh_civitai <= 2 ** 31 - 2,
+      db.get_info('gallery_civitai_seed') == str(fresh_civitai), db.get_info('gallery_seed')), (True, True, str(seed)))
+check('481. a mode of another name is refused',
+      client.post('/model-manager/gallery/seed', data={'mode': 'other'}).status_code, 400)
+client.post('/model-manager/gallery/seed', data={'seed': '777', 'mode': 'civitai'})
+import model_manager.api.gallery as draw_api             # noqa: E402
+asked_seeds = []
+real_draw_part = draw_api.draw_part
+draw_api.draw_part = lambda stop, seed_asked, *rest, **kw: asked_seeds.append(seed_asked) or {'success': True, 'images': []}
+try:
+    client.get('/model-manager/gallery/draw', params={'count': 5})
+finally:
+    draw_api.draw_part = real_draw_part
+check('481. a draw asked with no seed draws Civitai mode\'s kept seed', asked_seeds, [777])
+
 # ------------------------------------------------------------ NSFW hidden
 hidden, data = every_page(nsfw_images='safe')
 check('NSFW hidden: no explicit image on any page', [i for i in ids_of(hidden) if i in explicit], [])

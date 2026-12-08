@@ -43,13 +43,42 @@ def create_gallery_ui():
                     </span>
                 </div>
 
+                <!-- Civitai mode's own message (#481), until closed: shown in its place -->
+                <div id="gal_about_civitai" class="mm-banner mm-note mm-note-intro" hidden>
+                    <span class="mm-banner-icon">i</span>
+                    <span class="mm-note-body">
+                        <strong>Images from all of Civitai, at random</strong>
+                        <span class="mm-banner-note">Civitai mode draws images at random from all of Civitai, your
+                            library's or not, by the seed. The same seed and filters bring the same images back, in
+                            their order, with newer ones among them; the die beside the seed draws others. No drawn image is stored. Each
+                            part of the grid is one or more requests to Civitai.</span>
+                    </span>
+                    <span class="mm-note-buttons">
+                        <button type="button" class="mm-btn secondary mm-btn-small mm-note-dismiss"
+                                data-action="gallery.closeAboutCivitai" title="Hide this message in this browser">Close</button>
+                    </span>
+                </div>
+
                 <!-- Held at the top while the grid scrolls: the seed, Group by, Back, the banner -->
                 <div class="gen-sticky-head">
                 <!-- Its controls in groups, each moving as one when the tab is too
                      narrow for one row and the toolbar wraps onto more (#444) -->
                 <div class="gen-toolbar">
+                    <!-- Library mode, the images stored for the library, or Civitai mode, images
+                         drawn at random from all of Civitai (#481); every page load opens on Library -->
+                    <span class="gen-tool-group">
+                    <div class="mm-settings-seg filter-banner-modes" id="gal_mode" role="radiogroup"
+                         aria-label="Which images the tab shows">
+                        <label class="mm-settings-seg-option" title="The Civitai images stored for the models in your library">
+                            <input type="radio" name="gal_mode" value="library" checked data-action="gallery.mode"><span>Library</span>
+                        </label>
+                        <label class="mm-settings-seg-option" title="Images drawn at random from all of Civitai by the seed. Nothing is stored.">
+                            <input type="radio" name="gal_mode" value="civitai" data-action="gallery.mode"><span>Civitai</span>
+                        </label>
+                    </div>
+                    </span>
                     <!-- Search: Enter searches; emptied, it shows everything again (#283) -->
-                    <input type="search" id="gal_search" class="gen-search" data-action="gallery.search"
+                    <input type="search" id="gal_search" class="gen-search gal-library-only" data-action="gallery.search"
                            placeholder="Search prompts, or image:12 version:345 model:67" aria-label="Search Civitai's images"
                            title="Every word must be in an image's prompt or negative prompt; a &quot;quoted phrase&quot; as one. image:12,13 - those Civitai images. version:345 - the images made with that Civitai version, as any resource, or shown in its gallery; model:67 - of any version of that model. Several ids: any of them; words and keys together: all.">
                     <span class="gen-tool-group">
@@ -57,7 +86,7 @@ def create_gallery_ui():
                          images' own, kept in this browser; filled by gallery.mjs -->
                     <!-- Each menu button says its name and what is chosen; its hint,
                          on hover under the whole text, says what it does -->
-                    <span class="gen-view-switch gen-order-menu">
+                    <span class="gen-view-switch gen-order-menu gal-library-only">
                         <span class="gen-group-anchor">
                             <button type="button" id="gal_order" class="gen-group-button"
                                     data-hint="The order the images come in"
@@ -74,14 +103,21 @@ def create_gallery_ui():
                         <input type="number" id="gal_seed" class="gen-search gal-seed" min="1" max="2147483647" step="1"
                                data-action="gallery.seed" aria-label="Sorting seed">
                     </label>
-                    <button type="button" class="mm-btn secondary" id="gal_new_seed" data-action="gallery.newSeed"
-                            title="A new seed, at random: the images in a new order">New seed</button>
+                    <!-- New seed: a die, as small as the box beside it (#481) -->
+                    <button type="button" class="gal-icon-btn" id="gal_new_seed" data-action="gallery.newSeed"
+                            title="New seed: a seed at random. In Library mode it puts the images in a new order; in Civitai mode it draws other images."
+                            aria-label="New seed">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/>
+                            <g fill="currentColor" stroke="none"><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/>
+                            <circle cx="12" cy="12" r="1.5"/><circle cx="8.5" cy="15.5" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/></g></svg>
+                    </button>
                     </span>
                     </span>
                     <span class="gen-tool-group">
                     <!-- Group by: a menu, each grouping with a "then by" list beside
                          it, filled by gallery.mjs -->
-                    <span class="gen-view-switch gen-group-menu">
+                    <span class="gen-view-switch gen-group-menu gal-library-only">
                         <span class="gen-group-anchor">
                             <button type="button" id="gal_group_by" class="gen-group-button"
                                     data-hint="Gather the images that share something"
@@ -105,7 +141,7 @@ def create_gallery_ui():
                         <input type="checkbox" id="gal_choose_checkpoint" data-action="gallery.chooseCheckpoint">
                         Choose checkpoint
                     </label>
-                    <label class="gen-view-switch" title="Rate each image's NSFW level: a row of levels under every image. Your rating takes the place of the level worked out from Civitai's, here and in the image's model's gallery in the Model Manager; click it again to clear it.">
+                    <label class="gen-view-switch gal-library-only" title="Rate each image's NSFW level: a row of levels under every image. Your rating takes the place of the level worked out from Civitai's, here and in the image's model's gallery in the Model Manager; click it again to clear it.">
                         <input type="checkbox" id="gal_rate" data-action="gallery.rating">
                         Rate
                     </label>

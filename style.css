@@ -5882,6 +5882,12 @@ textarea.mm-settings-input {
     white-space: normal;
 }
 
+/* Civitai mode (#481) hides what it has no use for: the search, Order, Group
+   by and Rate - their state kept for Library mode. */
+#gallery_app.gal-civitai .gal-library-only {
+    display: none !important;
+}
+
 /* The buttons at the right end - Back to image, Sync images, Refresh - stay
    there on a row of their own. */
 .gen-toolbar-actions {
@@ -6368,7 +6374,8 @@ textarea.mm-settings-input {
 /* The level filter's switch (#440): a sliders icon at the banner's end, as
    tall as the bar beside it - the switches' row stretches it. Quiet like the
    bar's other options until pressed. */
-#gallery_app .mm-level-switch[type="button"] {
+#gallery_app .mm-level-switch[type="button"],
+#gallery_app .gal-icon-btn[type="button"] {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -6384,21 +6391,26 @@ textarea.mm-settings-input {
 
 #gallery_app .mm-level-switch svg,
 #gallery_app .mm-level-switch svg *,
+#gallery_app .gal-icon-btn svg,
+#gallery_app .gal-icon-btn svg *,
 .mm-level-bars svg,
 .mm-level-bars svg * {
     color: inherit !important;
 }
 
-.dark #gallery_app .mm-level-switch[type="button"] {
+.dark #gallery_app .mm-level-switch[type="button"],
+.dark #gallery_app .gal-icon-btn[type="button"] {
     color: var(--body-text-color-subdued, #9ca3af) !important;
 }
 
-#gallery_app .mm-level-switch:hover {
+#gallery_app .mm-level-switch:hover,
+#gallery_app .gal-icon-btn:hover {
     color: var(--body-text-color, #1f2937) !important;
     border-color: var(--neutral-400, #9ca3af);
 }
 
-.dark #gallery_app .mm-level-switch:hover {
+.dark #gallery_app .mm-level-switch:hover,
+.dark #gallery_app .gal-icon-btn:hover {
     color: var(--body-text-color, #e5e7eb) !important;
 }
 
@@ -6411,9 +6423,24 @@ textarea.mm-settings-input {
     background: var(--primary-500, #3b82f6) !important;
 }
 
-#gallery_app .mm-level-switch:focus-visible {
+#gallery_app .mm-level-switch:focus-visible,
+#gallery_app .gal-icon-btn:focus-visible {
     outline: 2px solid var(--primary-500, #3b82f6);
     outline-offset: 1px;
+}
+
+/* New seed (#481): the level switch's quiet look, a small square close
+   beside the seed's box, so the seed and its die take little room. */
+#gallery_app .gal-icon-btn[type="button"] {
+    width: 24px;
+    height: 24px;
+    min-width: 0;
+    padding: 0 !important;
+    flex: 0 0 auto;
+}
+
+#gallery_app #gal_seed_part {
+    gap: 8px 4px;
 }
 
 /* Its picks: the NSFW switch's bar, several pressed, and Hidden a bar of its

@@ -20,6 +20,15 @@
  * it as hidden by you. In the viewer, an image rated away or hidden stays
  * shown until the viewer moves on, so it can be taken back there.
  *
+ * Civitai mode (#481), beside this Library mode, draws images at random from
+ * all of Civitai by a seed of its own (api/gallery.py's draw): the seed, the
+ * NSFW switch or the level filter, and Filters' base models - Civitai's own
+ * list - and images or videos decide them; the search, Order, Group by and
+ * Rate go. A part is as many images as fill the view, the next as the grid's
+ * end comes near; a new draw aborts the one running. A drawn image is live:
+ * Send sends it with no model, and its ⋯ has no list of the library's models.
+ * Every page load opens on Library mode.
+ *
  * The order, the groups and the parts are the server's (api/gallery.py); the
  * grid's layout is the Generations tab's (shared/tiles.mjs).
  */
@@ -44,13 +53,13 @@ const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'ui_options.mjs', 'notes.mjs'
     'tiles.mjs', 'previous_position.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs', 'rating.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
-const { apiCall, escapeHtml, safeId, saveFile } = await shared('core.mjs');
+const { apiCall, apiCallTelling, escapeHtml, safeId, saveFile } = await shared('core.mjs');
 const { tabWork, open } = await shared('loading.mjs');
 const {
     galleryDefaults, nsfwModelNoteHtml, asUploaded, CHOOSE_CHECKPOINT_SETTING,
 } = await shared('ui_options.mjs');
 const { showNotes } = await shared('notes.mjs');
-const { nsfwSwitch, renderFilterBanner } = await shared('gallery.mjs');
+const { modesHtml, nsfwSwitch, picksHtml, renderFilterBanner } = await shared('gallery.mjs');
 const {
     setupLazyMedia, sizedMediaUrl, IMAGE_PLACEHOLDER_SVG, isVideoUrl, videoPosterUrl, originalMediaUrl,
     mediaFallback, mediaShape, viewerVideoUrl, civitaiSaveUrl,
@@ -221,6 +230,26 @@ let loading = false;
 let request = 0;            // a newer load drops an older one's answer
 let views = 0;              // a new grid - a reload, Back - ends Previous Position's search
 
+// Civitai mode (#481): every page load opens on Library mode.
+let civitai = false;
+const CIVITAI_ABOUT_CLOSED_KEY = 'mm_gallery_civitai_about_closed';
+let civitaiAboutClosed = readSetting(CIVITAI_ABOUT_CLOSED_KEY, '') === 'true';
+let civitaiSeed = null;     // as the server last said: its own, apart from Library mode's
+const CIVITAI_MOST_SEED = 2147483646;
+// Its Filters: Civitai's base models (#481's Decided 15) and images or videos, ticked apart from Library mode's.
+const CIVITAI_FILTERS = [['base_models', 'Base model'], ['media', 'Images and videos']];
+let civitaiLists = null;
+const civitaiUnticked = { base_models: new Set(), media: new Set() };
+// The level filter in Civitai mode: PG to XXX - no Blocked, Unknown or Hidden.
+const CIVITAI_LEVELS = [1, 2, 4, 8, 16];
+let drawPlace = 0;          // where the seed's sequence goes on from, as the last part said
+let drawState = null;       // the draw so far, for the banner: drawn, shown, hidden, requests, ended
+let drawAbort = null;       // the part running: a new draw aborts it, and the server stops it
+// A part that stopped short at the time limit: the next waits for a scroll, not the grid end alone.
+let drawWaits = false;
+// A tile's height, about: its image and the row of buttons under it.
+const ROW_HEIGHT = 356;
+
 function readSetting(key, fallback) {
     try {
         return localStorage.getItem(key) ?? fallback;
@@ -240,10 +269,18 @@ const byId = (id) => document.getElementById(id);
 // Kept here too: where the browser stores nothing, a Close holds for this visit.
 let aboutClosed = readSetting(ABOUT_CLOSED_KEY, '') === 'true';
 
-/** The message on what this tab shows: until it is closed. Written only when it differs. */
+/** The message on what this tab shows, each mode its own: until it is closed. Written only when it differs. */
 function showAbout() {
     const about = byId('gal_about');
-    if (about && about.hidden !== aboutClosed) about.hidden = aboutClosed;
+    if (about && about.hidden !== (aboutClosed || civitai)) about.hidden = aboutClosed || civitai;
+    const draw = byId('gal_about_civitai');
+    if (draw && draw.hidden !== (civitaiAboutClosed || !civitai)) draw.hidden = civitaiAboutClosed || !civitai;
+}
+
+function closeAboutCivitai() {
+    civitaiAboutClosed = true;
+    writeSetting(CIVITAI_ABOUT_CLOSED_KEY, 'true');
+    showAbout();
 }
 
 function closeAbout() {
@@ -270,8 +307,10 @@ const closeGroupMenu = () => groupMenu.close();
 /** The Order button says the order; the seed and New seed show while it is Shuffled - the seed's. */
 function showOrder() {
     showButtonText(byId('gal_order'), `Order (${ORDER_NAMES[order]})`);
+    // Civitai mode's draw is its seed's: the seed shows whatever Library mode's order.
+    const hide = !civitai && order !== 'shuffled';
     const seedPart = byId('gal_seed_part');
-    if (seedPart && seedPart.hidden !== (order !== 'shuffled')) seedPart.hidden = order !== 'shuffled';
+    if (seedPart && seedPart.hidden !== hide) seedPart.hidden = hide;
 }
 
 function orderListHtml() {
@@ -289,10 +328,15 @@ function setOrder(value) {
     return toTop();
 }
 
+/** What Filters lists and keeps ticks of: Library mode's, or Civitai mode's own (#481). */
+const librarySet = () => ({ filters: FILTERS, lists: filterLists, unticked });
+const civitaiSet = () => ({ filters: CIVITAI_FILTERS, lists: civitaiLists, unticked: civitaiUnticked });
+const filterSet = () => (civitai ? civitaiSet() : librarySet());
+
 /** A list's values ticked - what the server is sent - or null where none is filtered: every box ticked, or none. */
-function ticked(key) {
-    const values = filterLists?.[key] || [];
-    const on = values.filter((value) => !unticked[key].has(value));
+function ticked(key, set = filterSet()) {
+    const values = set.lists?.[key] || [];
+    const on = values.filter((value) => !set.unticked[key].has(value));
     return on.length && on.length < values.length ? on : null;
 }
 
@@ -300,7 +344,7 @@ function ticked(key) {
 function filterParams() {
     const params = {};
     for (const [key] of FILTERS) {
-        const on = ticked(key);
+        const on = ticked(key, librarySet());
         if (on) params[key] = JSON.stringify(on);
     }
     if (pickedModels.size) params.model_ids = JSON.stringify([...pickedModels.keys()].sort((a, b) => a - b));
@@ -310,7 +354,9 @@ function filterParams() {
 /** The Filters button: the filters that are on, named in the panel's order (#444), and marked while any is. */
 function showFilters() {
     const button = byId('gal_filters');
-    const on = [...(pickedModels.size ? ['Model'] : []), ...FILTERS.filter(([key]) => ticked(key)).map(([, title]) => title)];
+    const set = filterSet();
+    const on = [...(pickedModels.size && !civitai ? ['Model'] : []),
+                ...set.filters.filter(([key]) => ticked(key, set)).map(([, title]) => title)];
     showButtonText(button, on.length ? `Filters (${on.join(', ')})` : 'Filters');
     button?.classList.toggle('gen-filters-on', on.length > 0);
 }
@@ -350,7 +396,7 @@ function modelPartsHtml() {
 function filterHeadHtml(key, title, values) {
     const name = `<div class="gen-group-sub-title">${escapeHtml(title)}</div>`;
     if (!values.length) return name;
-    const select = values.some((value) => unticked[key].has(value)) ? 'all' : 'none';
+    const select = values.some((value) => filterSet().unticked[key].has(value)) ? 'all' : 'none';
     const label = select === 'all' ? 'Select all' : 'Select none';
     return `<div class="gen-filter-head">${name}<button type="button" class="gen-filter-all"
         data-action="gallery.filterAll" data-filter="${key}" data-select="${select}"
@@ -358,18 +404,19 @@ function filterHeadHtml(key, title, values) {
 }
 
 function filtersPanelHtml() {
-    if (!filterLists) return '<div class="gen-filter-none">Loading...</div>';
-    const sections = FILTERS.map(([key, title]) => {
-        const values = filterLists[key] || [];
+    const set = filterSet();
+    if (!set.lists) return '<div class="gen-filter-none">Loading...</div>';
+    const sections = set.filters.map(([key, title]) => {
+        const values = set.lists[key] || [];
         const rows = values.map((value) => `<label class="gen-filter-row"><input type="checkbox"
             data-action="gallery.filter" data-filter="${key}" data-value="${escapeHtml(value)}"
-            ${unticked[key].has(value) ? '' : 'checked'}> ${escapeHtml(valueName(key, value))}</label>`).join('');
+            ${set.unticked[key].has(value) ? '' : 'checked'}> ${escapeHtml(valueName(key, value))}</label>`).join('');
         return `<div class="gen-filter-section">${filterHeadHtml(key, title, values)}
             <div class="gen-filter-list${values.length > 6 ? ' gen-filter-long' : ''}">${rows
                 || '<div class="gen-filter-none">None in the library</div>'}</div></div>`;
     }).join('');
-    const on = FILTERS.some(([key]) => unticked[key].size);
-    return `${modelSectionHtml()}${sections}<div class="gen-filter-foot"><button type="button" data-action="gallery.filtersOff"
+    const on = set.filters.some(([key]) => set.unticked[key].size);
+    return `${civitai ? '' : modelSectionHtml()}${sections}<div class="gen-filter-foot"><button type="button" data-action="gallery.filtersOff"
         ${on ? '' : 'disabled'}>Tick every box</button></div>`;
 }
 
@@ -428,8 +475,12 @@ function pickModel(id, name, picked) {
     return toTop();
 }
 
-/** The lists, asked once, as the menu first opens: the library's base models and types. */
+/**
+ * The lists, asked once, as the menu first opens: the library's base models
+ * and types - or, in Civitai mode, Civitai's own active base models (#481).
+ */
 async function askFilterLists() {
+    if (civitai) return askCivitaiLists();
     try {
         const data = await apiCall({ endpoint: '/model-manager/gallery/filters' });
         if (!data.success) throw new Error(data.error || 'no answer');
@@ -444,8 +495,24 @@ async function askFilterLists() {
     }
 }
 
+async function askCivitaiLists() {
+    try {
+        const data = await apiCall({ endpoint: '/model-manager/civitai/enums' });
+        if (!data.success) throw new Error(data.error || 'no answer');
+        civitaiLists = { base_models: [...(data.base_models || [])].sort((a, b) => a.localeCompare(b)),
+                         media: ['image', 'video'] };
+        drawFiltersPanel();
+        placeOpenMenus();
+    } catch (error) {
+        const panel = byId('gal_filters_panel');
+        if (panel && !panel.hidden) panel.innerHTML = `<div class="gen-filter-none">${escapeHtml(
+            `Could not read Civitai's base models: ${error.message}`)}</div>`;
+    }
+}
+
 /** A box ticked or unticked: the tab from its top level again, under the filters as they now are. */
 function setFilter(key, value, checked) {
+    const { unticked } = filterSet();
     if (!unticked[key]) return undefined;
     if (checked) unticked[key].delete(value);
     else unticked[key].add(value);
@@ -461,20 +528,23 @@ function setFilter(key, value, checked) {
  * does, and a group opened stays open.
  */
 function setFilterAll(key, select) {
-    if (!unticked[key] || !filterLists || (select !== 'all' && select !== 'none')) return undefined;
-    const before = JSON.stringify(filterParams());
+    const { unticked, lists } = filterSet();
+    const asked = () => JSON.stringify(civitai ? drawParams() : filterParams());
+    if (!unticked[key] || !lists || (select !== 'all' && select !== 'none')) return undefined;
+    const before = asked();
     if (select === 'all') unticked[key].clear();
-    else for (const value of filterLists[key] || []) unticked[key].add(value);
+    else for (const value of lists[key] || []) unticked[key].add(value);
     showFilters();
     drawFiltersPanel();
     byId('gal_filters_panel')?.querySelector(`[data-action="gallery.filterAll"][data-filter="${key}"]`)?.focus();
-    return JSON.stringify(filterParams()) === before ? undefined : toTop();
+    return asked() === before ? undefined : toTop();
 }
 
 /** Every box ticked again: no filter. */
 function filtersOff() {
-    if (!FILTERS.some(([key]) => unticked[key].size)) return undefined;
-    for (const [key] of FILTERS) unticked[key].clear();
+    const { filters, unticked } = filterSet();
+    if (!filters.some(([key]) => unticked[key].size)) return undefined;
+    for (const [key] of filters) unticked[key].clear();
     showFilters();
     drawFiltersPanel();
     return toTop();
@@ -513,7 +583,7 @@ function toggleToolbarMenu(id) {
     byId(menu).hidden = false;
     byId(button)?.setAttribute('aria-expanded', 'true');
     placeOpenMenus();
-    if (id === 'gal_filters' && !filterLists) askFilterLists();
+    if (id === 'gal_filters' && !filterSet().lists) askFilterLists();
 }
 
 // A press on either button opens its menu; a click anywhere else but inside
@@ -567,16 +637,25 @@ async function reload({ keepPlace = false } = {}) {
     removed = 0;
     loading = false;
     request += 1;
+    // Civitai mode's draw from the seed's start; a part running is dropped, and stops on the server.
+    drawAbort?.abort();
+    drawAbort = null;
+    drawPlace = 0;
+    drawWaits = false;
+    drawState = civitai ? { drawn: 0, shown: 0, hidden: 0, requests: 0, ended: '' } : null;
     const grid = byId('gal_grid');
     if (grid) grid.innerHTML = '';
     placed?.reset();
     renderPath();
-    setStatus('Loading...');
+    // Civitai mode's switches show as its draw starts; Library mode's banner waits for its answer.
+    if (civitai) renderBanner();
+    setStatus(civitai ? 'Drawing...' : 'Loading...');
     await loadNext();
 }
 
 /** The next part, added to the end of the grid. */
 async function loadNext() {
+    if (civitai) return drawNext();
     if (loading || !more || ratingsOut) return;
     loading = true;
     const asked = ++request;
@@ -610,7 +689,152 @@ async function loadNext() {
     if (asked === request) loadIfNearEnd();
 }
 
+// ------------------------------------------------------------- Civitai mode (#481)
+/**
+ * How many images fill the view: the grid's columns, times its rows from its
+ * top - or the window's top, past the first part - to the window's bottom,
+ * and a row more.
+ */
+function toFill() {
+    const grid = byId('gal_grid');
+    const columns = Math.max(1, Math.floor(((grid?.clientWidth || 0) + 4) / (COLUMN_WIDTH + 4)));
+    const top = tiles.length ? 0 : Math.max(0, grid?.getBoundingClientRect?.().top || 0);
+    const rows = Math.max(1, Math.ceil(((window.innerHeight || 800) - top) / ROW_HEIGHT)) + 1;
+    return Math.min(500, columns * rows);
+}
+
+/** What a draw is asked with: Filters' picks some, not all, of whose boxes are ticked, and the level picks. */
+function drawParams() {
+    const params = {};
+    for (const [key] of CIVITAI_FILTERS) {
+        const on = ticked(key, civitaiSet());
+        if (on) params[key] = JSON.stringify(on);
+    }
+    const levels = [...picks].filter((level) => CIVITAI_LEVELS.includes(level)).sort((a, b) => a - b);
+    if (byLevel && levels.length) params.levels = levels.join(',');
+    return params;
+}
+
+/**
+ * The draw's next part, added to the end of the grid: from where the last one
+ * stopped in the seed's sequence. Its status lines say what it waits on; a
+ * newer draw aborts it, and its answer is dropped.
+ */
+async function drawNext() {
+    if (loading || !more) return;
+    loading = true;
+    const asked = ++request;
+    // A draw running is aborted by reload(), which every new draw starts with; a scroll asks none while one runs.
+    const abort = new AbortController();
+    drawAbort = abort;
+    if (tiles.length) setStatus('Drawing more...');
+    let ended = '';
+    try {
+        const data = await apiCallTelling({
+            endpoint: '/model-manager/gallery/draw',
+            params: { seed: civitaiSeed ?? 0, place: drawPlace, count: toFill(), nsfw_images: nsfwMode, ...drawParams() },
+            signal: abort.signal,
+            onStatus: (said) => { if (asked === request && said?.text) setStatus(said.text); },
+        });
+        if (asked !== request) return;
+        const draw = data.draw || {};
+        ended = draw.ended || '';
+        if (draw.seed) showCivitaiSeed(draw.seed);
+        drawState.requests += Number(draw.requests) || 0;
+        drawState.hidden += (Number(draw.hidden_level) || 0) + (Number(draw.hidden_promptless) || 0);
+        drawState.drawn += Number(draw.drawn) || 0;
+        if (!data.success) {
+            drawState.ended = data.error || 'Could not draw from Civitai.';
+            more = false;
+            renderBanner();
+            setStatus(tiles.length ? '' : drawState.ended);
+            return;
+        }
+        drawPlace = Number(draw.place) || drawPlace;
+        // Counted as Library mode's parts are: Previous Position's search goes by them.
+        part += 1;
+        drawState.ended = data.ended || '';
+        // A 429, a refused key or no answer: Refresh, not a scroll, asks again.
+        more = !['rate', 'refused', 'error'].includes(ended);
+        drawWaits = ended === 'limit';
+        const images = data.images || [];
+        drawState.shown += images.length;
+        const first = tiles.length;
+        tiles = tiles.concat(images.map((image) => ({ kind: 'image', image, drawn: true })));
+        appendTiles(first);
+        renderBanner();
+        setStatus(tiles.length ? '' : emptyText());
+    } catch (error) {
+        if (asked === request && error?.name !== 'AbortError') setStatus(`Could not draw from Civitai: ${error.message}`);
+    } finally {
+        if (asked === request) {
+            loading = false;
+            drawAbort = null;
+        }
+    }
+    if (asked === request && !drawWaits) loadIfNearEnd();
+}
+
+/** Library mode, or Civitai mode: the controls the other has no use for go, and the grid starts again. */
+function setMode(value) {
+    const next = value === 'civitai';
+    showMode(next);
+    if (next === civitai) return undefined;
+    civitai = next;
+    closeToolbarMenus();
+    closeGroupMenu();
+    // Rate stays as it was for Library mode: a drawn tile draws no Rate row,
+    // and the box is hidden. The level filter stays on, unless nothing it has
+    // picked can be drawn (Hidden, Blocked, Unknown alone): the NSFW switch then.
+    if (civitai && byLevel && ![...picks].some((level) => CIVITAI_LEVELS.includes(level))) setByLevel({ quiet: true });
+    showAbout();
+    showOrder();
+    showFilters();
+    // The mode's own seed at once, where it is known; its first answer says it too.
+    const box = byId('gal_seed');
+    const known = civitai ? civitaiSeed : seed;
+    if (box) box.value = known === null ? '' : String(known);
+    return toTop();
+}
+
+/** The switch, and the tab's mark that hides what Civitai mode has no use for. */
+function showMode(on = civitai) {
+    const app = byId('gallery_app');
+    if (app && app.classList.contains('gal-civitai') !== on) app.classList.toggle('gal-civitai', on);
+    for (const box of document.querySelectorAll('#gal_mode input[type="radio"]')) {
+        const checked = (box.value === 'civitai') === on;
+        if (box.checked !== checked) box.checked = checked;
+    }
+}
+
+function showCivitaiSeed(value) {
+    civitaiSeed = Number(value);
+    if (civitai) showSeed(civitaiSeed);
+}
+
+/** The banner in Civitai mode: what the draw found, how a part ended early, and the NSFW switch or the level picks. */
+function renderDrawBanner(banner) {
+    if (!drawState) {
+        banner.innerHTML = '';
+        return;
+    }
+    const s = drawState;
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const seedSaid = civitaiSeed ? `Seed ${civitaiSeed}: ` : '';
+    // Before the first part answers, what it is doing, not a count of nothing.
+    const sentence = !s.requests && !s.drawn ? `${seedSaid}drawing images from Civitai...`
+        : `${seedSaid}${plural(s.drawn, 'image')} drawn from Civitai in `
+          + `${plural(s.requests, 'request')} · ${s.shown} shown`
+          + (s.hidden ? ` · ${s.hidden} hidden by the ${byLevel ? 'level filter' : 'NSFW filter'}` : '');
+    const note = s.ended ? `<small class="filter-banner-note">${escapeHtml(s.ended)}</small>` : '';
+    const control = byLevel ? picksHtml(levelPicks())
+        : modesHtml({ id: 'gal_show_nsfw', mode: nsfwMode, action: 'gallery.nsfwMode' });
+    banner.innerHTML = `<div class="mm-nsfw-warning filter-banner-sticky"><span>${escapeHtml(sentence)}${note}</span>`
+        + `<div class="filter-banner-switches">${control}${levelSwitchHtml()}</div></div>`;
+}
+
 function emptyText() {
+    if (civitai) return 'No image found in this part: scroll down to draw more, or press the die beside the seed for other images.';
     if (search && !(state && state.total)) return 'No image matches the search.';
     if (byLevel && state && state.total) return 'No image is at the levels picked.';
     if (state && state.total) {
@@ -627,6 +851,7 @@ function setStatus(text) {
 }
 
 function loadIfNearEnd() {
+    if (civitai && drawWaits) return;
     if (more && !loading && endIsNear(byId('gal_sentinel'))) loadNext();
 }
 
@@ -634,15 +859,19 @@ function loadIfNearEnd() {
 /** The seed in its box, as the server says - not while it is being typed in. */
 function showSeed(value) {
     if (value === undefined || value === null) return;
-    seed = Number(value);
+    if (!civitai) seed = Number(value);
     const box = byId('gal_seed');
-    if (box && document.activeElement !== box && box.value !== String(seed)) box.value = String(seed);
+    if (box && document.activeElement !== box && box.value !== String(value)) box.value = String(value);
 }
 
 /** Keep a seed - the one typed, or a new one - and start again from the top, in its order. */
 async function keepSeed(value) {
+    // Whose seed it is, as asked: an answer that comes after a switch of mode is dropped.
+    const forCivitai = civitai;
     const body = new URLSearchParams();
     if (value !== null) body.set('seed', String(value));
+    // Civitai mode's seed is kept apart from Library mode's (#481).
+    if (forCivitai) body.set('mode', 'civitai');
     try {
         const response = await fetch('/model-manager/gallery/seed', { method: 'POST', body });
         const data = await response.json();
@@ -650,9 +879,11 @@ async function keepSeed(value) {
             setStatus(`Could not keep the seed: ${data.error || 'no answer'}`);
             return;
         }
-        seed = Number(data.seed);
+        if (forCivitai !== civitai) return;
+        if (civitai) civitaiSeed = Number(data.seed);
+        else seed = Number(data.seed);
         const box = byId('gal_seed');
-        if (box) box.value = String(seed);
+        if (box) box.value = String(data.seed);
     } catch (error) {
         setStatus(`Could not keep the seed: ${error.message}`);
         return;
@@ -663,11 +894,12 @@ async function keepSeed(value) {
 /** A seed typed: kept if it is a whole number from 1; anything else puts the kept one back. */
 function typedSeed(box) {
     const value = Number(box.value);
-    if (!Number.isInteger(value) || value < 1) {
-        if (seed !== null) box.value = String(seed);
+    const current = civitai ? civitaiSeed : seed;
+    if (!Number.isInteger(value) || value < 1 || (civitai && value > CIVITAI_MOST_SEED)) {
+        if (current !== null) box.value = String(current);
         return undefined;
     }
-    if (value === seed) return undefined;
+    if (value === current) return undefined;
     return keepSeed(value);
 }
 
@@ -848,20 +1080,23 @@ function tileHtml(tile, index) {
         media += `<button type="button" class="gen-menu-btn" title="More"
                           data-action="gallery.menu" data-tile="${index}">⋯</button>`;
         const blocked = cannotSend(image);
+        // A drawn image (#481) has no library model around it: no Model button.
         actions = `<div class="gen-actions">
                 <button type="button" class="mm-btn primary mm-btn-small" data-action="gallery.send" data-tile="${index}"
                         ${blocked ? `disabled title="${escapeHtml(blocked)}"` : 'title="Send to txt2img"'}>Send</button>
-                <button type="button" class="mm-btn secondary mm-btn-small" data-action="gallery.showModel" data-tile="${index}"
-                        title="Open ${escapeHtml(tile.model?.name || 'its model')} in the Model Manager">Model</button>
+                ${tile.drawn ? '' : `<button type="button" class="mm-btn secondary mm-btn-small" data-action="gallery.showModel" data-tile="${index}"
+                        title="Open ${escapeHtml(tile.model?.name || 'its model')} in the Model Manager">Model</button>`}
             </div>`;
-        // What kind of model it is from, which, and the image's size: "LORA · A LoRA · 512×768".
+        // What kind of model it is from, which, and the image's size: "LORA · A LoRA · 512×768";
+        // a drawn image, its own base model and size: "SDXL 1.0 · 832×1216".
         const size = image.width && image.height ? `${Number(image.width)}×${Number(image.height)}` : '';
         const type = tile.model?.model_type;
-        const label = [TYPE_NAMES[type] || type, tile.model?.name, size].filter(Boolean).join(' · ');
+        const label = (tile.drawn ? [image.baseModel, size] : [TYPE_NAMES[type] || type, tile.model?.name, size])
+            .filter(Boolean).join(' · ');
         if (label) media += `<span class="gen-date">${escapeHtml(label)}</span>`;
     }
     // A group is not rated whole, nor hidden: its images are any model's (#361).
-    const rateRow = rating && tile.kind === 'image'
+    const rateRow = rating && tile.kind === 'image' && !tile.drawn
         ? ratingRowHtml(image, 'gallery.rate', { tile: index }, { hide: 'gallery.hide' }) : '';
     const classes = ['gen-tile', wide(image) && 'gen-wide', tile.kind === 'group' && 'gen-group gen-grouping',
                      tile.kind === 'image' && image.mm_hidden && 'gen-hidden'].filter(Boolean).join(' ');
@@ -947,6 +1182,7 @@ function switchGrid(on) {
 
 function renderBanner() {
     const banner = byId('gal_banner');
+    if (banner && civitai) return renderDrawBanner(banner);
     if (!banner || !state) return;
     const onScreen = tiles.reduce((sum, t) => sum + (t.kind === 'group' ? t.matching_count || 0 : 1), 0);
     banner.innerHTML = renderFilterBanner({
@@ -979,13 +1215,15 @@ const SLIDERS = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" str
     <circle cx="15" cy="12" r="2.2" fill="currentColor"/><circle cx="7" cy="18" r="2.2" fill="currentColor"/></svg>`;
 
 function levelSwitchHtml() {
-    const title = byLevel ? 'Back to Safe, All and NSFW' : 'Pick levels one by one: PG to XXX, and Hidden';
+    const title = byLevel ? 'Back to Safe, All and NSFW'
+        : `Pick levels one by one: PG to XXX${civitai ? '' : ', and Hidden'}`;
     return `<button type="button" class="mm-level-switch" id="gal_by_level" data-action="gallery.byLevel"
         aria-pressed="${byLevel}" title="${title}" aria-label="${title}">${SLIDERS}</button>`;
 }
 
 /** The levels drawn as picks: PG to XXX, then Blocked and Unknown where an image has them. */
 function drawnLevels() {
+    if (civitai) return CIVITAI_LEVELS;
     const counts = state?.level_counts || {};
     return NSFW_LEVELS.map(([value]) => value).filter((value) => value <= 16 || counts[value] > 0);
 }
@@ -998,6 +1236,12 @@ function picksOn() {
 function levelPicks() {
     const counts = state?.level_counts || {};
     const last = picksOn() === 1;
+    if (civitai) {
+        // No numbers - another level's would need a draw of its own - and no Hidden, the library's (#481).
+        return { id: 'gal_levels', action: 'gallery.pick', picks: CIVITAI_LEVELS.map((value) => ({
+            value, name: NSFW_LEVELS.find(([v]) => v === value)[1], checked: picks.has(value),
+            locked: last && picks.has(value) })) };
+    }
     return {
         id: 'gal_levels', action: 'gallery.pick', hiddenAction: 'gallery.pickHidden', hidden: state?.hidden_levels || 0,
         picks: drawnLevels().map((value) => ({
@@ -1013,7 +1257,7 @@ function pickParams() {
     return byLevel ? { levels: [...picks].sort((a, b) => a - b).join(','), mine_hidden: pickHidden ? '1' : '' } : {};
 }
 
-function setByLevel() {
+function setByLevel({ quiet = false } = {}) {
     if (!byLevel) {
         modeBefore = nsfwMode;
         picks = new Set(MODE_PICKS[nsfwMode]);
@@ -1026,7 +1270,7 @@ function setByLevel() {
         nsfwMode = match || modeBefore;
     }
     byLevel = !byLevel;
-    return reload();
+    return quiet ? undefined : reload();
 }
 
 /** A pick pressed: on or off, unless it is the last one on - then it stays. */
@@ -1074,13 +1318,23 @@ function sendTile(tile, mode = null) {
     // Once it has closed: closing brought the image it showed last into
     // view, so the place is the image sent.
     previousPlace.remember(placeOf(tile, tile.image));
-    return sendGalleryImage({ img: tile.image, model: tile.model, version: tile.version,
+    return sendGalleryImage({ img: tile.image, ...sendContext(tile),
                               into: mode === null ? null : { mode }, choose: chooseCheckpoint });
+}
+
+/**
+ * What a tile's image is sent with: its gallery's model and version, or, for
+ * a drawn image (#481), none - live, as the Civitai Browser's images are, its
+ * own base model in a version's shape - and the server fetches its record.
+ */
+function sendContext(tile) {
+    if (tile?.drawn) return { model: null, version: { id: null, base_model: tile.image?.baseModel || null }, live: true };
+    return { model: tile?.model, version: tile?.version };
 }
 
 /** The Resources dialog's Send line for a tile's image (#377): Send's, with the list a box away. */
 function sendLineOf(tile, image) {
-    return tile?.kind === 'image' ? gallerySendLine({ img: image, model: tile.model, version: tile.version }) : null;
+    return tile?.kind === 'image' ? gallerySendLine({ img: image, ...sendContext(tile) }) : null;
 }
 
 /** The toolbar's box, set: as pressed, or as the setting starts or changes it. */
@@ -1367,7 +1621,7 @@ const viewerSource = {
         // What a Civitai image's card offers in the other tabs' viewers, in its order (#267).
         const image = place.image;
         const resources = resourceButtonLabel(image, tile?.version?.id);
-        return `${ratingRowHtml(image, 'gallery.rateInViewer', {}, { hide: 'gallery.hideInViewer' })}
+        return `${tile?.drawn ? '' : ratingRowHtml(image, 'gallery.rateInViewer', {}, { hide: 'gallery.hideInViewer' })}
             <button type="button" class="mm-btn primary mm-btn-small" data-gal-send
                         ${blocked ? `disabled title="${escapeHtml(blocked)}"` : ''}>Send to txt2img</button>
             <button type="button" class="mm-btn secondary mm-btn-small" data-copy="${escapeHtml(image.meta?.prompt || '')}">Copy Prompt</button>
@@ -1375,7 +1629,7 @@ const viewerSource = {
             ${image.id ? `<button type="button" class="mm-btn secondary mm-btn-small" data-open-url="https://civitai.com/images/${safeId(image.id)}">View on Civitai</button>` : ''}
             ${civitaiSaveUrl(image) ? `<button type="button" class="mm-btn secondary mm-btn-small" data-save-url="${escapeHtml(civitaiSaveUrl(image))}">Save image</button>` : ''}
             ${resources ? `<button type="button" class="mm-btn secondary mm-btn-small" data-gal-resources>${escapeHtml(resources)}</button>` : ''}
-            ${tile ? '<button type="button" class="mm-btn secondary mm-btn-small" data-gal-model>Show model</button>' : ''}`;
+            ${tile && !tile.drawn ? '<button type="button" class="mm-btn secondary mm-btn-small" data-gal-model>Show model</button>' : ''}`;
     },
     details: (index) => {
         const place = viewerImages()[index];
@@ -1515,6 +1769,8 @@ work.provide('gallery.showModel', ({ tile }) => showModel(tiles[Number(tile)]));
 work.provide('gallery.menu', ({ tile }, button) => openTileMenu(Number(tile), button));
 work.provide('gallery.previousPosition', () => previousPlace.restore());
 work.provide('gallery.closeAbout', () => closeAbout());
+work.provide('gallery.closeAboutCivitai', () => closeAboutCivitai());
+work.provide('gallery.mode', (data, box) => setMode(box?.value));
 work.provide('gallery.rating', (data, box) => switchRating(box?.checked));
 work.provide('gallery.rate', ({ tile, level }) => rateImage(tiles[Number(tile)]?.image, Number(level)));
 work.provide('gallery.hide', ({ tile, hidden }) => markImage(tiles[Number(tile)]?.image, { hidden: Number(hidden) }));
@@ -1533,6 +1789,9 @@ export async function start(startScope) {
     work.start(startScope);
     // A menu open as it stops goes with it: it is on the page's body, not in the tab.
     tabScope.onStop(() => closeMenu(tabScope));
+    // A part still drawing stops with the tab, on the server too.
+    tabScope.onStop(() => drawAbort?.abort());
+    showMode();
     showNotes('gallery', 'gal_notes');
     showAbout();
     showGroupChoice();
@@ -1569,6 +1828,16 @@ export async function start(startScope) {
     };
     tabScope.listen(window, 'mm-settings-saved', (event) => followGrid(event.detail?.changed || []));
     tabScope.listen(window, 'mm-settings-page-applied', (event) => followGrid(event.detail?.changed || []));
+    // A scroll lets the draw go on past a part that stopped at the time limit -
+    // heard before the end's own listener, which then asks for the next part.
+    // A wheel or a touch too: a page too short to scroll fires no scroll.
+    const goOn = () => {
+        drawWaits = false;
+        loadIfNearEnd();
+    };
+    tabScope.listen(window, 'scroll', goOn, { passive: true });
+    tabScope.listen(window, 'wheel', goOn, { passive: true });
+    tabScope.listen(window, 'touchmove', goOn, { passive: true });
     watchGridEnd(tabScope, byId('gal_sentinel'), loadIfNearEnd);
     tabScope.listen(document, 'keydown', onKey, true);
     // Hidden, nothing could be measured: measure again once it is shown.
@@ -1578,6 +1847,7 @@ export async function start(startScope) {
     tabScope.afterUpdate(showOrder);
     tabScope.afterUpdate(showFilters);
     tabScope.afterUpdate(showAbout);
+    tabScope.afterUpdate(() => showMode());
     // A place noted before the page was reloaded shows its button.
     previousPlace.update();
     await reload({ keepPlace: true });

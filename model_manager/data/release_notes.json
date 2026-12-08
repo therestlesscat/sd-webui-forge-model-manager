@@ -1,5 +1,16 @@
 [
     {
+        "id": "civitai-mode-0-98-1",
+        "version": "0.98.1",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "gallery"
+        ],
+        "title": "Images from all of Civitai, at random",
+        "text": "Switch this tab from Library to Civitai, at the start of its toolbar, to look through images drawn at random from all of Civitai, your library's or not. The seed decides which: the same seed and filters bring the same images back, in their order, with newer ones among them, and the die beside the seed draws others. The NSFW switch, the level filter and Filters' base models and images or videos choose what is drawn; scroll down for more. Send, Show All, Resources and Save image work as on any image, and no drawn image is stored."
+    },
+    {
         "id": "model-folders-0-97-9",
         "version": "0.97.9",
         "kind": "feature",

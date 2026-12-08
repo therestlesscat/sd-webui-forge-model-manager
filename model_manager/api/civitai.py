@@ -1250,7 +1250,7 @@ def register(app: FastAPI):
             )
 
     @app.get("/model-manager/civitai/enums")
-    @gate("civitai_browser")
+    @gate("civitai_lists")
     def civitai_enums():
         """
         Model types and base models Civitai currently accepts as filters.

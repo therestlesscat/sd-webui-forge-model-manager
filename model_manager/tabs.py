@@ -54,6 +54,9 @@ SERVICES: Dict[str, Tuple[str, ...]] = {
     # Civitai images filled from their ComfyUI workflows (#232's Fill notice,
     # repairs/comfy_fill.py): the two tabs that show stored Civitai images.
     "comfy_fill": ("model_manager", "gallery"),
+    # Civitai's own lists - its model types and active base models: the Civitai
+    # Browser's filters, and Civitai mode's Base model list (#481).
+    "civitai_lists": ("civitai_browser", "gallery"),
     ANY: tuple(TABS),
 }
 

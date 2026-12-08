@@ -40,6 +40,8 @@ from .common import failed, gate
 from .images import gallery_switches
 
 SEED_KEY = "gallery_seed"
+# Civitai mode's own seed (#481), beside Library mode's: its draw's, 1 to random_images.MOST_SEED.
+CIVITAI_SEED_KEY = "gallery_civitai_seed"
 MAX_SEED = 2 ** 31 - 1
 # How many images a group's tile shows.
 PREVIEWS = 4
@@ -59,21 +61,26 @@ _lock = threading.Lock()
 _groups_kept: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
 
 
-def gallery_seed(db) -> int:
-    """The seed kept, or a new one, kept, if there is none or it cannot be read."""
+def gallery_seed(db, civitai: bool = False) -> int:
+    """
+    The seed kept, or a new one, kept, if there is none or it cannot be read:
+    Library mode's, or Civitai mode's (#481).
+    """
+    key, most = (CIVITAI_SEED_KEY, random_images.MOST_SEED) if civitai else (SEED_KEY, MAX_SEED)
     try:
-        seed = int(db.get_info(SEED_KEY))
-        if 1 <= seed <= MAX_SEED:
+        seed = int(db.get_info(key))
+        if 1 <= seed <= most:
             return seed
     except (TypeError, ValueError):
         pass
-    return keep_seed(db, random.randint(1, MAX_SEED))
+    return keep_seed(db, random.randint(1, most), civitai)
 
 
-def keep_seed(db, seed: int) -> int:
-    """Keep `seed`, held to 1 .. MAX_SEED."""
-    seed = min(max(int(seed), 1), MAX_SEED)
-    db.set_info(SEED_KEY, str(seed))
+def keep_seed(db, seed: int, civitai: bool = False) -> int:
+    """Keep `seed`, held to 1 .. MAX_SEED - Civitai mode's to 1 .. random_images.MOST_SEED."""
+    key, most = (CIVITAI_SEED_KEY, random_images.MOST_SEED) if civitai else (SEED_KEY, MAX_SEED)
+    seed = min(max(int(seed), 1), most)
+    db.set_info(key, str(seed))
     return seed
 
 
@@ -530,7 +537,7 @@ def register(app: FastAPI) -> None:
 
     @app.get("/model-manager/gallery/draw")
     @gate("gallery")
-    def get_gallery_draw(seed: int = 1, place: int = 0, count: int = 20, nsfw_images: Optional[str] = None,
+    def get_gallery_draw(seed: int = 0, place: int = 0, count: int = 20, nsfw_images: Optional[str] = None,
                          levels: str = "", base_models: str = "", media: str = "",
                          hide_promptless_images: bool = False):
         """
@@ -553,6 +560,8 @@ def register(app: FastAPI) -> None:
             filters = filter_picks(base_models=base_models, media=media)
             if not 1 <= count <= 500:
                 raise ValueError("count is 1 to 500")
+            # None asked: Civitai mode's seed as kept (#481), made the first time.
+            seed = seed or gallery_seed(get_models_db(), civitai=True)
             random_images.start_of(seed)
             # The mode the page sends, or until it has, as the settings start every gallery's.
             nsfw, _ = gallery_switches(nsfw_images, None)
@@ -715,14 +724,19 @@ def register(app: FastAPI) -> None:
 
     @app.post("/model-manager/gallery/seed")
     @gate("gallery")
-    def post_gallery_seed(seed: Optional[int] = Form(default=None)):
+    def post_gallery_seed(seed: Optional[int] = Form(default=None), mode: str = Form(default="")):
         """
         Keep a seed: the one given, or, given none, a new one. Answers the
-        seed kept, from 1 to 2,147,483,647.
+        seed kept, from 1 to 2,147,483,647 - Civitai mode's (`mode` civitai,
+        #481) from 1 to 2,147,483,646, kept apart from Library mode's.
         """
         try:
+            if mode not in ("", "library", "civitai"):
+                return JSONResponse({"success": False, "error": "mode is library or civitai"}, status_code=400)
+            civitai = mode == "civitai"
+            most = random_images.MOST_SEED if civitai else MAX_SEED
             db = get_models_db()
-            kept = keep_seed(db, seed if seed is not None else random.randint(1, MAX_SEED))
+            kept = keep_seed(db, seed if seed is not None else random.randint(1, most), civitai)
             return JSONResponse({"success": True, "seed": kept})
         except Exception as e:
             return failed(e, "Gallery seed error")

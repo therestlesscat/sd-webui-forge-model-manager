@@ -1,0 +1,306 @@
+// The Civitai Images tab's Civitai mode (#481): images drawn at random from all
+// of Civitai by a seed of its own, beside Library mode's stored images.
+//
+// The page opens on Library mode. Switched to Civitai, the controls it has no
+// use for go - the search, Order, Group by, Rate, and Filters' library
+// sections - and the grid fills with parts the server draws: the first as many
+// images as fill the view, from the seed's start, the next from where the last
+// stopped. A new or typed seed, the NSFW switch, a level pick, a tick and
+// Refresh each draw again from the start, aborting a part still running. A
+// drawn tile has Send, sent live with no model, and ⋯; no Model button and no
+// Rate row. The banner says what the draw found and how a part ended early.
+import { readFileSync } from 'node:fs';
+import { ROOT, act, call, checker, escape, mountTab, press, startTab, tick } from './harness.mjs';
+
+const { window, document } = mountTab('model_manager/ui/tab_gallery.py');
+const { check, waitFor, done } = checker();
+
+// Library mode's stored images, as browse answers them.
+const stored = (id) => ({
+    kind: 'image',
+    image: { id, url: `https://image.civitai.com/x/original=true/${id}.jpeg`, width: 1024, height: 1536, mm_level: 1,
+             meta: { prompt: `a cat ${id}` } },
+    model: { id: 40, name: 'A LoRA', model_type: 'LORA' }, version: { id: 400, name: 'v1', base_model: 'SDXL 1.0' },
+});
+// A drawn image, as the draw answers it: live, its own base model.
+const drawn = (id) => ({ id, url: `https://image.civitai.com/x/original=true/${id}.jpeg`, width: 832, height: 1216,
+                         baseModel: 'SDXL 1.0', type: 'image', mm_level: 1, meta: { prompt: `a harbour ${id}` } });
+
+// What a stream sends: its status lines, then - once the gate opens - its answer.
+const streamed = (lines, gate) => new Response(new ReadableStream({
+    async start(controller) {
+        const encoder = new TextEncoder();
+        for (const line of lines) {
+            if (line === 'GATE') await gate;
+            else controller.enqueue(encoder.encode(JSON.stringify(line) + '\n'));
+        }
+        controller.close();
+    },
+}), { headers: { 'content-type': 'application/x-ndjson' } });
+
+const browses = [];
+const draws = [];            // each draw's {params, signal}
+const seedPosts = [];
+const enumsAsked = [];
+const menuAsks = [];
+const planHrefs = [];
+let drawGate = null;          // while a promise, each draw's answer waits on it
+let drawEnded = '';           // how the next part ends: '' or 'limit'
+let nextId = 1000;
+let librarySeed = 123;
+globalThis.fetch = async (url, init = {}) => {
+    const href = String(url);
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body, headers: { get: () => 'application/json' } });
+    if (href.includes('/model-manager/gallery/draw')) {
+        const params = new URL(href, 'http://webui').searchParams;
+        draws.push({ params, signal: init.signal });
+        // Past 12 draws, a page that never stops asking is refused: a check fails rather than the suite running on.
+        if (draws.length > 12) return streamed([{ type: 'result', result: { success: false, error: 'too many draws', draw: {} } }]);
+        const count = Number(params.get('count'));
+        const seed = Number(params.get('seed')) || 4242;
+        const images = Array.from({ length: count }, () => drawn(nextId++));
+        const ended = drawEnded;
+        const answer = { success: true, images,
+            draw: { seed, place: Number(params.get('place')) + 100, count, requests: 2, drawn: count + 3, shown: count,
+                    hidden_level: 3, hidden_promptless: 0, ended },
+            ended: ended === 'limit' ? 'Stopped at the 15 s limit with 3 images in 11 requests: few images match '
+                + 'these filters. Scroll down for more.' : '' };
+        return streamed([{ type: 'status', text: `Drawing: 3 of ${count} images in 1 request`, wait: null },
+                         ...(drawGate ? ['GATE'] : []), { type: 'result', result: answer }], drawGate);
+    }
+    if (href.includes('/model-manager/gallery/browse')) {
+        browses.push(new URL(href, 'http://webui').searchParams);
+        return reply({ success: true, seed: librarySeed, more: false, scope: { count: 2 }, tiles: [stored(1), stored(2)],
+                       state: { total: 2, filtered: 2, hidden_nsfw: 0, nsfw_count: 0, safe_count: 2 } });
+    }
+    if (href.includes('/model-manager/gallery/seed')) {
+        const body = init.body instanceof URLSearchParams ? init.body : new URLSearchParams(String(init.body || ''));
+        seedPosts.push(body);
+        return reply({ success: true, seed: body.get('seed') ? Number(body.get('seed')) : 5151 });
+    }
+    if (href.includes('/model-manager/civitai/enums')) {
+        enumsAsked.push(href);
+        return reply({ success: true, model_types: [], base_models: ['SDXL 1.0', 'Illustrious', 'Flux.1 D'] });
+    }
+    if (href.includes('/model-manager/gallery/filters')) {
+        return reply({ success: true, base_models: ['SDXL 1.0'], commercial: [], types: ['LORA'], media: ['image'] });
+    }
+    if (href.includes('/model-manager/gallery/menu')) menuAsks.push(href);
+    if (href.includes('/model-manager/send/plan')) planHrefs.push(href);
+    if (href.includes('/model-manager/ui-options')) {
+        return reply({ success: true, samplers: [], schedulers: [], gallery_hide_nsfw: true });
+    }
+    return reply({ success: true });
+};
+
+// The view: a 1000 px grid, a window 712 px tall - 4 columns of 200 px, 2 rows of
+// 356 px, and a row more: 12 images.
+window.innerHeight = 712;
+Object.defineProperty(document.getElementById('gal_grid'), 'clientWidth', { value: 1000 });
+
+await startTab('gallery');
+const $ = (id) => document.getElementById(id);
+const tileEls = () => [...document.querySelectorAll('#gal_grid .gen-set')];
+const app = () => $('gallery_app');
+const modeBox = (value) => document.querySelector(`#gal_mode input[value="${value}"]`);
+await waitFor('Library mode\'s images', () => tileEls().length === 2);
+
+check('a page load opens on Library mode: its switch, no draw asked',
+      [modeBox('library')?.checked, modeBox('civitai')?.checked, app()?.classList.contains('gal-civitai'), draws.length],
+      [true, false, false, 0]);
+
+// Rate on in Library mode: kept for it, though a drawn tile draws no Rate row.
+tick('gallery.rating', true);
+// Filters opened in Library mode first: its lists are Library mode's, and Civitai mode asks its own.
+const openFilters = () => $('gal_filters').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+openFilters();
+await waitFor('Library mode\'s Filters', () => !!$('gal_filters_panel')?.querySelector('.gen-filter-row'));
+document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+// ------------------------------------------------------------- Civitai mode
+drawEnded = '';
+let letFirstGo = null;
+drawGate = new Promise((resolve) => { letFirstGo = resolve; });   // the first part held, to see it draw
+press(modeBox('civitai'));
+await waitFor('the first part asked', () => draws.length === 1);
+check('Civitai mode: the tab marked, so the controls it has no use for go',
+      [app()?.classList.contains('gal-civitai'), modeBox('civitai')?.checked], [true, true]);
+check('the search, Order, Group by and Rate are the ones marked to go',
+      [...document.querySelectorAll('#gallery_app .gal-library-only')].map((el) => el.id
+          || el.querySelector('[id]')?.id), ['gal_search', 'gal_order', 'gal_group_by', 'gal_rate']);
+check('Rate kept for Library mode: its box still ticked, hidden with it', $('gal_rate')?.checked, true);
+check('the stylesheet hides what is marked, in Civitai mode alone',
+      /#gallery_app\.gal-civitai \.gal-library-only\s*\{\s*display:\s*none !important;/.test(readFileSync(`${ROOT}/style.css`, 'utf8')),
+      true);
+{
+    // New seed: a die beside the seed, in both modes - no words, its name for a screen reader, and a small square.
+    const die = $('gal_new_seed');
+    check('New seed is a small die, in both modes',
+          [die?.textContent.trim(), die?.getAttribute('aria-label'), !!die?.querySelector('svg'),
+           die?.closest('#gal_seed_part')?.id, !!die?.closest('.gal-library-only'),
+           /#gallery_app \.gal-icon-btn\[type="button"\] \{\s*width: 24px;\s*height: 24px;/
+               .test(readFileSync(`${ROOT}/style.css`, 'utf8'))],
+          ['', 'New seed', true, 'gal_seed_part', false, true]);
+}
+check('the first part: from the seed\'s start, the kept seed (0), as many as fill the view, the NSFW mode',
+      ['seed', 'place', 'count', 'nsfw_images'].map((key) => draws[0]?.params.get(key)), ['0', '0', '12', 'safe']);
+check('Library mode\'s note gives way to Civitai mode\'s', [$('gal_about')?.hidden, $('gal_about_civitai')?.hidden],
+      [true, false]);
+await waitFor('the status says what the draw waits on', () => /Drawing: 3 of 12 images/.test($('gal_status')?.textContent || ''));
+check('while the first part draws: the banner says so, and the seed box holds no Library seed',
+      [/drawing images from Civitai/.test($('gal_banner')?.textContent || ''), $('gal_seed')?.value], [true, '']);
+check('the switches show as the draw starts, the NSFW switch without numbers',
+      [...document.querySelectorAll('#gal_show_nsfw .mm-settings-seg-option span')].map((el) => el.textContent.trim()),
+      ['Safe', 'All', 'NSFW']);
+
+// A new seed while the first part is held: the held part is aborted, the draw starts again from its start.
+drawGate = null;
+drawEnded = 'limit';
+act('gallery.newSeed');
+await waitFor('the new seed\'s draw', () => draws.length === 2 && tileEls().length >= 12);
+check('New seed in Civitai mode keeps Civitai mode\'s seed', seedPosts.at(-1)?.get('mode'), 'civitai');
+check('the part still running is aborted, so the server stops it', draws[0]?.signal?.aborted, true);
+check('the new draw from its start, with the new seed', [draws[1]?.params.get('seed'), draws[1]?.params.get('place')],
+      ['5151', '0']);
+// The held part's answer let go now, after the new seed's: dropped, none of its images drawn.
+const tileIds = () => tileEls().map((el) => (el.querySelector('img')?.getAttribute('data-src') || '').match(/\/(\d+)\.jpeg/)?.[1]);
+const shownBefore = tileIds().join();
+letFirstGo();
+await new Promise((resolve) => setTimeout(resolve, 50));
+check('an answer to a draw dropped is not drawn', [tileIds().join() === shownBefore, tileIds().includes('1000')], [true, false]);
+check('the seed in its box', $('gal_seed')?.value, '5151');
+check('a part that stopped at the limit: the next waits for a scroll, not the grid\'s end alone', draws.length, 2);
+// Drawn on its own past the limit, every later count is off and each wait would run out: the suite ends here.
+if (draws.length !== 2) done();
+check('the banner: the seed, what was drawn, in how many requests, how many shown and hidden',
+      /Seed 5151: 15 images drawn from Civitai in 2 requests · 12 shown · 3 hidden by the NSFW filter/
+          .test($('gal_banner')?.textContent || ''), true);
+check('and how the part ended early, on a line of its own',
+      $('gal_banner')?.querySelector('.filter-banner-note')?.textContent || '', 'Stopped at the 15 s limit with 3 '
+          + 'images in 11 requests: few images match these filters. Scroll down for more.');
+
+// A scroll lets the draw go on, from where the last part stopped.
+drawEnded = 'limit';
+window.dispatchEvent(new window.Event('scroll'));
+await waitFor('the next part', () => draws.length === 3);
+check('the next part goes on from where the last stopped', draws[2]?.params.get('place'), '100');
+await waitFor('its tiles', () => tileEls().length >= 24);
+
+// One part at a time: asked for while one runs, none more.
+drawGate = new Promise(() => {});
+act('gallery.refresh');
+await waitFor('Refresh draws again', () => draws.length === 4);
+check('Refresh: from the start, the same seed', [draws[3]?.params.get('place'), draws[3]?.params.get('seed')], ['0', '5151']);
+call('gallery.loadMore');
+await new Promise((resolve) => setTimeout(resolve, 50));
+check('no part asked while one runs', draws.length, 4);
+
+// The NSFW switch draws again.
+drawGate = null;
+tick('gallery.nsfwMode', true, { mode: 'nsfw' });
+await waitFor('the NSFW draw', () => draws.length === 5 && tileEls().length >= 12);
+check('a press of the NSFW switch draws again from the start, with its mode',
+      [draws[4]?.params.get('nsfw_images'), draws[4]?.params.get('place')], ['nsfw', '0']);
+check('the part running when it was pressed is aborted', draws[3]?.signal?.aborted, true);
+
+// The level filter: PG to XXX, no numbers, no Hidden.
+act('gallery.byLevel');
+await waitFor('the picks\' draw', () => draws.length === 6);
+const pickNames = () => [...document.querySelectorAll('#gal_levels .mm-settings-seg-option span')].map((el) => el.textContent.trim());
+await waitFor('the picks drawn', () => pickNames().length > 0);
+check('the level picks: PG to XXX, no numbers, no Hidden', pickNames(), ['PG', 'PG-13', 'R', 'X', 'XXX']);
+check('from NSFW: R, X and XXX asked', draws[5]?.params.get('levels'), '4,8,16');
+act('gallery.byLevel');
+await waitFor('off again', () => draws.length === 7);
+check('the level filter off: no levels sent', draws[6]?.params.has('levels'), false);
+
+// Filters: Civitai's base models, and images or videos - nothing of the library's models.
+act('gallery.refresh');
+await waitFor('drawn again', () => draws.length === 8 && tileEls().length >= 12);
+// Filters opens on a click anywhere it is heard, not through an action.
+try {
+$('gal_filters').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await waitFor('Civitai\'s base models', () => enumsAsked.length === 1
+    && !!$('gal_filters_panel')?.querySelector('.gen-filter-row'));
+const panel = () => $('gal_filters_panel');
+check('Filters in Civitai mode: Base model and Images and videos, no Model, Commercial use or Type',
+      [...panel().querySelectorAll('.gen-group-sub-title')].map((el) => el.textContent.trim()),
+      ['Base model', 'Images and videos']);
+check('the base models are Civitai\'s, in order', [...panel().querySelectorAll('input[data-filter="base_models"]')]
+      .map((box) => box.dataset.value), ['Flux.1 D', 'Illustrious', 'SDXL 1.0']);
+const box = panel().querySelector('[data-filter="base_models"][data-value="Flux.1 D"]');
+box.checked = false;
+box.dispatchEvent(new window.Event('change', { bubbles: true }));
+await waitFor('the tick\'s draw', () => draws.length === 9);
+check('a tick draws again, with the base models ticked', JSON.parse(draws[8]?.params.get('base_models') || '[]'),
+      ['Illustrious', 'SDXL 1.0']);
+await waitFor('its tiles', () => tileEls().length >= 12);
+act('gallery.filterAll', { filter: 'base_models', select: 'all' });
+await waitFor('Select all\'s draw', () => draws.length === 10);
+check('Select all in Civitai mode draws again, with no base model filter', draws[9]?.params.has('base_models'), false);
+await waitFor('its tiles', () => tileEls().length >= 12);
+} catch (error) {
+    check('Filters in Civitai mode: its lists and a tick', String(error), null);
+}
+
+// A drawn tile: what a break leaves undrawn fails a check, not the suite.
+const first = () => tileEls()[0];
+try {
+check('a drawn tile: Send and ⋯, no Model button, no Rate row',
+      [!!first()?.querySelector('[data-action="gallery.send"]'), !!first()?.querySelector('[data-action="gallery.menu"]'),
+       !!first()?.querySelector('[data-action="gallery.showModel"]'), !!first()?.querySelector('.mm-rate')],
+      [true, true, false, false]);
+check('its caption: its own base model and size', first()?.querySelector('.gen-date')?.textContent, 'SDXL 1.0 · 832×1216');
+press(first().querySelector('[data-action="gallery.menu"]'));
+await waitFor('its menu', () => !!document.querySelector('.gen-menu'));
+check('its ⋯: Show All, Resources, Save image and the img2img sends - nothing asked of the library',
+      [[...document.querySelectorAll('.gen-menu [role="menuitem"]')].slice(0, 4).map((el) => el.textContent.trim()),
+       menuAsks.length], [['Show All', 'Resources', 'Save image', 'Send to img2img'], 0]);
+press(first().querySelector('[data-action="gallery.menu"]'));
+act('gallery.send', { tile: 0 });
+await waitFor('its plan asked', () => planHrefs.length > 0);
+const plan = new URL(planHrefs.at(-1), 'http://webui').searchParams;
+check('its Send goes live, with no model, its own base model',
+      [plan.get('live'), plan.get('base_model'), plan.has('file_path')], ['true', 'SDXL 1.0', false]);
+} catch (error) {
+    check('a drawn tile: its menu and its Send', String(error), null);
+}
+
+// A typed seed past Civitai mode's largest is put back.
+const seedBox = $('gal_seed');
+const posted = seedPosts.length;
+seedBox.value = '2147483647';
+act('gallery.seed');
+check('a seed past 2,147,483,646 is put back, nothing kept', [seedBox.value, seedPosts.length], ['5151', posted]);
+seedBox.value = '777';
+act('gallery.seed');
+await waitFor('the typed seed\'s draw', () => draws.at(-1)?.params.get('seed') === '777');
+check('a typed seed is kept as Civitai mode\'s, and draws from the start',
+      [seedPosts.at(-1)?.get('mode'), seedPosts.at(-1)?.get('seed'), draws.at(-1)?.params.get('place')], ['civitai', '777', '0']);
+await waitFor('drawn', () => tileEls().length >= 12);
+
+// The viewer of a drawn image: no Show model, no rating row.
+act('gallery.view', { tile: 0 });
+await waitFor('the viewer', () => !!document.querySelector('.mm-viewer'));
+check('the viewer of a drawn image: Send, no Show model, no rating row',
+      [!!document.querySelector('.mm-viewer [data-gal-send]'), !!document.querySelector('.mm-viewer [data-gal-model]'),
+       !!document.querySelector('.mm-viewer .mm-rate')], [true, false, false]);
+escape();
+await waitFor('the viewer closed', () => !document.querySelector('.mm-viewer'));
+
+// The level filter on, from NSFW: kept as the tab goes back to Library mode.
+act('gallery.byLevel');
+await waitFor('the picks\' draw', () => draws.at(-1)?.params.get('levels') === '4,8,16');
+
+// Back to Library mode.
+const browsed = browses.length;
+press(modeBox('library'));
+await waitFor('Library mode\'s images again', () => browses.length > browsed && tileEls().length === 2);
+check('Library mode again: the tab unmarked, its note, its own seed',
+      [app()?.classList.contains('gal-civitai'), $('gal_about_civitai')?.hidden, $('gal_seed')?.value], [false, true, '123']);
+check('its tiles keep their Model button, and Rate\'s row: Rate kept as it was',
+      [!!tileEls()[0]?.querySelector('[data-action="gallery.showModel"]'), !!tileEls()[0]?.querySelector('.mm-rate')],
+      [true, true]);
+check('the level filter kept on: Library mode asked with its picks', browses.at(-1)?.has('levels'), true);
+
+done();

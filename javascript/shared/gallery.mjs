@@ -129,13 +129,17 @@ export function nsfwSwitch({ id, mode, counts, action, noteHtml }) {
     };
 }
 
-/** The NSFW switch as three buttons in a row, the mode it is in pressed: radio inputs, one for each. */
-function modesHtml(s) {
+/**
+ * The NSFW switch as three buttons in a row, the mode it is in pressed: radio
+ * inputs, one for each - each with its number, or, `modes` left out, its
+ * name alone (Civitai mode, #481: another mode's number would need a draw).
+ */
+export function modesHtml(s) {
     const options = NSFW_MODES.map(([mode, name]) => `
                 <label class="mm-settings-seg-option">
                     <input type="radio" name="${escapeHtml(s.id)}" id="${escapeHtml(`${s.id}_${mode}`)}" value="${mode}"
                            ${s.mode === mode ? 'checked' : ''} data-action="${escapeHtml(s.action)}" data-mode="${mode}">
-                    <span>${name} (${s.modes[mode]})</span>
+                    <span>${name}${s.modes ? ` (${s.modes[mode]})` : ''}</span>
                 </label>`).join('');
     return `<div class="mm-settings-seg filter-banner-modes" id="${escapeHtml(s.id)}" role="radiogroup"
                  aria-label="Which images to show by NSFW level">${options}</div>`;
@@ -144,20 +148,21 @@ function modesHtml(s) {
 /**
  * The level filter's picks (#440), in the NSFW switch's place: the levels'
  * bar, several pressed, each with its own number, and Hidden, a bar of its
- * own after it. A pick that is the last one picked says it stays.
+ * own after it. A pick that is the last one picked says it stays. A pick
+ * with no `count`, and no `hiddenPick`, are drawn without (Civitai mode, #481).
  */
-function picksHtml(s) {
+export function picksHtml(s) {
     const option = (pick, action, data) => `
                 <label class="mm-settings-seg-option${pick.locked ? ' mm-level-locked' : ''}"${
                     pick.locked ? ' title="At least one stays picked: pick another first"' : ''}>
                     <input type="checkbox" ${pick.checked ? 'checked' : ''} data-action="${escapeHtml(action)}"${data}>
-                    <span>${pick.icon || ''}${escapeHtml(pick.name)} (${pick.count})</span>
+                    <span>${pick.icon || ''}${escapeHtml(pick.name)}${pick.count === undefined ? '' : ` (${pick.count})`}</span>
                 </label>`;
     return `<div class="mm-level-bars" id="${escapeHtml(s.id)}">
             <div class="mm-settings-seg filter-banner-modes" role="group" aria-label="Levels to show">${
                 s.picks.map((pick) => option(pick, s.action, ` data-level="${Number(pick.value)}"`)).join('')}</div>
-            <div class="mm-settings-seg filter-banner-modes" role="group" aria-label="Images you hid">${
-                option({ ...s.hiddenPick, name: 'Hidden' }, s.hiddenAction, '')}</div>
+            ${s.hiddenPick ? `<div class="mm-settings-seg filter-banner-modes" role="group" aria-label="Images you hid">${
+                option({ ...s.hiddenPick, name: 'Hidden' }, s.hiddenAction, '')}</div>` : ''}
         </div>`;
 }
 

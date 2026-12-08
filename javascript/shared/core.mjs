@@ -119,11 +119,13 @@ export async function readEvents(response, handle) {
  * answer at the end. `form` sends a POST's fields. A reply that is no
  * stream is read as apiCall reads one.
  */
-export async function apiCallTelling({ endpoint, params = {}, form = null, onStatus = () => {} }) {
+export async function apiCallTelling({ endpoint, params = {}, form = null, onStatus = () => {}, signal = undefined }) {
+    // `signal` aborts the request: the server's stream closes with it, and a
+    // draw it carries stops (#481, api/gallery.draw_lines).
     const response = await fetch(apiUrl(endpoint, params), form
-        ? { method: 'POST', body: new URLSearchParams(form).toString(),
+        ? { method: 'POST', body: new URLSearchParams(form).toString(), signal,
             headers: { Accept: 'application/x-ndjson', 'Content-Type': 'application/x-www-form-urlencoded' } }
-        : { headers: { Accept: 'application/x-ndjson' } });
+        : { headers: { Accept: 'application/x-ndjson' }, signal });
     if (!String(response.headers?.get?.('content-type') || '').includes('ndjson')) return response.json();
     let answer;
     await readEvents(response, (event) => {

@@ -80,7 +80,8 @@ check('the Model Manager off: its grid refused', client.get('/model-manager/mode
 switch(MM, True)
 check('on: answered', client.get('/model-manager/models').status_code, 200)
 switch(CB, False)
-check('the Civitai Browser off: its search refused', client.get('/model-manager/civitai/enums').status_code, 403)
+check('the Civitai Browser off, the Civitai Images tab never on: Civitai\'s lists refused',
+      client.get('/model-manager/civitai/enums').status_code, 403)
 switch(CB, True)
 
 # The Gallery is off until asked for (#209).
@@ -88,6 +89,10 @@ GALLERY = 'model_manager_gallery_tab'
 check('the Civitai Images tab, never switched on: its page refused', client.get('/model-manager/gallery/browse').status_code, 403)
 switch(GALLERY, True)
 check('on: answered', client.get('/model-manager/gallery/browse').status_code, 200)
+switch(CB, False)
+check('the Civitai Images tab on, the Civitai Browser off: Civitai\'s lists still asked (#481)',
+      client.get('/model-manager/civitai/enums').status_code != 403, True)
+switch(CB, True)
 switch(GALLERY, False)
 
 # ------------------------------------------------------------- the startup
@@ -123,7 +128,7 @@ SPEC = {
     ('GET', '/model-manager/civitai/models/{model_id}'): 'civitai_browser',
     ('GET', '/model-manager/civitai/versions/{version_id}/images'): 'civitai_browser',
     ('GET', '/model-manager/civitai/tags'): 'civitai_browser',
-    ('GET', '/model-manager/civitai/enums'): 'civitai_browser',
+    ('GET', '/model-manager/civitai/enums'): 'civitai_lists',
     ('POST', '/model-manager/civitai/download'): 'downloads',
     ('GET', '/model-manager/civitai/download/progress'): 'downloads',
     ('POST', '/model-manager/civitai/download/cancel'): 'downloads',
@@ -260,19 +265,20 @@ def areas_on():
 
 only('model_manager', 'civitai_browser', 'generations', 'queue', 'gallery')
 check('all on: every area', areas_on(), sorted(['queue', 'generations', 'gallery', 'model_manager', 'civitai_browser',
-                                                 'downloads', 'saved_search', 'send', 'restamp', 'comfy_fill', 'any',
-                                                 'always']))
+                                                 'downloads', 'saved_search', 'send', 'restamp', 'comfy_fill',
+                                                 'civitai_lists', 'any', 'always']))
 only('civitai_browser')
-check('the Civitai Browser alone: downloads, saved searches, Send - no restamp',
-      areas_on(), ['always', 'any', 'civitai_browser', 'downloads', 'saved_search', 'send'])
+check('the Civitai Browser alone: downloads, saved searches, Send, Civitai\'s lists - no restamp',
+      areas_on(), ['always', 'any', 'civitai_browser', 'civitai_lists', 'downloads', 'saved_search', 'send'])
 only('generations')
 check('Generations alone: Send and the restamp - no downloads, no saved searches',
       areas_on(), ['always', 'any', 'generations', 'restamp', 'send'])
 only('queue')
 check('the Queue alone: Send', areas_on(), ['always', 'any', 'queue', 'send'])
 only('gallery')
-check('the Civitai Images tab alone: Send, for its images, the restamp and Fill, for their levels',
-      areas_on(), ['always', 'any', 'comfy_fill', 'gallery', 'restamp', 'send'])
+check('the Civitai Images tab alone: Send, for its images, the restamp and Fill, for their levels, '
+      'and Civitai\'s lists, for Civitai mode\'s base models (#481)',
+      areas_on(), ['always', 'any', 'civitai_lists', 'comfy_fill', 'gallery', 'restamp', 'send'])
 only()
 check('all off: what the loader asks alone', areas_on(), ['always'])
 delattr(shared.opts, QUEUE)
