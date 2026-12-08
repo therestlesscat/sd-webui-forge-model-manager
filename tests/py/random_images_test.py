@@ -1,0 +1,552 @@
+"""
+Civitai mode's draw (#481): images from all of Civitai, at random by a seed
+(model_manager/civitai/random_images.py, and its route's part in
+api/gallery.py).
+
+Civitai is replaced by one that answers as it was probed to (2026-12-07):
+`ids` takes at most 100, more refused; it answers only the ids it holds,
+newest first, at the levels the one sent adds up to (None, Soft, Mature,
+X); the public meta comes nested as `{id, meta}` for an image made on its
+site. A clock stands in for the time, so the limit is reached by requests.
+"""
+import os
+import sys
+import threading
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TESTS = os.path.dirname(HERE)
+ROOT = os.path.dirname(TESTS)
+for _p in (ROOT, TESTS):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import json                                              # noqa: E402
+import webui_stub                                        # noqa: E402
+opts = webui_stub.install()
+
+import model_manager.civitai.random_images as ri         # noqa: E402
+import model_manager.api.gallery as api_gallery          # noqa: E402
+from model_manager.civitai.client import (               # noqa: E402
+    CivitaiAPIError, CivitaiAuthError, CivitaiClient, CivitaiRateLimitError, telling)
+from model_manager.gallery import switch_counts          # noqa: E402
+from model_manager.nsfw import BLOCKED, SFW_MAX, UNKNOWN  # noqa: E402
+from model_manager.nsfw import PG, PG13, R, X, XXX, prompt_words  # noqa: E402
+
+fails = []
+def check(label, got, want=True):
+    if got != want:
+        fails.append('%s\n   got  %r\n   want %r' % (label, got, want))
+
+
+# A word the bundled list calls explicit, read from it rather than written here.
+EXPLICIT = sorted(prompt_words())[0]
+CIVITAI_ADDS_UP = {'None': {PG}, 'Soft': {PG, PG13}, 'Mature': {PG, PG13, R}, 'X': {PG, PG13, R, X, XXX},
+                   'true': {R, X, XXX}}
+NEWEST = 150_000_000
+
+
+def comfy_graph(prompt):
+    """A small run graph, as Civitai's records hold `comfy`: the prompt on the sampler's positive."""
+    def node(kind, **inputs):
+        return {'class_type': kind, 'inputs': inputs}
+    return {'prompt': {
+        '5': node('EmptyLatentImage', width=512, height=768, batch_size=1),
+        '4': node('CheckpointLoaderSimple', ckpt_name='graph_ck.safetensors'),
+        '6': node('CLIPTextEncode', text=prompt, clip=['4', 1]),
+        '7': node('CLIPTextEncode', text='blurry', clip=['4', 1]),
+        '3': node('KSampler', seed=7, steps=25, cfg=6.5, sampler_name='euler', scheduler='normal', denoise=1.0,
+                  model=['4', 0], positive=['6', 0], negative=['7', 0], latent_image=['5', 0]),
+        '8': node('VAEDecode', samples=['3', 0], vae=['4', 2]),
+        '9': node('SaveImage', images=['8', 0])}}
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class Civitai:
+    """
+    Images at `held` ids, each with a level and a prompt as `make` gives them.
+    Answers as the probe saw Civitai answer; refuses past `most` requests, so
+    a draw that never stops fails a check rather than hanging the suite.
+    """
+
+    def __init__(self, held=lambda i: i % 4 != 0, make=None, clock=None, tick=0.2, most=60,
+                 extra=None, fail_at=None, rate_at=None, raise_at=None, spend=False):
+        self.held = held
+        # Each request waits its whole turn and its whole limit, then times out.
+        self.spend = spend
+        self.raise_at = raise_at  # (request number, the error it raises)
+        self.fills = []           # (clock, REQUEST_TIMEOUT, turn_timeout, inside once()) at each fill
+        self.make = make or (lambda i: {'level': PG, 'prompt': 'a lighthouse at dusk'})
+        self.clock = clock
+        self.tick = tick
+        self.most = most
+        self.extra = extra
+        self.fail_at = fail_at
+        self.rate_at = rate_at
+        self.asked = []           # (ids, params) of each image request
+        self.newest_asked = 0
+        self.inside_once = []     # whether each request came inside once()
+        self.timeouts = []        # (REQUEST_TIMEOUT, turn_timeout) at each request
+        self.details_asked = []   # (version ids, alone) of each resource fill
+        self.depth = 0
+        self.turn_timeout = 120.0
+        self.REQUEST_TIMEOUT = 30
+        self.wait_on_rate_limit = True
+        self.on_request = None
+
+    # what the real client offers
+    from contextlib import contextmanager
+
+    @contextmanager
+    def once(self):
+        self.depth += 1
+        try:
+            yield self
+        finally:
+            self.depth -= 1
+
+    def close(self):
+        pass
+
+    def _seen(self):
+        self.inside_once.append(self.depth > 0)
+        self.timeouts.append((self.REQUEST_TIMEOUT, self.turn_timeout))
+        if self.clock is not None and not self.spend:
+            self.clock.now += self.tick
+        if self.spend:
+            self.clock.now += self.turn_timeout + self.REQUEST_TIMEOUT
+            raise CivitaiAPIError('Request timed out')
+        if self.on_request:
+            self.on_request(len(self.asked))
+        if len(self.asked) > self.most:
+            raise CivitaiAPIError('the stand-in refuses past %d requests' % self.most)
+
+    def newest_image_ids(self):
+        self.newest_asked += 1
+        # Civitai's Newest list put an older image first in the probe.
+        return [NEWEST - 5] + [NEWEST - k for k in range(20) if k != 5]
+
+    def image(self, i):
+        made = self.make(i)
+        meta = {'prompt': made['prompt'], 'civitaiResources': [{'modelVersionId': 900 + i % 3}]} \
+            if made.get('prompt') else None
+        if made.get('graph'):
+            # Its prompt only in its ComfyUI graph, as Civitai keeps `comfy` (an object).
+            meta = {'comfy': comfy_graph(made['graph']), 'steps': 20}
+        return {'id': i, 'nsfwLevel': made['level'], 'baseModel': 'SDXL 1.0', 'type': 'image',
+                'url': 'https://image.civitai.com/x/%d/original=true/%d.jpeg' % (i, i),
+                'width': 832, 'height': 1216,
+                # Made on Civitai's site: its meta one level down, as asked by id.
+                'meta': {'id': i, 'meta': meta} if meta else None}
+
+    def get_images_by_ids(self, ids, nsfw='X', base_models=None, media=''):
+        self.asked.append((list(ids), {'nsfw': nsfw, 'base_models': base_models, 'media': media}))
+        if len(ids) > 100:
+            raise CivitaiAPIError('Civitai: too many ids (400)')
+        self._seen()
+        n = len(self.asked)
+        if self.fail_at == n:
+            raise CivitaiAPIError('Civitai: Image search is temporarily overloaded (503)')
+        if self.rate_at == n:
+            raise CivitaiRateLimitError('Civitai is limiting requests. It asked to wait 60 s; tried 1 time.')
+        if self.raise_at and self.raise_at[0] == n:
+            raise self.raise_at[1]
+        allowed = CIVITAI_ADDS_UP[nsfw]
+        items = [self.image(i) for i in ids if self.held(i)]
+        items = [item for item in items if item['nsfwLevel'] in allowed]
+        if self.extra is not None:
+            items.append(self.image(self.extra))
+        items.sort(key=lambda item: -item['id'])
+        return CivitaiClient._public_meta_apart(items)
+
+    def resource_details(self, version_ids, alone=True):
+        self.details_asked.append((sorted(set(version_ids)), alone))
+        self.fills.append((self.clock() if self.clock else None, self.REQUEST_TIMEOUT, self.turn_timeout,
+                           self.depth > 0))
+        if self.spend and self.clock is not None:
+            self.clock.now += self.turn_timeout + self.REQUEST_TIMEOUT
+        return {v: {'type': 'Checkpoint', 'name': 'Base %d' % v, 'modelId': v, 'modelVersionName': 'v1'}
+                for v in version_ids}
+
+
+def part(civitai, seed=12345, place=0, count=20, **kw):
+    ri.forget_newest()
+    return ri.Part(civitai, seed, place, count, clock=civitai.clock or Clock(), **kw)
+
+
+# ------------------------------------------------------------ the generator
+# The minimal standard generator from 12345, worked out apart: x -> 48271 x mod 2^31 - 1.
+check('the generator: a fixed seed gives a fixed list',
+      [ri.number_at(12345, k) for k in range(6)],
+      [595905495, 1558181227, 1498755989, 2021244883, 887213142, 1546689008])
+walked = ri.ids_from(777, 0, ri.MODULUS, count=5000)[0]
+check('the generator: none twice', len(set(walked)), 5000)
+check('a place is reached without walking to it', ri.number_at(777, 4999), walked[4999])
+ids, after = ri.ids_from(12345, 0, NEWEST, count=100)
+check('a batch: 100 ids, every one at most the newest', (len(ids), max(ids) <= NEWEST), (100, True))
+check('a batch: the place goes on past the numbers skipped', after > 100, True)
+check('the largest seed draws', len(ri.ids_from(ri.MOST_SEED, 0, NEWEST, 3)[0]), 3)
+for bad in (0, ri.MOST_SEED + 1):
+    try:
+        ri.number_at(bad, 0)
+        check('seed %d is refused, so no two seeds share a draw' % bad, False)
+    except ValueError:
+        pass
+check('seeds 1 and the largest start apart', ri.number_at(1, 0) != ri.number_at(ri.MOST_SEED, 0), True)
+check('a walk is bounded: a tiny newest id gives fewer ids, not an endless walk',
+      len(ri.ids_from(12345, 0, 3, count=100, most=1000)[0]) < 100, True)
+
+# ------------------------------------------------------------ a part with no filter
+clock = Clock()
+civitai = Civitai(clock=clock)
+p = part(civitai, nsfw='all')
+p.run()
+asked = [i for batch, _ in civitai.asked for i in batch]
+check('a part with no filter: at least as many as asked, none of its last batch thrown away',
+      20 <= len(p.images) < 20 + 100, True)
+check('every image among the ids asked', all(img['id'] in set(asked) for img in p.images), True)
+in_order = [i for i in asked if civitai.held(i)][:len(p.images)]
+check('in the sequence\'s order, not Civitai\'s', [img['id'] for img in p.images], in_order)
+check('never more than 100 ids a request, none above the newest',
+      all(len(batch) <= 100 and max(batch) <= NEWEST for batch, _ in civitai.asked), True)
+check('each request inside once(): no retries', all(civitai.inside_once), True)
+check('each request bounded by what is left of the limit',
+      all(rt <= ri.LIMIT_SECONDS and tt <= ri.LIMIT_SECONDS for rt, tt in civitai.timeouts), True)
+
+# The same seed and filters, asked again.
+again = Civitai(clock=Clock())
+q = part(again, nsfw='all')
+q.run()
+check('the same seed and filters: the same ids asked', [b for b, _ in again.asked], [b for b, _ in civitai.asked])
+check('the same seed and filters: the same images', [img['id'] for img in q.images],
+      [img['id'] for img in p.images])
+
+# The next part, from where the first stopped.
+nxt = Civitai(clock=Clock())
+r = part(nxt, place=p.place, nsfw='all')
+r.run()
+check('the next part asks no id of the first', set(i for b, _ in nxt.asked for i in b) & set(asked), set())
+
+# An image not asked for.
+stray = Civitai(clock=Clock(), extra=NEWEST + 5)
+s = part(stray, nsfw='all')
+s.run()
+check('an image Civitai hands back unasked is not kept', any(img['id'] == NEWEST + 5 for img in s.images), False)
+
+# ------------------------------------------------------------ levels
+for mode, sent in (('safe', 'Soft'), ('all', 'X'), ('nsfw', 'X')):
+    c = Civitai(clock=Clock())
+    part(c, nsfw=mode, count=5).run()
+    check('mode %s sends %s' % (mode, sent), c.asked[0][1]['nsfw'], sent)
+for picks, sent in (([PG], 'None'), ([PG, PG13], 'Soft'), ([PG, PG13, R], 'Mature'), ([R], 'Mature'),
+                    ([PG, X], 'X'), ([X, XXX], 'X')):
+    check('picks %s send %s' % (picks, sent), ri.civitai_level('safe', picks), sent)
+
+# Images at every level, a fifth of them PG with an explicit prompt.
+def mixed(i):
+    if i % 5 == 0:
+        return {'level': PG, 'prompt': 'a portrait, %s' % EXPLICIT}
+    return {'level': (PG, PG13, R, X, XXX)[i % 5], 'prompt': 'a quiet harbour'}
+
+c = Civitai(clock=Clock(), make=mixed)
+p = part(c, nsfw='nsfw', count=30)
+p.run()
+raised = [img['id'] for img in p.images if img['id'] % 5 == 0]
+check('mode NSFW: an image Civitai rates PG whose prompt is explicit is shown, judged X', bool(raised), True)
+check('mode NSFW: nothing judged safe shown',
+      all(mixed(img['id'])['level'] > PG13 or img['id'] % 5 == 0 for img in p.images), True)
+
+c = Civitai(clock=Clock(), make=mixed)
+p = part(c, nsfw='safe', count=20)
+p.run()
+check('mode Safe: an image rated PG with an explicit prompt is not shown',
+      any(img['id'] % 5 == 0 for img in p.images), False)
+check('mode Safe: such images are not counted toward the part', len(p.images) >= 20, True)
+check('mode Safe: they are counted as hidden', p.hidden_level > 0, True)
+
+c = Civitai(clock=Clock(), make=mixed)
+p = part(c, picks=[PG13, XXX], count=20)
+p.run()
+check('level picks: an image at a level not picked is not shown',
+      sorted({mixed(img['id'])['level'] for img in p.images}), [PG13, XXX])
+check('level picks send the level that adds up to the highest', c.asked[0][1]['nsfw'], 'X')
+try:
+    ri.Part(Civitai(), 1, 0, 5, picks=[32])
+    check('a pick of Blocked is refused', False)
+except ValueError:
+    pass
+
+# ------------------------------------------------------------ the prompt switch
+half = lambda i: {'level': PG, 'prompt': 'a lighthouse' if i % 2 else ''}
+c = Civitai(clock=Clock(), make=half)
+p = part(c, count=20, hide_promptless=True)
+p.run()
+check('prompt switch on: the part asks again until its count is shown', len(p.images) >= 20, True)
+check('prompt switch on: every image shown has its prompt, read after resolving',
+      all(img['id'] % 2 for img in p.images), True)
+check('prompt switch on: the nested meta is read, so prompted images are shown', p.hidden_promptless > 0, True)
+
+# ------------------------------------------------------------ stopping
+clock = Clock()
+c = Civitai(clock=clock, held=lambda i: False, tick=1.0)
+p = ri.Part(c, 12345, 0, 20, clock=clock)
+ri.forget_newest()
+p.run()
+check('a filter matching nothing: it stops at the limit', p.ended, 'limit')
+check('stopped at the limit with time kept for the fill',
+      clock.now - 1000.0 <= ri.LIMIT_SECONDS - ri.FILL_SECONDS + 1.0, True)
+check('and says how many it found in how many requests', 'in %d requests' % p.requests in ri.ended_text(p), True)
+
+c = Civitai(clock=Clock(), fail_at=2)
+p = part(c, count=500)
+p.run()
+check('a 503: the part ends, keeping what it found', (p.ended, len(p.images) > 0), ('error', True))
+check('a 503: each batch asked once', len(c.asked), 2)
+
+c = Civitai(clock=Clock(), rate_at=2)
+p = part(c, count=500)
+p.run()
+check('a 429 mid-part: the part ends with what it found', (p.ended, len(p.images) > 0), ('rate', True))
+check('a 429: said as Civitai limiting requests', 'Civitai is limiting requests' in ri.ended_text(p), True)
+
+stop = threading.Event()
+c = Civitai(clock=Clock())
+c.on_request = lambda n: stop.set()
+p = part(c, count=500)
+p.run(stop)
+check('the page drops a part: no batch asked after its stop', (p.ended, len(c.asked)), ('stopped', 1))
+
+# ------------------------------------------------------------ the newest id
+clock = Clock()
+c = Civitai(clock=clock)
+ri.forget_newest()
+ri.Part(c, 1, 0, 5, clock=clock).run()
+ri.Part(c, 2, 0, 5, clock=clock).run()
+check('the newest id: asked once, then remembered', c.newest_asked, 1)
+clock.now += ri.NEWEST_ID_SECONDS + 1
+ri.Part(c, 3, 0, 5, clock=clock).run()
+check('the newest id: asked again after an hour', c.newest_asked, 2)
+
+# ------------------------------------------------------------ the status line
+said = []
+c = Civitai(clock=Clock(), held=lambda i: i % 10 == 0)
+with telling(said.append):
+    part(c, count=30).run()
+check('a line between batches with the count so far',
+      any(s['text'].startswith('Drawing: ') and ' of 30 images in ' in s['text'] for s in said), True)
+
+# ------------------------------------------------------------ the limit, kept
+clock = Clock()
+c = Civitai(clock=clock, spend=True)
+ri.forget_newest()
+p = ri.Part(c, 12345, 0, 20, clock=clock)
+p.run()
+check('a slow Civitai: the part ends by the limit, the fill\'s share kept',
+      (p.ended, clock.now - 1000.0 <= ri.LIMIT_SECONDS - ri.FILL_SECONDS + 1e-6), ('error', True))
+
+# ------------------------------------------------------------ what a part asks, and says
+c = Civitai(clock=Clock())
+p = part(c, count=5)
+p.run()
+check('the newest id is the highest Civitai lists, not its first', ri._newest['id'], NEWEST)
+check('"in N requests" counts the batches alone', p.requests, len(c.asked))
+c = Civitai(clock=Clock(), raise_at=(1, CivitaiRateLimitError(
+    'Civitai was not asked: this request waited 9 s for a turn. Civitai is asked at most 0.5 times a second here.')))
+p = part(c, count=5)
+p.run()
+check('our own limiter refusing a turn is the limit, not Civitai\'s 429', p.ended, 'limit')
+
+def made_part(**kw):
+    q = ri.Part(Civitai(), 12345, 0, 5, clock=Clock(), **kw)
+    return q
+
+q = made_part()
+q.ended, q.error, q.images, q.requests = 'error', 'Request timed out', [{}, {}], 2
+check('a failure said in whole sentences', ri.ended_text(q),
+      'Civitai did not answer: Request timed out. 2 images in 2 requests were found before it.')
+q.ended, q.images = 'limit', []
+check('nothing found at the limit: no "scroll down for more"', 'Scroll down' in ri.ended_text(q), False)
+c = Civitai(clock=Clock(), raise_at=(1, CivitaiAuthError(401)))
+p = part(c, count=5)
+p.run()
+check('a refused key is said as refused, not as no answer', ri.ended_text(p).startswith('Civitai refused'), True)
+
+# ------------------------------------------------------------ Blocked, Unknown, and the graph
+def judged(make, **kw):
+    c = Civitai(make=make)
+    q = made_part(**kw)
+    q.judge(CivitaiClient._public_meta_apart([c.image(i) for i in (1, 2, 3, 4)]))
+    return len(q.images)
+
+odd = lambda i: {'level': BLOCKED if i % 2 else UNKNOWN, 'prompt': 'a harbour'}
+check('Blocked and Unknown: shown in All and NSFW, as Library mode\'s switch shows them',
+      (judged(odd, nsfw='all'), judged(odd, nsfw='nsfw'), judged(odd, nsfw='safe'), judged(odd, picks=[PG])),
+      (4, 4, 0, 0))
+for level in (PG, PG13, R, X, XXX, BLOCKED, UNKNOWN):
+    for mode in ('safe', 'all', 'nsfw'):
+        check('the switch\'s rule as gallery.switch_counts has it: level %d, %s' % (level, mode),
+              ri.shown(level, mode, None), bool(switch_counts([0], [level <= SFW_MAX], [True], mode, False)[0]))
+graphed = lambda i: {'level': PG, 'graph': 'a %s figure' % EXPLICIT}
+check('a prompt only in the ComfyUI graph is judged: explicit, hidden in Safe, shown in NSFW',
+      (judged(graphed, nsfw='safe'), judged(graphed, nsfw='nsfw')), (0, 4))
+
+# ------------------------------------------------------------ the route's part
+def route_part(count=100, stop=None, picks=None, nsfw='all', hook=None, **kw):
+    clk, made = Clock(), []
+    def from_settings():
+        made.append(Civitai(clock=clk, **kw))
+        if hook:
+            hook(made[-1])
+        return made[-1]
+    def no_database():
+        raise AssertionError('Civitai mode read the database')
+    real = api_gallery.CivitaiClient.from_settings, api_gallery.get_models_db
+    api_gallery.CivitaiClient.from_settings = staticmethod(from_settings)
+    api_gallery.get_models_db = no_database
+    try:
+        ri.forget_newest()
+        got = api_gallery.draw_part(stop or threading.Event(), 12345, 0, count, nsfw, picks, ['SDXL 1.0'],
+                                    ['video'], False, clock=clk)
+    except AssertionError as e:
+        got = {'error': str(e)}
+    finally:
+        api_gallery.CivitaiClient.from_settings, api_gallery.get_models_db = real
+    return got, (made[0] if made else Civitai()), clk
+
+# 100 shown take two batches or more: a fill per batch would ask twice.
+answer, civ, clk = route_part()
+check('the route\'s part answers', answer.get('success'), True)
+check('it reads nothing of the library: no rating, no hidden mark', 'error' not in answer, True)
+images = answer.get('images') or []
+check('every image carries its stamped level and readings',
+      bool(images) and all('mm_level' in img and 'mm_sampler' in img for img in images), True)
+check('every image reaches the page resolved', all('metaPublic' not in img for img in images), True)
+check('the route\'s part took more than one batch', len(civ.asked) > 1, True)
+check('resources filled once for the whole part, by Civitai\'s batch alone',
+      (len(civ.details_asked), civ.details_asked[0][1] if civ.details_asked else None), (1, False))
+check('Filters\' base models and one kind of media go to Civitai',
+      (civ.asked[0][1]['base_models'], civ.asked[0][1]['media']) if civ.asked else None, (['SDXL 1.0'], 'video'))
+check('the answer says where the next part starts', answer.get('draw', {}).get('place', 0) > 0, True)
+check('a 429 is not waited out', civ.wait_on_rate_limit, False)
+fill = civ.fills[0] if civ.fills else (None, 0, 0, False)
+check('the fill is given what is left of the limit, inside once()',
+      (fill[0] is not None and abs(fill[1] + fill[2] - (1000.0 + ri.LIMIT_SECONDS - fill[0])) < 1e-6, fill[3]),
+      (True, True))
+stop = threading.Event()
+answer2, civ2, _ = route_part(stop=stop, hook=lambda c: setattr(c, 'on_request', lambda n: stop.set()))
+check('a part the page dropped asks Civitai for no resources', (civ2.details_asked, answer2.get('images')), ([], []))
+answer3, _, _ = route_part(rate_at=1)
+check('nothing found at a 429: the part fails, saying why',
+      (answer3.get('success'), 'limiting requests' in str(answer3.get('error'))), (False, True))
+
+# ------------------------------------------------------------ the client's request
+sent = []
+client = CivitaiClient.__new__(CivitaiClient)
+client._request = lambda method, endpoint, params=None, json_body=None: sent.append((endpoint, params)) or {'items': []}
+client.get_images_by_ids([3, 1, 2], nsfw='Soft', base_models=['Pony', 'SDXL 1.0'], media='image')
+check('the request: the ids comma-joined, limit 100, the level, the meta, each base model, the kind',
+      sent[0], ('/images', {'ids': '3,1,2', 'limit': 100, 'nsfw': 'Soft', 'withMeta': 'true',
+                             'baseModels': ['Pony', 'SDXL 1.0'], 'type': 'image'}))
+try:
+    client.get_images_by_ids(list(range(1, 102)))
+    check('more than 100 ids are refused before asking', False)
+except ValueError:
+    check('nothing asked for 101 ids', len(sent), 1)
+
+# The page drops the request: the server cancels the task reading the
+# lines, as Starlette does on a disconnect, and the work is told to stop.
+# A generator read on a worker thread was never closed by a dropped
+# request on a real server (tests/work/i481/probe/drop_probe.py).
+import asyncio                                            # noqa: E402
+from model_manager.civitai.client import tell              # noqa: E402
+stopped = []
+def work(stop):
+    tell('Drawing: 3 of 20 images in 1 request')
+    stopped.append(stop.wait(5))
+    return {'success': True}
+
+async def drop_after_first_line():
+    lines = api_gallery.draw_lines(work)
+    got = []
+    async def read():
+        async for line in lines:
+            got.append(line)
+    task = asyncio.ensure_future(read())
+    for _ in range(100):
+        if got:
+            break
+        await asyncio.sleep(0.02)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    return got
+
+got = asyncio.run(drop_after_first_line())
+check('the stream\'s first line is the work\'s status', bool(got) and '"type": "status"' in got[0], True)
+for _ in range(50):
+    if stopped:
+        break
+    threading.Event().wait(0.02)
+check('a dropped request sets the stop flag its work reads', stopped, [True])
+
+# ------------------------------------------------------------ the route itself
+try:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from model_manager.api import setup_api
+except ImportError:
+    TestClient = None
+if TestClient is not None:
+    opts.model_manager_gallery_tab = True
+    web = TestClient((lambda app: (setup_api(app), app)[1])(FastAPI()))
+    asked_levels = []
+    def from_settings():
+        c = Civitai(clock=Clock())
+        real_get = c.get_images_by_ids
+        def get(ids, nsfw='X', **kw):
+            asked_levels.append(nsfw)
+            return real_get(ids, nsfw=nsfw, **kw)
+        c.get_images_by_ids = get
+        return c
+    real = api_gallery.CivitaiClient.from_settings
+    api_gallery.CivitaiClient.from_settings = staticmethod(from_settings)
+    try:
+        def draw(**params):
+            ri.forget_newest()
+            asked_levels.clear()
+            got = web.get('/model-manager/gallery/draw', params={'seed': 12345, 'count': 5, **params})
+            if got.status_code != 200:
+                return got.status_code, None
+            last = json.loads(got.text.strip().splitlines()[-1])
+            return 200, last.get('result')
+        status, result = draw(nsfw_images='safe', levels='4,8')
+        check('the route: level picks decide over the mode', (status, asked_levels[:1]), (200, ['X']))
+        draw(nsfw_images='safe')
+        check('the route: the NSFW mode is sent', asked_levels[:1], ['Soft'])
+        draw(nsfw_images='nsfw')
+        check('the route: NSFW mode sends X, not the settings\' Safe', asked_levels[:1], ['X'])
+        status, result = draw(nsfw_images='safe', levels='1')
+        check('the route: PG alone sends None', asked_levels[:1], ['None'])
+        check('the route: its answer streams the part', bool(result and result.get('success')), True)
+        for params, why in (({'count': 0}, 'a count of 0'), ({'count': 501}, 'a count of 501'),
+                            ({'nsfw_images': 'bogus'}, 'an unknown NSFW mode'),
+                            ({'seed': ri.MOST_SEED + 1}, 'a seed past the largest'),
+                            ({'levels': '32'}, 'the Blocked level')):
+            check('the route refuses %s with 400' % why, draw(**params)[0], 400)
+    finally:
+        api_gallery.CivitaiClient.from_settings = real
+
+if fails:
+    print('FAIL %d check(s):' % len(fails))
+    for f in fails:
+        print(' - ' + f)
+    sys.exit(1)
+print('All checks passed')

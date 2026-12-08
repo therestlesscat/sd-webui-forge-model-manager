@@ -10,14 +10,17 @@ here, each group scored from the seed and the group itself, as SQLite cannot
 hash a name. A grouping's list is kept in memory until its images change,
 so a scroll does not pay for it again: 270 to 910 ms on 119,731 images.
 """
+import asyncio
 import hashlib
 import json
+import queue
 import random
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+import time
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, Form
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..db import get_models_db
 from ..db.gallery_ops import GROUPINGS, MEDIA, NUMBER_KEYS, ORDERS, SHUFFLED, Scope
@@ -29,6 +32,9 @@ from ..nsfw import LEVEL_PICKS, stamp_levels, user_level
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
 from ..console import say_failure
+from ..civitai import random_images
+from ..civitai.client import CivitaiClient, telling
+from ..civitai.prompt_filter import fill_public_resources, resolve_images
 from . import levels
 from .common import failed, gate
 from .images import gallery_switches
@@ -45,6 +51,9 @@ MENU_ROLES = ("checkpoint", "lora")
 _CHUNK = 500
 # The Commercial use filter's values (#444): Civitai's permissions, none, or no value.
 COMMERCIAL = (COMMERCIAL_NONE, "Image", "RentCivit", "Rent", "Sell", "SellMerge", COMMERCIAL_UNKNOWN)
+
+# How often a draw's lines look for the next one (draw_lines).
+DRAW_LOOK_SECONDS = 0.05
 
 _lock = threading.Lock()
 _groups_kept: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
@@ -438,8 +447,120 @@ def _state(counts: Dict[str, int], nsfw: Any, picks: Optional[Tuple[List[int], b
             "hidden_mine": counts.get("hidden_mine", 0)}
 
 
+def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: Any,
+              picks: Optional[List[int]], base_models: List[str], media: List[str],
+              hide_promptless: bool, clock: Callable[[], float] = time.monotonic) -> Dict[str, Any]:
+    """
+    One part of Civitai mode's draw (#481, civitai/random_images.py): the
+    images the seed's next ids bring that the switches show, at least `count`
+    of them unless it had to stop, then filled and stamped as a model's live
+    gallery is - with no rating, as Civitai mode reads nothing of the library.
+    Nothing is stored.
+    """
+    client = CivitaiClient.from_settings()
+    client.wait_on_rate_limit = False
+    try:
+        part = random_images.Part(client, seed, place, count, nsfw=nsfw, picks=picks,
+                                  base_models=base_models, media=media[0] if len(media) == 1 else "",
+                                  hide_promptless=hide_promptless, clock=clock)
+        part.run(stop)
+        if part.ended == "stopped":
+            # The page dropped it: nothing more is asked of Civitai for it.
+            return {"success": True, "images": [], "draw": part.summary(), "ended": ""}
+        if not part.images and part.ended in ("rate", "refused", "error"):
+            return {"success": False, "error": random_images.ended_text(part), "draw": part.summary()}
+        part.fill_time()
+        with client.once():
+            fill_public_resources(client, part.images, alone=False)
+        images = stamp_readings(fill_images(stamp_levels(resolve_images(part.images), filled=True)))
+        return {"success": True, "images": images, "draw": part.summary(),
+                "ended": random_images.ended_text(part)}
+    finally:
+        client.close()
+
+
+def draw_lines(work: Callable[[threading.Event], Any]) -> AsyncIterator[str]:
+    """
+    `work` on a thread of its own, its waits and counts as status lines, then
+    its answer - the lines streams_status sends (api/common.py), so the page
+    reads them alike. When the page drops the request the stream is
+    cancelled, and its end sets the stop flag `work` is handed: a part the
+    page dropped stops at its next batch. A generator read on a worker
+    thread, as streams_status reads its lines, is never closed when the
+    browser hangs up - on a real server its work ran on, probed - so these
+    lines are read here, waiting a moment between looks.
+    """
+    events: "queue.Queue" = queue.Queue()
+    stop = threading.Event()
+
+    def run():
+        with telling(lambda said: events.put({"type": "status", **said})):
+            try:
+                reply = work(stop)
+            except Exception as e:
+                reply = failed(e, "Civitai draw")
+        events.put({"type": "result", "result": json.loads(reply.body) if isinstance(reply, Response) else reply})
+
+    async def lines():
+        threading.Thread(target=run, daemon=True, name="mm-civitai-draw").start()
+        try:
+            while True:
+                try:
+                    event = events.get_nowait()
+                except queue.Empty:
+                    await asyncio.sleep(DRAW_LOOK_SECONDS)
+                    continue
+                yield json.dumps(event) + "\n"
+                if event["type"] == "result":
+                    return
+        finally:
+            stop.set()
+
+    return lines()
+
+
+def draw_stream(work: Callable[[threading.Event], Any]) -> StreamingResponse:
+    """draw_lines() as the answer, unbuffered: proxies would otherwise hold the lines back."""
+    return StreamingResponse(draw_lines(work), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 def register(app: FastAPI) -> None:
     """Register the Civitai Images tab's endpoints."""
+
+    @app.get("/model-manager/gallery/draw")
+    @gate("gallery")
+    def get_gallery_draw(seed: int = 1, place: int = 0, count: int = 20, nsfw_images: Optional[str] = None,
+                         levels: str = "", base_models: str = "", media: str = "",
+                         hide_promptless_images: bool = False):
+        """
+        A part of Civitai mode's draw (#481): images from all of Civitai, at
+        random by `seed`, from `place` in its sequence (0 for the first part),
+        until `count` are shown - as many as fill the page's view - or the
+        part has to stop. Streamed: status lines between batches, then the
+        answer, whose `draw.place` is where the next part starts.
+
+        Args:
+            nsfw_images: the NSFW switch's mode (gallery.NSFW_MODES).
+            levels: the level filter's picks, comma-joined, PG to XXX alone;
+                given, they decide in place of the mode.
+            base_models, media: Filters' picks, each a JSON list, as browse takes them.
+        """
+        try:
+            picked = [int(part) for part in levels.split(",") if part.strip()] if levels else []
+            if any(level not in random_images.PICKS for level in picked):
+                raise ValueError("A level is one of " + ", ".join(str(level) for level in random_images.PICKS))
+            filters = filter_picks(base_models=base_models, media=media)
+            if not 1 <= count <= 500:
+                raise ValueError("count is 1 to 500")
+            random_images.start_of(seed)
+            # The mode the page sends, or until it has, as the settings start every gallery's.
+            nsfw, _ = gallery_switches(nsfw_images, None)
+        except ValueError as e:
+            return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+        return draw_stream(lambda stop: draw_part(stop, seed, place, count, nsfw, picked or None,
+                                                  [b for b in filters["base_models"] if b],
+                                                  filters["media"], hide_promptless_images))
 
     @app.get("/model-manager/gallery/browse")
     @gate("gallery")

@@ -994,6 +994,43 @@ class CivitaiClient:
             "next_cursor": next_cursor
         }
 
+    def get_images_by_ids(self, ids: List[int], nsfw: str = "X",
+                          base_models: Optional[List[str]] = None,
+                          media: str = "") -> List[Dict[str, Any]]:
+        """
+        Those of `ids` Civitai has and its filters let through (#481): at most
+        100 ids a request - more are refused - with `limit` sent as 100, as a
+        lower one cuts the answer and leaves a cursor. `nsfw` is one of
+        Civitai's image levels, which add up (None, Soft, Mature, X); `media`
+        "image" or "video", or "" for both. Each base model its own parameter,
+        as the model search sends them (comma-joined answered the same here).
+        Their public meta comes apart as get_model_images' does.
+        """
+        if len(ids) > 100:
+            raise ValueError("Civitai takes at most 100 image ids a request")
+        params: Dict[str, Any] = {
+            "ids": ",".join(str(int(i)) for i in ids),
+            "limit": 100,
+            "nsfw": nsfw,
+            "withMeta": "true",
+        }
+        if base_models:
+            params["baseModels"] = list(base_models)
+        if media:
+            params["type"] = media
+        try:
+            data = self._request("GET", "/images", params)
+        except CivitaiNotFoundError:
+            return []
+        items = (data.get("items") or []) if isinstance(data, dict) else []
+        return self._public_meta_apart([item for item in items if isinstance(item, dict)])
+
+    def newest_image_ids(self) -> List[int]:
+        """The ids of Civitai's 20 newest images, at every level (#481)."""
+        data = self._request("GET", "/images", {"sort": "Newest", "nsfw": "X", "limit": 20})
+        items = (data.get("items") or []) if isinstance(data, dict) else []
+        return [item["id"] for item in items if isinstance(item, dict) and isinstance(item.get("id"), int)]
+
     def get_image(self, image_id: int) -> Optional[Dict[str, Any]]:
         """
         One image by its id, as a page of a version's images gives each:

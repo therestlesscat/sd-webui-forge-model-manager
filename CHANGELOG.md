@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.98 - Random images from Civitai
+
+*7 December 2026*
+
+The Civitai Images tab gains a Civitai mode beside its Library mode: images drawn at random from all of Civitai, your library's included, by a seed that brings the same images back, in their order, while newer ones join them (#481).
+
+- **0.98.0** (build 933) - The draw behind Civitai mode: a part of images picked at random from all of Civitai by a seed, at the NSFW mode or level picks and the base models and images or videos asked for, judged at the extension's own level, stopped by 15 s, a 429 or the page dropping it, and nothing stored or read of the library. No button starts it yet: Civitai mode comes in the next version (#481).
+
 ## 0.97 - Model folders
 
 *7 December 2026*
