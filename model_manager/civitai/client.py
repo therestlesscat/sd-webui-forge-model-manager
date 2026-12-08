@@ -66,8 +66,11 @@ class CivitaiRateLimitError(CivitaiAPIError):
     One text served both - "Rate limited. Retry after 60s" - and blamed
     Civitai for the extension's own queue, with a wait nobody gave (#208).
     """
-    def __init__(self, message: str = "Civitai is limiting requests."):
+    def __init__(self, message: str = "Civitai is limiting requests.", retry_after: Optional[int] = None):
         super().__init__(message)
+        # The seconds Civitai's Retry-After gave, or None: none given, a date,
+        # or not Civitai's refusal at all (#481's follow-up).
+        self.retry_after = retry_after
 
 
 class CivitaiNotFoundError(CivitaiAPIError):
@@ -399,7 +402,7 @@ class CivitaiClient:
                     quoted = f': "{said}"' if said else ''
                     waited = f"It asked to wait {asked} s" if asked is not None else "Civitai gave no wait time"
                     raise CivitaiRateLimitError(f"Civitai is limiting requests{quoted}. {waited}; "
-                                                f"tried {tries} time{'s' if tries > 1 else ''}.")
+                                                f"tried {tries} time{'s' if tries > 1 else ''}.", retry_after=asked)
 
                 if response.status_code >= 500:
                     # Server error - retry with backoff. Civitai says why in

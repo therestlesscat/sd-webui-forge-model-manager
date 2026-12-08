@@ -247,6 +247,13 @@ let drawState = null;       // the draw so far, for the banner: drawn, shown, hi
 let drawAbort = null;       // the part running: a new draw aborts it, and the server stops it
 // A part that stopped short at the time limit: the next waits for a scroll, not the grid end alone.
 let drawWaits = false;
+// Civitai's wait after its 429 (#481's follow-up): no part is asked before this
+// time (Date.now()), whatever asks - a scroll, the viewer's Next, Previous
+// Position. A scroll does not lift it, as it lifts drawWaits. `drawWaitGiven`:
+// whether Civitai gave the time; `drawWaitTicket`: which draw the countdown is for.
+let drawResumeAt = 0;
+let drawWaitGiven = true;
+let drawWaitTicket = 0;
 // A tile's height, about: its image and the row of buttons under it.
 const ROW_HEIGHT = 356;
 
@@ -642,6 +649,9 @@ async function reload({ keepPlace = false } = {}) {
     drawAbort = null;
     drawPlace = 0;
     drawWaits = false;
+    // The server still holds the new draw's first part until Civitai's wait is over, and says so.
+    drawResumeAt = 0;
+    drawWaitTicket += 1;
     drawState = civitai ? { drawn: 0, shown: 0, hidden: 0, requests: 0, ended: '' } : null;
     const grid = byId('gal_grid');
     if (grid) grid.innerHTML = '';
@@ -721,6 +731,11 @@ function drawParams() {
  * newer draw aborts it, and its answer is dropped.
  */
 async function drawNext() {
+    // Asked inside Civitai's wait - a scroll, Previous Position's search - the wait is said again.
+    if (drawWaiting()) {
+        setStatus(waitText());
+        return;
+    }
     if (loading || !more) return;
     loading = true;
     const asked = ++request;
@@ -754,8 +769,9 @@ async function drawNext() {
         // Counted as Library mode's parts are: Previous Position's search goes by them.
         part += 1;
         drawState.ended = data.ended || '';
-        // A 429, a refused key or no answer: Refresh, not a scroll, asks again.
-        more = !['rate', 'refused', 'error'].includes(ended);
+        // A refused key or no answer: Refresh, not a scroll, asks again. A 429
+        // ends the part, not the draw: it goes on once Civitai's wait is over.
+        more = !['refused', 'error'].includes(ended);
         drawWaits = ended === 'limit';
         const images = data.images || [];
         drawState.shown += images.length;
@@ -764,6 +780,8 @@ async function drawNext() {
         appendTiles(first);
         renderBanner();
         setStatus(tiles.length ? '' : emptyText());
+        // The server always says the wait at a 429; 60 s only for an answer that does not.
+        if (ended === 'rate') waitForCivitai(draw.wait == null ? 60 : Number(draw.wait), draw.wait_given !== false);
     } catch (error) {
         if (asked === request && error?.name !== 'AbortError') setStatus(`Could not draw from Civitai: ${error.message}`);
     } finally {
@@ -773,6 +791,44 @@ async function drawNext() {
         }
     }
     if (asked === request && !drawWaits) loadIfNearEnd();
+}
+
+/** Whether Civitai's wait after its 429 still runs: no part is asked in it. */
+function drawWaiting() {
+    return civitai && drawResumeAt > Date.now();
+}
+
+/** What the wait says, on the status line and in the viewer at the last image. */
+function waitText() {
+    const left = Math.max(1, Math.ceil((drawResumeAt - Date.now()) / 1000));
+    return drawWaitGiven ? `Civitai asks to wait ${left} s before more images: the draw goes on after it.`
+        : `Civitai is limiting requests and gave no wait time: the draw tries again in ${left} s.`;
+}
+
+/**
+ * Civitai's 429: no part until its wait is over, counted down on the status
+ * line, each second; then the next part if the grid's end is near, else at
+ * the next scroll. A new draw (reload) ends the count: the ticket it holds is old.
+ */
+function waitForCivitai(seconds, given) {
+    drawResumeAt = Date.now() + seconds * 1000;
+    drawWaitGiven = given;
+    const ticket = ++drawWaitTicket;
+    const step = () => {
+        if (ticket !== drawWaitTicket || !civitai) return;
+        // The viewer at the last image says the wait too, and - drawn again at the
+        // tick that finds it over - stops saying it.
+        if (viewerIsOpen()) refreshViewer(viewerIndex());
+        if (drawWaiting()) {
+            setStatus(waitText());
+            tabScope.later(step, Math.min(1000, Math.max(50, drawResumeAt - Date.now())));
+            return;
+        }
+        drawResumeAt = 0;
+        setStatus('Scroll down for more images.');
+        loadIfNearEnd();
+    };
+    step();
 }
 
 /** Library mode, or Civitai mode: the controls the other has no use for go, and the grid starts again. */
@@ -1640,7 +1696,8 @@ const viewerSource = {
                 [tile.model.name, tile.version?.name].filter(Boolean).join(' · '))}</div>` : '';
         return heading + imageDetailsHtml(place.image);
     },
-    where: () => '',
+    // At the last image while Civitai's wait runs, the viewer says it, as the status line does.
+    where: (index) => (drawWaiting() && index === viewerImages().length - 1 ? waitText() : ''),
     more: () => more,
     loadMore: async () => {
         while (loading || ratingsOut) await tabScope.sleep(50);

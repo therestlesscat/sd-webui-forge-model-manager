@@ -10,7 +10,7 @@
 // drawn tile has Send, sent live with no model, and ⋯; no Model button and no
 // Rate row. The banner says what the draw found and how a part ended early.
 import { readFileSync } from 'node:fs';
-import { ROOT, act, call, checker, escape, mountTab, press, startTab, tick } from './harness.mjs';
+import { ROOT, act, call, checker, escape, mountTab, press, sharedModule, startTab, tick } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_gallery.py');
 const { check, waitFor, done } = checker();
@@ -45,7 +45,9 @@ const enumsAsked = [];
 const menuAsks = [];
 const planHrefs = [];
 let drawGate = null;          // while a promise, each draw's answer waits on it
-let drawEnded = '';           // how the next part ends: '' or 'limit'
+let drawEnded = '';           // how the next part ends: '', 'limit' or 'rate'
+let drawWait = 1;             // at 'rate': the wait the server says, and whether Civitai gave it
+let drawWaitGiven = true;
 let nextId = 1000;
 let librarySeed = 123;
 globalThis.fetch = async (url, init = {}) => {
@@ -54,17 +56,19 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/gallery/draw')) {
         const params = new URL(href, 'http://webui').searchParams;
         draws.push({ params, signal: init.signal });
-        // Past 12 draws, a page that never stops asking is refused: a check fails rather than the suite running on.
-        if (draws.length > 12) return streamed([{ type: 'result', result: { success: false, error: 'too many draws', draw: {} } }]);
+        // Past 24 draws, a page that never stops asking is refused: a check fails rather than the suite running on.
+        if (draws.length > 24) return streamed([{ type: 'result', result: { success: false, error: 'too many draws', draw: {} } }]);
         const count = Number(params.get('count'));
         const seed = Number(params.get('seed')) || 4242;
         const images = Array.from({ length: count }, () => drawn(nextId++));
         const ended = drawEnded;
         const answer = { success: true, images,
             draw: { seed, place: Number(params.get('place')) + 100, count, requests: 2, drawn: count + 3, shown: count,
-                    hidden_level: 3, hidden_promptless: 0, ended },
+                    hidden_level: 3, hidden_promptless: 0, ended,
+                    ...(ended === 'rate' ? { wait: drawWait, wait_given: drawWaitGiven } : {}) },
             ended: ended === 'limit' ? 'Stopped at the 15 s limit with 3 images in 11 requests: few images match '
-                + 'these filters. Scroll down for more.' : '' };
+                + 'these filters. Scroll down for more.'
+                : ended === 'rate' ? 'Civitai is limiting requests: the draw goes on when it allows.' : '' };
         return streamed([{ type: 'status', text: `Drawing: 3 of ${count} images in 1 request`, wait: null },
                          ...(drawGate ? ['GATE'] : []), { type: 'result', result: answer }], drawGate);
     }
@@ -288,6 +292,88 @@ check('the viewer of a drawn image: Send, no Show model, no rating row',
 escape();
 await waitFor('the viewer closed', () => !document.querySelector('.mm-viewer'));
 
+// ------------------------------------------------------------- Civitai's 429 (#481's follow-up)
+// A part ended by Civitai's limit: the draw goes on once its wait is over, and nothing is asked in it.
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+try {
+drawEnded = 'rate';
+drawWait = 1;
+drawWaitGiven = true;
+const asked = draws.length;
+act('gallery.refresh');
+await waitFor('the part Civitai limited', () => draws.length === asked + 1 && tileEls().length >= 12);
+const limited = draws.length;
+await waitFor('the status counts the wait down',
+              () => /^Civitai asks to wait 1 s before more images: the draw goes on after it\.$/.test($('gal_status')?.textContent || ''));
+check('the banner shows the part\'s own ending', $('gal_banner')?.querySelector('.filter-banner-note')?.textContent || '',
+      'Civitai is limiting requests: the draw goes on when it allows.');
+// The part after the wait stops at the limit: one part, the grid's end then waiting for a scroll.
+drawEnded = 'limit';
+window.dispatchEvent(new window.Event('scroll'));
+window.dispatchEvent(new window.Event('wheel'));
+call('gallery.loadMore');
+act('gallery.view', { tile: tileEls().length - 1 });
+await waitFor('the viewer at the last image', () => !!document.querySelector('.mm-viewer'));
+check('the viewer at the last image says the wait', /Civitai asks to wait/.test(
+      document.querySelector('.mm-viewer-where')?.textContent || ''), true);
+document.querySelector('.mm-viewer-next')?.click();
+await sleep(100);
+check('during the wait: a scroll, a wheel, loadMore and the viewer\'s Next ask nothing', draws.length, limited);
+// The wait over, with the grid's end in sight: the next part is asked with no scroll.
+await waitFor('the next part after the wait, unasked', () => draws.length === limited + 1);
+check('after the wait the draw goes on from where the limited part stopped', draws.at(-1)?.params.get('place'), '100');
+await waitFor('its tiles', () => tileEls().length >= 24);
+check('the viewer stops saying the wait once it is over', document.querySelector('.mm-viewer-where')?.textContent || '', '');
+escape();
+await waitFor('the viewer closed', () => !document.querySelector('.mm-viewer'));
+
+// No wait given: the page says so, and its own 60 s.
+drawEnded = 'rate';
+drawWaitGiven = false;
+drawWait = 60;
+act('gallery.refresh');
+await waitFor('no wait given, said', () => /^Civitai is limiting requests and gave no wait time: the draw tries again in 60 s\.$/
+    .test($('gal_status')?.textContent || ''));
+// A new seed during the wait: the old wait's count ends, the new draw is asked at once - the server holds it.
+// Its first part held past the old count's next tick: the old count writes nothing over it.
+const before = draws.length;
+drawEnded = 'rate';
+drawWait = 1;
+drawWaitGiven = true;
+let letSeedGo = null;
+drawGate = new Promise((resolve) => { letSeedGo = resolve; });
+act('gallery.newSeed');
+await waitFor('the new seed\'s draw asked during the old wait', () => draws.length === before + 1);
+const said = new Set();
+for (let n = 0; n < 26; n += 1) {
+    said.add($('gal_status')?.textContent || '');
+    await sleep(50);
+}
+check('the old wait\'s count writes nothing over the new draw', [...said].some((text) => /Scroll down|60 s/.test(text)), false);
+drawGate = null;
+letSeedGo();
+await waitFor('its own wait counted', () => /Civitai asks to wait 1 s/.test($('gal_status')?.textContent || ''));
+drawEnded = 'limit';
+await waitFor('the new seed\'s draw goes on after its wait, the old 60 s forgotten', () => draws.length === before + 2);
+await waitFor('its tiles', () => tileEls().length >= 24);
+} catch (error) {
+    check('Civitai\'s 429: the wait, its count and the draw after it', String(error), null);
+}
+
+// A refused key, or no answer, still stops the draw until Refresh.
+for (const ending of ['refused', 'error']) {
+    drawEnded = ending;
+    const asked = draws.length;
+    act('gallery.refresh');
+    await waitFor(`the ${ending} part`, () => draws.length === asked + 1 && tileEls().length >= 12);
+    const stopped = draws.length;
+    drawEnded = '';
+    window.dispatchEvent(new window.Event('scroll'));
+    call('gallery.loadMore');
+    await sleep(100);
+    check(`a part ended ${ending} stops the draw until Refresh`, draws.length, stopped);
+}
+
 // The level filter on, from NSFW: kept as the tab goes back to Library mode.
 act('gallery.byLevel');
 await waitFor('the picks\' draw', () => draws.at(-1)?.params.get('levels') === '4,8,16');
@@ -302,5 +388,24 @@ check('its tiles keep their Model button, and Rate\'s row: Rate kept as it was',
       [!!tileEls()[0]?.querySelector('[data-action="gallery.showModel"]'), !!tileEls()[0]?.querySelector('.mm-rate')],
       [true, true]);
 check('the level filter kept on: Library mode asked with its picks', browses.at(-1)?.has('levels'), true);
+
+// The tab switched off during Civitai's wait: its count stops with it - nothing asked, nothing written.
+// (A tab stopped comes back only in a new page - javascript/AGENTS.md, "The WebUI's rules, which are not
+// obvious" - where the server holds the first part until the wait is over.)
+drawEnded = 'rate';
+drawWait = 1;
+{
+    const asked = draws.length;
+    press(modeBox('civitai'));
+    await waitFor('Civitai mode\'s part, limited', () => draws.length === asked + 1
+        && /Civitai asks to wait/.test($('gal_status')?.textContent || ''));
+    drawEnded = 'limit';
+    const { stopTab } = await sharedModule('loading.mjs');
+    stopTab('gallery');
+    const status = $('gal_status')?.textContent;
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    check('the tab stopped during the wait: nothing asked, nothing written after it',
+          [draws.length, $('gal_status')?.textContent], [asked + 1, status]);
+}
 
 done();

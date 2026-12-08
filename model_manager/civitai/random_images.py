@@ -21,11 +21,16 @@ the page says without walking the sequence from its start.
 A part goes on until as many images as the page asked for are shown, the
 time limit, a 429, or the page closing the stream: the route runs it on a
 thread of its own and sets its stop flag as the stream closes, which the
-part reads between batches. Images are judged on a
+part reads between batches. A 429 ends the part, not the draw: its place
+stays before the batch Civitai refused, so a seed still brings that batch
+back, and the end of Civitai's wait is kept for the WebUI - a part asked
+before it asks Civitai nothing and answers the time left, so neither a
+scroll, a Refresh nor a second page asks inside the wait (#481's follow-up). Images are judged on a
 resolved copy (their public meta put back where the rules read it), at the
 extension's own level, with no rating: Civitai mode reads nothing of the
 library (#481's Decided 7 and 16).
 """
+import math
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -55,19 +60,26 @@ LIMIT_SECONDS = 15.0
 FILL_SECONDS = 3.0
 # How long the newest image's id is taken as the newest.
 NEWEST_ID_SECONDS = 60 * 60
+# Civitai's wait at least: a Retry-After of 0 or 1 would have the page ask again
+# at once, about a request a second, while Civitai still refuses.
+LEAST_WAIT_SECONDS = 2.0
+# The wait where Civitai gave none, or gave a date: ours, and said as ours.
+NO_WAIT_GIVEN_SECONDS = 60.0
 # The levels the level filter offers in Civitai mode: no Blocked, Unknown or Hidden.
 PICKS = (PG, PG13, R, X, XXX)
 # Civitai's image levels, which add up: the one that takes in each of ours.
 CIVITAI_LEVEL = {PG: "None", PG13: "Soft", R: "Mature", X: "X", XXX: "X"}
 
 _newest_lock = threading.Lock()
-_newest: Dict[str, Any] = {"id": None, "at": 0.0}
+# The newest id and when it was read; when Civitai takes requests again after
+# its 429, and whether it said so - one of each for the WebUI, on the parts' clock.
+_newest: Dict[str, Any] = {"id": None, "at": 0.0, "resume_at": 0.0, "wait_given": False}
 
 
 def forget_newest() -> None:
-    """Forget the newest id kept, so the next part asks it again."""
+    """Forget the newest id and Civitai's wait kept, so the next part asks again."""
     with _newest_lock:
-        _newest.update(id=None, at=0.0)
+        _newest.update(id=None, at=0.0, resume_at=0.0, wait_given=False)
 
 
 def start_of(seed: int) -> int:
@@ -153,6 +165,8 @@ class Part:
         self.images: List[Dict[str, Any]] = []
         self.ended = ""             # "", "limit", "rate", "refused", "error", "stopped"
         self.error = ""
+        self.wait: Optional[float] = None   # at "rate": the seconds until Civitai takes requests again
+        self.wait_given = False             # ...and whether Civitai gave them
 
     def _left(self, keep: float = FILL_SECONDS) -> float:
         return self.deadline - self.clock() - keep
@@ -200,6 +214,8 @@ class Part:
         once, bounded by what is left of the limit.
         """
         level = civitai_level(self.mode, self.picks)
+        if self._inside_wait():
+            return
         with self.client.once():
             try:
                 newest = self.newest()
@@ -211,13 +227,17 @@ class Part:
                     if left <= 0:
                         self.ended = "limit"
                         return
-                    ids, self.place = ids_from(self.seed, self.place, newest)
+                    ids, after = ids_from(self.seed, self.place, newest)
                     if not ids:
+                        self.place = after
                         continue
                     self._bound(left)
                     self.requests += 1
                     answer = self.client.get_images_by_ids(ids, nsfw=level, base_models=self.base_models,
                                                           media=self.media)
+                    # Past the batch only once it is answered: one Civitai
+                    # refused is asked again by the next part.
+                    self.place = after
                     # Only what was asked: a Civitai that ignored `ids` would
                     # otherwise hand over its own feed as a random page.
                     by_id = {image.get("id"): image for image in answer if isinstance(image.get("id"), int)}
@@ -230,7 +250,10 @@ class Part:
             except CivitaiRateLimitError as e:
                 # Our own limiter refusing a turn the time left cannot cover is
                 # the limit, not Civitai's 429.
-                self.ended = "limit" if str(e).startswith("Civitai was not asked") else "rate"
+                if str(e).startswith("Civitai was not asked"):
+                    self.ended = "limit"
+                else:
+                    self._remember_wait(e.retry_after)
                 self.error = str(e)
             except CivitaiAuthError as e:
                 self.ended = "refused"
@@ -239,6 +262,32 @@ class Part:
                 # A timeout, a 5xx: tried once, said with what was found.
                 self.ended = "error"
                 self.error = str(e)
+
+    def _remember_wait(self, given: Optional[int]) -> None:
+        """
+        Civitai's 429: its wait - at least LEAST_WAIT_SECONDS - kept for every
+        part asked until it ends. Two pages refused together keep the longer:
+        a later, shorter answer never brings the end forward.
+        """
+        self.ended = "rate"
+        self.wait_given = given is not None
+        self.wait = max(LEAST_WAIT_SECONDS, float(given) if given is not None else NO_WAIT_GIVEN_SECONDS)
+        with _newest_lock:
+            end = self.clock() + self.wait
+            if end > _newest["resume_at"]:
+                _newest.update(resume_at=end, wait_given=self.wait_given)
+
+    def _inside_wait(self) -> bool:
+        """Asked before Civitai takes requests again: ended `rate` with the time left, Civitai not asked."""
+        with _newest_lock:
+            left = _newest["resume_at"] - self.clock()
+            given = _newest["wait_given"]
+        if left <= 0:
+            return False
+        self.ended = "rate"
+        self.wait = left
+        self.wait_given = given
+        return True
 
     def fill_time(self) -> None:
         """What is left of the limit, for the resource fill after the batches."""
@@ -256,6 +305,9 @@ class Part:
             "hidden_promptless": self.hidden_promptless,
             "ended": self.ended,
             "error": self.error,
+            # Rounded up, never to 0: a page told 0 would ask again before the server's time.
+            "wait": None if self.wait is None else max(0.1, math.ceil(self.wait * 10) / 10),
+            "wait_given": self.wait_given,
         }
 
 
@@ -275,7 +327,8 @@ def ended_text(part: Part) -> str:
         return (f"Stopped at the {LIMIT_SECONDS:g} s limit with {found}: few images match these filters. "
                 f"Scroll down for more.")
     if part.ended == "rate":
-        return f"Civitai is limiting requests: {found} were found before it. Press Refresh again in a minute."
+        # No number: the status line counts the wait down, so the two never disagree.
+        return "Civitai is limiting requests: the draw goes on when it allows."
     if part.ended == "refused":
         return f"Civitai refused the request: {_sentence(part.error)} {found} were found before it."
     if part.ended == "error":

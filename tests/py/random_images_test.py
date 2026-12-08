@@ -76,7 +76,7 @@ class Civitai:
     """
 
     def __init__(self, held=lambda i: i % 4 != 0, make=None, clock=None, tick=0.2, most=60,
-                 extra=None, fail_at=None, rate_at=None, raise_at=None, spend=False):
+                 extra=None, fail_at=None, rate_at=None, raise_at=None, spend=False, rate_wait=60):
         self.held = held
         # Each request waits its whole turn and its whole limit, then times out.
         self.spend = spend
@@ -89,6 +89,7 @@ class Civitai:
         self.extra = extra
         self.fail_at = fail_at
         self.rate_at = rate_at
+        self.rate_wait = rate_wait    # the Retry-After a 429 gives: seconds, or None
         self.asked = []           # (ids, params) of each image request
         self.newest_asked = 0
         self.inside_once = []     # whether each request came inside once()
@@ -154,7 +155,10 @@ class Civitai:
         if self.fail_at == n:
             raise CivitaiAPIError('Civitai: Image search is temporarily overloaded (503)')
         if self.rate_at == n:
-            raise CivitaiRateLimitError('Civitai is limiting requests. It asked to wait 60 s; tried 1 time.')
+            refused = CivitaiRateLimitError('Civitai is limiting requests. It asked to wait %s s; tried 1 time.'
+                                            % self.rate_wait)
+            refused.retry_after = self.rate_wait   # as the client keeps it (client_test checks the client)
+            raise refused
         if self.raise_at and self.raise_at[0] == n:
             raise self.raise_at[1]
         allowed = CIVITAI_ADDS_UP[nsfw]
@@ -315,6 +319,54 @@ p.run()
 check('a 429 mid-part: the part ends with what it found', (p.ended, len(p.images) > 0), ('rate', True))
 check('a 429: said as Civitai limiting requests', 'Civitai is limiting requests' in ri.ended_text(p), True)
 
+# ------------------------------------------------------------ Civitai's wait (#481's follow-up)
+clock = Clock()
+c = Civitai(clock=clock, rate_at=3, rate_wait=41)
+p = part(c, count=500)
+p.run()
+check('a 429 on the third batch: the first two batches\' images kept, the wait Civitai gave',
+      (p.ended, len(p.images) > 0, getattr(p, 'wait', None), getattr(p, 'wait_given', None), p.summary().get('wait')),
+      ('rate', True, 41.0, True, 41.0))
+check('its place stays before the batch refused: the next part asks that batch again',
+      ri.ids_from(p.seed, p.place, NEWEST - 0)[0] if c.asked[2:] else None, c.asked[2][0] if c.asked[2:] else 'none')
+check('a 429\'s banner text says no number', ri.ended_text(p), 'Civitai is limiting requests: the draw goes on when it allows.')
+asked, newest_asked = len(c.asked), c.newest_asked
+clock.now += 10
+inside = ri.Part(c, p.seed, p.place, 20, clock=clock)
+inside.run()
+check('a part asked inside the wait asks Civitai nothing, and answers the time left',
+      (inside.ended, getattr(inside, 'wait', None), getattr(inside, 'wait_given', None), len(c.asked) - asked,
+       c.newest_asked - newest_asked),
+      ('rate', 31.0, True, 0, 0))
+clock.now += 30.96
+edge = ri.Part(c, p.seed, p.place, 20, clock=clock)
+edge.run()
+check('40 ms before the wait ends: the time left is said rounded up, never 0',
+      (edge.ended, edge.summary().get('wait')), ('rate', 0.1))
+clock.now += 0.04
+after = ri.Part(Civitai(clock=clock), p.seed, p.place, 20, clock=clock)
+after.run()
+check('after the wait a part asks again', (after.ended, after.requests > 0), ('', True))
+# Two pages refused together: both in flight before either is refused, the
+# second's request answered 429 (41 s) while the first's waits for its own,
+# which comes after (14 s): the later, shorter wait keeps the longer end.
+clock = Clock()
+ri.forget_newest()
+second = ri.Part(Civitai(clock=clock, rate_at=1, rate_wait=41), 2, 0, 20, clock=clock)
+first_civitai = Civitai(clock=clock, rate_at=1, rate_wait=14)
+first_civitai.on_request = lambda n: (setattr(clock, 'now', clock.now + 1), second.run())
+ri.Part(first_civitai, 1, 0, 20, clock=clock).run()
+later = ri.Part(Civitai(clock=clock), 3, 0, 20, clock=clock)
+later.run()
+check('two 429s together: the longer wait is kept',
+      (later.ended, (getattr(later, 'wait', None) or 0) > 30), ('rate', True))
+for given, want in ((0, (2.0, True)), (1, (2.0, True)), (None, (60.0, False))):
+    q = part(Civitai(clock=Clock(), rate_at=1, rate_wait=given), count=20)
+    q.run()
+    check('a Retry-After of %s: a wait of %s s, given %s' % (given, want[0], want[1]),
+          (getattr(q, 'wait', None), getattr(q, 'wait_given', None)), want)
+ri.forget_newest()
+
 stop = threading.Event()
 c = Civitai(clock=Clock())
 c.on_request = lambda n: stop.set()
@@ -441,9 +493,16 @@ check('the fill is given what is left of the limit, inside once()',
 stop = threading.Event()
 answer2, civ2, _ = route_part(stop=stop, hook=lambda c: setattr(c, 'on_request', lambda n: stop.set()))
 check('a part the page dropped asks Civitai for no resources', (civ2.details_asked, answer2.get('images')), ([], []))
-answer3, _, _ = route_part(rate_at=1)
-check('nothing found at a 429: the part fails, saying why',
-      (answer3.get('success'), 'limiting requests' in str(answer3.get('error'))), (False, True))
+answer3, civ3, _ = route_part(rate_at=1)
+check('nothing found at a 429: no failure - the draw goes on after the wait, which the answer says',
+      (answer3.get('success'), (answer3.get('draw') or {}).get('ended'), (answer3.get('draw') or {}).get('wait'),
+       'limiting requests' in str(answer3.get('ended'))), (True, 'rate', 60.0, True))
+answer4, civ4, _ = route_part(rate_at=2)
+check('a part ended by a 429 asks no resource fill', (bool(answer4.get('images')), civ4.details_asked), (True, []))
+for kw, what in (({'fail_at': 1}, 'no answer'), ({'raise_at': (1, CivitaiAuthError(401))}, 'a refused key')):
+    failed, _, _ = route_part(**kw)
+    check('nothing found at %s: the part still fails' % what, failed.get('success'), False)
+ri.forget_newest()
 
 # ------------------------------------------------------------ the client's request
 sent = []

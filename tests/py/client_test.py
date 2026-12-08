@@ -401,6 +401,23 @@ for headers, body, want in (
         said = str(e)
     check('a 429 says what Civitai said and asked (%s)' % (headers or 'no wait'), said, want)
 
+# The wait itself, on the error, for a caller that goes on after it (#481's
+# follow-up): Civitai's seconds, or None where it gave none or gave a date.
+for headers, want in (({'Retry-After': '41'}, 41), ({}, None),
+                      ({'Retry-After': 'Wed, 09 Dec 2026 07:28:00 GMT'}, None)):
+    client = CivitaiClient()
+    client.wait_on_rate_limit = False
+    client.rate_limiter = TokenBucketRateLimiter(1000.0, 100)
+    client.session.request = lambda method, url, **kw: limited(headers, None)
+    try:
+        client.get_model_images(1, limit=1)
+        given = 'not raised'
+    except CivitaiRateLimitError as e:
+        given = getattr(e, 'retry_after', 'no field')
+    check('a 429 keeps the wait Civitai gave (%s)' % (headers or 'none'), given, want)
+check('a refusal of our own carries no wait',
+      getattr(CivitaiRateLimitError('Civitai was not asked'), 'retry_after', 'no field'), None)
+
 
 # A request sits out the wait a 429 asks for, and is then answered.
 import model_manager.civitai.client as client_module   # noqa: E402

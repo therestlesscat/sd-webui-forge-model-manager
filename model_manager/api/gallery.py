@@ -474,11 +474,14 @@ def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: An
         if part.ended == "stopped":
             # The page dropped it: nothing more is asked of Civitai for it.
             return {"success": True, "images": [], "draw": part.summary(), "ended": ""}
-        if not part.images and part.ended in ("rate", "refused", "error"):
+        # A 429 is no failure: the draw goes on after Civitai's wait, which the summary says.
+        if not part.images and part.ended in ("refused", "error"):
             return {"success": False, "error": random_images.ended_text(part), "draw": part.summary()}
-        part.fill_time()
-        with client.once():
-            fill_public_resources(client, part.images, alone=False)
+        # Not inside the wait Civitai just asked for.
+        if part.ended != "rate":
+            part.fill_time()
+            with client.once():
+                fill_public_resources(client, part.images, alone=False)
         images = stamp_readings(fill_images(stamp_levels(resolve_images(part.images), filled=True)))
         return {"success": True, "images": images, "draw": part.summary(),
                 "ended": random_images.ended_text(part)}
