@@ -2133,8 +2133,11 @@ async function deleteModel(scope = 'version', file = null) {
     const answer = await ask({
         className: 'mm-model-delete-dialog',
         title: `Are you sure you want to delete ${what}?`,
-        message: `This will delete, for ${all ? 'each' : 'it'}: the model file, all metadata files `
-            + '(.civitai.info, .preview.png, etc.) and the folder its download made, once empty.',
+        // The side files by the rule a move follows (#470), named rather than listed: listing them
+        // would read every model's folder as the dialog opens.
+        message: `This will delete, for ${all ? 'each' : 'it'}: the model file; every file and folder beside it `
+            + 'under its name - its .civitai.info, .json, .txt, previews and other tools\' records; and the folder '
+            + 'its download made, once empty. The result names each file removed.',
         list: all || away.length ? targets.map((v) => ({ text: name(v), detail: v.file_name })) : null,
         note: (away.length ? `Left as they are, not there to delete: ${away.map((v) => `${v.file_name} - `
                                 + (whyAbsent(v) === 'unseen' ? 'its drive or folder is not there now'
@@ -2146,6 +2149,8 @@ async function deleteModel(scope = 'version', file = null) {
 
     setStatus(all ? `Deleting ${targets.length} files...` : 'Deleting model...');
     const failed = [];
+    // What was removed, by name, from each answer (#470): the dialog names the rule, the result the files.
+    const removed = [];
     // What a delete left behind, and why: a side file or a folder Windows
     // refused, the library's record (#388). Said after whichever line ends
     // the press.
@@ -2164,6 +2169,13 @@ async function deleteModel(scope = 'version', file = null) {
             });
             const data = await response.json();
             if (!data.success) failed.push(`${name(version)}: ${data.error || 'Unknown error'}`);
+            // The model file is named by the line already; a folder the download made, as a folder.
+            for (const entry of data.deleted || []) {
+                const text = String(entry);
+                const name = text.replace(/^\[folder\]\s*/, '').replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+                if (text.startsWith('[folder]')) removed.push(`the folder ${name}`);
+                else if (name !== String(version.file_path || '').split(/[\\/]/).pop()) removed.push(name);
+            }
             for (const item of data.not_removed || []) left.push(`Could not remove ${item.file}: ${item.reason}`);
             left.push(...(data.notes || []));
             for (const png of data.embeddings || []) kept.push(`Kept ${png}: it holds an embedding the original Forge can load`);
@@ -2179,7 +2191,12 @@ async function deleteModel(scope = 'version', file = null) {
     const deletedName = versions > 1 && scope !== 'all' ? ` (${name(shown)})` : '';
     // After the line that ends the press, its own closing period or not.
     const said = [...left, ...kept];
-    const withLeft = (line) => (said.length ? `${line.replace(/\.$/, '')}. ${said.join('; ')}` : line);
+    // Eight names at most: a delete of every version names the rest by their number.
+    const shownRemoved = removed.length > 8 ? [...removed.slice(0, 8), `${removed.length - 8} more`] : removed;
+    const listed = shownRemoved.length > 1
+        ? `${shownRemoved.slice(0, -1).join(', ')} and ${shownRemoved.at(-1)}` : shownRemoved[0];
+    const named = (line) => (removed.length ? `${line.replace(/\.$/, '')}. Removed with it: ${listed}.` : line);
+    const withLeft = (line) => (said.length ? `${named(line).replace(/\.$/, '')}. ${said.join('; ')}` : named(line));
     // One file of several: its row goes, and the rest stays as it is.
     if (scope === 'file' && !failed.length && forgetFile(shown)) {
         setStatus(withLeft(`Deleted: ${shown.file_name}`), !!left.length);

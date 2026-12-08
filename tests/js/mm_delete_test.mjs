@@ -24,6 +24,8 @@ let refuseError = 'Not a model in the library';
 // What the route answers it left behind, as it does once the model file is
 // gone (#388): a side file or folder refused, and notes.
 let leftBehind = null;
+// The side files the route answers it removed with the model, by name (#470).
+let sidesRemoved = [];
 let gridAsked = 0;
 
 globalThis.fetch = async (url, init = {}) => {
@@ -34,7 +36,7 @@ globalThis.fetch = async (url, init = {}) => {
         const path = new URLSearchParams(String(init.body || '')).get('path');
         if (path === refuse) return reply({ success: false, error: refuseError });
         deleted.push(path);
-        return reply({ success: true, deleted: [path], ...(leftBehind || {}) });
+        return reply({ success: true, deleted: [path, ...sidesRemoved], ...(leftBehind || {}) });
     }
     if (href.includes('/model-manager/models/versions')) return reply({ success: true, versions });
     if (href.includes('/model-manager/models/details')) return reply({ success: true, model: { images: [] } });
@@ -93,6 +95,8 @@ check('"current" deletes the version on screen - not the grid card\'s', deleted,
 await waitFor('Forge\'s two refreshes, one after the other', () => refreshed.length >= 2);
 check('and Forge\'s lists are refreshed, once', refreshed, ['checkpoints', 'extra networks']);
 check('having named it in the confirmation', confirmText.includes('version "v2"'), true);
+check('#470: the confirmation names the side files by the rule a move follows',
+      confirmText.includes('every file and folder beside it under its name'), true);
 check('which says the folder its download made goes, once empty (#196)',
       [confirmText.includes('the folder its download made, once empty'), confirmText.includes('named after')],
       [true, false]);
@@ -163,6 +167,24 @@ check('the model, both its files', deleted, ['C:/models/v1.safetensors', 'C:/mod
 
 // ------------------------------------------------- what a delete left (#388)
 const statusText = () => document.getElementById('mm_status')?.textContent.trim();
+// #470: the result names each file removed, the model's and its side files, from the route's answer.
+versions = [version(501, 'v1')];
+sidesRemoved = ['v1.json', 'v1.preview.png'];
+await open();
+await pressLabelled('Delete Model');
+check('#470: the result names each file removed with it, not the model file again', statusText(),
+      'Deleted: A Model. Removed with it: v1.json and v1.preview.png.');
+sidesRemoved = ['v1.json', '[folder] My_Style/'];
+await open();
+await pressLabelled('Delete Model');
+check('#470: the folder its download made, named as a folder', statusText(),
+      'Deleted: A Model. Removed with it: v1.json and the folder My_Style.');
+sidesRemoved = Array.from({ length: 11 }, (_, n) => `v1.side${n}.json`);
+await open();
+await pressLabelled('Delete Model');
+check('#470: eight names at most, the rest by their number', statusText(),
+      `Deleted: A Model. Removed with it: ${sidesRemoved.slice(0, 8).join(', ')} and 3 more.`);
+sidesRemoved = [];
 versions = [version(501, 'v1')];
 leftBehind = { not_removed: [{ file: 'v1.preview.png', reason: '[WinError 5] Access is denied' }],
                notes: ['The library\'s record of it could not be removed (database is locked); the next sync forgets it'] };

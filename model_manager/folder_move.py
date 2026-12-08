@@ -236,6 +236,7 @@ class FolderMove:
         self.chunk = chunk
         self.progress = MoveProgress(self.source, self.target)
         self._cancelled = threading.Event()
+        self._listings: Dict[str, List[str]] = {}      # each folder listed once (#470)
 
     def cancel(self) -> None:
         self._cancelled.set()
@@ -330,7 +331,7 @@ class FolderMove:
         to = os.path.join(self.target, os.path.relpath(path, self.source))
         across = self._across(path)
         try:
-            moves, in_the_way = self._copy_across(path, to) if across else relocate(path, to)
+            moves, in_the_way = self._copy_across(path, to) if across else relocate(path, to, self._listing(path))
         except MoveCancelled:
             return False
         except Exception as e:
@@ -353,8 +354,21 @@ class FolderMove:
             return True
         p.moved.append(path)
         p.file_done = size
+        self._forget_listed(moves)
         self._repoint(path, to)
         return True
+
+    def _forget_listed(self, moves) -> None:
+        """
+        What moved, out of its folder's listing: the model and its side files. `demo.pt` moved first, its
+        twin `demo.safetensors` no longer shares its name, and takes the side files they shared, as a listing
+        made afresh would say.
+        """
+        for source, _ in moves:
+            names = self._listings.get(os.path.dirname(source))
+            if names is not None:
+                gone = os.path.normcase(os.path.basename(source))
+                names[:] = [n for n in names if os.path.normcase(n) != gone]
 
     def _repoint(self, old: str, new: str) -> None:
         """
@@ -373,13 +387,21 @@ class FolderMove:
             if key not in p.forge_pointed:
                 p.forge_pointed.append(key)
 
+    def _listing(self, path: str) -> List[str]:
+        """The names in this file's folder, listed once for the whole move: a root of 1,414 LoRAs in one
+        folder was listed once per LoRA. A side file moved since is found gone by `companions`."""
+        folder = os.path.dirname(path)
+        if folder not in self._listings:
+            self._listings[folder] = os.listdir(folder)
+        return self._listings[folder]
+
     def _copy_across(self, path: str, to: str):
         """
         The model file copied in chunks under a temporary name, then its side
         files moved, then the copy renamed and the original removed - all or
         none. Answers (moves made, None), or (None, the path in the way).
         """
-        own = companions(path).own
+        own = companions(path, self._listing(path)).own
         stem, new_stem = os.path.splitext(path)[0], os.path.splitext(to)[0]
         side = [(c, new_stem + c[len(stem):]) for c in own]
         for _, destination in [(path, to)] + side:

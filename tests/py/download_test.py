@@ -3069,6 +3069,8 @@ own = Claiming(max_concurrent=2)
 for vid, folder in ((700, D_ROOT), (701, D_ROOT), (702, E_ROOT)):
     own.queue_download(vid, CHECKPOINT, into(folder, vid))
 until('two running', lambda: running(own) == [700, 702])
+# The second for D frees its shared place at its claim, starting 702, a moment before its row says why it waits.
+until('701 says why', lambda: getattr(own.get_progress(F(701)), 'waiting_for', None) is not None)
 check('#470: global 2, D at once 1: the first for D and the one for elsewhere run, the second for D waits',
       running(own), [700, 702])
 waiting = own.get_progress(F(701))

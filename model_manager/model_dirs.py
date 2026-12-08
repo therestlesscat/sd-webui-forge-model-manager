@@ -9,6 +9,7 @@ scan forgot each one as a file gone from disk.
 Every folder a download can write to is one the library walks.
 """
 import os
+import re
 import shutil
 from datetime import datetime
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
@@ -699,28 +700,6 @@ class SideFiles(NamedTuple):
     kept: List[Tuple[str, str]]
 
 
-def shares_stem(path: str) -> bool:
-    """
-    Whether another model file in the folder has this one's name, its
-    extension aside: `demo.pt` beside `demo.safetensors`, whose side files
-    are found by that name too (#388). The folder is listed once; names are
-    compared as the system compares them (on Windows `DEMO.PT` counts), the
-    extension in lower case. The file itself is left out by name. A folder
-    that cannot be listed raises: nothing tells its side files are this
-    file's alone, and a delete keeps them rather than guess.
-    """
-    folder, name = os.path.split(path)
-    own = os.path.normcase(name)
-    stem = os.path.normcase(os.path.splitext(name)[0])
-    for other in os.listdir(folder or "."):
-        if os.path.normcase(other) == own:
-            continue
-        other_stem, extension = os.path.splitext(other)
-        if extension.lower() in MODEL_EXTENSIONS and os.path.normcase(other_stem) == stem:
-            return True
-    return False
-
-
 def is_embedding_image(path: str) -> bool:
     """
     Whether a .png is a textual inversion, as the original Forge reads one
@@ -738,21 +717,82 @@ def is_embedding_image(path: str) -> bool:
         return False
 
 
-def companions(path: str) -> SideFiles:
+# The middle words of side files a model keeps under its name (#470): Forge's own and the extension's
+# (`preview`, `description`, `images`), and those of the other tools' records the extension reads
+# (other_records.SUFFIXES) - `style.preview.png`, `style.civitai.info`, `style.cm-info.json`.
+MIDDLE_WORDS = frozenset({"preview", "description", "images", "civitai", "api_info", "metadata", "cm-info",
+                          "cminfo", "info", "swarm"})
+# A download's parts and a move's copy, by how their names end: never a side file, nor a model (#470). By the
+# ending alone: a model named `my.partial` keeps its side files.
+_PART_OR_COPY = re.compile(r"\.(partial(\.\d+)?|mm-moving)$", re.IGNORECASE)
+
+
+def _is_side(name: str, stem: str, file_name: str) -> bool:
     """
-    The files beside this one, under its name, that are there - its own,
-    which a delete removes and a move takes, and those it leaves (#388): all
-    of them while another model file shares its name, and its `.png` when
-    that is an embedding. The file itself may be gone by then: a delete asks
-    once the model file is removed.
+    Whether `name`, beside a model whose file is `file_name` and whose name without its extension is
+    `stem`, is that model's side file by what follows the name (#470, the narrower rule): a single
+    extension (`style.json`), a known middle word and an extension (`style.preview.png`), or the model's
+    own file name and more (CiviMeta's `style.safetensors.civitai`). `style.v2.json`, which a `style.v2`
+    model left, is not `style`'s. Names are compared as the system compares them.
     """
-    stem = os.path.splitext(path)[0]
-    present = [stem + suffix for suffix in COMPANIONS if os.path.exists(stem + suffix)]
-    if present and shares_stem(path):
+    low, low_stem, low_file = os.path.normcase(name), os.path.normcase(stem), os.path.normcase(file_name)
+    if low == low_file or not low.startswith(low_stem + "."):
+        return False
+    if _PART_OR_COPY.search(low):
+        return False
+    if low.startswith(low_file + "."):
+        return True
+    rest = low[len(low_stem) + 1:]
+    if "." not in rest:
+        return bool(rest)
+    middle, extension = rest.rsplit(".", 1)
+    return bool(extension) and "." not in middle and middle in MIDDLE_WORDS
+
+
+def companions(path: str, listing: Optional[List[str]] = None) -> SideFiles:
+    """
+    The files and folders beside this one, under its name, that are there - its own, which a delete
+    removes and a move takes, and those it leaves (#388): all of them while another model file shares
+    its name, and its `.png` when that is an embedding. Taken by name (#470): what follows the model's
+    name and a dot is a single extension, a known middle word and an extension, or the model's own file
+    name and more - never another model file, a download's parts or a move's copy; a longer model name's
+    files are that model's. `listing`, the folder's names, is asked instead of listing the folder again:
+    a move lists each folder once. The file itself may be gone by then: a delete asks once the model
+    file is removed. A folder that cannot be listed raises: nothing tells its side files are this file's
+    alone, and a delete keeps them rather than guess.
+    """
+    folder, file_name = os.path.split(path)
+    stem = os.path.splitext(file_name)[0]
+    names = listing if listing is not None else os.listdir(folder or ".")
+    # The other model files beside it, by their names without extension.
+    others = [os.path.normcase(os.path.splitext(n)[0]) for n in names
+              if os.path.splitext(n)[1].lower() in MODEL_EXTENSIONS
+              and not _PART_OR_COPY.search(n)
+              and os.path.normcase(n) != os.path.normcase(file_name)]
+    low_stem = os.path.normcase(stem)
+    shared = low_stem in others                       # `demo.pt` beside `demo.safetensors`: its side files are both's
+    longer = [s for s in others if s.startswith(low_stem + ".")]
+    present = []
+    for name in names:
+        if not _is_side(name, stem, file_name):
+            continue
+        low = os.path.normcase(name)
+        if os.path.splitext(name)[1].lower() in MODEL_EXTENSIONS and not low.startswith(os.path.normcase(file_name) + "."):
+            continue                                  # another model file - a twin of this name among them
+        if any(low.startswith(s + ".") for s in longer):
+            continue                                  # a longer name's: that model's
+        side = os.path.join(folder, name)
+        if not os.path.exists(side):
+            continue                                  # moved or removed since the folder was listed
+        if os.path.isdir(side) and not low.startswith(os.path.normcase(file_name) + "."):
+            continue                                  # a folder only as CiviMeta's `<file name>.civitai`:
+                                                      # `flux.1/` beside `flux.safetensors` may hold models
+        present.append(side)
+    if present and shared:
         return SideFiles([], [(side, "shared") for side in present])
     own, kept = [], []
     for side in present:
-        if side == stem + ".png" and is_embedding_image(side):
+        if os.path.normcase(side) == os.path.normcase(os.path.join(folder, stem) + ".png") and is_embedding_image(side):
             kept.append((side, "embedding"))
         else:
             own.append(side)
@@ -833,7 +873,7 @@ def _move_all(moves: List[Tuple[str, str]]) -> Tuple[Optional[List[Tuple[str, st
     return moves, None
 
 
-def relocate(path: str, to: str) -> Tuple[Optional[List[Tuple[str, str]]], Optional[str]]:
+def relocate(path: str, to: str, listing: Optional[List[str]] = None) -> Tuple[Optional[List[Tuple[str, str]]], Optional[str]]:
     """
     Move a file, and its own side files (`companions`), to `to`: the moves
     made, for a put-back to undo exactly. Nothing is moved - None, and the
@@ -842,7 +882,7 @@ def relocate(path: str, to: str) -> Tuple[Optional[List[Tuple[str, str]]], Optio
     an embedding stays where it is loaded from.
     """
     stem, new_stem = os.path.splitext(path)[0], os.path.splitext(to)[0]
-    moves = [(path, to)] + [(c, new_stem + c[len(stem):]) for c in companions(path).own]
+    moves = [(path, to)] + [(c, new_stem + c[len(stem):]) for c in companions(path, listing).own]
     return _move_all(moves)
 
 

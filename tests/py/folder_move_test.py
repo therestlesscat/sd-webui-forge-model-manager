@@ -738,5 +738,106 @@ finally:
         else:
             sys.modules[name] = module
 
+# ---------------------------------------- 41. side files by name (the plan's 31, Question 7 narrowed)
+fresh()
+SIDES = os.path.join(OWN, 'sides')
+GOES = ['style.civitai.info', 'style.cm-info.json', 'style.description.txt', 'style.json', 'style.preview.png',
+        'style.safetensors.civitai', 'style.txt', 'style.webp']
+LEFT = ['other.json', 'style.safetensors.partial', 'style.safetensors.partial.0', 'style.v2.json']
+
+
+def lay_out(extra=()):
+    """One model with every kind of name beside it, as the rule sorts them."""
+    shutil.rmtree(SIDES, ignore_errors=True)
+    os.makedirs(os.path.join(SIDES, 'style.safetensors.civitai'))
+    io.open(os.path.join(SIDES, 'style.safetensors.civitai', 'meta.json'), 'w').write('{}')
+    for name in ['style.safetensors'] + GOES[:5] + GOES[6:] + LEFT + list(extra):
+        io.open(os.path.join(SIDES, name), 'wb').write(b'x')
+    return os.path.join(SIDES, 'style.safetensors')
+
+
+# The rule: what goes, and what stays - `style.v2.json`, left by a style.v2 deleted earlier, is no file of
+# style's; a download's parts and a move's copy never are; a longer name's model takes its own files.
+style = lay_out(extra=('style.safetensors.mm-moving', 'style.info.safetensors', 'style.info.json'))
+check('41. what goes with a model: a single extension, a known middle word, the model\'s own file name and more',
+      sorted(os.path.basename(s) for s in fm.companions(style).own), GOES)
+check('41. a longer name\'s model takes its own: style.info.json is style.info\'s',
+      sorted(os.path.basename(s) for s in fm.companions(os.path.join(SIDES, 'style.info.safetensors')).own),
+      ['style.info.json'])
+# A move: the model and what goes; the rest stays.
+style = lay_out()
+db.upsert_version({'file_path': style, 'file_name': 'style.safetensors', 'file_extension': '.safetensors'})
+TO = os.path.join(OTHER, 'sides_to')
+os.makedirs(TO, exist_ok=True)
+shared.cmd_opts.lora_dirs = [OTHER, SIDES, TO]
+move, p = run(SIDES, TO)
+check('41. a move takes the model and what goes with it; what does not stays',
+      (sorted(os.listdir(TO)), sorted(os.listdir(SIDES))), (sorted(GOES + ['style.safetensors']), LEFT))
+# Delete removes the same, a folder too, and leaves the rest.
+style = lay_out()
+import model_manager.api.models as models_api            # noqa: E402
+os.remove(style)                                           # a delete removes the model file first
+deleted, not_removed, kept = [], [], {}
+models_api._clear_beside(style, [], deleted, not_removed, kept)
+check('41. a delete removes the same files, the side folder too, and leaves the rest',
+      (sorted(deleted), sorted(os.listdir(SIDES)), not_removed), (GOES, LEFT, []))
+# Move misplaced files moves the same (relocate).
+style = lay_out()
+moved_to = os.path.join(WORK, 'misplaced_to', 'style.safetensors')
+moves, in_the_way = fm.relocate(style, moved_to)
+check('41. Move misplaced files takes the same (relocate)',
+      sorted(os.listdir(os.path.dirname(moved_to))), sorted(GOES + ['style.safetensors']))
+# Two models sharing one name keep their side files, as before.
+style = lay_out(extra=('style.gguf',))
+check('41. two models sharing one name keep their side files', fm.companions(style).own, [])
+# A folder named like a side file but not CiviMeta's (`flux.1/` beside `flux.safetensors`) may hold models:
+# it stays, on a move and a delete.
+style = lay_out()
+os.makedirs(os.path.join(SIDES, 'style.v2', 'nested'), exist_ok=True)
+io.open(os.path.join(SIDES, 'style.v2', 'style.v2.safetensors'), 'wb').write(b'x')
+check('41. a folder named like a side file, not the model\'s own file name and more, is not taken',
+      'style.v2' in [os.path.basename(s) for s in fm.companions(style).own], False)
+os.remove(style)
+deleted, not_removed, kept = [], [], {}
+models_api._clear_beside(style, [], deleted, not_removed, kept)
+check('41. a delete leaves such a folder, and the model in it', os.path.isfile(os.path.join(SIDES, 'style.v2', 'style.v2.safetensors')), True)
+# A model whose own name holds `.partial` keeps its side files: parts are told by how a name ends.
+style = lay_out(extra=('my.partial.safetensors', 'my.partial.json'))
+check('41. a model named my.partial keeps its side files',
+      [os.path.basename(s) for s in fm.companions(os.path.join(SIDES, 'my.partial.safetensors')).own], ['my.partial.json'])
+# Two models sharing one name, moved whole: the second to move takes the side files they shared.
+fresh()
+PAIR_TO = os.path.join(OTHER, 'pair_to')
+os.makedirs(PAIR_TO, exist_ok=True)
+shared.cmd_opts.lora_dirs = [OTHER, PAIR_TO]
+for name in ('demo.pt', 'demo.safetensors'):
+    place(OWN, name, sidecars=())
+io.open(os.path.join(OWN, 'demo.civitai.info'), 'w').write('{}')
+move, p = run(OWN, PAIR_TO)
+check('41. two models sharing one name, moved whole: their side file goes with the second',
+      (sorted(os.listdir(OWN)), sorted(os.listdir(PAIR_TO))), ([], ['demo.civitai.info', 'demo.pt', 'demo.safetensors']))
+
+# A folder is listed once for a whole move.
+fresh()
+for n in range(5):
+    place(OWN, f'lora_{n}.safetensors')
+listed = []
+real_listdir = os.listdir
+
+
+def counting_listdir(path='.'):
+    listed.append(os.path.normcase(os.path.abspath(path)))
+    return real_listdir(path)
+
+
+os.listdir = counting_listdir
+try:
+    move, p = run(OWN, OTHER)
+finally:
+    os.listdir = real_listdir
+check('41. a move of five files beside one another lists their folder once',
+      (len(p.moved), listed.count(os.path.normcase(os.path.abspath(OWN)))), (5, 1))
+shared.cmd_opts.lora_dirs = [OTHER]
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

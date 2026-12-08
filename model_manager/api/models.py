@@ -7,6 +7,7 @@ answers "which models do I have, and what is this one".
 """
 import json
 import os
+import shutil
 import time
 from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
@@ -218,7 +219,10 @@ def _clear_beside(path: str, made: List[str], deleted_files: List[str], not_remo
         kept.setdefault(why, []).append(os.path.basename(side))
     for side in sides.own:
         try:
-            os.remove(side)
+            if os.path.isdir(side):
+                shutil.rmtree(side)      # CiviMeta's `<name>.safetensors.civitai` folder (#470)
+            else:
+                os.remove(side)
             deleted_files.append(os.path.basename(side))
             say(f"Deleted: {side}")
         except OSError as e:
