@@ -138,9 +138,24 @@ check('a page load opens on Library mode: its switch, no draw asked',
 // Rate on in Library mode: kept for it, though a drawn tile draws no Rate row.
 tick('gallery.rating', true);
 // Filters opened in Library mode first: its lists are Library mode's, and Civitai mode asks its own.
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const openFilters = () => $('gal_filters').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 openFilters();
 await waitFor('Library mode\'s Filters', () => !!$('gal_filters_panel')?.querySelector('.gen-filter-row'));
+// Library mode applies a tick at once, as before #481's follow-up 2; Apply is Civitai mode's alone.
+{
+    const browsed = browses.length;
+    const libraryBox = $('gal_filters_panel').querySelector('input[data-filter="base_models"]');
+    libraryBox.checked = false;
+    libraryBox.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await waitFor('Library mode\'s tick browses at once', () => browses.length === browsed + 1);
+    check('Library mode: Apply there but hidden with Civitai mode\'s own controls',
+          [!!$('gal_filters_apply'), $('gal_filters_apply')?.classList.contains('gal-civitai-only'),
+           app()?.classList.contains('gal-civitai')], [true, true, false]);
+    $('gal_filters_panel').querySelector('input[data-filter="base_models"]').checked = true;
+    $('gal_filters_panel').querySelector('input[data-filter="base_models"]').dispatchEvent(new window.Event('change', { bubbles: true }));
+    await waitFor('ticked again', () => browses.length === browsed + 2 && tileEls().length === 2);
+}
 document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 
 // ------------------------------------------------------------- Civitai mode
@@ -155,6 +170,18 @@ check('the search, Order, Group by and Rate are the ones marked to go',
       [...document.querySelectorAll('#gallery_app .gal-library-only')].map((el) => el.id
           || el.querySelector('[id]')?.id), ['gal_search', 'gal_order', 'gal_group_by', 'gal_rate']);
 check('Rate kept for Library mode: its box still ticked, hidden with it', $('gal_rate')?.checked, true);
+{
+    // Filters' Apply (#481's follow-up 2): hidden in Library mode by the stylesheet, and no rule hides it while it is
+    // off - its room kept, so nothing moves as ticks are made. The places themselves are measured in a browser.
+    const css = readFileSync(`${ROOT}/style.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    check('the stylesheet hides Civitai mode\'s own controls in Library mode alone',
+          /#gallery_app:not\(\.gal-civitai\) \.gal-civitai-only\s*\{\s*display:\s*none !important;/.test(css), true);
+    const hiding = css.split('}').map((rule) => rule.split('{')).filter(([selector, body]) => body
+        && /(:disabled|\[disabled\]|\.disabled)/.test(selector)
+        && /(gal_filters_apply|gal-civitai-only|\.mm-btn\b)/.test(selector)
+        && /(display:\s*none|visibility:\s*hidden)/.test(body));
+    check('no rule hides Apply while it is off: its room kept', hiding.map(([selector]) => selector.trim()), []);
+}
 check('the stylesheet hides what is marked, in Civitai mode alone',
       /#gallery_app\.gal-civitai \.gal-library-only\s*\{\s*display:\s*none !important;/.test(readFileSync(`${ROOT}/style.css`, 'utf8')),
       true);
@@ -257,16 +284,96 @@ check('Filters in Civitai mode: Base model and Images and videos, no Model, Comm
       ['Base model', 'Images and videos']);
 check('the base models are Civitai\'s, in order', [...panel().querySelectorAll('input[data-filter="base_models"]')]
       .map((box) => box.dataset.value), ['Flux.1 D', 'Illustrious', 'SDXL 1.0']);
-const box = panel().querySelector('[data-filter="base_models"][data-value="Flux.1 D"]');
-box.checked = false;
-box.dispatchEvent(new window.Event('change', { bubbles: true }));
-await waitFor('the tick\'s draw', () => draws.length === 9);
-check('a tick draws again, with the base models ticked', JSON.parse(draws[8]?.params.get('base_models') || '[]'),
-      ['Illustrious', 'SDXL 1.0']);
-await waitFor('its tiles', () => tileEls().length >= 12);
+// #481's follow-up 2: a tick waits for Apply - each draw is requests against Civitai's limit.
+const filterBox = (value) => panel().querySelector(`[data-filter="base_models"][data-value="${value}"]`);
+const setBox = (value, on) => {
+    const box = filterBox(value);
+    box.checked = on;
+    box.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+const applyButton = () => $('gal_filters_apply');
+const pendingMark = () => $('gal_filters').classList.contains('gen-filters-pending');
+check('Apply there in Civitai mode, off while nothing waits, and not hidden: its room kept',
+      [!!applyButton(), applyButton()?.disabled, applyButton()?.hidden, pendingMark()], [true, true, false, false]);
+// Compared as the draw sends them: every box unticked sends no filter, as every box ticked does.
+act('gallery.filterAll', { filter: 'base_models', select: 'none' });
+check('Select none, nothing applied: sends what is drawn, Apply still off', [applyButton()?.disabled, pendingMark()],
+      [true, false]);
 act('gallery.filterAll', { filter: 'base_models', select: 'all' });
-await waitFor('Select all\'s draw', () => draws.length === 10);
-check('Select all in Civitai mode draws again, with no base model filter', draws[9]?.params.has('base_models'), false);
+setBox('Flux.1 D', false);
+check('a tick: Apply on', [!!applyButton(), applyButton()?.disabled], [true, false]);
+setBox('Flux.1 D', true);
+check('the tick taken back: Apply off again, still not hidden, nothing waiting',
+      [!!applyButton(), applyButton()?.disabled, applyButton()?.hidden, pendingMark()], [true, true, false, false]);
+setBox('Flux.1 D', false);
+setBox('Illustrious', false);
+await sleep(100);
+check('two ticks in Civitai mode draw nothing', draws.length, 8);
+check('while they wait: Apply on, the Filters button marked, naming no filter yet',
+      [applyButton()?.disabled, pendingMark(), $('gal_filters').textContent.trim()], [false, true, 'Filters']);
+// The panel closed with ticks waiting keeps them.
+document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+check('the panel closed: Apply still on, the ticks still waiting', [panel().hidden, applyButton()?.disabled, pendingMark()],
+      [true, false, true]);
+$('gal_filters').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await waitFor('the panel open again', () => !panel().hidden && !!filterBox('Flux.1 D'));
+check('opened again, the ticks waiting are shown', ['Flux.1 D', 'Illustrious', 'SDXL 1.0'].map((v) => filterBox(v)?.checked),
+      [false, false, true]);
+// Esc closes it too, and keeps them.
+document.dispatchEvent(Object.assign(new window.Event('keydown'), { key: 'Escape' }));
+check('Esc closes the panel and keeps the ticks waiting', [panel().hidden, applyButton()?.disabled, pendingMark()],
+      [true, false, true]);
+$('gal_filters').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await waitFor('the panel open after Esc', () => !panel().hidden && filterBox('Flux.1 D')?.checked === false);
+// A draw meanwhile - the NSFW switch - draws with the filters applied; the ticks still wait.
+tick('gallery.nsfwMode', true, { mode: 'safe' });
+await waitFor('the NSFW switch\'s draw', () => draws.length === 9 && tileEls().length >= 12);
+check('the NSFW switch with ticks waiting: drawn with the filters applied, none',
+      [draws[8]?.params.get('nsfw_images'), draws[8]?.params.has('base_models')], ['safe', false]);
+check('and Apply still on, the ticks still waiting', [applyButton()?.disabled, pendingMark()], [false, true]);
+act('gallery.applyFilters');
+await waitFor('Apply\'s draw', () => draws.length === 10);
+check('Apply draws once, with both ticks', JSON.parse(draws[9]?.params.get('base_models') || '[]'), ['SDXL 1.0']);
+check('Apply closes the panel, and is off again; the Filters button names the filter',
+      [panel().hidden, applyButton()?.disabled, pendingMark(), $('gal_filters').textContent.trim()],
+      [true, true, false, 'Filters (Base model)']);
+await waitFor('its tiles', () => tileEls().length >= 12);
+await sleep(100);
+check('one draw for Apply, none more', draws.length, 10);
+// Select none, Tick every box and Select all wait for Apply too.
+$('gal_filters').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await waitFor('the panel open again', () => !panel().hidden && !!filterBox('Flux.1 D'));
+act('gallery.filterAll', { filter: 'base_models', select: 'all' });
+act('gallery.filterAll', { filter: 'base_models', select: 'none' });
+act('gallery.filtersOff');
+act('gallery.filterAll', { filter: 'media', select: 'none' });
+act('gallery.filterAll', { filter: 'media', select: 'all' });
+await sleep(100);
+check('Select none, Tick every box and Select all draw nothing', draws.length, 10);
+check('the ticks waiting: Apply on', applyButton()?.disabled, false);
+check('Apply\'s room kept: on and off it is never hidden, in Civitai mode', applyButton()?.hidden, false);
+act('gallery.applyFilters');
+await waitFor('Apply\'s draw', () => draws.length === 11);
+check('applied: no base model filter', draws[10]?.params.has('base_models'), false);
+// The NSFW switch back where the checks below expect it.
+tick('gallery.nsfwMode', true, { mode: 'nsfw' });
+await waitFor('the NSFW switch back on NSFW', () => draws.length === 12);
+await waitFor('its tiles', () => tileEls().length >= 12);
+// Ticks waiting kept across a switch to Library mode and back.
+$('gal_filters').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await waitFor('the panel open', () => !panel().hidden && !!filterBox('Flux.1 D'));
+setBox('Flux.1 D', false);
+press(modeBox('library'));
+await waitFor('Library mode', () => !app()?.classList.contains('gal-civitai') && tileEls().length === 2);
+press(modeBox('civitai'));
+await waitFor('Civitai mode again', () => draws.length === 13 && tileEls().length >= 12);
+check('back in Civitai mode: the tick still waiting, Apply on, the draw with the filters applied',
+      [applyButton()?.disabled, pendingMark(), draws[12]?.params.has('base_models')], [false, true, false]);
+$('gal_filters').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await waitFor('the panel open again', () => !panel().hidden && !!filterBox('Flux.1 D'));
+setBox('Flux.1 D', true);
+check('the tick taken back: nothing waiting', applyButton()?.disabled, true);
+document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await waitFor('its tiles', () => tileEls().length >= 12);
 } catch (error) {
     check('Filters in Civitai mode: its lists and a tick', String(error), null);
@@ -377,7 +484,6 @@ oldServer = false;
 
 // ------------------------------------------------------------- Civitai's 429 (#481's follow-up)
 // A part ended by Civitai's limit: the draw goes on once its wait is over, and nothing is asked in it.
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 try {
 drawEnded = 'rate';
 drawWait = 1;

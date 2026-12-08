@@ -5888,6 +5888,11 @@ textarea.mm-settings-input {
     display: none !important;
 }
 
+/* And Library mode hides what only Civitai mode has: Filters' Apply. */
+#gallery_app:not(.gal-civitai) .gal-civitai-only {
+    display: none !important;
+}
+
 /* The buttons at the right end - Back to image, Sync images, Refresh - stay
    there on a row of their own. */
 .gen-toolbar-actions {
@@ -6037,6 +6042,13 @@ textarea.mm-settings-input {
 /* Filters with any on: its button marked, as a filter bar marks a filter set. */
 .gen-group-button.gen-filters-on {
     border-color: var(--primary-500, #f97316);
+}
+
+/* Ticks waiting for Apply (#481's follow-up 2): the same colour, dashed - in
+   light and dark alike, as the theme's primary is the same in both. */
+.gen-group-button.gen-filters-pending {
+    border-color: var(--primary-500, #f97316);
+    border-style: dashed;
 }
 
 /* Sync images' panel (#233): its text, then Cancel or Close, on one line. A

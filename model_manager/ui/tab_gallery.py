@@ -135,6 +135,11 @@ def create_gallery_ui():
                                 aria-haspopup="true" aria-expanded="false"><span class="gen-group-text">Filters</span></button>
                         <div id="gal_filters_panel" class="gen-filters-panel gen-menu-panel" hidden></div>
                     </span>
+                    <!-- Civitai mode's ticks wait for Apply (#481's follow-up 2): one draw for a run of
+                         ticks. Always there in that mode, off while nothing waits, so nothing moves. -->
+                    <button type="button" class="mm-btn secondary gal-civitai-only" id="gal_filters_apply"
+                            data-action="gallery.applyFilters" disabled
+                            title="Draw again with the filters ticked">Apply</button>
                     </span>
                     <span class="gen-tool-group">
                     <label class="gen-view-switch" title="Choose the checkpoint at every Send. Every Send in this tab opens the Resources dialog first, where you pick the checkpoint to send with: the image's own, one that suits it, or any of yours.">

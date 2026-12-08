@@ -240,6 +240,10 @@ const CIVITAI_MOST_SEED = 2147483646;
 const CIVITAI_FILTERS = [['base_models', 'Base model'], ['media', 'Images and videos']];
 let civitaiLists = null;
 const civitaiUnticked = { base_models: new Set(), media: new Set() };
+// What Civitai mode's panel shows and its ticks change (#481's follow-up 2):
+// drawn only once Apply copies it to civitaiUnticked, so a run of ticks is one
+// draw against Civitai's limit, not one each.
+const civitaiPending = { base_models: new Set(), media: new Set() };
 // The level filter in Civitai mode: PG to XXX - no Blocked, Unknown or Hidden.
 const CIVITAI_LEVELS = [1, 2, 4, 8, 16];
 let drawPlace = 0;          // where the seed's sequence goes on from, as the last part said
@@ -339,6 +343,22 @@ function setOrder(value) {
 const librarySet = () => ({ filters: FILTERS, lists: filterLists, unticked });
 const civitaiSet = () => ({ filters: CIVITAI_FILTERS, lists: civitaiLists, unticked: civitaiUnticked });
 const filterSet = () => (civitai ? civitaiSet() : librarySet());
+/** What the panel shows and its ticks change: Civitai mode's pending ticks, Library mode's own. */
+const panelSet = () => (civitai ? { ...civitaiSet(), unticked: civitaiPending } : librarySet());
+
+/** Civitai mode's filters as the draw would send them, from the applied ticks or the pending ones. */
+function civitaiFilterParams(set) {
+    const params = {};
+    for (const [key] of CIVITAI_FILTERS) {
+        const on = ticked(key, set);
+        if (on) params[key] = JSON.stringify(on);
+    }
+    return params;
+}
+
+/** Whether Civitai mode's panel shows other filters than the draw sends: Apply's to draw. */
+const civitaiPendingDiffers = () => JSON.stringify(civitaiFilterParams(panelSet()))
+    !== JSON.stringify(civitaiFilterParams(civitaiSet()));
 
 /** A list's values ticked - what the server is sent - or null where none is filtered: every box ticked, or none. */
 function ticked(key, set = filterSet()) {
@@ -366,6 +386,10 @@ function showFilters() {
                 ...set.filters.filter(([key]) => ticked(key, set)).map(([, title]) => title)];
     showButtonText(button, on.length ? `Filters (${on.join(', ')})` : 'Filters');
     button?.classList.toggle('gen-filters-on', on.length > 0);
+    const pending = civitai && civitaiPendingDiffers();
+    button?.classList.toggle('gen-filters-pending', pending);
+    const apply = byId('gal_filters_apply');
+    if (apply) apply.disabled = !pending;
 }
 
 function valueName(key, value) {
@@ -403,7 +427,7 @@ function modelPartsHtml() {
 function filterHeadHtml(key, title, values) {
     const name = `<div class="gen-group-sub-title">${escapeHtml(title)}</div>`;
     if (!values.length) return name;
-    const select = values.some((value) => filterSet().unticked[key].has(value)) ? 'all' : 'none';
+    const select = values.some((value) => panelSet().unticked[key].has(value)) ? 'all' : 'none';
     const label = select === 'all' ? 'Select all' : 'Select none';
     return `<div class="gen-filter-head">${name}<button type="button" class="gen-filter-all"
         data-action="gallery.filterAll" data-filter="${key}" data-select="${select}"
@@ -411,7 +435,7 @@ function filterHeadHtml(key, title, values) {
 }
 
 function filtersPanelHtml() {
-    const set = filterSet();
+    const set = panelSet();
     if (!set.lists) return '<div class="gen-filter-none">Loading...</div>';
     const sections = set.filters.map(([key, title]) => {
         const values = set.lists[key] || [];
@@ -517,15 +541,16 @@ async function askCivitaiLists() {
     }
 }
 
-/** A box ticked or unticked: the tab from its top level again, under the filters as they now are. */
+/** A box ticked or unticked: in Library mode the tab from its top level again, under the filters as they now are; in Civitai mode a tick waiting for Apply. */
 function setFilter(key, value, checked) {
-    const { unticked } = filterSet();
+    const { unticked } = panelSet();
     if (!unticked[key]) return undefined;
     if (checked) unticked[key].delete(value);
     else unticked[key].add(value);
     showFilters();
     drawFiltersPanel();
-    return toTop();
+    // Civitai mode draws at Apply alone: each draw is requests against Civitai's limit.
+    return civitai ? undefined : toTop();
 }
 
 /**
@@ -535,8 +560,8 @@ function setFilter(key, value, checked) {
  * does, and a group opened stays open.
  */
 function setFilterAll(key, select) {
-    const { unticked, lists } = filterSet();
-    const asked = () => JSON.stringify(civitai ? drawParams() : filterParams());
+    const { unticked, lists } = panelSet();
+    const asked = () => JSON.stringify(civitai ? civitaiFilterParams(panelSet()) : filterParams());
     if (!unticked[key] || !lists || (select !== 'all' && select !== 'none')) return undefined;
     const before = asked();
     if (select === 'all') unticked[key].clear();
@@ -544,16 +569,27 @@ function setFilterAll(key, select) {
     showFilters();
     drawFiltersPanel();
     byId('gal_filters_panel')?.querySelector(`[data-action="gallery.filterAll"][data-filter="${key}"]`)?.focus();
-    return asked() === before ? undefined : toTop();
+    return civitai || asked() === before ? undefined : toTop();
 }
 
 /** Every box ticked again: no filter. */
 function filtersOff() {
-    const { filters, unticked } = filterSet();
+    const { filters, unticked } = panelSet();
     if (!filters.some(([key]) => unticked[key].size)) return undefined;
     for (const [key] of filters) unticked[key].clear();
     showFilters();
     drawFiltersPanel();
+    return civitai ? undefined : toTop();
+}
+
+/** Apply: Civitai mode's pending ticks drawn, once, from the top. Its press closes the panel, as any click outside it does. */
+function applyFilters() {
+    if (!civitaiPendingDiffers()) return undefined;
+    for (const [key] of CIVITAI_FILTERS) {
+        civitaiUnticked[key].clear();
+        for (const value of civitaiPending[key]) civitaiUnticked[key].add(value);
+    }
+    showFilters();
     return toTop();
 }
 
@@ -715,11 +751,7 @@ function toFill() {
 
 /** What a draw is asked with: Filters' picks some, not all, of whose boxes are ticked, and the level picks. */
 function drawParams() {
-    const params = {};
-    for (const [key] of CIVITAI_FILTERS) {
-        const on = ticked(key, civitaiSet());
-        if (on) params[key] = JSON.stringify(on);
-    }
+    const params = civitaiFilterParams(civitaiSet());
     const levels = [...picks].filter((level) => CIVITAI_LEVELS.includes(level)).sort((a, b) => a - b);
     if (byLevel && levels.length) params.levels = levels.join(',');
     return params;
@@ -1830,6 +1862,7 @@ work.provide('gallery.refresh', () => reload());
 work.provide('gallery.order', ({ order: value }) => setOrder(value));
 work.provide('gallery.filter', ({ filter, value }, box) => setFilter(filter, value ?? '', Boolean(box?.checked)));
 work.provide('gallery.filtersOff', () => filtersOff());
+work.provide('gallery.applyFilters', () => applyFilters());
 work.provide('gallery.filterAll', ({ filter, select }) => setFilterAll(filter, select));
 work.provide('gallery.pickModel', ({ model, name }) => pickModel(Number(model), name, true));
 work.provide('gallery.unpickModel', ({ model }) => pickModel(Number(model), '', false));
