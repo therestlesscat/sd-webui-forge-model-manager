@@ -1,5 +1,6 @@
 """
-Civitai mode's draw (#481): images from all of Civitai, at random, by a seed.
+Civitai mode's draw (#481): images from all of Civitai, or from those posted
+in a period (#485), at random, by a seed.
 
 Civitai has no random order, but its image route takes a list of ids
 (`ids`, at most 100) together with its own filters, and answers only those
@@ -14,9 +15,13 @@ Forge's Python 3.10 and Neo's 3.13, which `random` is not relied on for. Its
 range is fixed: a number above the newest id is skipped without asking, and
 joins the draw where it stands once Civitai has grown past it, so a seed
 keeps its images in their order while newer ones join (about 107,000 ids a
-day, 2026-12-08: 1 image in 200 a week later). The number at any place is
-the seed times 48,271 to that place's power, so a later part starts where
-the page says without walking the sequence from its start.
+day, 2026-12-08: 1 image in 200 a week later). Under a period the walk keeps
+only numbers at or above the period's start, an id (`period_starts`, handed
+in as `start_for`): a seed shows All time's images that fall inside the
+period, in the same order, until the start moves at the next run. The
+number at any place is the seed times 48,271 to that place's power, so a
+later part starts where the page says without walking the sequence from its
+start.
 
 A part goes on until as many images as the page asked for are shown, the
 time limit, a 429, or the page closing the stream: the route runs it on a
@@ -69,6 +74,9 @@ NO_WAIT_GIVEN_SECONDS = 60.0
 PICKS = (PG, PG13, R, X, XXX)
 # Civitai's image levels, which add up: the one that takes in each of ours.
 CIVITAI_LEVEL = {PG: "None", PG13: "Soft", R: "Mature", X: "X", XXX: "X"}
+# The periods a draw takes, in days, as its words say them; All time is 0.
+PERIOD_NAMES = {30: "the last ~30 days", 91: "the last ~3 months", 182: "the last ~6 months",
+                365: "the last ~12 months", 548: "the last ~1.5 years", 730: "the last ~2 years"}
 
 _newest_lock = threading.Lock()
 # The newest image - its id and upload date - and when it was read; when
@@ -83,15 +91,16 @@ def forget_newest() -> None:
         _newest.update(id=None, date=None, at=0.0, resume_at=0.0, wait_given=False)
 
 
-def newest_image(client, clock: Callable[[], float] = time.monotonic) -> Tuple[int, Optional[datetime]]:
+def newest_image(client, clock: Callable[[], float] = time.monotonic,
+                 fresh: bool = False) -> Tuple[int, Optional[datetime]]:
     """
     Civitai's newest image: the highest id among its 20 newest, and that
     image's upload date - None where it has none. Kept for an hour, and
     shared by every part and by the period starts' run (#485), so both count
-    from one newest image.
+    from one newest image; `fresh` reads it again, as the run does.
     """
     with _newest_lock:
-        if _newest["id"] and clock() - _newest["at"] < NEWEST_ID_SECONDS:
+        if not fresh and _newest["id"] and clock() - _newest["at"] < NEWEST_ID_SECONDS:
             return _newest["id"], _newest["date"]
     images = client.newest_images()
     if not images:
@@ -100,6 +109,31 @@ def newest_image(client, clock: Callable[[], float] = time.monotonic) -> Tuple[i
     with _newest_lock:
         _newest.update(id=newest[0], date=newest[1], at=clock())
     return newest
+
+
+def note_wait(given: Optional[float], clock: Callable[[], float] = time.monotonic) -> float:
+    """
+    Civitai's 429: its wait - at least LEAST_WAIT_SECONDS, ours where it gave
+    none - kept for every part asked until it ends, and for the period
+    starts' run (#485). Two refusals keep the longer: a later, shorter answer
+    never brings the end forward. Answers the wait.
+    """
+    wait = max(LEAST_WAIT_SECONDS, float(given) if given is not None else NO_WAIT_GIVEN_SECONDS)
+    with _newest_lock:
+        end = clock() + wait
+        if end > _newest["resume_at"]:
+            _newest.update(resume_at=end, wait_given=given is not None)
+    return wait
+
+
+def wait_left(clock: Callable[[], float] = time.monotonic) -> Tuple[float, bool]:
+    """What is left of Civitai's wait, and whether Civitai gave it."""
+    with _newest_lock:
+        return max(0.0, _newest["resume_at"] - clock()), _newest["wait_given"]
+
+
+class Stopped(Exception):
+    """The page dropped the part while its period's start was searched."""
 
 
 def start_of(seed: int) -> int:
@@ -116,19 +150,20 @@ def number_at(seed: int, place: int) -> int:
 
 
 def ids_from(seed: int, place: int, newest: int, count: int = BATCH,
-             most: int = MOST_NUMBERS) -> Tuple[List[int], int]:
+             most: int = MOST_NUMBERS, lowest: int = 1) -> Tuple[List[int], int]:
     """
     The next `count` numbers of the seed's sequence from `place` that are at
-    most `newest` - fewer where `most` numbers were walked first - and the
-    place after the last one walked.
+    least `lowest` - a period's start - and at most `newest` - fewer where
+    `most` numbers were walked first - and the place after the last one
+    walked.
     """
-    if newest < 1:
+    if newest < max(1, lowest):
         return [], place
     value = number_at(seed, place)
     ids: List[int] = []
     for _ in range(most):
         place += 1
-        if value <= newest:
+        if lowest <= value <= newest:
             ids.append(value)
             if len(ids) >= count:
                 break
@@ -163,7 +198,8 @@ class Part:
     def __init__(self, client, seed: int, place: int, count: int, nsfw: Any = SAFE,
                  picks: Optional[Sequence[int]] = None, base_models: Sequence[str] = (),
                  media: str = "", hide_promptless: bool = False,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, days: int = 0,
+                 start_for: Optional[Callable[..., Optional[int]]] = None):
         self.client = client
         start_of(seed)              # a seed out of range is refused here
         self.seed = seed
@@ -177,8 +213,18 @@ class Part:
         self.media = media
         self.hide_promptless = hide_promptless
         self.clock = clock
+        if days and days not in PERIOD_NAMES:
+            raise ValueError("A period is one of " + ", ".join(str(d) for d in PERIOD_NAMES) + " days")
+        if days and start_for is None:
+            raise ValueError("A period needs its start")
+        self.days = int(days)
+        self.start_for = start_for
+        self.lowest: Optional[int] = None if days else 1   # the period's start; 1 for All time
+        self.searching = False      # the period's start is being worked out
+        self.no_date = False        # the newest image came with no date
+        self.turn_refused = False   # the time went waiting for a turn to ask Civitai
         self.deadline = clock() + LIMIT_SECONDS
-        self.requests = 0           # batches asked; the newest id is not counted
+        self.requests = 0           # batches and probes asked; the newest id is not counted
         self.drawn = 0              # images Civitai answered, asked for
         self.hidden_level = 0
         self.hidden_promptless = 0
@@ -205,8 +251,37 @@ class Part:
 
     def newest(self) -> int:
         """The newest image's id - the top below which numbers are asked."""
+        return self.newest_image()[0]
+
+    def newest_image(self) -> Tuple[int, Optional[datetime]]:
         self._bound(self._left())
-        return newest_image(self.client, self.clock)[0]
+        return newest_image(self.client, self.clock)
+
+    def period_start(self, newest: Tuple[int, Optional[datetime]],
+                     stop: Optional[threading.Event]) -> Optional[int]:
+        """
+        The period's start, through `start_for` (#485): kept, from the known
+        points, or searched here inside the part's time - each probe bounded
+        by what is left and counted in its requests, the page's stop read
+        before it. None where the newest image has no date, or the time ran
+        out waiting for another caller's search of it.
+        """
+        if newest[1] is None:
+            self.no_date = True
+            return None
+
+        def before_probe() -> None:
+            if stop is not None and stop.is_set():
+                raise Stopped()
+            self._bound(self._left())
+            self.requests += 1
+
+        self.searching = True
+        start = self.start_for(self.days, self.client, newest, wait=max(0.0, self._left()),
+                               before_probe=before_probe)
+        if start is not None:
+            self.searching = False
+        return start
 
     def judge(self, batch: List[Dict[str, Any]]) -> None:
         """Keep those the switches show; the rest are counted. Judged on a resolved copy."""
@@ -232,7 +307,14 @@ class Part:
             return
         with self.client.once():
             try:
-                newest = self.newest()
+                newest_image = self.newest_image()
+                newest = newest_image[0]
+                if self.days:
+                    start = self.period_start(newest_image, stop)
+                    if start is None:
+                        self.ended = "error" if self.no_date else "limit"
+                        return
+                    self.lowest = start
                 while len(self.images) < self.count:
                     if stop is not None and stop.is_set():
                         self.ended = "stopped"
@@ -241,8 +323,12 @@ class Part:
                     if left <= 0:
                         self.ended = "limit"
                         return
-                    ids, after = ids_from(self.seed, self.place, newest)
+                    ids, after = ids_from(self.seed, self.place, newest, lowest=self.lowest or 1)
                     if not ids:
+                        if after == self.place:
+                            # Nothing between the start and the newest: no walk can find one.
+                            self.ended = "limit"
+                            return
                         self.place = after
                         continue
                     self._bound(left)
@@ -264,11 +350,14 @@ class Part:
                     if len(self.images) < self.count:
                         tell(f"Drawing: {len(self.images)} of {self.count} images "
                              f"in {self.requests} request{'s' if self.requests != 1 else ''}")
+            except Stopped:
+                self.ended = "stopped"
             except CivitaiRateLimitError as e:
                 # Our own limiter refusing a turn the time left cannot cover is
                 # the limit, not Civitai's 429.
                 if str(e).startswith("Civitai was not asked"):
                     self.ended = "limit"
+                    self.turn_refused = True
                 else:
                     self._remember_wait(e.retry_after)
                 self.error = str(e)
@@ -276,8 +365,10 @@ class Part:
                 self.ended = "refused"
                 self.error = str(e)
             except CivitaiAPIError as e:
-                # A timeout, a 5xx: tried once, said with what was found.
-                self.ended = "error"
+                # A timeout, a 5xx: tried once, said with what was found. A
+                # probe timed out at what was left of the part's time is the
+                # time used up before the start was found (#485).
+                self.ended = "limit" if self.searching and str(e) == "Request timed out" else "error"
                 self.error = str(e)
 
     def _remember_wait(self, given: Optional[int]) -> None:
@@ -288,11 +379,7 @@ class Part:
         """
         self.ended = "rate"
         self.wait_given = given is not None
-        self.wait = max(LEAST_WAIT_SECONDS, float(given) if given is not None else NO_WAIT_GIVEN_SECONDS)
-        with _newest_lock:
-            end = self.clock() + self.wait
-            if end > _newest["resume_at"]:
-                _newest.update(resume_at=end, wait_given=self.wait_given)
+        self.wait = note_wait(given, self.clock)
 
     def _inside_wait(self) -> bool:
         """Asked before Civitai takes requests again: ended `rate` with the time left, Civitai not asked."""
@@ -310,6 +397,8 @@ class Part:
         return {
             "seed": self.seed,
             "place": self.place,
+            "days": self.days,
+            "lowest": self.lowest,
             "count": self.count,
             "requests": self.requests,
             "drawn": self.drawn,
@@ -333,11 +422,21 @@ def ended_text(part: Part) -> str:
     """How a part that stopped short ended, said whole for the banner (Decided 13)."""
     n = len(part.images)
     found = f"{n} image{'s' if n != 1 else ''} in {part.requests} request{'s' if part.requests != 1 else ''}"
+    period = PERIOD_NAMES.get(part.days, "")
+    if part.ended == "error" and part.no_date:
+        return f"Civitai's newest image came with no date, so the start of {period} could not be found."
+    if part.ended == "limit" and part.searching:
+        return (f"Stopped at the {LIMIT_SECONDS:g} s limit before the start of {period} was found on Civitai: "
+                f"scroll down to try again.")
+    if part.ended == "limit" and part.turn_refused:
+        return (f"Stopped at the {LIMIT_SECONDS:g} s limit waiting for a turn to ask Civitai: the extension's "
+                f"other requests were using it. Scroll down to try again.")
+    within = f" in {period}" if period else ""
     if part.ended == "limit":
         if not n:
             return (f"Stopped at the {LIMIT_SECONDS:g} s limit with no image found in {part.requests} "
-                    f"request{'s' if part.requests != 1 else ''}: few images, if any, match these filters.")
-        return (f"Stopped at the {LIMIT_SECONDS:g} s limit with {found}: few images match these filters. "
+                    f"request{'s' if part.requests != 1 else ''}: few images, if any, match these filters{within}.")
+        return (f"Stopped at the {LIMIT_SECONDS:g} s limit with {found}: few images match these filters{within}. "
                 f"Scroll down for more.")
     if part.ended == "rate":
         # No number: the status line counts the wait down, so the two never disagree.

@@ -21,7 +21,7 @@ for _p in (ROOT, TESTS, os.path.join(ROOT, 'tools')):
         sys.path.insert(0, _p)
 
 import webui_stub                                        # noqa: E402
-webui_stub.install()
+opts = webui_stub.install()
 
 import civitai_image_dates as tool                       # noqa: E402
 import model_manager.civitai.period_starts as ps         # noqa: E402
@@ -274,15 +274,15 @@ class Probes(Exception):
 class Search:
     """The client a search is handed: get_images_by_ids as Civitai answers it, past 40 probes refused."""
 
-    def __init__(self, empty=(), curve=CURVE, hold=None):
-        self.empty, self.curve, self.hold = list(empty), curve, hold
+    def __init__(self, empty=(), curve=CURVE, hold=None, most=40):
+        self.empty, self.curve, self.hold, self.most = list(empty), curve, hold, most
         self.asked = []
 
     def get_images_by_ids(self, ids, nsfw='X', base_models=None, media='', with_meta=True):
         self.asked.append((ids[0], ids[-1], nsfw, with_meta))
         if self.hold is not None:
             self.hold()
-        if len(self.asked) > 40:
+        if len(self.asked) > self.most:
             raise Probes()
         return [{'id': i, 'createdAt': stamp(uploaded(i, self.curve)), 'meta': None} for i in ids
                 if i % 4 and not any(a <= i < b for a, b in self.empty)]
@@ -516,6 +516,211 @@ release.set()
 first_caller.join(5)
 check('one search a period: a start the known points give answered while its search runs',
       known, id_at(when - timedelta(hours=12)))
+
+# ------------------------------------------------------------ the run
+# The real CivitaiClient over a stand-in session: its rules for retries are the
+# client's own. Civitai answers its newest images and blocks of ids from the curve.
+import types                                                # noqa: E402
+import model_manager.civitai.client as client_module        # noqa: E402
+import model_manager.civitai.random_images as ri            # noqa: E402
+from model_manager.civitai.client import CivitaiClient, TokenBucketRateLimiter  # noqa: E402
+
+
+class Answer:
+    def __init__(self, status, body=None, headers=None):
+        self.status_code, self._body, self.headers = status, body or {}, headers or {}
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError('HTTP %d' % self.status_code)
+
+
+class Session:
+    """Civitai's image route: `refuse(ids)` answers a status of its own for a block of ids."""
+
+    def __init__(self, refuse=None):
+        self.refuse = refuse
+        self.asked = []
+        self.headers = {}
+
+    def request(self, method, url, params=None, timeout=None, **kw):
+        params = params or {}
+        if params.get('sort') == 'Newest':
+            self.asked.append('newest')
+            return Answer(200, {'items': [{'id': NEWEST_POINT[0] - k, 'createdAt': stamp(uploaded(NEWEST_POINT[0] - k))}
+                                          for k in range(20)]})
+        ids = [int(i) for i in params['ids'].split(',')]
+        self.asked.append((ids[0], ids[-1]))
+        refused = self.refuse(ids) if self.refuse else None
+        if refused is not None:
+            return refused
+        return Answer(200, {'items': [{'id': i, 'createdAt': stamp(uploaded(i))} for i in ids if i % 4]})
+
+    def close(self):
+        pass
+
+
+def client_over(session):
+    def make():
+        client = CivitaiClient()
+        client.rate_limiter = TokenBucketRateLimiter(1000.0, 100)
+        client.session = session
+        return client
+    return make
+
+
+class RunClock:
+    def __init__(self):
+        self.now = 5000.0
+
+    def __call__(self):
+        return self.now
+
+
+said, waits, slept = [], [], []
+real_say, real_client_sleep = ps.say, client_module.time.sleep
+ps.say = said.append
+client_module.time.sleep = waits.append
+try:
+    fresh()
+    ri.forget_newest()
+    session = Session()
+    clock = RunClock()
+    got = ps.run_once(client_over(session), clock=clock, sleep=slept.append)
+    starts = dict(ps._starts)
+    lands = [d for d in ps.PERIODS if d in starts and
+             NEWEST_POINT[1] - timedelta(days=d) - 2 * DAY <= uploaded(starts[d]) <= NEWEST_POINT[1] - timedelta(days=d)]
+    check('the run: every period found and kept, each within 2 days', (got['found'], lands),
+          (list(ps.PERIODS), list(ps.PERIODS)))
+    check('the run: its requests counted - the newest image and each probe', got['asked'], len(session.asked))
+    check('the run: one line on the console says it', [line for line in said if 'periods' in line],
+          ["Civitai mode's periods: every start found, in %d requests to Civitai." % len(session.asked)])
+
+    # A search that fails: that period and those after it forgotten, those before kept.
+    fresh()
+    ri.forget_newest()
+    for d in ps.PERIODS:
+        ps._starts[d] = 1
+    edge = id_at(NEWEST_POINT[1] - timedelta(days=150))
+    session = Session(refuse=lambda ids: Answer(503, {'error': 'Image search is temporarily overloaded'})
+                      if ids[0] < edge else None)
+    waits.clear()
+    got = ps.run_once(client_over(session), clock=RunClock(), sleep=slept.append)
+    check('the run: a search that fails forgets its period\'s start and those after, keeps those before',
+          (sorted(ps._starts), got['found']), ([30, 91], [30, 91]))
+    check('the run: asked inside once(), a 5xx raised as it comes, not asked again',
+          (waits, len([a for a in session.asked if a != 'newest' and a[0] < edge])), ([], 1))
+
+    # Civitai's 429: the run ends, and its wait is the draw's, on the draw's clock.
+    fresh()
+    ri.forget_newest()
+    session = Session(refuse=lambda ids: Answer(429, {}, {'Retry-After': '40'}))
+    clock = RunClock()
+    got = ps.run_once(client_over(session), clock=clock, sleep=slept.append)
+    check('the run: a 429 ends it, every start forgotten', (got['found'], dict(ps._starts)), ([], {}))
+    check('the run: its wait kept as the draw\'s, on the draw\'s clock', ri.wait_left(clock), (40.0, True))
+    slept.clear()
+    session = Session()
+    ps.run_once(client_over(session), clock=clock, sleep=slept.append)
+    check('the run: one started inside the wait waits it out first', slept[:1], [40.0])
+
+    # The run reads the newest image afresh, not the one a part kept within the hour.
+    fresh()
+    ri.forget_newest()
+    clock = RunClock()
+    ri._newest.update(id=NEWEST_POINT[0] - 5_000_000, date=NEWEST_POINT[1] - 50 * DAY, at=clock())
+    ps.run_once(client_over(Session()), clock=clock, sleep=slept.append)
+    check('the run: the newest image read afresh', (ri._newest['id'], ri._newest['date']), NEWEST_POINT)
+finally:
+    ps.say, client_module.time.sleep = real_say, real_client_sleep
+    ri.forget_newest()
+
+# The run meets a part's search of a period: it waits for it, and takes its start.
+# Nothing was posted from 3 days before the period's first moment to a day
+# after: the search ends on the point below the gap, which the known points
+# alone do not give, as it is more than 2 days early.
+fresh()
+release, inside = threading.Event(), threading.Event()
+when = NEWEST_POINT[1] - timedelta(days=30)
+GAP = [(id_at(when - 3 * DAY), id_at(when + DAY))]
+part_search = Search(hold=hold, empty=GAP, most=200)
+held = {}
+searcher = threading.Thread(target=lambda: held.__setitem__('start', started(30, part_search)))
+searcher.start()
+inside.wait(5)
+threading.Timer(0.3, release.set).start()
+runs_own = Search(empty=GAP)
+got = started(30, runs_own, wait=5, fresh=True)
+searcher.join(5)
+check('the run: a part\'s search in flight waited for, its start taken, no probe of its own',
+      (got is not None and got == held.get('start'), uploaded(got or 1) < when - 2 * DAY, runs_own.asked),
+      (True, True, []))
+
+# While the run works a period out again, the start it replaces stays kept for parts.
+fresh()
+ps._starts[30] = 42
+release, inside = threading.Event(), threading.Event()
+runs_search = Search(hold=hold)
+again = {}
+runner = threading.Thread(target=lambda: again.__setitem__('start', started(30, runs_search, fresh=True)))
+runner.start()
+inside.wait(5)
+a_part = Search()
+meanwhile = started(30, a_part)
+release.set()
+runner.join(5)
+check('the run: the start it replaces read by parts meanwhile, then replaced',
+      (meanwhile, a_part.asked, ps._starts.get(30) == again.get('start') != 42), (42, [], True))
+
+# The loop: a run that raises is said, and the loop goes on.
+class Ended(Exception):
+    pass
+
+
+runs, failures, naps = [], [], []
+def run_raising_first():
+    runs.append(1)
+    if len(runs) == 1:
+        raise RuntimeError('a run that raised')
+def nap(seconds):
+    naps.append(seconds)
+    if len(naps) >= 2:
+        raise Ended()
+opts.model_manager_gallery_tab = True
+real = ps.run_once, ps.say_failure, ps.time.sleep
+ps.run_once, ps.say_failure, ps.time.sleep = run_raising_first, failures.append, nap
+try:
+    ps._loop()
+except Ended:
+    pass
+except Exception as e:                                      # noqa: BLE001 - a check fails, not the suite
+    failures.append('the loop ended: %r' % e)
+finally:
+    ps.run_once, ps.say_failure, ps.time.sleep = real
+check('the loop: a run that raises is said, and the loop goes on every 12 hours',
+      (len(runs), failures, naps), (2, ["Civitai mode's period starts could not be worked out"], [ps.INTERVAL] * 2))
+
+# The schedule: one thread with the Civitai Images tab on, none with it off.
+threads, running = [], []
+real_threading = ps.threading
+ps.threading = types.SimpleNamespace(
+    enumerate=lambda: list(running),
+    Thread=lambda target, name, daemon: types.SimpleNamespace(
+        start=lambda: (threads.append(name), running.append(types.SimpleNamespace(name=name)))))
+try:
+    opts.model_manager_gallery_tab = False
+    ps.start_in_background()
+    off = list(threads)
+    opts.model_manager_gallery_tab = True
+    ps.start_in_background()
+    ps.start_in_background()
+finally:
+    ps.threading = real_threading
+check('the schedule: no thread with the tab off; one with it on, a second start leaving it alone',
+      (off, threads), ([], ['model-manager-period-starts']))
 
 if fails:
     print('FAIL %d check(s):' % len(fails))

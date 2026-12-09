@@ -32,7 +32,7 @@ from ..nsfw import LEVEL_PICKS, stamp_levels, user_level
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
 from ..console import say_failure
-from ..civitai import random_images
+from ..civitai import period_starts, random_images
 from ..civitai.client import CivitaiClient, telling
 from ..civitai.prompt_filter import resolve_images
 from . import levels
@@ -457,10 +457,11 @@ def _state(counts: Dict[str, int], nsfw: Any, picks: Optional[Tuple[List[int], b
 def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: Any,
               picks: Optional[List[int]], base_models: List[str], media: List[str],
               hide_promptless: bool, clock: Callable[[], float] = time.monotonic,
-              send: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+              send: Optional[Callable[[Dict[str, Any]], None]] = None, days: int = 0) -> Dict[str, Any]:
     """
     One part of Civitai mode's draw (#481, civitai/random_images.py): the
-    images the seed's next ids bring that the switches show, at least `count`
+    images the seed's next ids bring that the switches show - under a period,
+    only ids from its start (#485, civitai/period_starts.py) - at least `count`
     of them unless it had to stop, stamped as a model's live gallery is - with
     no rating, as Civitai mode reads nothing of the library. Their resources
     are not filled: no request of the draw's goes on them; Send, which fetches
@@ -474,7 +475,8 @@ def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: An
     try:
         part = random_images.Part(client, seed, place, count, nsfw=nsfw, picks=picks,
                                   base_models=base_models, media=media[0] if len(media) == 1 else "",
-                                  hide_promptless=hide_promptless, clock=clock)
+                                  hide_promptless=hide_promptless, clock=clock, days=days,
+                                  start_for=period_starts.start_for if days else None)
         def found(batch: List[Dict[str, Any]]) -> None:
             # A part the page dropped sends nothing more.
             if stop.is_set():
@@ -559,10 +561,11 @@ def register(app: FastAPI) -> None:
     @gate("gallery")
     def get_gallery_draw(seed: int = 0, place: int = 0, count: int = 20, nsfw_images: Optional[str] = None,
                          levels: str = "", base_models: str = "", media: str = "",
-                         hide_promptless_images: bool = False):
+                         hide_promptless_images: bool = False, days: int = 0):
         """
-        A part of Civitai mode's draw (#481): images from all of Civitai, at
-        random by `seed`, from `place` in its sequence (0 for the first part),
+        A part of Civitai mode's draw (#481): images from all of Civitai - or,
+        with `days`, those posted in that period (#485) - at random by `seed`,
+        from `place` in its sequence (0 for the first part),
         until `count` are shown - as many as fill the page's view - or the
         part has to stop. Streamed: status lines between batches, then the
         answer, whose `draw.place` is where the next part starts.
@@ -572,8 +575,11 @@ def register(app: FastAPI) -> None:
             levels: the level filter's picks, comma-joined, PG to XXX alone;
                 given, they decide in place of the mode.
             base_models, media: Filters' picks, each a JSON list, as browse takes them.
+            days: the Uploaded menu's period: 0 (All time), 30, 91, 182, 365, 548 or 730.
         """
         try:
+            if days and days not in period_starts.PERIODS:
+                raise ValueError("days is one of 0, " + ", ".join(str(d) for d in period_starts.PERIODS))
             picked = [int(part) for part in levels.split(",") if part.strip()] if levels else []
             if any(level not in random_images.PICKS for level in picked):
                 raise ValueError("A level is one of " + ", ".join(str(level) for level in random_images.PICKS))
@@ -589,7 +595,8 @@ def register(app: FastAPI) -> None:
             return JSONResponse({"success": False, "error": str(e)}, status_code=400)
         return draw_stream(lambda stop, send: draw_part(stop, seed, place, count, nsfw, picked or None,
                                                         [b for b in filters["base_models"] if b],
-                                                        filters["media"], hide_promptless_images, send=send))
+                                                        filters["media"], hide_promptless_images, send=send,
+                                                        days=days))
 
     @app.get("/model-manager/gallery/browse")
     @gate("gallery")

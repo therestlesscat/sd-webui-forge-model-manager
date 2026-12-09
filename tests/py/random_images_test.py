@@ -679,6 +679,235 @@ if TestClient is not None:
     finally:
         api_gallery.CivitaiClient.from_settings = real
 
+# ------------------------------------------------------------ a period (#485)
+import model_manager.civitai.period_starts as ps          # noqa: E402
+PERIOD_WORK = os.path.join(TESTS, 'work', 'random_images_test')
+os.makedirs(PERIOD_WORK, exist_ok=True)
+# No shipped dates: the stand-in's are its own. The local dates the suite's.
+ps.SHIPPED_PATH = os.path.join(PERIOD_WORK, 'no-shipped.json')
+ps.LOCAL_PATH = os.path.join(PERIOD_WORK, 'local.json')
+
+
+def fresh_starts(kept=None):
+    if os.path.exists(ps.LOCAL_PATH):
+        os.remove(ps.LOCAL_PATH)
+    ps.forget()
+    for days, start in (kept or {}).items():
+        ps._starts[days] = start
+
+
+def probes(c):
+    return [n for n, (ids, params) in enumerate(c.asked) if not params.get('with_meta', True)]
+
+
+# The walk under a lowest id: All time's ids for the same seed, those below it out.
+LOW = 140_000_000
+for seed in (12345, 777, 31337):
+    period_ids, after = ri.ids_from(seed, 0, NEWEST, count=100, lowest=LOW)
+    all_ids = ri.ids_from(seed, 0, NEWEST, count=10 ** 9, most=after)[0]
+    check('a period: seed %d walks All time\'s ids from its start, in their order' % seed,
+          (len(period_ids), period_ids), (100, [i for i in all_ids if i >= LOW]))
+
+# A part under a period whose start is kept.
+fresh_starts({30: 146_000_000})
+c = Civitai(clock=Clock())
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run()
+asked_ids = [i for ids, params in c.asked for i in ids]
+check('a period: every id a part asks at least the start kept, no probe asked',
+      (bool(asked_ids), min(asked_ids) >= 146_000_000, probes(c)), (True, True, []))
+check('a period: the answer says the period and its start', (p.summary().get('days'), p.summary().get('lowest')),
+      (30, 146_000_000))
+
+# A part with no start kept searches it, inside its time, and keeps it.
+fresh_starts()
+c = Civitai(clock=Clock())
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run()
+found = p.lowest
+when = NEWEST_DATE - timedelta(days=30)
+check('a period: with no start kept, the part searches it, each probe inside its once()',
+      (len(probes(c)) > 0, [c.inside_once[n] for n in probes(c)] == [True] * len(probes(c))), (True, True))
+check('a period: the start found within 2 days of the period\'s first moment',
+      when - timedelta(days=2) <= uploaded(found) <= when, True)
+turns = [c.timeouts[n][1] for n in probes(c)]
+check('a period: each probe bounded by what is left of the part\'s time', 
+      (len(turns) > 1, all(a > b for a, b in zip(turns, turns[1:])), max(c.timeouts[n][0] for n in probes(c)) <= ri.REQUEST_SECONDS),
+      (True, True, True))
+check('a period: its probes counted in its requests', p.requests, len(c.asked))
+# The points the search read set aside: the start itself is what is kept.
+os.remove(ps.LOCAL_PATH)
+ps._local = []
+c = Civitai(clock=Clock())
+q = part(c, count=20, days=30, start_for=ps.start_for)
+q.run()
+check('a period: the start kept for the next part, which asks no probe', (q.lowest, probes(c)), (found, []))
+
+# Where no start can be had.
+fresh_starts()
+c = Civitai(clock=Clock(), rate_at=1, rate_wait=30)
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run()
+check('a period: a 429 while searching ends the part `rate`, Civitai\'s wait kept for the WebUI',
+      (p.ended, p.wait, ri.wait_left(c.clock)[0] > 0), ('rate', 30.0, True))
+ri.forget_newest()
+fresh_starts()
+c = Civitai(clock=Clock(), raise_at=(1, CivitaiRateLimitError(
+    'Civitai was not asked: this request waited 7 s for a turn.')))
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run()
+check('a period: the time used up before the start is found ends the part `limit`, said so',
+      (p.ended, ri.ended_text(p)),
+      ('limit', 'Stopped at the 15 s limit before the start of the last ~30 days was found on Civitai: '
+                'scroll down to try again.'))
+
+ri.forget_newest()
+fresh_starts()
+c = Civitai(clock=Clock(), spend=True)
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run()
+check('a period: a probe timed out at what was left of the time ends the part `limit`, said so, no start answered',
+      (p.ended, ri.ended_text(p).startswith('Stopped at the 15 s limit before the start of the last ~30 days'),
+       p.summary().get('lowest')), ('limit', True, None))
+
+# A part waits for a search of its period already running, and asks no probe of its own.
+ri.forget_newest()
+fresh_starts()
+release = threading.Event()
+holder = Civitai(clock=Clock())
+holder.on_request = lambda n: release.wait(5)
+held = {}
+searcher = threading.Thread(target=lambda: held.__setitem__('start', ps.start_for(
+    30, holder, (NEWEST, uploaded(NEWEST)))))
+searcher.start()
+while not holder.asked and searcher.is_alive():
+    threading.Event().wait(0.01)
+threading.Timer(0.3, release.set).start()
+c = Civitai(clock=Clock())
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run()
+searcher.join(5)
+check('a period: a part waits for the search of its period already running, asking no probe',
+      (p.lowest, probes(c), p.lowest is not None and p.lowest == held.get('start')), (held.get('start'), [], True))
+
+# The page's stop read before each probe.
+ri.forget_newest()
+fresh_starts()
+stop = threading.Event()
+c = Civitai(clock=Clock())
+c.on_request = lambda n: stop.set()
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run(stop)
+check('a period: the page\'s stop read before each probe', (p.ended, len(probes(c))), ('stopped', 1))
+
+
+# A start above the newest image: nothing to walk, and the part ends at once.
+class Ticking(Clock):
+    def __init__(self):
+        super().__init__()
+        self.reads = 0
+
+    def __call__(self):
+        self.reads += 1
+        self.now += 0.001
+        return self.now
+
+
+ri.forget_newest()
+fresh_starts({30: NEWEST + 1})
+tick = Ticking()
+c = Civitai(clock=tick)
+p = ri.Part(c, 12345, 0, 20, clock=tick, days=30, start_for=ps.start_for)
+p.run()
+check('a period: a start above the newest image ends the part at once, walking nothing',
+      (p.ended, c.asked, tick.reads < 50), ('limit', [], True))
+
+class Undated(Civitai):
+    def newest_images(self):
+        return [(i, None) for i, _ in super().newest_images()]
+
+
+fresh_starts()
+c = Undated(clock=Clock())
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run()
+check('a period: a newest image with no date ends the part `error`, in a sentence of its own',
+      (p.ended, ri.ended_text(p), c.asked),
+      ('error', "Civitai's newest image came with no date, so the start of the last ~30 days could not be found.",
+       []))
+
+# No period: the same ids, in the same batches, as the walk before #485.
+def batches_before(seed, n):
+    value, out, batch = seed, [], []
+    while len(out) < n:
+        value = value * ri.MULTIPLIER % ri.MODULUS
+        if value <= NEWEST:
+            batch.append(value)
+            if len(batch) == ri.BATCH:
+                out.append(batch)
+                batch = []
+    return out
+
+
+for seed in (12345, 777, 31337):
+    c = Civitai(clock=Clock())
+    p = part(c, seed=seed, count=200)
+    p.run()
+    asked = [ids for ids, params in c.asked]
+    check('no period: seed %d asks the batches it asked before' % seed,
+          (p.days, p.lowest, asked), (0, 1, batches_before(seed, len(asked))))
+
+# The limit's words name the period; a turn refused is said as such.
+fresh_starts({30: 146_000_000})
+c = Civitai(clock=Clock(), tick=1.0, held=lambda i: False)
+p = part(c, count=20, days=30, start_for=ps.start_for)
+p.run()
+check('a period: the limit with none found names the period', (p.ended, ri.ended_text(p).endswith(
+    'few images, if any, match these filters in the last ~30 days.')), ('limit', True))
+fresh_starts({30: 146_000_000})
+c = Civitai(clock=Clock(), tick=1.0, held=lambda i: i % 40 == 0)
+p = part(c, count=500, days=30, start_for=ps.start_for)
+p.run()
+check('a period: the limit with some found names the period',
+      (p.ended, 'few images match these filters in the last ~30 days. Scroll down for more.' in ri.ended_text(p)),
+      ('limit', True))
+c = Civitai(clock=Clock(), tick=1.0, held=lambda i: False)
+p = part(c, count=20)
+p.run()
+check('no period: the limit\'s words as before', ri.ended_text(p).endswith(
+    'few images, if any, match these filters.'), True)
+c = Civitai(clock=Clock(), raise_at=(2, CivitaiRateLimitError(
+    'Civitai was not asked: this request waited 7 s for a turn.')))
+p = part(c, count=500)
+p.run()
+check('a turn refused: said as the time spent waiting for one, not as the filters',
+      (p.ended, ri.ended_text(p)),
+      ('limit', "Stopped at the 15 s limit waiting for a turn to ask Civitai: the extension's other requests "
+                "were using it. Scroll down to try again."))
+check('the periods a part takes are those the menu offers', sorted(ri.PERIOD_NAMES), list(ps.PERIODS))
+
+# The route takes `days`.
+if TestClient is not None:
+    real = api_gallery.CivitaiClient.from_settings
+    api_gallery.CivitaiClient.from_settings = staticmethod(lambda: Civitai(clock=Clock()))
+    try:
+        fresh_starts({30: 146_000_000})
+        ri.forget_newest()
+        bad = web.get('/model-manager/gallery/draw', params={'seed': 12345, 'count': 5, 'days': 5})
+        check('the route: days=5 refused with 400, naming the days it takes',
+              (bad.status_code, '30, 91, 182, 365, 548, 730' in bad.text), (400, True))
+        check('the route: days=abc refused with 422',
+              web.get('/model-manager/gallery/draw', params={'seed': 12345, 'count': 5, 'days': 'abc'}).status_code,
+              422)
+        got = web.get('/model-manager/gallery/draw', params={'seed': 12345, 'count': 5, 'days': 30})
+        result = json.loads(got.text.strip().splitlines()[-1]).get('result') or {}
+        check('the route: days=30 reaches the part', ((result.get('draw') or {}).get('days'),
+                                                     (result.get('draw') or {}).get('lowest')), (30, 146_000_000))
+    finally:
+        api_gallery.CivitaiClient.from_settings = real
+fresh_starts()
+ri.forget_newest()
+
 if fails:
     print('FAIL %d check(s):' % len(fails))
     for f in fails:

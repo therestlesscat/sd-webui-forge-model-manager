@@ -196,10 +196,12 @@ check('and says nothing of a database this copy knows',
 opts.model_manager_database_path = newer
 opts.model_manager_queue_enabled = True
 started = []
-real = (api.runner.recover, api.prompt_levels.start_in_background, api.update_check.start_in_background)
+real = (api.runner.recover, api.prompt_levels.start_in_background, api.update_check.start_in_background,
+        api.period_starts.start_in_background)
 api.runner.recover = lambda: started.append('recover')
 api.prompt_levels.start_in_background = lambda: started.append('restamp')
 api.update_check.start_in_background = lambda: started.append('update check')
+api.period_starts.start_in_background = lambda: started.append('period starts')
 try:
     try:
         api.on_app_started(None, FastAPI())
@@ -207,7 +209,8 @@ try:
     except Exception as e:
         raised = repr(e)
 finally:
-    api.runner.recover, api.prompt_levels.start_in_background, api.update_check.start_in_background = real
+    (api.runner.recover, api.prompt_levels.start_in_background, api.update_check.start_in_background,
+     api.period_starts.start_in_background) = real
 check('startup with a newer database does not raise', raised, None)
 check('and starts nothing that asks it - only the update check, which may say a newer copy is out',
       started, ['update check'])

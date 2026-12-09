@@ -16,6 +16,8 @@ Past the known points, the start is searched on Civitai: probes of 100
 consecutive ids, each placed where the straight line between the two points
 around the moment puts it, until a point within 2 days at or before it is
 read. One search a period at a time; each start found is kept in memory.
+The run works every period out again at each start of the WebUI and every
+12 hours (`start_in_background`), so a part seldom has to search.
 
 The rule for a start is this module's alone; the draw (`random_images.py`)
 is handed it.
@@ -28,8 +30,11 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from ..console import say
+from ..console import say, say_failure
+from ..tabs import on
 from ..version_order import moment
+from . import random_images
+from .client import CivitaiClient, CivitaiRateLimitError
 
 # A point: an image id and that image's own upload date.
 Point = Tuple[int, datetime]
@@ -52,6 +57,11 @@ EARLIEST: Point = (1, datetime(2022, 11, 1, tzinfo=timezone.utc))
 
 # The ids a probe asks: Civitai's most in one request.
 BLOCK = 100
+# How often the run works every period out again.
+INTERVAL = 12 * 60 * 60
+THREAD_NAME = "model-manager-period-starts"
+# How long the run waits for a part's search of a period: a part's whole limit.
+RUN_WAIT_SECONDS = random_images.LIMIT_SECONDS
 
 
 def read_points(path: str) -> List[Point]:
@@ -276,7 +286,7 @@ def keep_points(points: Sequence[Point]) -> None:
 
 
 def start_for(days: int, client, newest: Tuple[int, Optional[datetime]], wait: float = 0.0,
-              before_probe: Optional[Callable[[], None]] = None) -> Optional[int]:
+              before_probe: Optional[Callable[[], None]] = None, fresh: bool = False) -> Optional[int]:
     """
     The start of the last `days` days, counted from the newest image's date:
     the one kept; else from the known points - shipped, local and the newest
@@ -284,6 +294,8 @@ def start_for(days: int, client, newest: Tuple[int, Optional[datetime]], wait: f
     waited for up to `wait` seconds in all; else searched here and kept.
     None where the newest image has no date, or the wait ran out. Civitai's
     errors are raised as they come; the points read before one are kept.
+    `fresh` - the run's - works it out again past the one kept, which parts
+    read meanwhile, and takes a search already running.
     """
     if newest[1] is None:
         return None
@@ -291,12 +303,12 @@ def start_for(days: int, client, newest: Tuple[int, Optional[datetime]], wait: f
     deadline = time.monotonic() + wait
     while True:
         with _lock:
-            if days in _starts:
+            if days in _starts and not fresh:
                 return _starts[days]
         points = _merged(shipped(), local(), [(newest[0], newest[1])])
         known = start_from_points(when, points)
         with _lock:
-            if days in _starts:
+            if days in _starts and not fresh:
                 return _starts[days]
             if known is not None:
                 _starts[days] = known
@@ -310,6 +322,7 @@ def start_for(days: int, client, newest: Tuple[int, Optional[datetime]], wait: f
         if not running.wait(max(0.0, deadline - time.monotonic())):
             return None
         # Its search ended: its start is kept, or it failed and this caller tries.
+        fresh = False
     start: Optional[int] = None
     read: List[Point] = []
     try:
@@ -326,3 +339,93 @@ def start_for(days: int, client, newest: Tuple[int, Optional[datetime]], wait: f
             mine.set()
         keep_points(read)
     return start
+
+
+def forget_starts(periods: Sequence[int]) -> None:
+    """Forget those periods' starts: the next part works each out."""
+    with _lock:
+        for days in periods:
+            _starts.pop(days, None)
+
+
+def run_once(make_client: Callable[[], Any] = CivitaiClient.from_settings,
+             clock: Callable[[], float] = time.monotonic,
+             sleep: Callable[[float], None] = time.sleep) -> Dict[str, Any]:
+    """
+    Every period's start worked out again, shortest first, from Civitai's
+    newest image: from the known points where they hold it, else searched.
+    Asked as a part asks - inside `once()`, Civitai's 429 raised as it comes,
+    not waited on - and inside Civitai's wait none is asked: a run that
+    starts in it waits it out first. A period whose search fails - a 429, an
+    error, no answer - is forgotten with every period after it, so a start
+    is never older than its run; a 429 ends the run and is kept as the
+    draw's wait (`random_images.note_wait`, on the draw's clock). One line on
+    the console says how it ended. Answers what it found and asked.
+    """
+    left, _ = random_images.wait_left(clock)
+    if left > 0:
+        sleep(left)
+    asked = 0
+    found: List[int] = []
+
+    def counted() -> None:
+        nonlocal asked
+        asked += 1
+
+    client = make_client()
+    client.wait_on_rate_limit = False
+    failure = ""
+    try:
+        with client.once():
+            at = 0
+            try:
+                # Counted before it is asked, as each probe is: one that fails is said too.
+                asked += 1
+                newest = random_images.newest_image(client, clock, fresh=True)
+                for at, days in enumerate(PERIODS):
+                    start = start_for(days, client, newest, wait=RUN_WAIT_SECONDS, before_probe=counted, fresh=True)
+                    if start is None:
+                        failure = "Civitai's newest image came with no date" if newest[1] is None \
+                            else "a search of the period was still running"
+                        break
+                    found.append(days)
+            except CivitaiRateLimitError as e:
+                if not str(e).startswith("Civitai was not asked"):
+                    random_images.note_wait(e.retry_after, clock)
+                failure = str(e)
+            except Exception as e:  # noqa: BLE001 - any failure forgets what it did not find
+                failure = str(e) or type(e).__name__
+            if failure:
+                forget_starts(PERIODS[len(found):])
+    finally:
+        client.close()
+    requests = f"{asked} request{'s' if asked != 1 else ''} to Civitai"
+    if failure:
+        say(f"Civitai mode's periods: {len(found)} of {len(PERIODS)} starts found, in {requests}; the rest "
+            f"are worked out when a draw asks for them. {failure.rstrip('.')}.")
+    else:
+        say(f"Civitai mode's periods: every start found, in {requests}.")
+    return {"found": found, "asked": asked, "failure": failure}
+
+
+def _loop() -> None:
+    while True:
+        # The tab read again before each run: turned off, nothing is asked.
+        if on("gallery"):
+            try:
+                run_once()
+            except Exception:  # noqa: BLE001 - no failure ends the loop
+                say_failure("Civitai mode's period starts could not be worked out")
+        time.sleep(INTERVAL)
+
+
+def start_in_background() -> None:
+    """
+    The run at once, then every 12 hours, on a thread of its own, once per
+    process: Forge's Reload UI runs the start again, and a thread of that
+    name already running is left alone. Not while the Civitai Images tab is
+    off.
+    """
+    if not on("gallery") or any(t.name == THREAD_NAME for t in threading.enumerate()):
+        return
+    threading.Thread(target=_loop, name=THREAD_NAME, daemon=True).start()

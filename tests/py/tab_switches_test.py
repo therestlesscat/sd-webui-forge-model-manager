@@ -103,8 +103,11 @@ real_recover_tasks = db.recover_tasks
 # The startup's recovery reads the queue's kept state, then this (#168).
 db.recover_tasks = lambda install, keep: recovered.append(install) or (0, 0)
 real_restamp, real_update_check = api.prompt_levels.start_in_background, api.update_check.start_in_background
+real_period_starts = api.period_starts.start_in_background
 api.prompt_levels.start_in_background = lambda: None
 api.update_check.start_in_background = lambda: None
+# Nor Civitai, for where Civitai mode's periods start (#485).
+api.period_starts.start_in_background = lambda: None
 switch(QUEUE, False)
 api.on_app_started(None, FastAPI())
 check('the Queue off: its tasks are not recovered at startup', len(recovered), 0)
@@ -113,6 +116,7 @@ api.on_app_started(None, FastAPI())
 check('on: they are', len(recovered), 1)
 db.recover_tasks = real_recover_tasks
 api.prompt_levels.start_in_background, api.update_check.start_in_background = real_restamp, real_update_check
+api.period_starts.start_in_background = real_period_starts
 
 # ---------------------------------------------------------- every route's area
 # The spec: each route, and the area it is refused with.

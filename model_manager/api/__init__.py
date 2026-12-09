@@ -27,6 +27,7 @@ from fastapi import FastAPI
 
 from . import civitai, common, gallery, generations, images, jobs, models, notes, scheduler, settings, webui
 from .. import prompt_levels, repairs, update_check
+from ..civitai import period_starts
 from ..scheduler import runner
 from ..db import MigrationStopped, database_behind, database_state, get_models_db
 from ..console import say, say_failure
@@ -60,6 +61,9 @@ def on_app_started(demo, app):
         return
     # Whether a newer version is out: now, then every 12 hours.
     update_check.start_in_background()
+    # Where Civitai mode's periods start (#485): now, then every 12 hours,
+    # while the Civitai Images tab is on.
+    period_starts.start_in_background()
     if database_behind():
         # Migrated now, whatever tabs are on, in a thread of its own: the page
         # is served meanwhile, with a notice over every tab until it ends

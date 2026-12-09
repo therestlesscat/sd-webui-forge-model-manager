@@ -201,19 +201,23 @@ for key in ('model_manager_queue_enabled', 'model_manager_record_generations', '
     setattr(opts, key, False)
 opts.model_manager_civitai_browser_enabled = True
 started = []
-real = (api.runner.recover, api.prompt_levels.start_in_background, api.update_check.start_in_background)
+real = (api.runner.recover, api.prompt_levels.start_in_background, api.update_check.start_in_background,
+        api.period_starts.start_in_background)
 api.runner.recover = lambda: started.append(('recover', schema(path)))
 api.prompt_levels.start_in_background = lambda: started.append(('restamp', schema(path)))
 api.update_check.start_in_background = lambda: started.append(('update check', None))
+api.period_starts.start_in_background = lambda: started.append(('period starts', None))
 try:
     api.on_app_started(None, FastAPI())
-    migrated = until(20, lambda: len(started) == 3)
+    migrated = until(20, lambda: len(started) == 4)
 finally:
-    api.runner.recover, api.prompt_levels.start_in_background, api.update_check.start_in_background = real
+    (api.runner.recover, api.prompt_levels.start_in_background, api.update_check.start_in_background,
+     api.period_starts.start_in_background) = real
 check('startup migrates the database with only the Civitai Browser on',
       (migrated, schema(path), state()), (True, SCHEMA_VERSION, None))
 check('and its other work starts once the database is migrated',
-      started, [('update check', None), ('restamp', SCHEMA_VERSION), ('recover', SCHEMA_VERSION)])
+      started, [('update check', None), ('period starts', None), ('restamp', SCHEMA_VERSION),
+                ('recover', SCHEMA_VERSION)])
 
 database._db_instance = None
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
