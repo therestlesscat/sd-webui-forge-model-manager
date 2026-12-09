@@ -433,7 +433,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   caught only because a browser suite ran that line. It parses the modules
   now (acorn, #116), and a name has to be created where it is used: its
   function, a block around it, or the file. Its other checks still read the
-  text.
+  text. And a pattern that forbids a comparison by hand cannot see another
+  spelling of it: #480's check of no type compared with 'checkpoint' or
+  'model' passed a break that narrowed `names_checkpoint` with
+  `in ("model",)`; only a behaviour check of that half failed it, added after
+  the build review (2026-12-09).
 - **A client method made of the client's own calls is given to the fakes as
   it is** (`get_models_or_gone = CivitaiClient.get_models_or_gone`), so
   suites run the real logic over the fake's answers. 11 fakes needed it for

@@ -1924,6 +1924,10 @@ See workflow.5.postbuild.2.
 
 - **5.9 A behaviour is dated by its diff.** #315's commit 4 (2026-11-30): its plan reviewer dated the false "Could not send generated image" error on a checkpoint stop to 0.58.1 at the latest; it was moved to 0.40.0 from `git log -S` on the error line, which came in with the Generations tab (6ff8909), when a missing checkpoint was only a notice and the send went on. The build review read f57ab90's diff, which adds the stop, and the posted plan needed a correction comment.
 
+*Learned on #488, 2026-12-09:*
+
+- **5.9 A fold of an older bug still gets its own issue.** A Civitai mode bug was found after #480's commit, older than it (0.92.9): an image Civitai has no generation data for, asked by its id, was drawn with its Send enabled. The owner: "no fold it as new commit, this is simple 2 line change is it not?". Its plan was then drafted as a second comment on #480, as this rule's "unless the owner folds it in" read. Asked to post it there: "dont post it on 480, create new issue and post it there". It became #488, its plan posted on it and its commit saying "Fixes #488".
+
 See workflow.2.writeplan.14.
 
 **workflow.5.postbuild.10**
@@ -2104,6 +2108,10 @@ See workflow.5.postbuild.7.
 
 - **6.12 An outside user's issue is named with "refs".** The commit for #241 and #364 said "Fixes #241, fixes #364"; the owner: "dont use fixes #364, ref instead" (2026-10-29). #364 is an outside user's report. Why was not said; likely so the issue stays open until its reply is posted after the release, rather than closing when `main` gets the commit.
 - **The owner's issue: "fixes" on its last commit.** #474, which the owner opened, was built in four commits, each saying "refs #474", the last (487be6a, 0.93.2) too: when `main` got them on 2026-12-05, #474 stayed open, while #459's last commit, "fixes #459", closed its issue in the same push. The owner: "why its had refs on it?"; they closed #474 by hand, and a comment named the commit (2026-12-05).
+
+*Learned on #480 and #488, 2026-12-09:*
+
+- **6.12 "Fixes" on the last line.** Both commits were prepared with "fixes #N" ending the first line, as 32 earlier commits since 2026-11-17 had it. The owner: "we usually put fixes as last line". 269 commits carry it as a line of their own. 039ade5 was reworded to 160b345 on the same tree, its tag moved, nothing pushed. "refs #N" sits in the first line in 68 commits and on a line of its own in 121; the owner said nothing of it.
 
 See workflow.5.postbuild.4.
 
