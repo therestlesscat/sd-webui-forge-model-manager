@@ -52,8 +52,8 @@ const SUB = { width: 200, height: 270 };
 // each its own height unless a cap is set on it.
 const TOOL_BUTTON = { width: 200, height: 33 };
 const TOOL_MENUS = { 'gen-filters-panel': { width: 280, height: 420 }, 'gen-order-list': { width: 240, height: 200 } };
-const toolButton = (el) => el.id === 'gal_filters' || el.id === 'gal_order'
-    || Boolean(el.querySelector?.(':scope > #gal_filters, :scope > #gal_order'));
+const toolButton = (el) => el.id === 'gal_filters' || el.id === 'gal_order' || el.id === 'gal_period'
+    || Boolean(el.querySelector?.(':scope > #gal_filters, :scope > #gal_order, :scope > #gal_period'));
 const px = (value) => (value && value !== 'auto' ? parseFloat(value) : null);
 const proto = Object.getPrototypeOf(Object.getPrototypeOf(document.createElement('div')));
 const real = proto.getBoundingClientRect;
@@ -95,7 +95,7 @@ proto.getBoundingClientRect = function getBoundingClientRect() {
 };
 
 // linkedom has no offsetParent: the list's is its anchor, as in a browser.
-for (const list of document.querySelectorAll('.gen-group-list, #gal_filters_panel, #gal_order_list')) {
+for (const list of document.querySelectorAll('.gen-group-list, #gal_filters_panel, #gal_order_list, #gal_period_list')) {
     Object.defineProperty(list, 'offsetParent', { get: () => list.parentElement, configurable: true });
 }
 
@@ -224,9 +224,15 @@ for (const [name, app, id] of TABS) {
 // button's; the right edge on it where the tab has no room to the right;
 // moved in where neither side has room; above where below has none; capped
 // with a scroll of its own in a window too short for it.
-for (const [name, buttonId, menuId] of [['Filters', 'gal_filters', 'gal_filters_panel'], ['Order', 'gal_order', 'gal_order_list']]) {
+for (const [name, buttonId, menuId] of [['Filters', 'gal_filters', 'gal_filters_panel'], ['Order', 'gal_order', 'gal_order_list'],
+                                       ['Uploaded', 'gal_period', 'gal_period_list']]) {
     const button = document.getElementById(buttonId);
     const menu = document.getElementById(menuId);
+    // A menu not in the markup fails a check, not the suite.
+    if (!button || !menu) {
+        check(`${name}: its button and its menu are in the toolbar`, [!!button, !!menu], [true, true]);
+        continue;
+    }
     const open = (frame, at, height = 900, frameLeft = 0) => {
         if (!menu.hidden) click(button);
         layout.frame = frame;

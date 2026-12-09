@@ -47,11 +47,13 @@ def create_gallery_ui():
                 <div id="gal_about_civitai" class="mm-banner mm-note mm-note-intro" hidden>
                     <span class="mm-banner-icon">i</span>
                     <span class="mm-note-body">
-                        <strong>Images from all of Civitai, at random</strong>
-                        <span class="mm-banner-note">Civitai mode draws images at random from all of Civitai, your
-                            library's or not, by the seed. The same seed and filters bring the same images back, in
-                            their order, with newer ones among them; the die beside the seed draws others. No drawn image is stored. Each
-                            part of the grid is one or more requests to Civitai.</span>
+                        <strong>Images from Civitai, at random</strong>
+                        <span class="mm-banner-note">Civitai mode draws images at random from Civitai, your library's
+                            or not, by the seed: from those posted in the period picked under Uploaded, or from all of
+                            it. The same seed, filters and period bring the same images back, in their order, until
+                            the period's start is worked out again, every 12 hours, with newer ones among them; the die
+                            beside the seed draws others. No drawn image is stored. Each part of the grid is one or
+                            more requests to Civitai.</span>
                     </span>
                     <span class="mm-note-buttons">
                         <button type="button" class="mm-btn secondary mm-btn-small mm-note-dismiss"
@@ -65,14 +67,14 @@ def create_gallery_ui():
                      narrow for one row and the toolbar wraps onto more (#444) -->
                 <div class="gen-toolbar">
                     <!-- Library mode, the images stored for the library, or Civitai mode, images
-                         drawn at random from all of Civitai (#481); every page load opens on Library -->
+                         drawn at random from Civitai (#481), from a period (#485); every page load opens on Library -->
                     <span class="gen-tool-group">
                     <div class="mm-settings-seg filter-banner-modes" id="gal_mode" role="radiogroup"
                          aria-label="Which images the tab shows">
                         <label class="mm-settings-seg-option" title="The Civitai images stored for the models in your library">
                             <input type="radio" name="gal_mode" value="library" checked data-action="gallery.mode"><span>Library</span>
                         </label>
-                        <label class="mm-settings-seg-option" title="Images drawn at random from all of Civitai by the seed. Nothing is stored.">
+                        <label class="mm-settings-seg-option" title="Images drawn at random from Civitai by the seed, from the period picked under Uploaded. Nothing is stored.">
                             <input type="radio" name="gal_mode" value="civitai" data-action="gallery.mode"><span>Civitai</span>
                         </label>
                     </div>
@@ -93,6 +95,16 @@ def create_gallery_ui():
                                     title="Order (Shuffled)&#10;The order the images come in"
                                     aria-haspopup="true" aria-expanded="false"><span class="gen-group-text">Order (Shuffled)</span></button>
                             <div id="gal_order_list" class="gen-order-list gen-menu-panel" hidden></div>
+                        </span>
+                    </span>
+                    <!-- Uploaded (#485): Civitai mode's period, in Order's place; filled by gallery.mjs -->
+                    <span class="gen-view-switch gen-period-menu gal-civitai-only">
+                        <span class="gen-group-anchor">
+                            <button type="button" id="gal_period" class="gen-group-button"
+                                    data-hint="Only images posted to Civitai in this time"
+                                    title="Uploaded (Last ~30 days)&#10;Only images posted to Civitai in this time"
+                                    aria-haspopup="true" aria-expanded="false"><span class="gen-group-text">Uploaded (Last ~30 days)</span></button>
+                            <div id="gal_period_list" class="gen-order-list gen-menu-panel" hidden></div>
                         </span>
                     </span>
                     <!-- The seed and New seed, shown while the order is Shuffled -->

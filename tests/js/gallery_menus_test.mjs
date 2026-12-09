@@ -88,8 +88,9 @@ localStorage.setItem('mm_gallery_order', 'checkpoint');
 localStorage.setItem('gal_scroll_target', JSON.stringify(['image:2']));
 // The markup's own hover texts, there before the page's script writes them.
 check('444. before the script runs, each menu button\'s hover text is in the markup: its words, then what it does',
-      ['gal_order', 'gal_group_by', 'gal_filters'].map((id) => document.getElementById(id)?.title ?? null),
-      ['Order (Shuffled)\nThe order the images come in', 'Group by\nGather the images that share something',
+      ['gal_order', 'gal_period', 'gal_group_by', 'gal_filters'].map((id) => document.getElementById(id)?.title ?? null),
+      ['Order (Shuffled)\nThe order the images come in',
+       'Uploaded (Last ~30 days)\nOnly images posted to Civitai in this time', 'Group by\nGather the images that share something',
        'Filters\nNarrow the images to some base models, commercial uses, types, or images or videos: by the model whose gallery an image is shown under']);
 await startTab('gallery');
 // What the browser keeps at the start, to compare with the end.
@@ -123,11 +124,11 @@ if (!byId('gal_order') || !byId('gal_filters')) {
 const textPart = (id) => byId(id).querySelector('.gen-group-text')?.textContent ?? null;
 const wordsBeside = (selector) => [...document.querySelector(selector).childNodes]
     .filter((node) => node.nodeType === 3).map((node) => node.textContent.trim()).join('');
-check('444. the search box first in the toolbar after the mode switch (#481), then Order, as the Generations tab\'s '
-      + 'starts with its search box',
+check('444. the search box first in the toolbar after the mode switch (#481), then Order, then Uploaded in its place '
+      + 'for Civitai mode (#485), as the Generations tab\'s starts with its search box',
       [...document.querySelectorAll('#gallery_app .gen-toolbar input:not([name="gal_mode"]), #gallery_app .gen-toolbar button')]
-          .slice(0, 2).map((el) => el.id),
-      ['gal_search', 'gal_order']);
+          .slice(0, 3).map((el) => el.id),
+      ['gal_search', 'gal_order', 'gal_period']);
 check('481. the mode switch first in the toolbar: Library, then Civitai',
       [...document.querySelectorAll('#gallery_app .gen-toolbar input')].slice(0, 2).map((el) => el.value),
       ['library', 'civitai']);

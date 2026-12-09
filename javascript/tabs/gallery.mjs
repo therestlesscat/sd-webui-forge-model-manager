@@ -21,11 +21,13 @@
  * shown until the viewer moves on, so it can be taken back there.
  *
  * Civitai mode (#481), beside this Library mode, draws images at random from
- * all of Civitai by a seed of its own (api/gallery.py's draw): the seed, the
- * NSFW switch or the level filter, and Filters' base models - Civitai's own
- * list - and images or videos decide them; the search, Order, Group by and
- * Rate go. A part is as many images as fill the view, the next as the grid's
- * end comes near; a new draw aborts the one running. A drawn image is live:
+ * Civitai by a seed of its own (api/gallery.py's draw), from those posted in
+ * the period Uploaded picks - the last ~30 days at first - or from all of it
+ * (#485): the seed, the period, the NSFW switch or the level filter, and
+ * Filters' base models - Civitai's own list - and images or videos decide
+ * them; the search, Order, Group by and Rate go. A part is as many images
+ * as fill the view, the next as the grid's end comes near; a new draw aborts
+ * the one running. A drawn image is live:
  * Send sends it with no model, and its ⋯ has no list of the library's models.
  * Every page load opens on Library mode.
  *
@@ -251,6 +253,15 @@ const SAVED_FILTERS_KEYS = { library: 'mm_gallery_filters_library', civitai: 'mm
 const savedFilters = { library: null, civitai: null };
 // The level filter in Civitai mode: PG to XXX - no Blocked, Unknown or Hidden.
 const CIVITAI_LEVELS = [1, 2, 4, 8, 16];
+// Uploaded (#485): how far back Civitai mode draws, in days as the server takes
+// them, in the menu's order; All time is none. Kept in this browser; a first
+// visit, or a value no list holds, draws from the last ~30 days.
+const PERIOD_KEY = 'mm_gallery_civitai_period';
+const PERIODS = [[30, 'Last ~30 days'], [91, 'Last ~3 months'], [182, 'Last ~6 months'],
+    [365, 'Last ~12 months'], [548, 'Last ~1.5 years'], [730, 'Last ~2 years'], [0, 'All time']];
+const periodName = (days) => PERIODS.find(([d]) => d === days)?.[1];
+const keptPeriod = readSetting(PERIOD_KEY, '');
+let period = keptPeriod !== '' && periodName(Number(keptPeriod)) ? Number(keptPeriod) : 30;
 let drawPlace = 0;          // where the seed's sequence goes on from, as the last part said
 let drawState = null;       // the draw so far, for the banner: drawn, shown, hidden, requests, ended
 let drawAbort = null;       // the part running: a new draw aborts it, and the server stops it
@@ -354,6 +365,27 @@ function setOrder(value) {
     order = value;
     writeSetting(ORDER_KEY, order);
     showOrder();
+    return toTop();
+}
+
+/** The Uploaded button says the period (#485). */
+function showPeriod() {
+    showButtonText(byId('gal_period'), `Uploaded (${periodName(period)})`);
+}
+
+function periodListHtml() {
+    return PERIODS.map(([days, name]) => `<button type="button" data-action="gallery.period"
+        data-days="${days}" class="${days === period ? 'gen-group-chosen' : ''}">${escapeHtml(name)}</button>`).join('');
+}
+
+/** Another period: kept, the menu closed, the draw from its first part - a part running dropped. */
+function setPeriod(value) {
+    closeToolbarMenus();
+    const days = Number(value);
+    if (!periodName(days) || days === period) return undefined;
+    period = days;
+    writeSetting(PERIOD_KEY, String(period));
+    showPeriod();
     return toTop();
 }
 
@@ -715,16 +747,17 @@ function applyFilters() {
     return toTop();
 }
 
-const TOOLBAR_MENUS = [['gal_order', 'gal_order_list'], ['gal_filters', 'gal_filters_panel']];
+const TOOLBAR_MENUS = [['gal_order', 'gal_order_list'], ['gal_period', 'gal_period_list'],
+    ['gal_filters', 'gal_filters_panel']];
 
-/** Both menus placed in the tab where they are open: as they open, and as the window changes size. */
+/** The menus placed in the tab where they are open: as they open, and as the window changes size. */
 function placeOpenMenus() {
     for (const [button, menu] of TOOLBAR_MENUS) {
         if (byId(menu) && !byId(menu).hidden) placeToolbarMenu(byId(menu), byId(button), byId('gallery_app'));
     }
 }
 
-/** Order's and Filters' menus closed; whether one was open. */
+/** Order's, Uploaded's and Filters' menus closed; whether one was open. */
 function closeToolbarMenus() {
     let closed = false;
     for (const [button, menu] of TOOLBAR_MENUS) {
@@ -737,21 +770,22 @@ function closeToolbarMenus() {
     return closed;
 }
 
-/** One of the two menus opened, or closed where it was open, the other closed. */
+/** One of the menus opened, or closed where it was open, the others closed. */
 function toggleToolbarMenu(id) {
     const [button, menu] = TOOLBAR_MENUS.find(([b]) => b === id);
     const opening = byId(menu)?.hidden;
     closeToolbarMenus();
     if (!opening || !byId(menu)) return;
     closeGroupMenu();
-    byId(menu).innerHTML = id === 'gal_order' ? orderListHtml() : filtersPanelHtml();
+    byId(menu).innerHTML = id === 'gal_order' ? orderListHtml()
+        : id === 'gal_period' ? periodListHtml() : filtersPanelHtml();
     byId(menu).hidden = false;
     byId(button)?.setAttribute('aria-expanded', 'true');
     placeOpenMenus();
     if (id === 'gal_filters' && !filterSet().lists) askFilterLists();
 }
 
-// A press on either button opens its menu; a click anywhere else but inside
+// A press on a menu's button opens its menu; a click anywhere else but inside
 // an open one closes it, as Group by's does.
 work.listen(document, 'click', (event) => {
     const target = event.target;
@@ -768,7 +802,7 @@ work.listen(document, 'click', (event) => {
     closeToolbarMenus();
 });
 work.listen(window, 'resize', placeOpenMenus);
-// Esc with Order, Filters or Group by open closes it, caught on the way down
+// Esc with Order, Uploaded, Filters or Group by open closes it, caught on the way down
 // as the ⋯ menu catches it, and goes no further. It reached the WebUI's own
 // Esc handler, which looks for the showing tab's Interrupt button, finds none
 // in this tab, and threw an error in the console each time (Group by's until
@@ -871,11 +905,12 @@ function toFill() {
     return Math.min(500, columns * rows);
 }
 
-/** What a draw is asked with: Filters' picks some, not all, of whose boxes are ticked, and the level picks. */
+/** What a draw is asked with: Filters' picks some, not all, of whose boxes are ticked, the level picks, the period. */
 function drawParams() {
     const params = civitaiFilterParams(civitaiSet());
     const levels = [...picks].filter((level) => CIVITAI_LEVELS.includes(level)).sort((a, b) => a - b);
     if (byLevel && levels.length) params.levels = levels.join(',');
+    if (period) params.days = period;
     return params;
 }
 
@@ -1053,7 +1088,10 @@ function renderDrawBanner(banner) {
     }
     const s = drawState;
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-    const seedSaid = civitaiSeed ? `Seed ${civitaiSeed}: ` : '';
+    // The period after the seed, or first where no seed is known yet; All time unsaid (#485).
+    const name = period ? periodName(period) : '';
+    const seedSaid = civitaiSeed ? `Seed ${civitaiSeed}${name ? `, ${name[0].toLowerCase()}${name.slice(1)}` : ''}: `
+        : (name ? `${name}: ` : '');
     // Before the first part answers, what it is doing, not a count of nothing.
     const sentence = !s.requests && !s.drawn ? `${seedSaid}drawing images from Civitai...`
         : `${seedSaid}${plural(s.drawn, 'image')} drawn from Civitai in `
@@ -1068,7 +1106,13 @@ function renderDrawBanner(banner) {
 
 function emptyText() {
     if (civitai) {
-        return Object.keys(civitaiFilterParams(civitaiSet())).length
+        const filtered = Object.keys(civitaiFilterParams(civitaiSet())).length;
+        if (period) {
+            return filtered
+                ? 'No image found in this part: scroll down to draw more, press the die beside the seed for other images, change the filters, or pick a longer period under Uploaded.'
+                : 'No image found in this part: scroll down to draw more, press the die beside the seed for other images, or pick a longer period under Uploaded.';
+        }
+        return filtered
             ? 'No image found in this part: scroll down to draw more, press the die beside the seed for other images, or change the filters.'
             : 'No image found in this part: scroll down to draw more, or press the die beside the seed for other images.';
     }
@@ -1987,6 +2031,7 @@ work.provide('gallery.seed', (data, box) => typedSeed(box));
 work.provide('gallery.newSeed', () => keepSeed(null));
 work.provide('gallery.refresh', () => reload());
 work.provide('gallery.order', ({ order: value }) => setOrder(value));
+work.provide('gallery.period', ({ days }) => setPeriod(days));
 work.provide('gallery.filter', ({ filter, value }, box) => setFilter(filter, value ?? '', Boolean(box?.checked)));
 work.provide('gallery.filtersOff', () => filtersOff());
 work.provide('gallery.applyFilters', () => applyFilters());
@@ -2037,6 +2082,7 @@ export async function start(startScope) {
     showAbout();
     showGroupChoice();
     showOrder();
+    showPeriod();
     startSavedFilters();
     showFilters();
     startSearchBox(byId('gal_search'), setSearch);

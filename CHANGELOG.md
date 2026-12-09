@@ -12,6 +12,7 @@ structure keeps its version and moves the build on, and is not listed here.
 
 Civitai mode can draw only images posted in a recent period: the last \~30 days, \~3, \~6 or \~12 months, \~1.5 or \~2 years, or all time. The extension ships when Civitai's images were posted, by id, and finds the rest on Civitai when the WebUI starts and every 12 hours.
 
+- **0.99.3** (build 944) - Civitai mode: an Uploaded menu draws only images posted in the last \~30 days, \~3, \~6 or \~12 months, \~1.5 or \~2 years, or all time; a first visit draws from the last \~30 days (#485).
 - **0.99.2** (build 943) - Civitai mode's draw can be kept to images posted in a period, each period's start worked out at start and every 12 hours; the page does not offer it yet (#485).
 - **0.99.1** (build 942) - Groundwork for Civitai mode's Uploaded menu: where a period starts past the shipped dates is searched on Civitai, and what a search reads kept in the extension's folder (#485).
 - **0.99.0** (build 941) - Groundwork for Civitai mode's Uploaded menu: when Civitai's images were posted, by id, ships with the extension (#485).

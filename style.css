@@ -5888,7 +5888,7 @@ textarea.mm-settings-input {
     display: none !important;
 }
 
-/* And Library mode hides what only Civitai mode has: Filters' Apply. */
+/* And Library mode hides what only Civitai mode has: Filters' Apply, and Uploaded (#485). */
 #gallery_app:not(.gal-civitai) .gal-civitai-only {
     display: none !important;
 }
@@ -6481,9 +6481,11 @@ textarea.mm-settings-input {
 }
 
 /* The Civitai Images tab's toolbar, narrower than the shared parts' defaults
-   (#481's follow-up 2): Order, Group by, Filters and the search, so Apply and
-   the save icon fit. A longer choice is cut with "…", whole on hover. */
+   (#481's follow-up 2): Order, Uploaded (#485), Group by, Filters and the
+   search, so Apply and the save icon fit. A longer choice is cut with "…",
+   whole on hover. */
 #gallery_app #gal_order,
+#gallery_app #gal_period,
 #gallery_app #gal_group_by,
 #gallery_app #gal_filters {
     width: 150px;

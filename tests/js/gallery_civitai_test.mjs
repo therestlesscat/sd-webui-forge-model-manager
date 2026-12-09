@@ -9,6 +9,8 @@
 // Refresh each draw again from the start, aborting a part still running. A
 // drawn tile has Send, sent live with no model, and ⋯; no Model button and no
 // Rate row. The banner says what the draw found and how a part ended early.
+// Uploaded (#485), in Order's place, picks the period a draw keeps to: kept in
+// the browser, a value no list holds read as the last ~30 days.
 import { readFileSync } from 'node:fs';
 import { ROOT, act, call, checker, escape, mountTab, press, sharedModule, startTab, tick } from './harness.mjs';
 
@@ -57,6 +59,7 @@ let drawBetween = null;       // while a promise, a draw's second images line wa
 let oldServer = false;        // the answer holding its images, no images lines: a server before 0.98.4
 let cutAfterFirst = false;    // the stream cut after its first images line
 let failAfterLines = false;   // the answer a failure with no counts, after its images lines
+let drawEmpty = false;        // a part that finds no image
 let drawEnded = '';           // how the next part ends: '', 'limit' or 'rate'
 let drawWait = 1;             // at 'rate': the wait the server says, and whether Civitai gave it
 let drawWaitGiven = true;
@@ -72,7 +75,7 @@ globalThis.fetch = async (url, init = {}) => {
         if (draws.length > 40) return streamed([{ type: 'result', result: { success: false, error: 'too many draws', draw: {} } }]);
         const count = Number(params.get('count'));
         const seed = Number(params.get('seed')) || 4242;
-        const images = Array.from({ length: count }, () => drawn(nextId++));
+        const images = drawEmpty ? [] : Array.from({ length: count }, () => drawn(nextId++));
         const ended = drawEnded;
         // Its images in two lines as the batches find them (0.98.4), the answer holding none.
         const half = Math.ceil(images.length / 2);
@@ -124,6 +127,8 @@ globalThis.fetch = async (url, init = {}) => {
 window.innerHeight = 712;
 Object.defineProperty(document.getElementById('gal_grid'), 'clientWidth', { value: 1000 });
 
+// A period kept that no list holds: read as the last ~30 days.
+localStorage.setItem('mm_gallery_civitai_period', '5');
 await startTab('gallery');
 const $ = (id) => document.getElementById(id);
 const tileEls = () => [...document.querySelectorAll('#gal_grid .gen-set')];
@@ -197,11 +202,28 @@ check('the stylesheet hides what is marked, in Civitai mode alone',
 }
 check('the first part: from the seed\'s start, the kept seed (0), as many as fill the view, the NSFW mode',
       ['seed', 'place', 'count', 'nsfw_images'].map((key) => draws[0]?.params.get(key)), ['0', '0', '12', 'safe']);
+check('Uploaded: Civitai mode\'s alone, in Order\'s group, saying the period - a kept value no list holds read as '
+      + 'Last ~30 days - and the first draw sends it',
+      [!!$('gal_period')?.closest('.gal-civitai-only'), !!$('gal_order')?.closest('.gal-library-only'),
+       $('gal_period')?.closest('.gen-tool-group') === $('gal_order')?.closest('.gen-tool-group'),
+       $('gal_period')?.querySelector('.gen-group-text')?.textContent, draws[0]?.params.get('days')],
+      [true, true, true, 'Uploaded (Last ~30 days)', '30']);
+check('Civitai mode\'s message and the mode\'s hint say the period',
+      [$('gal_about_civitai')?.querySelector('strong')?.textContent.trim(),
+       ($('gal_about_civitai')?.textContent || '').replace(/\s+/g, ' ').includes('Civitai mode draws images at random '
+           + 'from Civitai, your library\'s or not, by the seed: from those posted in the period picked under Uploaded, '
+           + 'or from all of it. The same seed, filters and period bring the same images back, in their order, until '
+           + 'the period\'s start is worked out again, every 12 hours, with newer ones among them;'),
+       modeBox('civitai')?.closest('label')?.getAttribute('title')],
+      ['Images from Civitai, at random', true,
+       'Images drawn at random from Civitai by the seed, from the period picked under Uploaded. Nothing is stored.']);
 check('Library mode\'s note gives way to Civitai mode\'s', [$('gal_about')?.hidden, $('gal_about_civitai')?.hidden],
       [true, false]);
 await waitFor('the status says what the draw waits on', () => /Drawing: 3 of 12 images/.test($('gal_status')?.textContent || ''));
-check('while the first part draws: the banner says so, and the seed box holds no Library seed',
-      [/drawing images from Civitai/.test($('gal_banner')?.textContent || ''), $('gal_seed')?.value], [true, '']);
+check('while the first part draws: the banner says so, the period first with no seed known yet, and the seed box '
+      + 'holds no Library seed',
+      [($('gal_banner')?.textContent || '').includes('Last ~30 days: drawing images from Civitai...'), $('gal_seed')?.value],
+      [true, '']);
 check('the switches show as the draw starts, the NSFW switch without numbers',
       [...document.querySelectorAll('#gal_show_nsfw .mm-settings-seg-option span')].map((el) => el.textContent.trim()),
       ['Safe', 'All', 'NSFW']);
@@ -229,7 +251,7 @@ check('a part that stopped at the limit: the next waits for a scroll, not the gr
 // Drawn on its own past the limit, every later count is off and each wait would run out: the suite ends here.
 if (draws.length !== 2) done();
 check('the banner: the seed, what was drawn, in how many requests, how many shown and hidden',
-      /Seed 5151: 18 images drawn from Civitai in 3 requests · 12 shown · 6 hidden by the NSFW filter/
+      /Seed 5151, last ~30 days: 18 images drawn from Civitai in 3 requests · 12 shown · 6 hidden by the NSFW filter/
           .test($('gal_banner')?.textContent || ''), true);
 check('and how the part ended early, on a line of its own',
       $('gal_banner')?.querySelector('.filter-banner-note')?.textContent || '', 'Stopped at the 15 s limit with 3 '
@@ -562,6 +584,115 @@ for (const ending of ['refused', 'error']) {
     await sleep(100);
     check(`a part ended ${ending} stops the draw until Refresh`, draws.length, stopped);
 }
+
+// ------------------------------------------------------------- Uploaded (#485)
+try {
+    const openPeriod = () => $('gal_period').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    const periodList = () => $('gal_period_list');
+    const periodText = () => $('gal_period')?.querySelector('.gen-group-text')?.textContent;
+    // Each part stops at the limit: one draw a press, the next waiting for a scroll.
+    drawEnded = 'limit';
+    let asked = draws.length;
+    act('gallery.refresh');
+    await waitFor('a draw settled', () => draws.length === asked + 1 && tileEls().length >= 12);
+    openPeriod();
+    check('the Uploaded menu: the seven choices in order, the one in force marked',
+          [[...periodList().querySelectorAll('button')].map((el) => el.textContent.trim()),
+           [...periodList().querySelectorAll('.gen-group-chosen')].map((el) => el.textContent.trim()),
+           periodList().hidden, $('gal_period').getAttribute('aria-expanded')],
+          [['Last ~30 days', 'Last ~3 months', 'Last ~6 months', 'Last ~12 months', 'Last ~1.5 years', 'Last ~2 years',
+            'All time'], ['Last ~30 days'], false, 'true']);
+    check('    a menu of its own, not the Filters panel', !!periodList().querySelector('.gen-filter-row'), false);
+    document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    // A pick while a part runs: the part dropped, its answer not drawn.
+    let letHeldGo = null;
+    drawGate = new Promise((resolve) => { letHeldGo = resolve; });
+    asked = draws.length;
+    const heldFrom = nextId;
+    act('gallery.refresh');
+    await waitFor('the part held', () => draws.length === asked + 1);
+    const held = draws.at(-1);
+    let letPickGo = null;
+    drawGate = new Promise((resolve) => { letPickGo = resolve; });
+    openPeriod();
+    press(periodList().querySelector('[data-days="91"]'));
+    await waitFor('the pick\'s draw', () => draws.length === asked + 2);
+    check('a pick of Last ~3 months: the menu closed, a draw from the first part with days=91, the button saying it',
+          [periodList().hidden, draws.at(-1)?.params.get('days'), draws.at(-1)?.params.get('place'), periodText()],
+          [true, '91', '0', 'Uploaded (Last ~3 months)']);
+    check('    the part running dropped, so the server stops it', held.signal?.aborted, true);
+    check('    the banner names it before the first answer',
+          /Seed \d+, last ~3 months: drawing images from Civitai\.\.\./.test($('gal_banner')?.textContent || ''), true);
+    letHeldGo();
+    drawGate = null;
+    letPickGo();
+    await waitFor('its tiles', () => tileEls().length >= 12);
+    await sleep(50);
+    check('    the dropped part\'s answer not drawn',
+          tileIds().some((id) => Number(id) >= heldFrom && Number(id) < heldFrom + 12), false);
+    check('    and after it', /Seed \d+, last ~3 months: \d+ images drawn from Civitai/.test($('gal_banner')?.textContent || ''),
+          true);
+    check('    kept in this browser', localStorage.getItem('mm_gallery_civitai_period'), '91');
+    check('    its hover text: the choice, then what the button does', $('gal_period')?.title,
+          'Uploaded (Last ~3 months)\nOnly images posted to Civitai in this time');
+    // The choice in force picked again: nothing drawn.
+    asked = draws.length;
+    openPeriod();
+    const marked = [...periodList().querySelectorAll('.gen-group-chosen')].map((el) => el.textContent.trim());
+    press(periodList().querySelector('[data-days="91"]'));
+    await sleep(100);
+    check('opened again, the choice in force marked; picked again, it draws nothing, the menu closed',
+          [marked, draws.length, periodList().hidden], [['Last ~3 months'], asked, true]);
+    // The empty grid's words while a period is picked, no filter applied.
+    drawEmpty = true;
+    act('gallery.refresh');
+    await waitFor('the empty draw', () => draws.length === asked + 1 && /^No image/.test($('gal_status')?.textContent || ''));
+    check('the empty grid with a period and no filter: a longer period offered', $('gal_status')?.textContent,
+          'No image found in this part: scroll down to draw more, press the die beside the seed for other images, '
+          + 'or pick a longer period under Uploaded.');
+    drawEmpty = false;
+    // All time: no days sent, the banner as before #485; the empty part's answer moved the place on.
+    asked = draws.length;
+    openPeriod();
+    press(periodList().querySelector('[data-days="0"]'));
+    await waitFor('All time\'s draw', () => draws.length === asked + 1 && tileEls().length >= 12);
+    check('a pick of All time, after a part moved the place: from the first part, no days sent, the button saying it, '
+          + 'the banner naming no period',
+          [draws.at(-1)?.params.get('place'), draws.at(-1)?.params.has('days'), periodText(),
+           /Seed \d+: \d+ images drawn from Civitai/.test($('gal_banner')?.textContent || '')],
+          ['0', false, 'Uploaded (All time)', true]);
+    drawEmpty = true;
+    asked = draws.length;
+    act('gallery.refresh');
+    await waitFor('the empty draw', () => draws.length === asked + 1 && /^No image/.test($('gal_status')?.textContent || ''));
+    check('    and the empty grid\'s words as before', $('gal_status')?.textContent,
+          'No image found in this part: scroll down to draw more, or press the die beside the seed for other images.');
+    drawEmpty = false;
+    // Esc, a click outside and a switch to Library mode each close it.
+    openPeriod();
+    document.dispatchEvent(Object.assign(new window.Event('keydown'), { key: 'Escape' }));
+    const byEsc = periodList().hidden;
+    openPeriod();
+    document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    const byClick = periodList().hidden;
+    openPeriod();
+    const opened = !periodList().hidden;
+    press(modeBox('library'));
+    check('Esc, a click outside and a switch to Library mode each close the period menu',
+          [opened, byEsc, byClick, periodList().hidden], [true, true, true, true]);
+    await waitFor('Library mode', () => !app()?.classList.contains('gal-civitai') && tileEls().length === 2);
+    asked = draws.length;
+    press(modeBox('civitai'));
+    await waitFor('Civitai mode again', () => draws.length === asked + 1 && tileEls().length >= 12);
+    asked = draws.length;
+    openPeriod();
+    press(periodList().querySelector('[data-days="30"]'));
+    await waitFor('Last ~30 days again', () => draws.length === asked + 1 && tileEls().length >= 12);
+} catch (error) {
+    check('Uploaded: its menu and a pick', String(error), null);
+}
+drawGate = null;
+drawEmpty = false;
 
 // The level filter on, from NSFW: kept as the tab goes back to Library mode.
 act('gallery.byLevel');

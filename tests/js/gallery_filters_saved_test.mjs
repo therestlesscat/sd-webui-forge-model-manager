@@ -224,7 +224,8 @@ drawEmpty = true;
 act('gallery.refresh');
 await waitFor('the empty draw', () => draws.length === 4 && /^No image/.test($('gal_status')?.textContent || ''));
 check('Civitai mode\'s empty text names the filters while one is applied', $('gal_status')?.textContent,
-      'No image found in this part: scroll down to draw more, press the die beside the seed for other images, or change the filters.');
+      'No image found in this part: scroll down to draw more, press the die beside the seed for other images, change the '
+      + 'filters, or pick a longer period under Uploaded.');
 drawEmpty = false;
 
 } catch (error) {
