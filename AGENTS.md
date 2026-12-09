@@ -391,7 +391,8 @@ does not yet look at `gen-` rules.
   the button's box and its text give two tops. And a mark drawn outside its
   box - a ring, a shadow, an outline - is seen in a screenshot of each
   container it is drawn in: `getComputedStyle` reports it whole where a
-  parent's `overflow` cuts it off.
+  parent's `overflow` cuts it off. The probe's markup is the change's own,
+  as staged, never a mock-up's, which may hold a later commit's controls.
 
 ## Conventions
 

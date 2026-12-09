@@ -280,6 +280,12 @@ that the WebUI does not - and ask a real browser ("Probes").
   as true: `generations_grid_test`'s `loaded()` awaited a sleep inside its
   condition, and would have passed at once; nothing called it. The harness
   now fails such a wait, naming it (#271).
+- **A tab's script is imported once a process**: Node keeps a module by its
+  address, so a page suite is one page load, and what a tab reads only at
+  its start - a key kept in the browser, read before the first draw - is
+  set before `startTab` and cannot be set again for a second start.
+  #481's saved filters took four suites, one start each: the saved
+  filters, and three pairs of keys that cannot be read (2026-12-08).
 
 ## What is here
 

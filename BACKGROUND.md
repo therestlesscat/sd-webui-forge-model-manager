@@ -411,6 +411,13 @@ preview row (`overflow: hidden`, no padding) cut it, and a screenshot
 showed the ring on the card's right side only. The row now clips with a
 2px margin (`overflow-clip-margin`).
 
+#481's 0.98.5 (2026-12-08): its message said Apply alone made Civitai
+mode's toolbar take a second row at 900 px. The page measured was built
+from the follow-up's mock-up, which already held 0.98.6's save icon; on
+0.98.5's own markup the toolbar was one row (44 px), and Apply with the
+icon took two (88 px). The local commit's message was reworded before it
+was pushed.
+
 ## Conventions
 
 **conv.2**
@@ -1465,6 +1472,8 @@ See workflow.2.writeplan.2.
 *From the agent's notes, brought here on 2026-11-26:*
 
 - **2.11 Questions are design decisions.** On #425 (2026-11-14) question 4 asked "A drawn timeline of the race, old against new, at the top of What and why?", recommending no. The owner: "i dont understand this", then "are you talking about adding picture to the document/issue?", and then: "this section of the document meant to answer design decisions, i am not saying questions like this shouldnt be asked, but i wonder if you could have just added the image less amount of time than i trying to figure out what it was about." Drawing it took a few calls. Before a question goes into a plan, ask whether it changes what is built or how; if not, and it costs minutes, it is done in the draft and the round's line says so. A question that stays stands on its own: what is asked about, and where it would go.
+
+- **A yes-or-no question is worded once.** On #481's follow-up 2 (2026-12-08) a question's heading asked "Should the NSFW switch and the level picks also wait for Apply?" and its numbered line "leave them drawing at once?", recommending leaving them. The owner answered "3 no", which meant the opposite under each; it was asked again, and the owner: "no apply for nsfw switches".
 
 See workflow.2.writeplan.2.
 

@@ -30,6 +30,16 @@ Lessons from the routes. What each endpoint module is for is in
   failure shape the pages read (`POST /model-manager/queue/several/runs`,
   run with a test client, #406). `gate`'s wrapper is synchronous, so a route
   cannot be `async` to read the raw bytes itself.
+- **A stream over a plain generator is not closed when the browser hangs
+  up.** Starlette reads a sync generator's lines on a worker thread, and a
+  dropped request never closes it: #481's draw ran on for the 8 s watched
+  after a drop, on a real uvicorn server. `streams_status` (`api/common.py`,
+  three routes) streams this way, which suits its jobs: a sync goes on
+  whoever watches. Work that must stop with the page reads its lines in an
+  async generator: the drop cancels it, its `finally` sets the stop flag,
+  and the draw stopped 0.25 s after (`gallery.draw_lines`). Seen through
+  Gradio's own server on the test WebUI too. Its suite cancels a task
+  reading the lines (`random_images_test.py`).
 
 ## Kept elsewhere, and true here too
 

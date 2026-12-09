@@ -179,3 +179,25 @@ because that would mean the assumption no longer holds.
   every file of that version as held (#460). In one library, read-only: 15 of
   2,579 rows with a version have no file id - 7 with a SHA-256 their
   version's stored list does not name, 8 with no stored list.
+- **The image list takes `ids`, up to 100 a request** (`GET
+  /api/v1/images?ids=a,b,c`, not in Civitai's documentation; 101 answers a
+  ZodError `too_big`). It answers exactly the images asked that exist and
+  match the other filters: none other in 1,000. About one id in four
+  answers nothing: 741 of 1,000 random ids up to the newest answered at
+  every level (67 to 80 a batch of 100; 64% among the oldest sixth of ids),
+  whether deleted, unpublished or withheld not told apart. `nsfw` is
+  cumulative by name (`None`, `Soft`, `Mature`, `X`: 17, 24, 37, 73 of one
+  batch); `false` or absent is None alone, and `true` is Mature and X alone
+  (49), not every level. `baseModels` is not the image's own `baseModel`:
+  `Illustrious` answered 22 Illustrious, 3 NoobAI and 1 with none. A
+  `limit` below the matches cuts newest id first, with an image id as
+  `nextCursor` (#481, 2026-12-07).
+- **Civitai's image list allows 120 requests in a 60 s window, counted from
+  the first.** With an API key, at 5, 4 and 3 a second each run got exactly
+  120 answers, then a 429 whose `Retry-After` (36, 30, 20 s) ended 60 s
+  after the run's first request. 120 at 5 a second, a 5 s pause, and the
+  next was refused at once with `Retry-After: 31`: a pause inside the
+  window frees nothing, so a slower pace changes only when the wait comes.
+  `Retry-After` was exact each time; fixed or sliding window, per key or
+  per address, not told apart. The draw keeps its pace and waits Civitai's
+  time (`random_images.py`, #481's follow-up, 2026-12-08).
