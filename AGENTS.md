@@ -1,3 +1,14 @@
+## reverse-ponytail
+
+If your session-start text already holds the reverse-ponytail core (Claude Code imports it, and Codex's plugin hook hands it), skip this block.
+
+Otherwise, before any task, and again after a compaction, read these whole, in this order:
+
+1. `.reverse-ponytail/core/WORKFLOW.md`: the core's rules. The cases each rule was learned from are in `.reverse-ponytail/core/WORKFLOW-BACKGROUND.md`: read a rule's background there when its edge is unclear, not at the start.
+2. Each file in `.reverse-ponytail/core/adapters/`: the procedures this project chose.
+3. `.reverse-ponytail/WORKFLOW.md`: this project's local workflow.
+4. `.reverse-ponytail/settings.json`, and `.reverse-ponytail/settings.local.json` if it exists: the values the adapters use.
+
 # Working on this extension
 
 **Every change goes through the loop in `WORKFLOW.md`: read it before any task.**

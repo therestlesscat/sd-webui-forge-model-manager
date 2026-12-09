@@ -44,3 +44,4 @@ htmlcov/
 # The dates Civitai mode's period searches read, this copy's own (#485)
 /civitai_image_dates.local.json
 /.civitai_image_dates.*.tmp
+.reverse-ponytail/settings.local.json

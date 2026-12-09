@@ -1,0 +1,174 @@
+# Changes
+
+From 0.2.0 on, a version's section has one line for each rule, setting or adapter it touches: `Added`, `Changed`, `Retired` or `Background` first, then the key as the line's first link, then what changed and the issue it came from, as `reverse-ponytail#N`. A session's start reads the `Added`, `Changed` and `Retired` lines newer than a project's local workflow, and lists the local rules that name their keys ([rule.coreupdate](WORKFLOW.md#rule.coreupdate)). `Background` is for a change to a rule's background, to its closing pointer, or to text no rule holds, such as this opening: it lists nothing. A change to a rule's own words, even one that asks nothing new, is a `Changed` line with the rule as its first key, so that the update check lists the local rules that name it. A `Background` line may name every rule of one step, when a change touches them all alike, as a move of a step's backgrounds does.
+
+## 0.10.0
+
+What building reverse-ponytail#34 taught: an emptied folder when commits are cut from trees, and when the owner's own live check is asked.
+
+- Changed [rule.cuttrees](WORKFLOW.md#rule.cuttrees): a folder left empty by a removed file is removed too, as the hooks and the full test run read the working tree. From reverse-ponytail#34.
+- Changed [rule.livebefore](WORKFLOW.md#rule.livebefore): a live check the owner runs is asked in a message of its own, and the review is started once its result is in. From reverse-ponytail#34.
+- Background [rule.livebefore](WORKFLOW.md#rule.livebefore), `rule.cuttrees`: new cases in step 5, Post, then build, and step 6, Prepare the commit. From reverse-ponytail#34.
+
+## 0.9.0
+
+No permission enforcement and no permission instructions: the plugin installs no guard, and the loop no longer asks for a yes before a commit or a post, nor describes an agent's permission check. A commit follows the owner's finished review; the Final is posted once the owner says to start building.
+
+- Changed [rule.answersnotyes](WORKFLOW.md#rule.answersnotyes): once the answers are applied, one message asks to start building; the Final is posted as building starts, with no yes of its own. From reverse-ponytail#34.
+- Changed [rule.finaltab](WORKFLOW.md#rule.finaltab): the Final is posted once the owner says to start building. From reverse-ponytail#34.
+- Changed [rule.postfirst](WORKFLOW.md#rule.postfirst): no yes to post is asked, so a yes to build no longer has one to skip. From reverse-ponytail#34.
+- Changed [rule.outsidepr](WORKFLOW.md#rule.outsidepr): an outside pull request is merged on GitHub once its plan in chat is agreed, with no yes of its own. From reverse-ponytail#34.
+- Changed [rule.onecommit](WORKFLOW.md#rule.onecommit): a commit is made once its owner's review has finished. From reverse-ponytail#34.
+- Changed [rule.groupreviews](WORKFLOW.md#rule.groupreviews): a group's commits are made once the group's owner's review has finished. From reverse-ponytail#34.
+- Changed [rule.commitonyes](WORKFLOW.md#rule.commitonyes): committed once the owner's review has finished, not on a yes after it. From reverse-ponytail#34.
+- Changed [rule.yesafter](WORKFLOW.md#rule.yesafter): no commit before the owner's review has finished; a word to commit before it waits. From reverse-ponytail#34.
+- Changed [rule.finishnotyes](WORKFLOW.md#rule.finishnotyes): a finished review ends step 8, with or without comments; what Claude Code's auto-mode check refuses is no longer described. From reverse-ponytail#34.
+- Changed [rule.startreview](WORKFLOW.md#rule.startreview): the message that starts the review is the commit's ask, naming what other rules say the ask names. From reverse-ponytail#34.
+- Changed [rule.replyeach](WORKFLOW.md#rule.replyeach): the reply to a comment names what the fix changed and quotes a changed commit message whole. From reverse-ponytail#34.
+- Changed [rule.push](WORKFLOW.md#rule.push): what Claude Code's auto-mode check does to a push is no longer described; a push is still made only when asked, and never forced. From reverse-ponytail#34.
+- Changed [rule.quotewhole](WORKFLOW.md#rule.quotewhole): text put to the owner to read is quoted whole, whether or not a yes is asked. From reverse-ponytail#34.
+- Changed [rule.messagefile](WORKFLOW.md#rule.messagefile): any text quoted to the owner is kept in the work folder, not only text quoted for a yes. From reverse-ponytail#34.
+- Changed [rule.secondcomment](WORKFLOW.md#rule.secondcomment): a second comment's text is written in its tab when offered; no yes to the text is asked. From reverse-ponytail#34.
+- Changed [rule.proposecore](WORKFLOW.md#rule.proposecore): an issue for the core is quoted in the learnings proposal and filed once that proposal is approved. From reverse-ponytail#34.
+- Retired [setting.gates](WORKFLOW.md#setting.gates): the plugin installs no guard; whether a commit, a push or a post waits at a prompt is the agent's own permission settings'. From reverse-ponytail#34.
+- Background [rule.commitonyes](WORKFLOW.md#rule.commitonyes), `rule.answersnotyes`: the loop's summary of steps 4 and 8, whose gates are now the word to start building and the finished review. From reverse-ponytail#34.
+
+## 0.8.1
+
+The changelog's opening: a change to a rule's own words takes a `Changed` line, which the update check reads, even when it asks nothing new; a `Background` line is for a rule's background or its pointer.
+
+- Background [rule.coreupdate](WORKFLOW.md#rule.coreupdate): the changelog's opening says which changes take a `Changed` line, the lines the update check reads. From reverse-ponytail#33.
+
+## 0.8.0
+
+What building reverse-ponytail#27 and #33 taught: committing a group cut from trees, and a hole found in a check.
+
+- Changed [rule.cuttrees](WORKFLOW.md#rule.cuttrees): each tree's files are written into the working tree before its commit, and a file the tree lacks removed, and, before the ask, the commit hooks' checks are run on each tree against the one before it. From reverse-ponytail#33.
+- Changed [rule.foundlater](WORKFLOW.md#rule.foundlater): a hole found in a check the work relies on goes to the owner as a numbered question, never mentioned in passing. From reverse-ponytail#33.
+- Background [rule.foundlater](WORKFLOW.md#rule.foundlater), `rule.foldcost`: new cases in step 2, Write the plan. From reverse-ponytail#33.
+- Background [rule.cuttrees](WORKFLOW.md#rule.cuttrees): its first case, in step 6, Prepare the commit. From reverse-ponytail#33.
+
+## 0.7.0
+
+The changes the two source workflows made to steps 7 to 9 and A since the core was written from them, ported: from sd-webui-forge-model-manager, the end review offered for documentation, one part of a change reviewed alone, and the commit's question asked after the review; from agent-review.nvim, how a reviewer's copy is made, a final comment's yes, a refused push, a tmux server started clean, and more measured reviews.
+
+- Added [rule.partreview](WORKFLOW.md#rule.partreview): one part of a prepared change is shown alone from a side worktree, HEAD and the index untouched. From reverse-ponytail#33.
+- Added [rule.yesafter](WORKFLOW.md#rule.yesafter): the commit's question is asked once the review has finished, and a yes before it waits. From reverse-ponytail#33.
+- Changed [rule.waivereview](WORKFLOW.md#rule.waivereview): a plan whose commits change documentation alone offers the single end review as a question. From reverse-ponytail#33.
+- Changed [rule.offlinecopy](WORKFLOW.md#rule.offlinecopy): how a copy of the staged change is made, and why not with `git apply`. From reverse-ponytail#33.
+- Changed [rule.startreview](WORKFLOW.md#rule.startreview): the quoted message makes a yes after the review, in chat or in its final comment, cover a message the owner has read; the commit's question is not asked with the request to review. From reverse-ponytail#33.
+- Changed [rule.finishnotyes](WORKFLOW.md#rule.finishnotyes): a final comment that says to commit is the yes, asked again in chat where Claude Code's check refuses it. From reverse-ponytail#33.
+- Changed [rule.push](WORKFLOW.md#rule.push): a push refused after the owner's yes goes to the owner to run, with no other way looked for. From reverse-ponytail#33.
+- Changed [rule.timelimit](WORKFLOW.md#rule.timelimit): a tmux server an agent starts is started with no configuration and stopped whole. From reverse-ponytail#33.
+- Background [rule.offlinecopy](WORKFLOW.md#rule.offlinecopy), `rule.waivereview`: new cases in step 7, Build review. From reverse-ponytail#33.
+- Background [rule.startreview](WORKFLOW.md#rule.startreview), `rule.partreview`, `rule.yesafter`, `rule.finishnotyes`: new cases in step 8, The owner's review. From reverse-ponytail#33.
+- Background [rule.splitagents](WORKFLOW.md#rule.splitagents), `rule.timelimit`: new cases in step A, Agents in the loop. From reverse-ponytail#33.
+
+## 0.6.0
+
+The changes the two source workflows made to steps 4 to 6 since the core was written from them, ported: from sd-webui-forge-model-manager, the `<` an export escapes, a live check run once its last commit is built, the owner's data read before a step says what it shows, claims about checks read against their logs, the closing lines of an issue's commits, a commit put ahead moving the version, and where a message waits for its yes; from agent-review.nvim, a Final read against its decisions, an older problem's three ways, a second comment written first, live checks under the owner's setup and in a fresh process, test runs one at a time, an unpushed message changed with its trees kept, and more ways to break code.
+
+- Added [rule.messagefile](WORKFLOW.md#rule.messagefile): a commit's message and any text quoted for a yes are kept in the work folder until used, never in the scratchpad. From reverse-ponytail#33.
+- Changed [rule.cleanfinal](WORKFLOW.md#rule.cleanfinal): a `<` the export escapes is taken out too, and each line of a Final is read against the Decided list before it is asked for. From reverse-ponytail#33.
+- Changed [rule.samefault](WORKFLOW.md#rule.samefault): an older problem is put to the owner with its three ways. From reverse-ponytail#33.
+- Changed [rule.secondcomment](WORKFLOW.md#rule.secondcomment): a second comment's text is written in its tab when it is offered. From reverse-ponytail#33.
+- Changed [rule.livebefore](WORKFLOW.md#rule.livebefore): a check that depends on the owner's setup is run by the agent under their configuration, and a check of the project's code runs in a process started after the change. From reverse-ponytail#33.
+- Changed [rule.notcovered](WORKFLOW.md#rule.notcovered): a planned live check runs once the last commit it covers is built and staged. From reverse-ponytail#33.
+- Changed [rule.ownercheck](WORKFLOW.md#rule.ownercheck): what a step on the owner's own data will show is read from that data first. From reverse-ponytail#33.
+- Changed [rule.testrun](WORKFLOW.md#rule.testrun): the test runs go one after another, never at once. From reverse-ponytail#33.
+- Changed [rule.version](WORKFLOW.md#rule.version): a commit put ahead of a prepared one moves its version. From reverse-ponytail#33.
+- Changed [rule.message](WORKFLOW.md#rule.message): a claim about the checks is read against the runs' logs. From reverse-ponytail#33.
+- Changed [rule.messagepublic](WORKFLOW.md#rule.messagepublic): every commit for an issue names it, "refs" on all but the last, which says "fixes", and no issue is closed by hand but an outside user's. From reverse-ponytail#33.
+- Changed [rule.nostash](WORKFLOW.md#rule.nostash): how an unpushed commit's message is changed, the trees kept and the hooks run. From reverse-ponytail#33.
+- Changed [rule.breaks](WORKFLOW.md#rule.breaks): a constant is broken both ways, a shared helper at each call site, a break is read from its test's assertion, and how a break script runs. From reverse-ponytail#33.
+- Background [rule.cleanfinal](WORKFLOW.md#rule.cleanfinal), `rule.approvedcheck`, `rule.notcovered`, `rule.ownercheck`, `rule.livebefore`: new cases in step 5, Post, then build. From reverse-ponytail#33.
+- Background [rule.message](WORKFLOW.md#rule.message), `rule.messagepublic`, `rule.version`, `rule.messagefile`, `rule.breaks`: new cases in step 6, Prepare the commit. From reverse-ponytail#33.
+
+## 0.5.0
+
+The changes the two source workflows made to step 2 since the core was written from them, ported: from sd-webui-forge-model-manager, a cost against an option traced first, the suites searched when something is removed, a fold offered by all it changes and asked about with its cost, scope words asked before a plan, and limits that bound something new; from agent-review.nvim, a question asked while building put as the user meets it, a baseline on untouched code, an open question answered in the first draft, and checks sized to their change.
+
+- Added [rule.scopewords](WORKFLOW.md#rule.scopewords): a scope word that could cover more than the issue is asked before the plan is drafted, its readings side by side. From reverse-ponytail#33.
+- Added [rule.limits](WORKFLOW.md#rule.limits): a limit a plan puts in names what it bounds that nothing else does, and one put in unasked is a question. From reverse-ponytail#33.
+- Added [rule.baseline](WORKFLOW.md#rule.baseline): a measurement's baseline is taken on an untouched copy of the code. From reverse-ponytail#33.
+- Added [rule.openquestions](WORKFLOW.md#rule.openquestions): an open question the issue lists is answered in the first draft, and a limit the user will see is asked about. From reverse-ponytail#33.
+- Added [rule.checksize](WORKFLOW.md#rule.checksize): a plan's checks are sized to its change. From reverse-ponytail#33.
+- Changed [rule.forandagainst](WORKFLOW.md#rule.forandagainst): a cost given against an option is traced in the code first, and a consequence it leaves for the user is asked. From reverse-ponytail#33.
+- Changed [rule.questions](WORKFLOW.md#rule.questions): a question asked while building leads with what the user does and sees. From reverse-ponytail#33.
+- Changed [rule.removesearch](WORKFLOW.md#rule.removesearch): the suites are searched too, every stand-in and check listed among the changed checks. From reverse-ponytail#33.
+- Changed [rule.foldcost](WORKFLOW.md#rule.foldcost): a fold is offered by all it changes, and a question about one gives its cost, researched first. From reverse-ponytail#33.
+- Background [rule.mockup](WORKFLOW.md#rule.mockup), `rule.forandagainst`, `rule.removesearch`, `rule.foldcost`, `rule.scopewords`, `rule.limits`, `rule.questions`, `rule.baseline`, `rule.openquestions`, `rule.checksize`, `rule.commitsize`: new cases in step 2, Write the plan. From reverse-ponytail#33.
+
+## 0.4.0
+
+The changes two source workflows made to steps 1 and 3 since the core was written from them, ported: from sd-webui-forge-model-manager, a follow-up on the issue just built and an outside pull request taken in as the contributor's; from agent-review.nvim, the search of "Refs #N", an ask checked against the code before it is filed, the short path for a change of a few lines, and a plan review that builds the change. The opening says the plan doc's two forms hold in `WORKFLOW-BACKGROUND.md` too, and `WORKFLOW-BACKGROUND.md` opens with how it is laid out and where a new case goes.
+
+- Added [rule.outsidepr](WORKFLOW.md#rule.outsidepr): an outside pull request that fixes its issue is merged as the contributor's on the owner's yes, on the branch the branches setting names, its plan in chat, and what the local branch needs on top is the project's own. From reverse-ponytail#33.
+- Added [rule.shortpath](WORKFLOW.md#rule.shortpath): a change of very low complexity may take the short path, the plan in chat with no plan doc and no plan review, on the owner's yes. From reverse-ponytail#33.
+- Added [rule.reviewbuilds](WORKFLOW.md#rule.reviewbuilds): a plan review builds the change in a scratch copy and tries the plan's cases there. From reverse-ponytail#33.
+- Changed [rule.issuefirst](WORKFLOW.md#rule.issuefirst): a change asked for on top of the feature just built is a follow-up on that issue, with no new issue. From reverse-ponytail#33.
+- Changed [rule.searchfirst](WORKFLOW.md#rule.searchfirst): the history's "Refs #N" is searched as well as its "Fixes #N". From reverse-ponytail#33.
+- Changed [rule.midtask](WORKFLOW.md#rule.midtask): an ask that names what the code already has is checked against the code first, and its reading asked when it reads as done. From reverse-ponytail#33.
+- Changed [rule.waiveddoc](WORKFLOW.md#rule.waiveddoc): the short path also waives the fresh review. From reverse-ponytail#33.
+- Changed [rule.planreview](WORKFLOW.md#rule.planreview): none is asked on the short path. From reverse-ponytail#33.
+- Changed [setting.branches](WORKFLOW.md#setting.branches): it names the branch an outside pull request's base is changed to. From reverse-ponytail#33.
+- Background [rule.issuefirst](WORKFLOW.md#rule.issuefirst), `rule.outsidepr`, `rule.shortpath`: new cases in step 1, Take the issue. From reverse-ponytail#33.
+- Background [rule.reviewbuilds](WORKFLOW.md#rule.reviewbuilds): a new case in step 3, Plan review. From reverse-ponytail#33.
+
+## 0.3.0
+
+Each rule learned from a case now ends with a pointer, `Background: [step N](WORKFLOW-BACKGROUND.md#background.<step>).`, to every step section that holds its backgrounds; the eleven rules with no background have none, and the five "(background: step N)" notes became pointers. The opening says no session loads the backgrounds file, and asks for a rule's background to be read before acting on a case its words leave open, or asking the owner about one.
+
+- Changed [rule.learnings](WORKFLOW.md#rule.learnings): in reverse-ponytail itself, a rule of the loop goes into `WORKFLOW.md` and its case into `WORKFLOW-BACKGROUND.md`, with a pointer from the rule. From reverse-ponytail#27.
+- Background [rule.issuefirst](WORKFLOW.md#rule.issuefirst), `rule.searchfirst`, `rule.related`, `rule.oneatatime`, `rule.midtask`, `rule.labels`, `rule.issuetext`, `rule.noreproduce`: the rules of step 1, Take the issue, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.askfirst](WORKFLOW.md#rule.askfirst), `rule.approvedplan`, `rule.plancontents`, `rule.settingchange`, `rule.plandoc`, `rule.plainwords`, `rule.headings`, `rule.diagram`, `rule.mockup`, `rule.forandagainst`, `rule.questions`, `rule.removal`, `rule.scope`, `rule.ownfinding`, `rule.unchanged`, `rule.sharedhelper`, `rule.removesearch`, `rule.commitsize`, `rule.checkcanrun`, `rule.newroottab`, `rule.waiveddoc`, `rule.livecheck`, `rule.foldcost`, `rule.tracereadings`: the rules of step 2, Write the plan, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.planreview](WORKFLOW.md#rule.planreview), `rule.splitreview`, `rule.surveyfindings`, `rule.newlyallows`, `rule.researchfirst`, `rule.conditions`, `rule.oneplanreview`, `rule.sortfindings`: the rules of step 3, Plan review, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.explicityes](WORKFLOW.md#rule.explicityes), `rule.readall`, `rule.editinplace`, `rule.answersnotyes`, `rule.foundlater`, `rule.shortanswers`: the rules of step 4, The owner's round, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.finaltab](WORKFLOW.md#rule.finaltab), `rule.cleanfinal`, `rule.postfirst`, `rule.publictext`, `rule.dependsfirst`, `rule.posting`, `rule.onecommit`, `rule.approvedcheck`, `rule.samefault`, `rule.roundcommits`, `rule.secondcomment`, `rule.away`, `rule.agreedfirst`, `rule.livebefore`, `rule.notcovered`, `rule.factual`, `rule.ownercheck`, `rule.asplanned`: the rules of step 5, Post, then build, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.testrun](WORKFLOW.md#rule.testrun), `rule.version`, `rule.message`, `rule.sizeatask`, `rule.moveapart`, `rule.stagebypath`, `rule.identity`, `rule.noattribution`, `rule.onlyforme`, `rule.temporary`, `rule.quotewhole`, `rule.messagepublic`, `rule.nostash`, `rule.treesfolder`: the rules of step 6, Prepare the commit, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.buildreview](WORKFLOW.md#rule.buildreview), `rule.splitbuild`, `rule.newagent`, `rule.reviewbreaks`, `rule.fixsame`, `rule.onebuildreview`, `rule.waivereview`, `rule.namebreaks`: the rules of step 7, Build review, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.ownerreview](WORKFLOW.md#rule.ownerreview), `rule.startreview`, `rule.replyeach`, `rule.finishnotyes`, `rule.commitonyes`: the rules of step 8, The owner's review, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.push](WORKFLOW.md#rule.push), `rule.release`, `rule.learnings`, `rule.loopchange`: the rules of step 9, After the last commit, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+- Background [rule.splitagents](WORKFLOW.md#rule.splitagents), `rule.agentcost`, `rule.ownfolder`, `rule.savereport`, `rule.defensive`, `rule.timelimit`: the rules of step A, Agents in the loop, each end with a link to the step sections in `WORKFLOW-BACKGROUND.md` that hold their backgrounds. From reverse-ponytail#27.
+
+## 0.2.1
+
+Each step's backgrounds, its "Where these come from", moved from `WORKFLOW.md` to `WORKFLOW-BACKGROUND.md`, under the same step headings, with the opening's paragraph on where the oldest of them came from. Their text is unchanged but for their links to the core's keys, which now name `WORKFLOW.md`. A session loads the rules; it reads a step's backgrounds from the new file when a rule's edge is unclear.
+
+- Background [rule.issuefirst](WORKFLOW.md#rule.issuefirst), `rule.searchfirst`, `rule.related`, `rule.oneatatime`, `rule.midtask`, `rule.labels`, `rule.issuetext`, `rule.noreproduce`, `rule.onereading`: the backgrounds of step 1, Take the issue, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.askfirst](WORKFLOW.md#rule.askfirst), `rule.approvedplan`, `rule.plancontents`, `rule.settingchange`, `rule.plandoc`, `rule.plainwords`, `rule.headings`, `rule.diagram`, `rule.mockup`, `rule.forandagainst`, `rule.questions`, `rule.removal`, `rule.scope`, `rule.ownfinding`, `rule.unchanged`, `rule.sharedhelper`, `rule.removesearch`, `rule.commitsize`, `rule.checkcanrun`, `rule.newroottab`, `rule.waiveddoc`, `rule.livecheck`, `rule.foldcost`, `rule.tracereadings`, `rule.wholesuite`, `rule.keys`: the backgrounds of step 2, Write the plan, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.planreview](WORKFLOW.md#rule.planreview), `rule.splitreview`, `rule.surveyfindings`, `rule.newlyallows`, `rule.researchfirst`, `rule.conditions`, `rule.oneplanreview`, `rule.sortfindings`: the backgrounds of step 3, Plan review, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.explicityes](WORKFLOW.md#rule.explicityes), `rule.readall`, `rule.editinplace`, `rule.answersnotyes`, `rule.foundlater`, `rule.shortanswers`: the backgrounds of step 4, The owner's round, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.finaltab](WORKFLOW.md#rule.finaltab), `rule.cleanfinal`, `rule.postfirst`, `rule.publictext`, `rule.dependsfirst`, `rule.posting`, `rule.onecommit`, `rule.approvedcheck`, `rule.samefault`, `rule.roundcommits`, `rule.secondcomment`, `rule.away`, `rule.agreedfirst`, `rule.livebefore`, `rule.notcovered`, `rule.factual`, `rule.ownercheck`, `rule.asplanned`, `rule.samesession`: the backgrounds of step 5, Post, then build, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.testrun](WORKFLOW.md#rule.testrun), `rule.version`, `rule.message`, `rule.sizeatask`, `rule.moveapart`, `rule.stagebypath`, `rule.identity`, `rule.noattribution`, `rule.onlyforme`, `rule.temporary`, `rule.quotewhole`, `rule.messagepublic`, `rule.nostash`, `rule.breaks`, `rule.cuttrees`, `rule.treesfolder`: the backgrounds of step 6, Prepare the commit, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.buildreview](WORKFLOW.md#rule.buildreview), `rule.splitbuild`, `rule.newagent`, `rule.reviewbreaks`, `rule.fixsame`, `rule.onebuildreview`, `rule.waivereview`, `rule.namebreaks`, `rule.groupreviews`, `rule.offlinecopy`: the backgrounds of step 7, Build review, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.ownerreview](WORKFLOW.md#rule.ownerreview), `rule.startreview`, `rule.replyeach`, `rule.finishnotyes`, `rule.commitonyes`: the backgrounds of step 8, The owner's review, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.push](WORKFLOW.md#rule.push), `rule.release`, `rule.learnings`, `rule.loopchange`, `rule.proposecore`, `rule.coreupdate`: the backgrounds of step 9, After the last commit, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+- Background [rule.splitagents](WORKFLOW.md#rule.splitagents), `rule.agentcost`, `rule.ownfolder`, `rule.savereport`, `rule.defensive`, `rule.timelimit`, `rule.runclaim`: the backgrounds of step A, Agents in the loop, moved to `WORKFLOW-BACKGROUND.md`. From reverse-ponytail#27.
+
+## 0.2.0
+
+- Changed [rule.learnings](WORKFLOW.md#rule.learnings): a lesson any project would need is also proposed for the core, and the plugin's learnings skill runs the steps in both agents. From reverse-ponytail#5.
+- Added [rule.proposecore](WORKFLOW.md#rule.proposecore): how a lesson is proposed for the core. From reverse-ponytail#5.
+- Added [rule.coreupdate](WORKFLOW.md#rule.coreupdate): what the owner is asked after a newer core. From reverse-ponytail#5.
+
+## 0.1.0
+
+The first core, combined under #3 from model-manager's WORKFLOW.md at `0f29450` and agent-review.nvim's at `2d729df`. Every rule, setting and adapter is new. Each step's rules are followed by the backgrounds they were learned from. What each project keeps for itself is in its draft local workflow, under `drafts/`. Where each piece of the two sources went is in [docs/sources.md](docs/sources.md).
+
+Rules, by step:
+
+- **1. Take the issue:** [rule.issuefirst](WORKFLOW.md#rule.issuefirst), [rule.searchfirst](WORKFLOW.md#rule.searchfirst), [rule.related](WORKFLOW.md#rule.related), [rule.oneatatime](WORKFLOW.md#rule.oneatatime), [rule.midtask](WORKFLOW.md#rule.midtask), [rule.labels](WORKFLOW.md#rule.labels), [rule.issuetext](WORKFLOW.md#rule.issuetext), [rule.noreproduce](WORKFLOW.md#rule.noreproduce), [rule.onereading](WORKFLOW.md#rule.onereading).
+- **2. Write the plan:** [rule.askfirst](WORKFLOW.md#rule.askfirst), [rule.approvedplan](WORKFLOW.md#rule.approvedplan), [rule.plancontents](WORKFLOW.md#rule.plancontents), [rule.settingchange](WORKFLOW.md#rule.settingchange), [rule.plandoc](WORKFLOW.md#rule.plandoc), [rule.plainwords](WORKFLOW.md#rule.plainwords), [rule.headings](WORKFLOW.md#rule.headings), [rule.diagram](WORKFLOW.md#rule.diagram), [rule.mockup](WORKFLOW.md#rule.mockup), [rule.forandagainst](WORKFLOW.md#rule.forandagainst), [rule.questions](WORKFLOW.md#rule.questions), [rule.removal](WORKFLOW.md#rule.removal), [rule.scope](WORKFLOW.md#rule.scope), [rule.ownfinding](WORKFLOW.md#rule.ownfinding), [rule.unchanged](WORKFLOW.md#rule.unchanged), [rule.sharedhelper](WORKFLOW.md#rule.sharedhelper), [rule.removesearch](WORKFLOW.md#rule.removesearch), [rule.commitsize](WORKFLOW.md#rule.commitsize), [rule.checkcanrun](WORKFLOW.md#rule.checkcanrun), [rule.newroottab](WORKFLOW.md#rule.newroottab), [rule.waiveddoc](WORKFLOW.md#rule.waiveddoc), [rule.livecheck](WORKFLOW.md#rule.livecheck), [rule.foldcost](WORKFLOW.md#rule.foldcost), [rule.tracereadings](WORKFLOW.md#rule.tracereadings), [rule.wholesuite](WORKFLOW.md#rule.wholesuite), [rule.keys](WORKFLOW.md#rule.keys).
+- **3. Plan review:** [rule.planreview](WORKFLOW.md#rule.planreview), [rule.splitreview](WORKFLOW.md#rule.splitreview), [rule.surveyfindings](WORKFLOW.md#rule.surveyfindings), [rule.newlyallows](WORKFLOW.md#rule.newlyallows), [rule.researchfirst](WORKFLOW.md#rule.researchfirst), [rule.conditions](WORKFLOW.md#rule.conditions), [rule.oneplanreview](WORKFLOW.md#rule.oneplanreview), [rule.sortfindings](WORKFLOW.md#rule.sortfindings).
+- **4. The owner's round:** [rule.explicityes](WORKFLOW.md#rule.explicityes), [rule.readall](WORKFLOW.md#rule.readall), [rule.editinplace](WORKFLOW.md#rule.editinplace), [rule.answersnotyes](WORKFLOW.md#rule.answersnotyes), [rule.foundlater](WORKFLOW.md#rule.foundlater), [rule.shortanswers](WORKFLOW.md#rule.shortanswers).
+- **5. Post, then build:** [rule.finaltab](WORKFLOW.md#rule.finaltab), [rule.cleanfinal](WORKFLOW.md#rule.cleanfinal), [rule.postfirst](WORKFLOW.md#rule.postfirst), [rule.publictext](WORKFLOW.md#rule.publictext), [rule.dependsfirst](WORKFLOW.md#rule.dependsfirst), [rule.posting](WORKFLOW.md#rule.posting), [rule.onecommit](WORKFLOW.md#rule.onecommit), [rule.approvedcheck](WORKFLOW.md#rule.approvedcheck), [rule.samefault](WORKFLOW.md#rule.samefault), [rule.roundcommits](WORKFLOW.md#rule.roundcommits), [rule.secondcomment](WORKFLOW.md#rule.secondcomment), [rule.away](WORKFLOW.md#rule.away), [rule.agreedfirst](WORKFLOW.md#rule.agreedfirst), [rule.livebefore](WORKFLOW.md#rule.livebefore), [rule.notcovered](WORKFLOW.md#rule.notcovered), [rule.factual](WORKFLOW.md#rule.factual), [rule.ownercheck](WORKFLOW.md#rule.ownercheck), [rule.asplanned](WORKFLOW.md#rule.asplanned), [rule.samesession](WORKFLOW.md#rule.samesession).
+- **6. Prepare the commit:** [rule.testrun](WORKFLOW.md#rule.testrun), [rule.version](WORKFLOW.md#rule.version), [rule.message](WORKFLOW.md#rule.message), [rule.sizeatask](WORKFLOW.md#rule.sizeatask), [rule.moveapart](WORKFLOW.md#rule.moveapart), [rule.stagebypath](WORKFLOW.md#rule.stagebypath), [rule.identity](WORKFLOW.md#rule.identity), [rule.noattribution](WORKFLOW.md#rule.noattribution), [rule.onlyforme](WORKFLOW.md#rule.onlyforme), [rule.temporary](WORKFLOW.md#rule.temporary), [rule.quotewhole](WORKFLOW.md#rule.quotewhole), [rule.messagepublic](WORKFLOW.md#rule.messagepublic), [rule.nostash](WORKFLOW.md#rule.nostash), [rule.breaks](WORKFLOW.md#rule.breaks), [rule.cuttrees](WORKFLOW.md#rule.cuttrees), [rule.treesfolder](WORKFLOW.md#rule.treesfolder).
+- **7. Build review:** [rule.buildreview](WORKFLOW.md#rule.buildreview), [rule.splitbuild](WORKFLOW.md#rule.splitbuild), [rule.newagent](WORKFLOW.md#rule.newagent), [rule.reviewbreaks](WORKFLOW.md#rule.reviewbreaks), [rule.fixsame](WORKFLOW.md#rule.fixsame), [rule.onebuildreview](WORKFLOW.md#rule.onebuildreview), [rule.waivereview](WORKFLOW.md#rule.waivereview), [rule.namebreaks](WORKFLOW.md#rule.namebreaks), [rule.groupreviews](WORKFLOW.md#rule.groupreviews), [rule.offlinecopy](WORKFLOW.md#rule.offlinecopy).
+- **8. The owner's review:** [rule.ownerreview](WORKFLOW.md#rule.ownerreview), [rule.startreview](WORKFLOW.md#rule.startreview), [rule.replyeach](WORKFLOW.md#rule.replyeach), [rule.finishnotyes](WORKFLOW.md#rule.finishnotyes), [rule.commitonyes](WORKFLOW.md#rule.commitonyes).
+- **9. After the last commit:** [rule.push](WORKFLOW.md#rule.push), [rule.release](WORKFLOW.md#rule.release), [rule.learnings](WORKFLOW.md#rule.learnings), [rule.loopchange](WORKFLOW.md#rule.loopchange).
+- **A. Agents in the loop:** [rule.splitagents](WORKFLOW.md#rule.splitagents), [rule.agentcost](WORKFLOW.md#rule.agentcost), [rule.ownfolder](WORKFLOW.md#rule.ownfolder), [rule.savereport](WORKFLOW.md#rule.savereport), [rule.defensive](WORKFLOW.md#rule.defensive), [rule.timelimit](WORKFLOW.md#rule.timelimit), [rule.runclaim](WORKFLOW.md#rule.runclaim).
+
+Settings and adapters: [adapter.testrun](WORKFLOW.md#adapter.testrun), [adapter.review](WORKFLOW.md#adapter.review), [adapter.livecheck](WORKFLOW.md#adapter.livecheck), [setting.labels](WORKFLOW.md#setting.labels), [setting.platforms](WORKFLOW.md#setting.platforms), [setting.commitsize](WORKFLOW.md#setting.commitsize), [setting.repository](WORKFLOW.md#setting.repository), [setting.commands](WORKFLOW.md#setting.commands), [setting.gates](WORKFLOW.md#setting.gates), [setting.versioning](WORKFLOW.md#setting.versioning), [setting.workfolder](WORKFLOW.md#setting.workfolder), [setting.branches](WORKFLOW.md#setting.branches).
+
+[rule.keys](WORKFLOW.md#rule.keys) has no source rule: it was written from #3's comment "Keys for rules and references".

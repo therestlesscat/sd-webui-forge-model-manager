@@ -1,0 +1,6 @@
+{
+  "adapters": {
+    "testrun": { "name": "command", "command": "/mnt/f/sd-webui-forge-neo/venv/Scripts/python.exe tests/run.py --all", "timeout": 60 },
+    "plandoc": { "claude": { "name": "claude-docs" }, "codex": { "name": "chatgpt-pages" } }
+  }
+}
