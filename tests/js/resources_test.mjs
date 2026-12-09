@@ -543,6 +543,35 @@ await showImageResources(inLoraGallery, 8801);
 check('    in a LoRA\'s own gallery: the LoRA left out, the checkpoint\'s row the same',
       [known(), resourceButtonLabel(inLoraGallery, 8801)], [[['Anime Base', 'Checkpoint']], 'Resources (1)']);
 document.querySelector('#mm_meta_modal')?.close();
+// ------------- a checkpoint Civitai's generator types "diffusionmodel" (#480)
+// Civitai's on-site generator lists the checkpoint of some newer models as
+// "diffusionmodel": read as no checkpoint, its row stood under Other resources
+// with the raw type, a second row named it "only by its name", and the Send
+// line called it missing though the library held it (6002, held here).
+const SEND_ROW = '.mm-res-send-status';
+const heads = () => Array.from(panel()?.querySelectorAll('.mm-res-head') || [])
+    .map((h) => h.textContent.replace(/\s+/g, ' ').trim());
+const generated = { meta: { prompt: 'a night garden', Model: 'nightBloom_v2',
+                            civitaiResources: [{ type: 'diffusionmodel', name: 'Night Bloom', modelVersionName: 'v2',
+                                                 modelVersionId: 6002 },
+                                               { type: 'LORA', name: 'Sea Spray', modelVersionId: 8801 }] } };
+const resourcesLine = { opened: 'resources', named: true, ready: undefined, galleryOwn: false, why: '', reason: '',
+                        waits: {}, check: null, run: () => {}, pick: () => {}, tab: 'img2img', list: null };
+await showImageResources(generated, null, { send: resourcesLine });
+await waitFor('its row\'s installed check', () => (panel()?.querySelector('[data-res-download="6002"]')?.textContent || '')
+    .includes('Installed'));
+await waitFor('the Send line', () => !!panel()?.querySelector(SEND_ROW)?.textContent.trim());
+check('480. a checkpoint typed "diffusionmodel": its row under Checkpoint, its kind Checkpoint, Installed',
+      [heads(), known()[0], panel()?.querySelector('[data-res-download="6002"]')?.textContent.trim()],
+      [['Checkpoint', 'Other resources 1'], ['Night Bloom', 'Checkpoint'], 'Installed']);
+check('    no row naming it "only by its name", and the Send line sends with it',
+      [unfound(), panel()?.querySelector(SEND_ROW)?.textContent.trim()],
+      [[], 'Sends with the image\'s own checkpoint.']);
+document.querySelector('#mm_meta_modal')?.close();
+await showImageResources(generated, 6002);
+check('    in its own gallery: its row kept, first, as a checkpoint\'s own version is',
+      [heads(), known()[0]], [['Checkpoint', 'Other resources 1'], ['Night Bloom', 'Checkpoint']]);
+document.querySelector('#mm_meta_modal')?.close();
 // Named by hash alone: while Civitai is asked, and once it answers with the gallery's version.
 RESOLVED.cccc000001 = { version_id: 8800, name: 'Anime Base', version_name: 'v1.0', model_type: 'Checkpoint' };
 let letHashGo;

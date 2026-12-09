@@ -41,7 +41,7 @@ const {
     showResourceChips, lookUpMissingChips, updateResourceChipStates,
 } = await shared('chips.mjs');
 const { videoFrames } = await shared('wan.mjs');
-const { showImageResources, isAway } = await shared('resources.mjs');
+const { showImageResources, isAway, isCheckpoint } = await shared('resources.mjs');
 const { refreshWebUiModelList, forgeCalls, eventsOf, stepsAfter, idle, answered } = await shared('forge.mjs');
 const { ask, showProgress } = await shared('dialog.mjs');
 const { ready, call } = await shared('calls.mjs');
@@ -972,16 +972,17 @@ function completedBy(img, plan) {
 /**
  * The checkpoint an image names: the Civitai version ids of its resources
  * filed as checkpoints, the hashes its generation data gives the model, and
- * the model's name. The server matches them against the library, and asks
+ * the model's name - a checkpoint in either list by the Resources dialog's
+ * own test (`isCheckpoint`, #480). The server matches them against the library, and asks
  * Civitai about one it does not have.
  */
 function imageCheckpoint(img) {
     const meta = (img && img.meta) || {};
     const versionIds = (meta.civitaiResources || [])
-        .filter((r) => String(r.type || '').toLowerCase() === 'checkpoint' && r.modelVersionId)
+        .filter((r) => isCheckpoint(r.type) && r.modelVersionId)
         .map((r) => r.modelVersionId);
     const hashes = (meta.resources || [])
-        .filter((r) => r.type === 'model' && r.hash)
+        .filter((r) => isCheckpoint(r.type) && r.hash)
         .map((r) => r.hash);
     if (meta['Model hash']) hashes.push(meta['Model hash']);
     return { versionIds, hashes: [...new Set(hashes)], name: meta.Model || '' };

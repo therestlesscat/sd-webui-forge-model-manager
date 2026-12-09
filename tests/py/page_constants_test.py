@@ -10,7 +10,9 @@ Model Manager's two tables. Now the page has one table of levels, in
 nsfw.mjs, and what is checked: it is nsfw.py's, name for name; Unknown, the
 work-safe ceiling and the levels one can rate are nsfw.py's; no other file of
 the page names a level; and every setting key the page writes is one the
-server has.
+server has. So with the types that name a checkpoint in an image's resource
+lists (#480): the page's isCheckpoint and the server's CHECKPOINT_TYPES are
+the same three, and neither side compares a type with one of them by hand.
 """
 import os
 import re
@@ -97,6 +99,27 @@ check('the page names every kind of module the server tells apart', sorted(kinds
 check('each by its own name', sorted(n for n in named.values() if list(named.values()).count(n) > 1), [])
 check('441. the four told apart since', [named.get(k) for k in ('qwen3vl_8b', 'qwen35_9b', 'vae_wan22', 'vae_qwen21')],
       ['Qwen3-VL 8B', 'Qwen3.5 9B', 'Wan 2.2 VAE', 'Qwen-Image 2.1 VAE'])
+
+# ------------------------------------------------------------ checkpoint types
+# An image's resource lists name its checkpoint by type: the Resources dialog
+# and Send's reading test it with isCheckpoint (resources.mjs), the server
+# with comfy_graph.CHECKPOINT_TYPES. Before #480 Send and the server each
+# compared a type by hand, with fewer spellings than the dialog, and an image
+# typing its checkpoint "diffusionmodel" was read by none of them.
+from model_manager.comfy_graph import CHECKPOINT_TYPES               # noqa: E402
+rule = re.search(r'const isCheckpoint = \(type\) => /\^\(([^)]*)\)\$/i', files['shared/resources.mjs'])
+check('480. the page\'s isCheckpoint reads the server\'s CHECKPOINT_TYPES, type for type',
+      sorted(rule.group(1).split('|')) if rule else None, sorted(CHECKPOINT_TYPES))
+BY_HAND = re.compile(r'\btype\b[^\n]*?[!=]==?\s*[\'"](checkpoint|model)[\'"]', re.I)
+by_hand = {name: open(os.path.join(ROOT, 'model_manager', name), encoding='utf-8').read()
+           for name in ('send.py', 'comfy_graph.py')}
+by_hand.update({name: files[name] for name in ('shared/resources.mjs', 'shared/send.mjs')})
+check('480. and no file compares a resource\'s type with a checkpoint\'s by hand',
+      sorted('%s: %s' % (name, m.group(0)) for name, text in by_hand.items() for m in BY_HAND.finditer(text)), [])
+check('480. the lines it must not take for one are there to pass by',
+      ["fileTypeOf(version, model) === 'Checkpoint'" in files['shared/send.mjs'],
+       "kind === 'model'" in files['shared/send.mjs'], "{ type: 'Checkpoint'" in files['shared/resources.mjs']],
+      [True, True, True])
 
 # ------------------------------------------------------------ setting keys
 # A DOM id shares the prefix; so does the start of the modules' keys, which

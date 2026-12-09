@@ -150,6 +150,11 @@ check('232. a checkpoint named only by a resource with a hash, or civitaiResourc
        comfy_graph.fill({**ONLY_GRAPH['meta'],
                          'civitaiResources': [{'type': 'checkpoint', 'modelVersionId': 5}]}).get('Model')],
       [None, None])
+check('480. a checkpoint named only as Civitai\'s generator types it, "diffusionmodel": no Model filled, as the '
+      'page finds it', comfy_graph.fill({**ONLY_GRAPH['meta'], 'civitaiResources': [
+          {'type': 'diffusionmodel', 'modelVersionId': 5}]}).get('Model'), None)
+check('480. and one the infotext lists as "Checkpoint", with its hash: no Model filled, as the page finds it',
+      comfy_graph.fill({**ONLY_GRAPH['meta'], 'resources': [{'type': 'Checkpoint', 'hash': 'abc'}]}).get('Model'), None)
 check('232. Civitai\'s steps of 0 and CFG of 0 kept, as numbers it gives are never missing',
       {k: comfy_graph.fill({**ONLY_GRAPH['meta'], 'steps': 0, 'cfgScale': 0}).get(k) for k in ('steps', 'cfgScale')},
       {'steps': 0, 'cfgScale': 0})

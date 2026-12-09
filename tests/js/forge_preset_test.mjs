@@ -1532,6 +1532,24 @@ check('with the checkpoint the image names: its version ids, of either spelling'
 check('its hashes - the model resource\'s and the infotext\'s - and its name',
       [planAsked[0]?.get('hashes'), planAsked[0]?.get('model_name')],
       ['635cf338c923,aaaa111122', 'anima-preview2']);
+// A checkpoint Civitai's own generator types "diffusionmodel", one typed "model" in
+// Civitai's list, and the infotext's checkpoint typed "Checkpoint" (#480): each read
+// as the Resources dialog reads it, where Send's reading took "checkpoint" alone in
+// Civitai's list and "model", that case alone, in the infotext's.
+const asListed = { resources: IMAGE.meta.resources, civitaiResources: IMAGE.meta.civitaiResources,
+                   Model: IMAGE.meta.Model, hash: IMAGE.meta['Model hash'] };
+delete IMAGE.meta.Model;
+delete IMAGE.meta['Model hash'];
+IMAGE.meta.resources = [{ type: 'Checkpoint', name: 'nightBloom_v2', hash: 'bbbb222233' },
+                        { type: 'lora', name: 'a', hash: 'ffff' }];
+IMAGE.meta.civitaiResources = [{ type: 'diffusionmodel', modelVersionId: 3301 }, { type: 'LORA', modelVersionId: 5 },
+                               { type: 'model', modelVersionId: 3302 }];
+await send();
+check('480. a checkpoint typed "diffusionmodel" or "model" in Civitai\'s list, "Checkpoint" in the infotext\'s: '
+      + 'each sent, in the list\'s order', [planAsked[0]?.get('version_ids'), planAsked[0]?.get('hashes')],
+      ['3301,3302', 'bbbb222233']);
+Object.assign(IMAGE.meta, { resources: asListed.resources, civitaiResources: asListed.civitaiResources,
+                            Model: asListed.Model, 'Model hash': asListed.hash });
 
 // The image's checkpoint, which a gallery that is not a checkpoint's never
 // loaded (#134): selected by the name the server says Forge lists it under,

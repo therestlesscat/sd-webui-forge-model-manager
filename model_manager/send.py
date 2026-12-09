@@ -23,6 +23,7 @@ import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from .comfy_graph import is_checkpoint_type
 from .console import say
 from .db.params_table import (RE_PARAM, image_clip_skip, read_settings_line, record_meta, size_of as _size_of,
                               truthy as _truthy)
@@ -140,7 +141,7 @@ def record_checkpoint_ids(meta: Any) -> List[int]:
     """The version ids an image's resource list types as checkpoints, each once, in its order."""
     ids: List[int] = []
     for entry in (meta.get("civitaiResources") if isinstance(meta, dict) else None) or []:
-        if not isinstance(entry, dict) or str(entry.get("type") or "").lower() != "checkpoint":
+        if not isinstance(entry, dict) or not is_checkpoint_type(entry.get("type")):
             continue
         version_id = entry.get("modelVersionId")
         if str(version_id or "").isdigit() and int(version_id) not in ids:
@@ -329,7 +330,7 @@ def checkpoint_names(meta: Any) -> Dict[int, str]:
     names: Dict[int, str] = {}
     entries = (meta.get("civitaiResources") if isinstance(meta, dict) else None) or []
     for entry in entries:
-        if not isinstance(entry, dict) or str(entry.get("type") or "").lower() != "checkpoint":
+        if not isinstance(entry, dict) or not is_checkpoint_type(entry.get("type")):
             continue
         version_id = entry.get("modelVersionId")
         name = " - ".join(str(part) for part in (entry.get("name"), entry.get("modelVersionName")) if part)

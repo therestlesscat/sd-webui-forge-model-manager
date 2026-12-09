@@ -50,6 +50,20 @@ import time
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+# The types an image's resource lists give its checkpoint, any case: Civitai's
+# "Checkpoint", the infotext's "model", and "diffusionmodel", which Civitai's
+# own generator writes for the checkpoint of some newer models (#480). The
+# page's `isCheckpoint` (resources.mjs) holds the same three, and
+# page_constants_test fails when the two differ. Here because names_checkpoint
+# is, and this module imports nothing of the package's: any module can import it.
+CHECKPOINT_TYPES = ("checkpoint", "model", "diffusionmodel")
+
+
+def is_checkpoint_type(kind: Any) -> bool:
+    """Whether a resource's `type` names a checkpoint, as the page's isCheckpoint reads it."""
+    return str(kind or "").lower() in CHECKPOINT_TYPES
+
+
 # The largest graph among one library's 4,826 is 243 nodes; a graph many times
 # that is not a workflow worth walking.
 NODE_LIMIT = 2000
@@ -735,19 +749,20 @@ def _missing(value: Any) -> bool:
 
 def names_checkpoint(meta: Dict[str, Any]) -> bool:
     """Whether the page finds a checkpoint for the image without the fill -
-    imageCheckpoint (send.mjs): its Model, Model hash, a `model` resource with
-    a hash, or a checkpoint in civitaiResources with a version id - so the
-    fill and the page never disagree on it. The page's rule is in JavaScript
-    and this one here: a change to either is made to both, and
-    comfy_fill_test holds each of the four. Send asks it too, of a live
-    image whose resources Civitai would not fill (send.fetch_civitai_image)."""
+    imageCheckpoint (send.mjs): its Model, Model hash, a checkpoint in
+    resources with a hash, or one in civitaiResources with a version id, each
+    by is_checkpoint_type - so the fill and the page never disagree on it.
+    The page's rule is in JavaScript and this one here: a change to either is
+    made to both, and comfy_fill_test holds each of the four. Send asks it
+    too, of a live image whose resources Civitai would not fill
+    (send.fetch_civitai_image)."""
     if not _missing(meta.get("Model")) or not _missing(meta.get("Model hash")):
         return True
     resources = meta.get("resources") if isinstance(meta.get("resources"), list) else []
-    if any(isinstance(r, dict) and r.get("type") == "model" and r.get("hash") for r in resources):
+    if any(isinstance(r, dict) and is_checkpoint_type(r.get("type")) and r.get("hash") for r in resources):
         return True
     listed = meta.get("civitaiResources") if isinstance(meta.get("civitaiResources"), list) else []
-    return any(isinstance(r, dict) and str(r.get("type") or "").lower() == "checkpoint" and r.get("modelVersionId")
+    return any(isinstance(r, dict) and is_checkpoint_type(r.get("type")) and r.get("modelVersionId")
                for r in listed)
 
 

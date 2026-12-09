@@ -137,7 +137,8 @@ function promptTag(resource) {
 // A row's kind as a person reads it: Civitai's types and the infotext's words, one spelling each.
 const KIND_NAMES = { lora: 'LoRA', locon: 'LoCon', lycoris: 'LyCORIS', dora: 'DoRA', textualinversion: 'Embedding',
                      embed: 'Embedding', embedding: 'Embedding', checkpoint: 'Checkpoint', model: 'Checkpoint',
-                     vae: 'VAE', controlnet: 'ControlNet', upscaler: 'Upscaler', hypernetwork: 'Hypernetwork' };
+                     diffusionmodel: 'Checkpoint', vae: 'VAE', controlnet: 'ControlNet', upscaler: 'Upscaler',
+                     hypernetwork: 'Hypernetwork' };
 const rowKindName = (type) => KIND_NAMES[String(type || '').toLowerCase()] || String(type || 'Unknown');
 
 // Version id (as the image names it) -> what the downloads list cannot say
@@ -474,8 +475,13 @@ export async function showImageResources(img, exclude, { note = '', send = null,
     return true;
 }
 
-/** A row's type, read as a checkpoint's: Civitai's "Checkpoint", the infotext's "model". */
-const isCheckpoint = (type) => /^(checkpoint|model)$/i.test(String(type || ''));
+/**
+ * A resource's type, read as a checkpoint's: Civitai's "Checkpoint", the infotext's "model", and
+ * "diffusionmodel", which Civitai's own generator writes for the checkpoint of some newer models
+ * (#480). Send's reading takes it too, and the server's `CHECKPOINT_TYPES` (comfy_graph.py) holds
+ * the same three: page_constants_test fails when the two differ.
+ */
+export const isCheckpoint = (type) => /^(checkpoint|model|diffusionmodel)$/i.test(String(type || ''));
 
 /**
  * The dialog's rows, with one for a checkpoint the image names only as text

@@ -315,6 +315,16 @@ class Refusing:
 bare_images = [{'metaPublic': {'civitaiResources': [{'modelVersionId': 4001}]}}]
 check('    a sync\'s fill refused: said and passed, as before', attempt(lambda: fill_public_resources(Refusing(), bare_images)), 0)
 
+# A checkpoint Civitai's own generator types "diffusionmodel" (#480): the
+# server's readers of a record take it as the page's isCheckpoint does - the
+# version a live image's Send adds to the page's, and the name a stop gives it.
+generated = {'civitaiResources': [
+    {'type': 'diffusionmodel', 'modelVersionId': 3301, 'name': 'Night Bloom', 'modelVersionName': 'v2'},
+    {'type': 'LORA', 'modelVersionId': 3302, 'name': 'Sea Spray', 'modelVersionName': 'v1'}]}
+check('480. a checkpoint typed "diffusionmodel": its version read, and its name for a stop',
+      [attempt(lambda: send.record_checkpoint_ids(generated)), attempt(lambda: send.checkpoint_names(generated))],
+      [[3301], {3301: 'Night Bloom - v2'}])
+
 stand.restore()
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)
