@@ -127,7 +127,8 @@ def create_gallery_ui():
                         </span>
                     </span>
                     <!-- Filters (#444): one panel, a section per filter, each by the
-                         image's gallery model; off at each page load. Filled by gallery.mjs -->
+                         image's gallery model; off at each page load unless saved (#481's
+                         follow-up 2). Filled by gallery.mjs -->
                     <span class="gen-group-anchor">
                         <button type="button" id="gal_filters" class="gen-group-button gen-filters-button"
                                 data-hint="Narrow the images to some base models, commercial uses, types, or images or videos: by the model whose gallery an image is shown under"
@@ -140,6 +141,18 @@ def create_gallery_ui():
                     <button type="button" class="mm-btn secondary gal-civitai-only" id="gal_filters_apply"
                             data-action="gallery.applyFilters" disabled
                             title="Draw again with the filters ticked">Apply</button>
+                    <!-- Each mode's filter, kept in the browser for the next page load (#481's follow-up 2) -->
+                    <button type="button" class="gal-icon-btn gal-filters-save" id="gal_filters_save"
+                            data-action="gallery.saveFilters"
+                            title="Save the filters: they come back at every page load"
+                            aria-label="Save the filters: they come back at every page load">
+                        <svg class="gal-save-disk" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                             stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5h11l3.5 3.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z"/>
+                            <path d="M7.5 3.5v5h8v-5"/><rect x="7" y="13" width="10" height="7.5" rx="1"/></svg>
+                        <svg class="gal-save-tick" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                             stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                    </button>
+                    <span id="gal_filters_said" class="gal-said" role="status"></span>
                     </span>
                     <span class="gen-tool-group">
                     <label class="gen-view-switch" title="Choose the checkpoint at every Send. Every Send in this tab opens the Resources dialog first, where you pick the checkpoint to send with: the image's own, one that suits it, or any of yours.">

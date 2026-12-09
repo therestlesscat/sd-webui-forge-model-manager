@@ -160,8 +160,12 @@ check('444. Shuffled: no order sent, as before the orders; the seed and New seed
       [asked.has('order'), seedShown(), localStorage.getItem('mm_gallery_order')], [false, true, 'shuffled']);
 
 // ------------------------------------------------------------ the Filters panel
+const browsedBeforeLists = browses.length;
 click(byId('gal_filters'));
 await waitFor('the lists', () => byId('gal_filters_panel').querySelectorAll('[data-action="gallery.filter"]').length);
+// #481's follow-up 2: the lists coming, with no saved filter, change nothing sent, so nothing is asked again.
+await new Promise((resolve) => setTimeout(resolve, 100));
+check('the lists coming with no saved filter: no browse more', browses.length, browsedBeforeLists);
 const boxes = (key) => [...byId('gal_filters_panel').querySelectorAll(`[data-action="gallery.filter"][data-filter="${key}"]`)];
 check('444. Filters opens one panel, a section per filter, every box ticked, its lists asked once',
       [open('gal_filters_panel'), [...byId('gal_filters_panel').querySelectorAll('.gen-group-sub-title')]
@@ -190,7 +194,7 @@ check('444. Videos unticked too: "Filters (Base model, Images and videos)", both
       ['Filters (Base model, Images and videos)', ['base_models=["","Illustrious","SDXL 1.0"]', 'media=["image"]']]);
 check('444.     the button marked while a filter is on', byId('gal_filters').classList.contains('gen-filters-on'), true);
 // The harness's storage keeps its values in `_d`: every key the page keeps, by name.
-check('444.     and nothing of the filters kept in the browser, the order alone',
+check('444.     and nothing of the filters kept in the browser without Save, the order alone',
       Object.keys(localStorage._d).filter((key) => key.startsWith('mm_gallery_') && !/about|group_by/.test(key)),
       ['mm_gallery_order']);
 
@@ -406,7 +410,7 @@ check('444. the lists asked once, however often the panel opens', listAsks, 1);
 // Every key the browser keeps, before the presses and after: the order and Group by alone changed.
 const changed = [...new Set([...Object.keys(keptAtStart), ...Object.keys(localStorage._d)])]
     .filter((key) => keptAtStart[key] !== localStorage._d[key]).sort();
-check('444. of everything kept in the browser, only the order and Group by changed; nothing of the filters',
+check('444. of everything kept in the browser, only the order and Group by changed; nothing of the filters without Save',
       changed.filter((key) => key !== 'gal_scroll_target' && key !== 'gal_scroll_position'),
       ['mm_gallery_group_by', 'mm_gallery_order']);
 

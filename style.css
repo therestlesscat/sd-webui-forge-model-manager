@@ -5893,6 +5893,33 @@ textarea.mm-settings-input {
     display: none !important;
 }
 
+/* Filters' save (#481's follow-up 2): a disk, a tick in its place for a
+   moment once saved, in the theme's colour - light and dark alike. */
+#gallery_app .gal-filters-save .gal-save-tick,
+#gallery_app .gal-filters-save.gal-saved .gal-save-disk {
+    display: none;
+}
+
+#gallery_app .gal-filters-save.gal-saved .gal-save-tick {
+    display: inline;
+}
+
+#gallery_app .gal-filters-save.gal-saved[type="button"],
+.dark #gallery_app .gal-filters-save.gal-saved[type="button"] {
+    color: var(--primary-500, #f97316) !important;
+    border-color: var(--primary-500, #f97316);
+}
+
+/* What the save says, for a screen reader alone: the tick says it on screen. */
+#gallery_app .gal-said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
 /* The buttons at the right end - Back to image, Sync images, Refresh - stay
    there on a row of their own. */
 .gen-toolbar-actions {
@@ -6146,12 +6173,14 @@ textarea.mm-settings-input {
     min-width: 140px;
 }
 
-/* The Gallery's seed: room for its ten digits, as tall as the buttons beside
-   it - left to itself it measured 42px against their 36 - and no bottom
-   margin from Gradio's form reset. */
+/* The Gallery's seed: as tall as the buttons beside it - left to itself it
+   measured 42px against their 36 - and no bottom margin from Gradio's form
+   reset. 7rem wide, in the page's root size: its ten digits fit at 14px, a
+   touch under the 16px Gradio gives an input, and an em would shrink the box
+   with its font. */
 .gen-search.gal-seed {
-    flex: 0 0 9em;
-    width: 9em;
+    flex: 0 0 7rem;
+    width: 7rem;
     min-width: 0;
     height: var(--mm-btn-height, 36px);
     box-sizing: border-box;
@@ -6449,6 +6478,24 @@ textarea.mm-settings-input {
     min-width: 0;
     padding: 0 !important;
     flex: 0 0 auto;
+}
+
+/* The Civitai Images tab's toolbar, narrower than the shared parts' defaults
+   (#481's follow-up 2): Order, Group by, Filters and the search, so Apply and
+   the save icon fit. A longer choice is cut with "…", whole on hover. */
+#gallery_app #gal_order,
+#gallery_app #gal_group_by,
+#gallery_app #gal_filters {
+    width: 150px;
+}
+
+#gallery_app #gal_search {
+    flex-basis: 200px;
+    width: 200px;
+}
+
+#gallery_app input.gen-search.gal-seed[type="number"] {
+    font-size: 14px !important;
 }
 
 #gallery_app #gal_seed_part {

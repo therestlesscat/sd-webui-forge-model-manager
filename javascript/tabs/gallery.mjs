@@ -167,7 +167,9 @@ let groupBy = chainOf(readSetting(GROUP_BY_KEY, ''), GROUP_NAMES).length ? readS
 let order = Object.hasOwn(ORDER_NAMES, readSetting(ORDER_KEY, '')) ? readSetting(ORDER_KEY, '') : 'shuffled';
 // The Filters menu's lists, as the server answers them once the menu first
 // opens (null until then), and the boxes unticked: every box ticked is no
-// filter. Off at each page load: nothing kept.
+// filter. Each mode's filter can be saved in the browser (#481's follow-up 2)
+// and comes back at each page load: its ticked values, sent as they are until
+// the lists come, then made into the unticked boxes.
 let filterLists = null;
 const unticked = Object.fromEntries(FILTERS.map(([key]) => [key, new Set()]));
 // The models picked by name in the panel's typed box (#444), id -> name; what
@@ -244,6 +246,9 @@ const civitaiUnticked = { base_models: new Set(), media: new Set() };
 // drawn only once Apply copies it to civitaiUnticked, so a run of ticks is one
 // draw against Civitai's limit, not one each.
 const civitaiPending = { base_models: new Set(), media: new Set() };
+// A mode's saved filter, read at start: each filtered list's ticked values, until its lists come.
+const SAVED_FILTERS_KEYS = { library: 'mm_gallery_filters_library', civitai: 'mm_gallery_filters_civitai' };
+const savedFilters = { library: null, civitai: null };
 // The level filter in Civitai mode: PG to XXX - no Blocked, Unknown or Hidden.
 const CIVITAI_LEVELS = [1, 2, 4, 8, 16];
 let drawPlace = 0;          // where the seed's sequence goes on from, as the last part said
@@ -269,10 +274,23 @@ function readSetting(key, fallback) {
     }
 }
 
+/** Whether the browser kept it: a full or refused storage remembers it for this visit only. */
 function writeSetting(key, value) {
     try {
         localStorage.setItem(key, String(value));
-    } catch (e) { /* remembered for this visit only */ }
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function removeSetting(key) {
+    try {
+        localStorage.removeItem(key);
+        return true;
+    } catch (e) {
+        return false;
+    }
 }
 
 const byId = (id) => document.getElementById(id);
@@ -340,8 +358,9 @@ function setOrder(value) {
 }
 
 /** What Filters lists and keeps ticks of: Library mode's, or Civitai mode's own (#481). */
-const librarySet = () => ({ filters: FILTERS, lists: filterLists, unticked });
-const civitaiSet = () => ({ filters: CIVITAI_FILTERS, lists: civitaiLists, unticked: civitaiUnticked });
+const librarySet = () => ({ filters: FILTERS, lists: filterLists, unticked, saved: savedFilters.library });
+const civitaiSet = () => ({ filters: CIVITAI_FILTERS, lists: civitaiLists, unticked: civitaiUnticked,
+                            saved: savedFilters.civitai });
 const filterSet = () => (civitai ? civitaiSet() : librarySet());
 /** What the panel shows and its ticks change: Civitai mode's pending ticks, Library mode's own. */
 const panelSet = () => (civitai ? { ...civitaiSet(), unticked: civitaiPending } : librarySet());
@@ -362,6 +381,8 @@ const civitaiPendingDiffers = () => JSON.stringify(civitaiFilterParams(panelSet(
 
 /** A list's values ticked - what the server is sent - or null where none is filtered: every box ticked, or none. */
 function ticked(key, set = filterSet()) {
+    // Before its lists come, a saved filter is sent as it was saved: the lists are not asked at load.
+    if (!set.lists && set.saved?.[key]) return set.saved[key];
     const values = set.lists?.[key] || [];
     const on = values.filter((value) => !set.unticked[key].has(value));
     return on.length && on.length < values.length ? on : null;
@@ -515,8 +536,12 @@ async function askFilterLists() {
     try {
         const data = await apiCall({ endpoint: '/model-manager/gallery/filters' });
         if (!data.success) throw new Error(data.error || 'no answer');
+        const before = JSON.stringify(filterParams());
         filterLists = { base_models: data.base_models || [], commercial: data.commercial || [],
                         types: data.types || [], media: data.media || [] };
+        fromSaved('library', [unticked]);
+        if (JSON.stringify(filterParams()) !== before && !civitai) toTop();
+        showFilters();
         drawFiltersPanel();
         placeOpenMenus();
     } catch (error) {
@@ -530,8 +555,12 @@ async function askCivitaiLists() {
     try {
         const data = await apiCall({ endpoint: '/model-manager/civitai/enums' });
         if (!data.success) throw new Error(data.error || 'no answer');
+        const before = JSON.stringify(civitaiFilterParams(civitaiSet()));
         civitaiLists = { base_models: [...(data.base_models || [])].sort((a, b) => a.localeCompare(b)),
                          media: ['image', 'video'] };
+        fromSaved('civitai', [civitaiUnticked, civitaiPending]);
+        if (JSON.stringify(civitaiFilterParams(civitaiSet())) !== before && civitai) toTop();
+        showFilters();
         drawFiltersPanel();
         placeOpenMenus();
     } catch (error) {
@@ -539,6 +568,99 @@ async function askCivitaiLists() {
         if (panel && !panel.hidden) panel.innerHTML = `<div class="gen-filter-none">${escapeHtml(
             `Could not read Civitai's base models: ${error.message}`)}</div>`;
     }
+}
+
+/**
+ * A mode's lists have come: its saved filter becomes its unticked boxes - each
+ * value of a list it filtered that it does not hold - and a saved value no
+ * longer listed is dropped. Every saved value of a list gone, that list is
+ * unfiltered, as every box ticked is.
+ */
+function fromSaved(mode, sets) {
+    const saved = savedFilters[mode];
+    if (!saved) return;
+    const lists = mode === 'civitai' ? civitaiLists : filterLists;
+    for (const [key] of (mode === 'civitai' ? CIVITAI_FILTERS : FILTERS)) {
+        const keep = saved[key];
+        if (!keep) continue;
+        const values = lists[key] || [];
+        const unticks = keep.some((value) => values.includes(value)) ? values.filter((value) => !keep.includes(value)) : [];
+        for (const set of sets) {
+            set[key].clear();
+            for (const value of unticks) set[key].add(value);
+        }
+    }
+}
+
+/**
+ * A saved filter as the browser holds it, checked before anything of it is
+ * sent: the server refuses a commercial use or a media it does not know (400),
+ * and the tab would not load. One that fails is forgotten; null for none.
+ */
+function readSavedFilter(mode) {
+    const raw = readSetting(SAVED_FILTERS_KEYS[mode], '');
+    if (!raw) return null;
+    const lists = (mode === 'civitai' ? CIVITAI_FILTERS : FILTERS).map(([key]) => key);
+    const allowed = { commercial: Object.keys(FILTER_NAMES.commercial), media: Object.keys(FILTER_NAMES.media) };
+    const strings = (list, only) => Array.isArray(list) && list.length
+        && list.every((value) => typeof value === 'string' && (!only || only.includes(value)));
+    try {
+        const saved = JSON.parse(raw);
+        if (!saved || typeof saved !== 'object' || saved.v !== 1) throw new Error('not version 1');
+        const kept = {};
+        for (const [key, value] of Object.entries(saved)) {
+            if (key === 'v') continue;
+            if (key === 'models' && mode === 'library' && Array.isArray(value) && value.length
+                && value.every((pair) => Array.isArray(pair) && pair.length === 2 && Number.isInteger(pair[0])
+                    && typeof pair[1] === 'string')) {
+                kept.models = value;
+            } else if (lists.includes(key) && strings(value, allowed[key])) {
+                kept[key] = value;
+            } else {
+                throw new Error(`what it holds of ${key}`);
+            }
+        }
+        return kept;
+    } catch (error) {
+        console.warn(`[ModelManager] A saved filter of the Civitai Images tab could not be read (${error.message}); `
+            + 'it is forgotten');
+        removeSetting(SAVED_FILTERS_KEYS[mode]);
+        return null;
+    }
+}
+
+/** At start: each mode's saved filter, Library mode's picked models put back. */
+function startSavedFilters() {
+    for (const mode of ['library', 'civitai']) savedFilters[mode] = readSavedFilter(mode);
+    for (const [id, name] of savedFilters.library?.models || []) pickedModels.set(id, name);
+}
+
+let savedFlash = null;
+
+/**
+ * Save: the mode's filter kept in the browser for the next page load. In
+ * Civitai mode the panel's ticks, applied in the same press: what is saved is
+ * what is drawn. Nothing filtered and nothing picked forgets it.
+ */
+function saveFilters() {
+    const mode = civitai ? 'civitai' : 'library';
+    if (civitai) applyFilters();
+    const set = filterSet();
+    const kept = { v: 1 };
+    for (const [key] of set.filters) {
+        const on = ticked(key, set);
+        if (on) kept[key] = on;
+    }
+    if (!civitai && pickedModels.size) kept.models = [...pickedModels].map(([id, name]) => [id, name]);
+    const key = SAVED_FILTERS_KEYS[mode];
+    const done = Object.keys(kept).length > 1 ? writeSetting(key, JSON.stringify(kept)) : removeSetting(key);
+    const said = byId('gal_filters_said');
+    if (said) said.textContent = done ? 'Filters saved' : 'Could not save the filters';
+    const button = byId('gal_filters_save');
+    if (!done || !button) return;
+    button.classList.add('gal-saved');
+    clearTimeout(savedFlash);
+    savedFlash = tabScope.later(() => button.classList.remove('gal-saved'), 1500);
 }
 
 /** A box ticked or unticked: in Library mode the tab from its top level again, under the filters as they now are; in Civitai mode a tick waiting for Apply. */
@@ -945,8 +1067,13 @@ function renderDrawBanner(banner) {
 }
 
 function emptyText() {
-    if (civitai) return 'No image found in this part: scroll down to draw more, or press the die beside the seed for other images.';
+    if (civitai) {
+        return Object.keys(civitaiFilterParams(civitaiSet())).length
+            ? 'No image found in this part: scroll down to draw more, press the die beside the seed for other images, or change the filters.'
+            : 'No image found in this part: scroll down to draw more, or press the die beside the seed for other images.';
+    }
     if (search && !(state && state.total)) return 'No image matches the search.';
+    if (Object.keys(filterParams()).length && !(state && state.total)) return 'No image matches the filters: open Filters to change them.';
     if (byLevel && state && state.total) return 'No image is at the levels picked.';
     if (state && state.total) {
         const mine = state.hidden_mine || 0;
@@ -1863,6 +1990,7 @@ work.provide('gallery.order', ({ order: value }) => setOrder(value));
 work.provide('gallery.filter', ({ filter, value }, box) => setFilter(filter, value ?? '', Boolean(box?.checked)));
 work.provide('gallery.filtersOff', () => filtersOff());
 work.provide('gallery.applyFilters', () => applyFilters());
+work.provide('gallery.saveFilters', () => saveFilters());
 work.provide('gallery.filterAll', ({ filter, select }) => setFilterAll(filter, select));
 work.provide('gallery.pickModel', ({ model, name }) => pickModel(Number(model), name, true));
 work.provide('gallery.unpickModel', ({ model }) => pickModel(Number(model), '', false));
@@ -1909,6 +2037,7 @@ export async function start(startScope) {
     showAbout();
     showGroupChoice();
     showOrder();
+    startSavedFilters();
     showFilters();
     startSearchBox(byId('gal_search'), setSearch);
     // "Rate" starts off, whatever the browser kept ticked from before.
