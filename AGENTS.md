@@ -148,6 +148,8 @@ tools/train_nsfw_from_civitai.py, run_nsfw_training.sh
                               the same, from a pull of Civitai itself, paced at 5 req/s
 tools/measure_generations.py  times the Generations tab's requests at scale, v36 against
                               today's, on a throwaway synthetic library - by hand
+tools/civitai_image_dates.py  measures when Civitai's images were posted, by id, for Civitai
+                              mode's Uploaded menu - by hand, before a release (#485)
 tests/v36_generations.py, generation_fixture.py
                               the v36 reads, frozen, and v36 libraries to migrate, for #231's suites
 ```
