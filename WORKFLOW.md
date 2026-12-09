@@ -83,6 +83,7 @@ memory (9.4).
 - **2.24** Before offering readings of a rule, trace how the value it reads is built, from the code and the data, and have a fresh agent derive the readings from the code, not from yours. (background: `BACKGROUND.md`, workflow.2.writeplan.24)
 - **2.25** The owner's scope words are taken as said. A word that could cover more than the issue - "at all", "all places", "any version" - is asked before the plan is drafted, as a numbered question with the wide reading and the narrow one side by side and what each would change. A narrowing is never written into the plan as decided; saying the reading taken (ask.1) is not enough for scope. (background: `BACKGROUND.md`, workflow.2.writeplan.25)
 - **2.26** A limit a plan puts in - a cap, a count kept, a timeout - names what it bounds that nothing else in the design already bounds, and what a user meets at it, said in the plan's words; one that bounds nothing new is left out. A limit put in unasked is a question with its for and against (2.10), never a line under what it costs. (background: `BACKGROUND.md`, workflow.2.writeplan.26)
+- **2.27** A plan that puts words into a box of fixed width says which of them fit, measured: each choice's text against the box's room, in headless Edge on the WebUI's stylesheets (root `AGENTS.md`, theme.12), before the plan goes out. Never "the longest may be cut". (background: `BACKGROUND.md`, workflow.2.writeplan.27)
 
 *Where these come from: `BACKGROUND.md`, workflow.2.writeplan.*
 

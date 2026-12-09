@@ -111,6 +111,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   reads a Windows Python's output as UTF-8 with `errors='replace'`: S3's
   crashed on a byte a suite printed (0xe9), and the break's result was lost
   until a rerun.
+  A break whose anchor no longer matches the code stops a runner that
+  asserts it, and the breaks after it never run: #485's commit-3 runner
+  logged 1 result for 7 breaks, after a review fix rewrote a line a break
+  anchored on (`lowest=self.lowest` became `lowest=self.lowest or 1`).
+  Count the results against the breaks listed before reading a log
+  (2026-12-09).
   And a comparison written while planning still names the tree as its old
   side: #435's imported the tree's `ran_with` as the old code, so run again on
   the built code it would have compared the new with itself, "0 different",
@@ -232,6 +238,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   break: #453's "not picked to begin with" passed a build that picked the
   file first, as its example files were not on disk and the list never
   picks one that is not there (#418). Made on disk, it failed (2026-11-27).
+  And a break that puts a value back after an async call returns can come
+  too late: #485's "drawPlace not set back" restored the place after
+  `toTop()` returned, but `reload()` had read it before its first `await`,
+  so the draw still went from place 0, and the break failed nothing.
+  Written as a pick that draws on with no reload, it failed 6 checks
+  (2026-12-09).
 - **A check that one rule wins reads the rule it must win against.** #461's
   checks named the selected card's three selectors and read its colours,
   and passed three breaks that made the Owned rule win instead: `!important`

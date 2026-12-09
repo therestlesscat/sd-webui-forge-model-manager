@@ -1653,6 +1653,12 @@ See workflow.5.postbuild.8.
 
 - **2.26 A cap that bounded nothing new.** #130's plan said, under what it costs, "a token map the server holds in memory (at most 50 entries, each 10 minutes)", and no question asked about it; three plan reviews passed it. The owner read it as a cap on downloads: "there cant be more than 50 downloads within 10mins?", then: "why is 50 limit though? it seems very arbitrary and unnessary". The 10-minute expiry already bounded the map, and the request-origin gate refuses the POST from another site's page, so a token is made only by a press of Save. The cap was removed in the server's commit, its check ("the 51st drops the oldest") replaced, and the change reported on the issue.
 
+**workflow.2.writeplan.27**
+
+*Learned on #485, 2026-12-09:*
+
+- **2.27 "May be cut" was every choice.** #485's plan put the Uploaded button in the toolbar's 150 px rule and said "'Uploaded (Last ~1.5 years)' may be cut, which the probe measures", and three plan reviews passed it. The probe, run while building commit 4, found 107 px for the text and every choice wider: "Uploaded (Last ~30 days)" 157 px, "(Last ~12 months)" 176, even "(All time)" 120. Order's choices are cut too, all but Shuffled. The owner kept 150 px: "1 A, but open issue to custom widths for buttons based on window width" (#486).
+
 ### workflow.3.planreview - 3. Plan review
 
 **workflow.3.planreview.1**
