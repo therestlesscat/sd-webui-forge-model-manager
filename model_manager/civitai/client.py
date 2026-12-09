@@ -949,7 +949,10 @@ class CivitaiClient:
             # Asked by its id, an image made on Civitai's own generator comes
             # with its meta one level down, `{id, meta: {...}}`, where its
             # version's gallery page gives it flat: taken as the page gives it.
-            if isinstance(public, dict) and isinstance(public.get("meta"), dict) and set(public) <= {"id", "meta"}:
+            # One with no generation data comes `{id, meta: null}`: none, as
+            # the page gives it, or its Send stayed enabled (#488).
+            if (isinstance(public, dict) and "meta" in public and set(public) <= {"id", "meta"}
+                    and (public["meta"] is None or isinstance(public["meta"], dict))):
                 public = public["meta"]
             if isinstance(public, dict) and public:
                 item["metaPublic"] = public

@@ -157,6 +157,9 @@ serve(data=None)
 check('   an image Civitai gives no meta for: no_data',
       problem_of(), {'reason': 'no_data',
                      'message': 'Civitai gave no generation data for this image, so there is nothing to send.'})
+serve(image={**IMAGE, 'meta': {'id': IMAGE['id'], 'meta': None}}, data=None)
+check('488. one Civitai answers by its id as `{id, meta: null}`: no_data too',
+      (problem_of() or {}).get('reason'), 'no_data')
 serve(data={'meta': {}, 'resources': DATA['resources'][:1]})
 out = attempt(lambda: fetch(7101))
 check('   an image whose public meta lists only its resources: a record of them, as a stored one is sent (#459)',

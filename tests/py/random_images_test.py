@@ -151,14 +151,13 @@ class Civitai:
         if made.get('graph'):
             # Its prompt only in its ComfyUI graph, as Civitai keeps `comfy` (an object).
             meta = {'comfy': comfy_graph(made['graph']), 'steps': 20}
-        if not with_meta:
-            meta = None           # Civitai answers `meta: null` unless asked withMeta
         return {'id': i, 'nsfwLevel': made['level'], 'baseModel': 'SDXL 1.0', 'type': 'image',
                 'createdAt': stamp(uploaded(i)),
                 'url': 'https://image.civitai.com/x/%d/original=true/%d.jpeg' % (i, i),
                 'width': 832, 'height': 1216,
-                # Made on Civitai's site: its meta one level down, as asked by id.
-                'meta': {'id': i, 'meta': meta} if meta else None}
+                # Asked by id, its meta one level down - `{id, meta: null}` for an
+                # image with none (#488); `meta: null` unless asked withMeta.
+                'meta': {'id': i, 'meta': meta} if with_meta else None}
 
     def get_images_by_ids(self, ids, nsfw='X', base_models=None, media='', with_meta=True):
         self.asked.append((list(ids), {'nsfw': nsfw, 'base_models': base_models, 'media': media,
@@ -519,6 +518,10 @@ check('a part ended by a 429 asks no resource fill', (bool(answer4.get('images')
 for kw, what in (({'fail_at': 1}, 'no answer'), ({'raise_at': (1, CivitaiAuthError(401))}, 'a refused key')):
     failed, _, _ = route_part(**kw)
     check('nothing found at %s: the part still fails' % what, failed.get('success'), False)
+answer5, _, _ = route_part(make=half)
+nodata = [img for img in answer5.get('images') or [] if img['id'] % 2 == 0]
+check('488. an image Civitai answers `{id, meta: null}` reaches the page with no meta, as its Send reads it',
+      (bool(nodata), [img.get('meta') for img in nodata if img.get('meta') is not None]), (True, []))
 ri.forget_newest()
 
 # ------------------------------------------------------------ the client's request

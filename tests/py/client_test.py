@@ -254,6 +254,17 @@ split = c.get_model_images(4242)['images']
 c2 = Stub([{'items': [{'id': 7, 'meta': {'id': 7, 'meta': {'prompt': 'inner', 'civitaiResources': [{'modelVersionId': 5}]}}}]}])
 check('an image\'s meta Civitai nests one level down, as its id\'s answer does, is taken flat',
       (c2.get_image(7) or {}).get('metaPublic'), {'prompt': 'inner', 'civitaiResources': [{'modelVersionId': 5}]})
+c4 = Stub([{'items': [{'id': 9, 'meta': {'id': 9, 'meta': None}}]}])
+got4 = c4.get_image(9)
+check('488. an image Civitai has no data for, asked by its id, `{id, meta: null}`: no public meta, `meta` null',
+      (got4 or {}).get('id') == 9 and ((got4 or {}).get('meta'), 'metaPublic' in got4), (None, False))
+c5 = Stub([{'items': [{'id': 9, 'meta': {'id': 9}}]}])
+try:
+    got5 = (c5.get_image(9) or {}).get('metaPublic')
+except KeyError as e:
+    got5 = 'KeyError %s' % e
+check('488. but a public meta of its id alone, never seen, is kept as it is - not read as none, nor a crash',
+      got5, {'id': 9})
 c3 = Stub([{'items': [{'id': 8, 'meta': {'prompt': 'flat', 'meta': {'a': 1}, 'steps': 3}}]}])
 check('a flat meta that holds a `meta` among other keys is taken as it is',
       (c3.get_image(8) or {}).get('metaPublic'), {'prompt': 'flat', 'meta': {'a': 1}, 'steps': 3})
