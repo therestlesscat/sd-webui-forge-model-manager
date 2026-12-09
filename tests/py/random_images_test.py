@@ -21,6 +21,7 @@ for _p in (ROOT, TESTS):
         sys.path.insert(0, _p)
 
 import json                                              # noqa: E402
+from datetime import datetime, timedelta, timezone       # noqa: E402
 import webui_stub                                        # noqa: E402
 opts = webui_stub.install()
 
@@ -43,6 +44,16 @@ EXPLICIT = sorted(prompt_words())[0]
 CIVITAI_ADDS_UP = {'None': {PG}, 'Soft': {PG, PG13}, 'Mature': {PG, PG13, R}, 'X': {PG, PG13, R, X, XXX},
                    'true': {R, X, XXX}}
 NEWEST = 150_000_000
+# Upload dates by id: about 107,000 ids a day up to the newest, as Civitai's are.
+NEWEST_DATE = datetime(2026, 12, 8, tzinfo=timezone.utc)
+
+
+def uploaded(i):
+    return NEWEST_DATE - timedelta(days=(NEWEST - i) / 107_000)
+
+
+def stamp(when):
+    return when.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
 def comfy_graph(prompt):
@@ -128,26 +139,30 @@ class Civitai:
         if len(self.asked) > self.most:
             raise CivitaiAPIError('the stand-in refuses past %d requests' % self.most)
 
-    def newest_image_ids(self):
+    def newest_images(self):
         self.newest_asked += 1
         # Civitai's Newest list put an older image first in the probe.
-        return [NEWEST - 5] + [NEWEST - k for k in range(20) if k != 5]
+        return [(i, uploaded(i)) for i in [NEWEST - 5] + [NEWEST - k for k in range(20) if k != 5]]
 
-    def image(self, i):
+    def image(self, i, with_meta=True):
         made = self.make(i)
         meta = {'prompt': made['prompt'], 'civitaiResources': [{'modelVersionId': 900 + i % 3}]} \
             if made.get('prompt') else None
         if made.get('graph'):
             # Its prompt only in its ComfyUI graph, as Civitai keeps `comfy` (an object).
             meta = {'comfy': comfy_graph(made['graph']), 'steps': 20}
+        if not with_meta:
+            meta = None           # Civitai answers `meta: null` unless asked withMeta
         return {'id': i, 'nsfwLevel': made['level'], 'baseModel': 'SDXL 1.0', 'type': 'image',
+                'createdAt': stamp(uploaded(i)),
                 'url': 'https://image.civitai.com/x/%d/original=true/%d.jpeg' % (i, i),
                 'width': 832, 'height': 1216,
                 # Made on Civitai's site: its meta one level down, as asked by id.
                 'meta': {'id': i, 'meta': meta} if meta else None}
 
-    def get_images_by_ids(self, ids, nsfw='X', base_models=None, media=''):
-        self.asked.append((list(ids), {'nsfw': nsfw, 'base_models': base_models, 'media': media}))
+    def get_images_by_ids(self, ids, nsfw='X', base_models=None, media='', with_meta=True):
+        self.asked.append((list(ids), {'nsfw': nsfw, 'base_models': base_models, 'media': media,
+                                       'with_meta': with_meta}))
         if len(ids) > 100:
             raise CivitaiAPIError('Civitai: too many ids (400)')
         self._seen()
@@ -162,7 +177,7 @@ class Civitai:
         if self.raise_at and self.raise_at[0] == n:
             raise self.raise_at[1]
         allowed = CIVITAI_ADDS_UP[nsfw]
-        items = [self.image(i) for i in ids if self.held(i)]
+        items = [self.image(i, with_meta) for i in ids if self.held(i)]
         items = [item for item in items if item['nsfwLevel'] in allowed]
         if self.extra is not None:
             items.append(self.image(self.extra))
@@ -408,6 +423,7 @@ c = Civitai(clock=Clock())
 p = part(c, count=5)
 p.run()
 check('the newest id is the highest Civitai lists, not its first', ri._newest['id'], NEWEST)
+check('the newest image\'s date is kept with its id', ri._newest['date'], uploaded(NEWEST))
 check('"in N requests" counts the batches alone', p.requests, len(c.asked))
 c = Civitai(clock=Clock(), raise_at=(1, CivitaiRateLimitError(
     'Civitai was not asked: this request waited 9 s for a turn. Civitai is asked at most 0.5 times a second here.')))
@@ -513,11 +529,15 @@ client.get_images_by_ids([3, 1, 2], nsfw='Soft', base_models=['Pony', 'SDXL 1.0'
 check('the request: the ids comma-joined, limit 100, the level, the meta, each base model, the kind',
       sent[0], ('/images', {'ids': '3,1,2', 'limit': 100, 'nsfw': 'Soft', 'withMeta': 'true',
                              'baseModels': ['Pony', 'SDXL 1.0'], 'type': 'image'}))
+sent.clear()
+client.get_images_by_ids([5, 6], with_meta=False)
+check('a probe\'s request: no withMeta asked', sent[0], ('/images', {'ids': '5,6', 'limit': 100, 'nsfw': 'X'}))
+sent.clear()
 try:
     client.get_images_by_ids(list(range(1, 102)))
     check('more than 100 ids are refused before asking', False)
 except ValueError:
-    check('nothing asked for 101 ids', len(sent), 1)
+    check('nothing asked for 101 ids', len(sent), 0)
 
 # The page drops the request: the server cancels the task reading the
 # lines, as Starlette does on a disconnect, and the work is told to stop.

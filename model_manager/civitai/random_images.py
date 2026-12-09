@@ -33,6 +33,7 @@ library (#481's Decided 7 and 16).
 import math
 import threading
 import time
+from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from ..gallery import ALL, SAFE, nsfw_mode
@@ -70,15 +71,35 @@ PICKS = (PG, PG13, R, X, XXX)
 CIVITAI_LEVEL = {PG: "None", PG13: "Soft", R: "Mature", X: "X", XXX: "X"}
 
 _newest_lock = threading.Lock()
-# The newest id and when it was read; when Civitai takes requests again after
-# its 429, and whether it said so - one of each for the WebUI, on the parts' clock.
-_newest: Dict[str, Any] = {"id": None, "at": 0.0, "resume_at": 0.0, "wait_given": False}
+# The newest image - its id and upload date - and when it was read; when
+# Civitai takes requests again after its 429, and whether it said so - one of
+# each for the WebUI, on the parts' clock.
+_newest: Dict[str, Any] = {"id": None, "date": None, "at": 0.0, "resume_at": 0.0, "wait_given": False}
 
 
 def forget_newest() -> None:
-    """Forget the newest id and Civitai's wait kept, so the next part asks again."""
+    """Forget the newest image and Civitai's wait kept, so the next part asks again."""
     with _newest_lock:
-        _newest.update(id=None, at=0.0, resume_at=0.0, wait_given=False)
+        _newest.update(id=None, date=None, at=0.0, resume_at=0.0, wait_given=False)
+
+
+def newest_image(client, clock: Callable[[], float] = time.monotonic) -> Tuple[int, Optional[datetime]]:
+    """
+    Civitai's newest image: the highest id among its 20 newest, and that
+    image's upload date - None where it has none. Kept for an hour, and
+    shared by every part and by the period starts' run (#485), so both count
+    from one newest image.
+    """
+    with _newest_lock:
+        if _newest["id"] and clock() - _newest["at"] < NEWEST_ID_SECONDS:
+            return _newest["id"], _newest["date"]
+    images = client.newest_images()
+    if not images:
+        raise RuntimeError("Civitai listed no images to draw from")
+    newest = max(images, key=lambda image: image[0])
+    with _newest_lock:
+        _newest.update(id=newest[0], date=newest[1], at=clock())
+    return newest
 
 
 def start_of(seed: int) -> int:
@@ -184,16 +205,8 @@ class Part:
 
     def newest(self) -> int:
         """The newest image's id - the top below which numbers are asked."""
-        with _newest_lock:
-            if _newest["id"] and self.clock() - _newest["at"] < NEWEST_ID_SECONDS:
-                return _newest["id"]
         self._bound(self._left())
-        ids = self.client.newest_image_ids()
-        if not ids:
-            raise RuntimeError("Civitai listed no images to draw from")
-        with _newest_lock:
-            _newest.update(id=max(ids), at=self.clock())
-        return max(ids)
+        return newest_image(self.client, self.clock)[0]
 
     def judge(self, batch: List[Dict[str, Any]]) -> None:
         """Keep those the switches show; the rest are counted. Judged on a resolved copy."""

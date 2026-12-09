@@ -242,6 +242,281 @@ check('a start: the lower point the latest at or before it, by date',
 check('a start: the lower point exactly 2 days before it still gives the start',
       ps.start_from_points(datetime(2024, 1, 3, tzinfo=UTC), [P[0], P[2]]), 1_000_000)
 
+# ------------------------------------------------------------ the search
+# Civitai's image route by ids, on a curve through the dates measured on
+# 2026-12-08 (slow early years, fast late ones); one id in four answers nothing.
+import threading                                           # noqa: E402
+CURVE = [(1, datetime(2022, 11, 16, tzinfo=UTC)), (1_000_000, datetime(2023, 6, 2, tzinfo=UTC)),
+         (10_000_000, datetime(2024, 4, 16, tzinfo=UTC)), (50_000_000, datetime(2025, 1, 6, tzinfo=UTC)),
+         (100_000_000, datetime(2025, 9, 13, tzinfo=UTC)), (130_000_000, datetime(2026, 5, 7, tzinfo=UTC)),
+         (150_000_000, datetime(2026, 11, 23, tzinfo=UTC)), (151_614_464, datetime(2026, 12, 9, tzinfo=UTC))]
+NEWEST_POINT = CURVE[-1]
+
+
+def uploaded(i, curve=CURVE):
+    for (a, da), (b, db) in zip(curve, curve[1:]):
+        if i <= b:
+            return da + (db - da) * ((i - a) / (b - a))
+    return curve[-1][1]
+
+
+def id_at(when, curve=CURVE):
+    for (a, da), (b, db) in zip(curve, curve[1:]):
+        if when <= db:
+            return a + int((b - a) * ((when - da) / (db - da)))
+    return curve[-1][0]
+
+
+class Probes(Exception):
+    pass
+
+
+class Search:
+    """The client a search is handed: get_images_by_ids as Civitai answers it, past 40 probes refused."""
+
+    def __init__(self, empty=(), curve=CURVE, hold=None):
+        self.empty, self.curve, self.hold = list(empty), curve, hold
+        self.asked = []
+
+    def get_images_by_ids(self, ids, nsfw='X', base_models=None, media='', with_meta=True):
+        self.asked.append((ids[0], ids[-1], nsfw, with_meta))
+        if self.hold is not None:
+            self.hold()
+        if len(self.asked) > 40:
+            raise Probes()
+        return [{'id': i, 'createdAt': stamp(uploaded(i, self.curve)), 'meta': None} for i in ids
+                if i % 4 and not any(a <= i < b for a, b in self.empty)]
+
+
+def fresh(shipped=None, local_points=None):
+    """The module with nothing kept, its shipped and local files the suite's own."""
+    ps.SHIPPED_PATH = os.path.join(WORK, 'shipped.json')
+    ps.LOCAL_PATH = os.path.join(WORK, 'local.json')
+    for path, pts in ((ps.SHIPPED_PATH, shipped), (ps.LOCAL_PATH, local_points)):
+        if os.path.exists(path):
+            os.remove(path)
+        if pts is not None:
+            tool.write([(i, stamp(w)) for i, w in pts], '2026-12-09', path)
+    ps.forget()
+
+
+def started(days, client, newest=NEWEST_POINT, **kw):
+    try:
+        return ps.start_for(days, client, newest, **kw)
+    except Probes:
+        fails.append('a search of %d days asked more than 40 probes' % days)
+        return None
+
+
+fresh()
+for days in ps.PERIODS:
+    civitai = Search()
+    when = NEWEST_POINT[1] - timedelta(days=days)
+    start = started(days, civitai)
+    lands = start is not None and when - 2 * DAY <= uploaded(start) <= when
+    check('the search: the last %d days found within 2 days, in at most 6 probes, from the newest image alone'
+          % days, (lands, len(civitai.asked) <= 6), (True, True))
+check('the search: a probe asks every level and no meta', {(a[2], a[3]) for a in civitai.asked}, {('X', False)})
+
+# A curve whose straight line keeps landing on one side: half of its ids in
+# its last 10 days. Without halving the search runs past 40 probes.
+STEEP = [(1, datetime(2022, 11, 16, tzinfo=UTC)), (75_807_232, datetime(2026, 11, 29, tzinfo=UTC)),
+         (151_614_464, datetime(2026, 12, 9, tzinfo=UTC))]
+civitai = Search(curve=STEEP)
+when = STEEP[-1][1] - timedelta(days=30)
+try:
+    start = ps.find_start(civitai, when, ps.EARLIEST, (STEEP[-1][0], STEEP[-1][1]))
+except Probes:
+    start = None
+check('the search: a straight line that overshoots is brought back by halving after two moves, in at most 10 probes',
+      (start is not None and when - 2 * DAY <= uploaded(start, STEEP) <= when, len(civitai.asked) <= 10),
+      (True, True))
+
+# Empty blocks: tried 100, then 200 ids higher; a stretch empty up to the upper
+# point moves it down, and the search goes on.
+civitai = Search(empty=[(5_000_000, 5_000_100), (5_000_100, 5_000_300)])
+read = []
+ps.probe(civitai, 5_000_000, 6_000_000, read)
+check('the search: an empty block tried 100, then 200 ids higher',
+      [a[0] for a in civitai.asked], [5_000_000, 5_000_100, 5_000_300])
+check('the search: the point read kept', [p[0] // 100 for p in read], [5_000_300 // 100])
+civitai = Search()
+ps.probe(civitai, 5_000_000, 5_000_050, [])
+check('the search: a probe held below the upper point', civitai.asked[-1][:2], (5_000_000, 5_000_049))
+
+
+class LateFirst(Search):
+    """A block whose lowest id answered is dated nine days after the rest, as 45,100,000 was; and an id not asked."""
+    def get_images_by_ids(self, ids, **kw):
+        out = super().get_images_by_ids(ids, **kw)
+        if out:
+            out[0] = dict(out[0], createdAt=stamp(uploaded(out[0]['id']) + timedelta(days=9)))
+        return out + [{'id': ids[-1] + 5_000, 'createdAt': stamp(uploaded(ids[0]) - timedelta(days=30))}]
+
+
+answered = [i for i in range(5_000_000, 5_000_100) if i % 4]
+middle = answered[1:][(len(answered) - 1) // 2]
+check('the search: a probe\'s point is its block\'s middle-dated image, one dated apart and one not asked left out',
+      ps.probe(LateFirst(), 5_000_000, 6_000_000, []), (middle, moment(stamp(uploaded(middle)))))
+# Nothing answers from a day and a half before the last 30 days up to the
+# newest image, as if those ids were not published yet.
+when = NEWEST_POINT[1] - timedelta(days=30)
+civitai = Search(empty=[(id_at(when - timedelta(days=1.5)), NEWEST_POINT[0])])
+try:
+    start = ps.find_start(civitai, when, ps.EARLIEST, NEWEST_POINT)
+except Probes:
+    start = None
+check('the search: a stretch empty up to the upper point lowers it, and the search ends within 2 days',
+      start is not None and when - 2 * DAY <= uploaded(start) <= when, True)
+
+# The edges.
+fresh()
+civitai = Search()
+check('the search: a newest image with no date answers no start, asking nothing',
+      (ps.start_for(30, civitai, (NEWEST_POINT[0], None)), civitai.asked), (None, []))
+lower, upper = (1_000_000, datetime(2024, 1, 1, tzinfo=UTC)), (1_000_050, datetime(2024, 1, 9, tzinfo=UTC))
+check('the search: two points less than a block apart answer the lower one\'s id',
+      ps.find_start(Search(), datetime(2024, 1, 5, tzinfo=UTC), lower, upper), 1_000_000)
+
+# The local dates.
+for name in os.listdir(WORK):
+    if name.startswith('.civitai_image_dates.'):
+        os.remove(os.path.join(WORK, name))
+fresh()
+civitai = Search()
+first = started(30, civitai)
+on_file = ps.read_points(ps.LOCAL_PATH)
+asked_again = Search()
+later = (NEWEST_POINT[0] + 500_000, NEWEST_POINT[1] + 5 * DAY)
+check('a start kept: answered again for a later newest image, asking nothing, until the run replaces it',
+      (started(30, asked_again, newest=later), asked_again.asked), (first, []))
+check('the local dates: a search\'s points written once it ends, one a probe that answered',
+      (len(on_file) > 0, len(on_file)), (True, len(civitai.asked)))
+ps.forget()
+check('the local dates: read back by a fresh start of the module', ps.local(), on_file)
+civitai = Search()
+check('the local dates: the same period again needs no probe', (started(30, civitai), civitai.asked), (first, []))
+# Another process of this copy writes its points meanwhile.
+other = (151_000_000, moment(stamp(uploaded(151_000_000))))
+tool.write([(i, stamp(w)) for i, w in on_file + [other]], '2026-12-09', ps.LOCAL_PATH)
+civitai = Search()
+started(91, civitai)
+check('the local dates: a file another process wrote meanwhile is merged, not overwritten',
+      other in ps.read_points(ps.LOCAL_PATH) and set(on_file) <= set(ps.read_points(ps.LOCAL_PATH)), True)
+fresh()
+with open(ps.LOCAL_PATH, 'w', encoding='utf-8') as f:
+    f.write('{"points": [[1, ')
+check('the local dates: a file that cannot be read is read as none', ps.local(), [])
+started(30, Search())
+check('the local dates: and replaced at the next write', len(ps.read_points(ps.LOCAL_PATH)) > 0, True)
+fresh()
+after_a = []
+said, real_say, real_replace = [], ps.say, ps.os.replace
+def refused(a, b):
+    raise OSError(28, 'No space left on device')
+ps.say, ps.os.replace = said.append, refused
+try:
+    a = started(30, Search())
+    after_a = ps.local()
+    b = started(91, Search())
+    raised = ''
+except OSError as e:
+    a = b = None
+    raised = str(e)
+finally:
+    ps.say, ps.os.replace = real_say, real_replace
+check('the local dates: a write that fails is said once, and each search still answers',
+      (raised, len(said), isinstance(a, int), isinstance(b, int)), ('', 1, True, True))
+check('the local dates: both searches\' points kept in memory',
+      (len(after_a) > 0, set(after_a) < set(ps.local())), (True, True))
+check('the local dates: no temporary file left beside it',
+      [n for n in os.listdir(WORK) if n.startswith('.civitai_image_dates.')], [])
+
+# A search that fails: its period is no longer searched, and the points it
+# read before failing are kept.
+fresh()
+class FailsSecond(Search):
+    def get_images_by_ids(self, ids, **kw):
+        if len(self.asked) >= 1:
+            self.asked.append(None)
+            raise RuntimeError('Civitai did not answer')
+        return super().get_images_by_ids(ids, **kw)
+try:
+    started(182, FailsSecond())
+    raised = False
+except RuntimeError:
+    raised = True
+check('a search that fails: its error raised, the point it read before kept on file',
+      (raised, len(ps.read_points(ps.LOCAL_PATH))), (True, 1))
+check('a search that fails: its period searched again by the next caller, not waited on',
+      isinstance(started(182, Search(), wait=0), int), True)
+
+# Callers waiting on searches that fail wait their own time in all, not again for each.
+import time                                                 # noqa: E402
+fresh()
+class Slow(Search):
+    def get_images_by_ids(self, ids, **kw):
+        time.sleep(0.4)
+        raise RuntimeError('Civitai did not answer')
+ended = {}
+def caller(name, wait):
+    t0 = time.monotonic()
+    try:
+        ended[name] = (started(30, Slow(), wait=wait), round(time.monotonic() - t0, 2))
+    except RuntimeError:
+        ended[name] = ('raised', round(time.monotonic() - t0, 2))
+callers = [threading.Thread(target=caller, args=('a', 0))]
+callers[0].start()
+time.sleep(0.1)
+callers += [threading.Thread(target=caller, args=(n, 0.6)) for n in 'bc']
+for t in callers[1:]:
+    t.start()
+for t in callers:
+    t.join(5)
+late = [n for n in 'bc' if ended.get(n, (None, 9))[1] > 0.9]
+check('one search a period: a caller waiting on searches that fail waits its own time in all', late, [])
+
+# One search a period at a time.
+fresh()
+release, inside = threading.Event(), threading.Event()
+def hold():
+    inside.set()
+    release.wait(5)
+civitai = Search(hold=hold)
+got = {}
+first_caller = threading.Thread(target=lambda: got.__setitem__('a', started(182, civitai)))
+first_caller.start()
+inside.wait(5)
+second_caller = threading.Thread(target=lambda: got.__setitem__('b', started(182, civitai, wait=5)))
+second_caller.start()
+second_caller.join(0.3)
+civitai.hold = None
+release.set()
+first_caller.join(5)
+second_caller.join(5)
+alone = Search()
+fresh()
+started(182, alone)
+check('one search a period: two callers together see one search\'s probes, and both its start',
+      (len(civitai.asked), got.get('a') is not None and got.get('a') == got.get('b')), (len(alone.asked), True))
+
+# A start the known points give is answered while a search of its period still
+# runs, as when another period's search has just kept the points around it.
+fresh()
+release, inside = threading.Event(), threading.Event()
+civitai = Search(hold=hold)
+first_caller = threading.Thread(target=lambda: started(30, civitai))
+first_caller.start()
+inside.wait(5)
+when = NEWEST_POINT[1] - timedelta(days=30)
+ps.keep_points([(id_at(when - timedelta(hours=12)), when - timedelta(hours=12)), (id_at(when + DAY), when + DAY)])
+known = started(30, Search(), wait=0)
+civitai.hold = None
+release.set()
+first_caller.join(5)
+check('one search a period: a start the known points give answered while its search runs',
+      known, id_at(when - timedelta(hours=12)))
+
 if fails:
     print('FAIL %d check(s):' % len(fails))
     for f in fails:

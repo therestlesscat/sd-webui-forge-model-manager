@@ -609,6 +609,22 @@ for label, answer, want in (('the image asked', Answer(200, {'items': [{'id': 7,
 check('    asked by its id, every level and its meta with it', asked_with,
       [{'imageId': 7, 'nsfw': 'X', 'withMeta': 'true'}])
 
+# Civitai mode's newest image (#485): each image's id and upload date.
+from datetime import datetime, timezone                   # noqa: E402
+client = CivitaiClient()
+client.rate_limiter = TokenBucketRateLimiter(1000.0, 100)
+client.session.request = lambda method, url, **kw: Answer(200, {'items': [
+    {'id': 9, 'createdAt': '2026-12-09T01:10:07.783Z'},
+    {'id': '8', 'createdAt': '2026-12-09T01:10:00.000Z'},
+    {'id': True, 'createdAt': '2026-12-09T01:10:00.000Z'},
+    {'id': 7},
+    {'id': 6, 'createdAt': 'yesterday'},
+    {'id': 5, 'createdAt': '2026-12-09T01:09:59.5'}]})
+check('485. newest_images: each int id with its date read - a date with no zone as UTC - None where it has none or it cannot be read',
+      client.newest_images(),
+      [(9, datetime(2026, 12, 9, 1, 10, 7, 783000, tzinfo=timezone.utc)), (7, None), (6, None),
+       (5, datetime(2026, 12, 9, 1, 9, 59, 500000, tzinfo=timezone.utc))])
+
 # ------------------------------------------------------------- tried patiently
 # A sync tries again, at its end, what Civitai failed on: six retries, waiting
 # 2, 4, 8, 8, 8 and 8 seconds - here in thousandths, the same steps.

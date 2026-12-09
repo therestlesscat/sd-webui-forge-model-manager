@@ -201,3 +201,16 @@ because that would mean the assumption no longer holds.
   `Retry-After` was exact each time; fixed or sliding window, per key or
   per address, not told apart. The draw keeps its pace and waits Civitai's
   time (`random_images.py`, #481's follow-up, 2026-12-08).
+- **Image ids follow upload dates, block by block, not image by image.**
+  Blocks of 100 ids at 19 points from 1,000,000 to the newest, every level
+  (2026-12-08): 1,000,000 was posted 2023-06-02, 10,000,000 2024-04-16,
+  50,000,000 2025-01-06, 100,000,000 2025-09-13, 150,000,000 2026-11-23,
+  and 151,614,464, the newest, 2026-12-09 (UTC). From block to block the
+  dates only rose; inside one, they spanned seconds to minutes, a few out of
+  order by seconds in 5 of the 19. One image can be dated apart from its
+  block: of the 72 answered from 45,100,000, 71 were posted on 2024-12-12
+  and 45,100,000 itself on 2024-12-21 (#485's first run of
+  `tools/civitai_image_dates.py`). So a block's point is its middle-dated
+  image, never its lowest id (`period_starts.middle_point`, the tool's
+  `point_for`). 100,000 ids were 3.5 days of uploads from June 2023 to April
+  2024, 0.5 to 0.7 from then to September 2025, and 0.8 to 1.0 since.
