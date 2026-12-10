@@ -121,6 +121,12 @@ export const SEVERAL_SETTING = 'model_manager_queue_several';
 // off empties what the browser tab kept.
 export const KEEP_PAST_NOTICES_SETTING = 'model_manager_keep_past_notices';
 
+// A checkpoint picked in Forge's top bar (#489): the two boxes beside the
+// Checkpoint box are these settings, and the preset popup's box the third.
+export const PICK_MODULES_SETTING = 'model_manager_pick_modules';
+export const PICK_USUAL_SETTING = 'model_manager_pick_usual_settings';
+export const PICK_SWITCH_SETTING = 'model_manager_pick_switch_preset';
+
 /** The server's ui-options, as they are now. A failed call answers null. */
 export function fetchUiOptions() {
     return fetch('/model-manager/ui-options', { cache: 'no-store' })

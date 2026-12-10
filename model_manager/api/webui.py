@@ -233,7 +233,8 @@ def register(app: FastAPI):
     def get_ui_options():
         """Get samplers, schedulers, and whether Civitai can be asked properly."""
         from ..civitai import api_key_from_settings
-        from ..forge_host import DEFAULTS, restartable, samplers, schedulers, setting, short_name
+        from ..forge_host import (DEFAULTS, restartable, samplers, schedulers, selected_checkpoint, setting,
+                                  short_name)
         from ..model_dirs import shown_roots
         from ..db import database_state, migration_state
         from ..generations import GENERATIONS_DELETE_FILES, GENERATIONS_HIDE_NSFW, generations_enabled
@@ -269,6 +270,14 @@ def register(app: FastAPI):
         # Whether the page keeps the notices it shows, Past notices (#357):
         # followed at load, and as the setting is saved.
         keep_past_notices = bool(setting('model_manager_keep_past_notices'))
+        # The boxes beside Forge's Checkpoint box, and switching the UI preset
+        # without asking (#489): followed at load, and as they are saved.
+        pick = {"modules": bool(setting('model_manager_pick_modules')),
+                "usual_settings": bool(setting('model_manager_pick_usual_settings')),
+                "switch_preset": bool(setting('model_manager_pick_switch_preset')),
+                # The checkpoint Forge holds, which the next pick replaces; the
+                # original Forge's page load sets the box to it.
+                "checkpoint": selected_checkpoint()}
         # How many of Civitai's images a page loads at once (#213): a whole
         # number of at least 1, else the default.
         try:
@@ -327,6 +336,7 @@ def register(app: FastAPI):
                 "choose_checkpoint": choose_checkpoint,
                 "usual_settings": usual_settings,
                 "keep_past_notices": keep_past_notices,
+                "checkpoint_pick": pick,
                 # What each family a UI preset runs is called (#377): the
                 # Resources dialog's list and the chips.
                 "family_names": FAMILY_NAMES,

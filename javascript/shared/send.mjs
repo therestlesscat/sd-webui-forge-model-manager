@@ -65,7 +65,7 @@ export const IMG2IMG_SENDS = IMG2IMG_NAMES.slice(0, 5).map((name, mode) => ({ mo
  * the downloads list: that runs with the tabs that download. The loading
  * module starts these.
  */
-export const STARTS = ['chips.mjs', 'resources.mjs', 'forge.mjs', 'notices.mjs'];
+export const STARTS = ['chips.mjs', 'resources.mjs', 'forge.mjs', 'notices.mjs', 'checkpoint_pick.mjs'];
 
 /** Where a generation's settings go: back to the tab it was made in. */
 export function sendTab(card) {

@@ -12,6 +12,7 @@ structure keeps its version and moves the build on, and is not listed here.
 
 A checkpoint picked in Forge's own Checkpoint box can bring its VAE / text encoders and its usual settings with it, as Queue for several checkpoints gives them to each checkpoint it runs. Two boxes beside the Checkpoint box turn each on, and a checkpoint of another UI preset asks before the preset is switched.
 
+- **0.100.1** (build 954) - The two boxes beside Forge's Checkpoint box, VAE / Text Encoder and Usual settings, each saved as its setting when ticked; and a checkpoint picked by hand there, told apart from one Send, the Resources dialog or Load to UI selects, is asked about on the server. Nothing is set from the answer yet.
 - **0.100.0** (build 953) - Three settings for a checkpoint picked in the top bar - its VAE / text encoders, its usual settings, and switching the preset without asking - and the server's answer for such a pick, with a hidden button that sets the usual settings alone. The page that uses them comes in the versions that follow.
 
 ## 0.99 - Civitai mode by upload date

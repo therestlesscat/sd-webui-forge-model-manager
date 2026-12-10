@@ -36,6 +36,32 @@ const { TIMING } = await shared('core.mjs');
  */
 export const forgeCalls = { started: 0, inFlight: 0, last: 0, done: [], queued: [], begun: [] };
 
+// Who is told of each call as it is made (#489): a checkpoint picked in the
+// top bar is one of Forge's calls, at any time, which no wait polls for.
+const callListeners = new Set();
+
+/**
+ * Tell `listener` of each call the watcher sees, as it is made: {fn, data,
+ * queued, answered} - its event, the values Gradio sent with it, whether it
+ * went to the queue, and for one run straight a promise of whether it
+ * answered ok (null for a queued one, whose answer fetch never sees).
+ * Answers how to stop telling it.
+ */
+export function listenCalls(listener) {
+    callListeners.add(listener);
+    return () => callListeners.delete(listener);
+}
+
+function tell(call) {
+    callListeners.forEach((listener) => {
+        try {
+            listener(call);
+        } catch (error) {
+            console.error('[ModelManager] A listener of Forge\'s calls failed:', error);
+        }
+    });
+}
+
 function watchForgeCalls(scope) {
     if (globalThis.fetch?.mmWatched) return;
     const original = globalThis.fetch;
@@ -49,11 +75,17 @@ function watchForgeCalls(scope) {
             return original.call(this, resource, ...rest);
         }
         let fn = null;
+        let data = null;
         try {
-            fn = JSON.parse(rest[0]?.body ?? '{}').fn_index ?? null;
+            const body = JSON.parse(rest[0]?.body ?? '{}');
+            fn = body.fn_index ?? null;
+            data = Array.isArray(body.data) ? body.data : null;
         } catch { /* a body that is not JSON: an event we cannot name */ }
         if (path.includes('/queue/join')) {
-            if (fn !== null) forgeCalls.queued.push({ fn });
+            if (fn !== null) {
+                forgeCalls.queued.push({ fn });
+                tell({ fn, data, queued: true, answered: null });
+            }
             return original.call(this, resource, ...rest);
         }
         forgeCalls.started++;
@@ -69,7 +101,14 @@ function watchForgeCalls(scope) {
             if (fn !== null) forgeCalls.done.push({ fn, ok });
         };
         const call = original.call(this, resource, ...rest);
-        call.then((response) => settle(response?.ok !== false), () => settle(false));
+        const answered = call.then((response) => {
+            settle(response?.ok !== false);
+            return response?.ok !== false;
+        }, () => {
+            settle(false);
+            return false;
+        });
+        if (fn !== null) tell({ fn, data, queued: false, answered });
         return call;
     };
     watched.mmWatched = true;

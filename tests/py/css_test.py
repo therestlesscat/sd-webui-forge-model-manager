@@ -137,6 +137,9 @@ check('and fill a ticked radio the same way',
       [r for r in roots if f'{r} [type="radio"]:checked' not in filled], [])
 check('and round their radios',
       [r for r in roots if f'{r} [type="radio"]' not in selectors_of('border-radius: 50%')], [])
+# The boxes beside Forge's Checkpoint box (#489) are filled by the same rule:
+# they sit in Gradio's container, outside every tab's root.
+check('and the top bar\'s checkpoint pick boxes are filled by it too', '#mm_pick_boxes' in roots, True)
 
 # ------------------------------------------------- a rating chip's margin (#251)
 # Gradio gives a button in a tab a bottom margin, at (0,2,1), and takes it back

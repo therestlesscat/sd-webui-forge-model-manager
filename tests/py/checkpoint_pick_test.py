@@ -268,6 +268,15 @@ checkpoint_pick.pick_answer = real_answer
 from modules import shared                                # noqa: E402
 shared.opts.forge_preset = 'krea'
 check('5b: the selected preset read from Forge\'s forge_preset', REAL_SELECTED_PRESET(), 'krea')
+shared.opts.sd_model_checkpoint = 'sdxl-a.safetensors [1234abcd]'
+check('5b: the checkpoint the box is set to, read from Forge\'s sd_model_checkpoint',
+      forge_host.selected_checkpoint(), 'sdxl-a.safetensors [1234abcd]')
+shared.opts.model_manager_pick_usual_settings = True
+options = client.get('/model-manager/ui-options').json()
+check('5b: ui-options says the three settings and the checkpoint held, for the boxes at load',
+      options.get('checkpoint_pick'), {'modules': False, 'usual_settings': True, 'switch_preset': False,
+                                       'checkpoint': 'sdxl-a.safetensors [1234abcd]'})
+shared.opts.model_manager_pick_usual_settings = False
 
 # ------------------------------------------------------ 6. the three settings
 from model_manager import settings_registry as registry   # noqa: E402

@@ -23,11 +23,13 @@ body.mm-modal-open {
 #generations_app [type="checkbox"]:checked,
 #gallery_app [type="checkbox"]:checked,
 #queue_app [type="checkbox"]:checked,
+#mm_pick_boxes [type="checkbox"]:checked,
 #model_manager_app [type="radio"]:checked,
 #civitai_browser_app [type="radio"]:checked,
 #generations_app [type="radio"]:checked,
 #gallery_app [type="radio"]:checked,
-#queue_app [type="radio"]:checked {
+#queue_app [type="radio"]:checked,
+#mm_pick_boxes [type="radio"]:checked {
     background-color: var(--checkbox-background-color-selected, #2563eb);
     border-color: var(--checkbox-background-color-selected, #2563eb);
 }
@@ -36,7 +38,8 @@ body.mm-modal-open {
 #civitai_browser_app [type="radio"],
 #generations_app [type="radio"],
 #gallery_app [type="radio"],
-#queue_app [type="radio"] {
+#queue_app [type="radio"],
+#mm_pick_boxes [type="radio"] {
     border-radius: 50%;
 }
 
@@ -7937,4 +7940,41 @@ body.mm-several #txt2img_queue {
 
 .mm-move-status:empty {
     display: none;
+}
+
+/* A checkpoint picked in Forge's top bar (#489): two boxes after the
+   Checkpoint box, under one line, in the row's own type. The row is Forge's
+   (#quicksettings), whose blocks take a label over a box; these take the
+   label's line, then a line each. A ticked box is filled by the rule at the
+   top that fills every tab's (theme.8). The theme's colours, so each mode
+   takes its own. */
+#quicksettings > .mm-pick-boxes {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 2px;
+    width: fit-content;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.mm-pick-boxes-head {
+    color: var(--block-label-text-color, var(--body-text-color-subdued));
+    font-size: var(--block-label-text-size, 14px);
+    margin-bottom: 0.25em;
+}
+
+.mm-pick-boxes label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    color: var(--body-text-color) !important;
+}
+
+.mm-pick-boxes input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    margin: 0 !important;
 }

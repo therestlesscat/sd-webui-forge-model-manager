@@ -586,6 +586,19 @@ def selected_preset() -> Optional[str]:
         return None
 
 
+def selected_checkpoint() -> Optional[str]:
+    """
+    The checkpoint Forge's Checkpoint box is set to as a page loads - its
+    option `sd_model_checkpoint` as it stands, a queued run's included -
+    None where it cannot be asked (#489).
+    """
+    try:
+        from modules import shared
+        return getattr(shared.opts, "sd_model_checkpoint", None) or None
+    except Exception:
+        return None
+
+
 def samplers() -> List[str]:
     """The samplers Forge offers, by name."""
     from modules import sd_samplers
