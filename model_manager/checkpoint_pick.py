@@ -79,17 +79,21 @@ def module_answer(db, path: str, found: Any, replaced: str) -> Dict[str, Any]:
 def usual_answer(db, checkpoint: str) -> Dict[str, Any]:
     """
     A checkpoint's usual settings as a pick sets them: {values, source, uses,
-    extra, unset} - the values usual_settings.applied keeps, by key; "yours",
-    "civitai" or None; how many uses record a setting; the fifth setting its
-    preset takes; and the keys a source answered for but too few uses record,
-    or this WebUI does not list, which stay as they are.
+    extra, unset, not_listed} - the values usual_settings.applied keeps, by
+    key; "yours", "civitai" or None; how many uses record a setting; the fifth
+    setting its preset takes; the keys too few uses record, or none; and the
+    settings this WebUI does not list, {key, value} - a sampler it lacks -
+    each of which stays as it is, said apart.
     """
     from .usual_settings import applied, usual
     found = usual(db, checkpoint, {"use_checkpoint": checkpoint}, own=False)
     values = applied(found) or {}
     rows: List[Dict[str, Any]] = found.get("settings") or []
     return {"values": values, "source": found.get("source"), "uses": int(found.get("uses") or 0),
-            "extra": found.get("extra"), "unset": [row["key"] for row in rows if row.get("key") not in values]}
+            "extra": found.get("extra"),
+            "unset": [row["key"] for row in rows if row.get("key") not in values and not row.get("missing")],
+            "not_listed": [{"key": row["key"], "value": row.get("value")} for row in rows
+                           if row.get("key") not in values and row.get("missing")]}
 
 
 def fifth_taken(extra: Optional[str], preset: Optional[str]) -> bool:

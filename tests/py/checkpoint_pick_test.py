@@ -115,6 +115,8 @@ USUAL = {
     'sdxl-b.safetensors': {'applies': True, 'kind': 'model', 'source': 'civitai', 'uses': 7, 'extra': 'shift',
                            'settings': [row('sampler', 'DPM++ 2M SDE'), row('schedule_type', 'Karras', thin=True),
                                         row('steps', None), row('cfg', 4.5, thin=True), row('shift', None)]},
+    'flux-unet-2.safetensors': {'applies': True, 'kind': 'model', 'source': 'yours', 'uses': 9, 'extra': 'distilled',
+                                'settings': [row('sampler', 'Restart', missing=True), row('cfg', 1.0)]},
     'flux-aio.safetensors': {'applies': True, 'kind': 'model', 'source': None, 'uses': 4, 'extra': 'distilled',
                              'settings': []},
 }
@@ -142,7 +144,7 @@ check('1: its labels, and the kind this WebUI lacks said, not refused',
 check('1: its usual settings, their source and count',
       answer['usual'], {'values': {'sampler': 'Euler', 'schedule_type': 'Simple', 'steps': 25, 'cfg': 1.0,
                                    'distilled_cfg': 3.5}, 'source': 'yours', 'uses': 37, 'extra': 'distilled',
-                        'unset': []})
+                        'unset': [], 'not_listed': []})
 check('1: asked as the press asks for a list with no image', usual_asked,
       [('flux-unet.safetensors', {'use_checkpoint': 'flux-unet.safetensors'}, False)])
 
@@ -175,7 +177,11 @@ check('2: no checkpoint before it: Send\'s pick', answer['modules']['keep'], Fal
 answer = pick(db, 'sdxl-b.safetensors', 'sdxl-a.safetensors', usual=True)
 check('3: some settings only: the sampler alone, the thin and unrecorded ones named',
       answer['usual'], {'values': {'sampler': 'DPM++ 2M SDE'}, 'source': 'civitai', 'uses': 7, 'extra': 'shift',
-                        'unset': ['schedule_type', 'steps', 'cfg', 'shift']})
+                        'unset': ['schedule_type', 'steps', 'cfg', 'shift'], 'not_listed': []})
+answer = pick(db, 'flux-unet-2.safetensors', 'sdxl-a.safetensors', usual=True)
+check('3: a sampler this WebUI does not list, recorded by every use: said apart, with its value, not as too few',
+      (answer['usual']['values'], answer['usual']['unset'], answer['usual']['not_listed']),
+      ({'cfg': 1.0}, [], [{'key': 'sampler', 'value': 'Restart'}]))
 answer = pick(db, 'flux-aio.safetensors', 'sdxl-a.safetensors', usual=True)
 check('3: 4 uses: no usual settings, no source', (answer['usual']['values'], answer['usual']['source']), ({}, None))
 

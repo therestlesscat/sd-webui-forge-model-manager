@@ -13,7 +13,7 @@
 import { checker, mountTab, sharedModule } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
-window.mmTiming = { frame: 10 };
+window.mmTiming = { frame: 10, modulesCheckMax: 300, modulesCheck: 20 };
 const { check, waitFor, done } = checker();
 
 // The page's updates, run by hand: the WebUI runs them 250 ms after a change.
@@ -25,6 +25,17 @@ const update = () => updates.forEach((work) => work());
 const OPTIONS = { checkpoint_pick: { modules: false, usual_settings: false, switch_preset: false,
                                      checkpoint: 'sdxl-a.safetensors' } };
 const asked = [];
+// What the route answers beyond the name, and the hidden buttons, as a section sets them.
+let ROUTE = {};
+let USUAL_ANSWER = { set: [], not_taken: null };
+let usualDelay = 0;
+// What Forge says it holds, where a section makes it differ from the control.
+let FORGE_HOLDS = null;
+let routeDelay = 0;
+const tokensAtPress = [];
+const pressedUsual = [];
+const tokens = () => [...document.querySelectorAll('#setting_sd_modules .token')]
+    .map((token) => token.textContent.replace(/×$/, '').trim());
 globalThis.fetch = async (url, init = {}) => {
     const path = String(url).replace(/^https?:\/\/[^/]+/, '');
     if (path.startsWith('/model-manager/ui-options')) {
@@ -33,7 +44,12 @@ globalThis.fetch = async (url, init = {}) => {
     if (path.startsWith('/model-manager/send/checkpoint-pick')) {
         const params = Object.fromEntries(new URL(url, 'http://localhost').searchParams);
         asked.push(params);
-        return { ok: true, json: async () => ({ success: true, listed: true, checkpoint: params.checkpoint }) };
+        if (routeDelay) await new Promise((resolve) => setTimeout(resolve, routeDelay));
+        return { ok: true, json: async () => ({ success: true, listed: true, checkpoint: params.checkpoint,
+                                                ...structuredClone(ROUTE) }) };
+    }
+    if (path.startsWith('/model-manager/forge-modules/current')) {
+        return { ok: true, json: async () => ({ success: true, modules: (typeof FORGE_HOLDS === 'function' ? FORGE_HOLDS() : FORGE_HOLDS) || tokens() }) };
     }
     // A call Forge refuses: its pick never landed.
     if (String(init.body || '').includes('broken.safetensors')) return { ok: false, status: 500, json: async () => ({}) };
@@ -232,8 +248,234 @@ check('one checkpoint\'s names as one: its title, name and short title',
       ['dir/x.safetensors [abcd1234]', 'dir\\x.safetensors', 'x [abcd1234]', 'X.SAFETENSORS'].map(pick.checkpointKey),
       ['x', 'x', 'x', 'x']);
 
-// Started with Send: every tab that sends starts it, and it stops with the last of them.
+// ------------------------------------------------ the pick's settings set (#489's commit 3)
+const MODULE_FILES = ['ae.safetensors', 'clip_l.safetensors', 't5xxl_fp16.safetensors', 'sdxl_vae.safetensors'];
+
+/** Neo's VAE / Text Encoder control as Gradio draws it: a list opened by typing, an option taken on mousedown. */
+function modulesControl(start) {
+    const root = document.createElement('div');
+    root.id = 'setting_sd_modules';
+    root.innerHTML = '<div class="wrap-inner"></div><input><ul class="options"></ul>';
+    const input = root.querySelector('input');
+    const list = root.querySelector('ul');
+    const add = (label) => {
+        const token = document.createElement('div');
+        token.className = 'token';
+        token.innerHTML = `${label}<span class="token-remove">×</span>`;
+        token.querySelector('.token-remove').addEventListener('click', () => token.remove());
+        root.querySelector('.wrap-inner').appendChild(token);
+    };
+    input.addEventListener('input', () => {
+        list.innerHTML = '';
+        for (const label of MODULE_FILES) {
+            const li = document.createElement('li');
+            li.setAttribute('data-testid', 'dropdown-option');
+            li.setAttribute('aria-label', label);
+            li.textContent = label;
+            li.addEventListener('mousedown', () => { add(label); list.innerHTML = ''; });
+            list.appendChild(li);
+        }
+    });
+    start.forEach(add);
+    document.body.appendChild(root);
+}
+
+/** Each tab's usual settings button (scheduler/load.py): its request kept, its answer after `usualDelay`. */
+function usualButtons() {
+    for (const tab of ['txt2img', 'img2img']) {
+        document.body.insertAdjacentHTML('beforeend', `<div id="mm_usual_${tab}_asked"><textarea></textarea></div>
+            <div id="mm_usual_${tab}_answer"><textarea></textarea></div><button id="mm_usual_${tab}"></button>`);
+        document.getElementById(`mm_usual_${tab}`).addEventListener('click', () => {
+            const request = JSON.parse(document.querySelector(`#mm_usual_${tab}_asked textarea`).value);
+            pressedUsual.push({ tab, checkpoint: request.checkpoint });
+            tokensAtPress.push(tokens());
+            const reply = typeof USUAL_ANSWER === 'function' ? USUAL_ANSWER(tab) : USUAL_ANSWER;
+            setTimeout(() => {
+                document.querySelector(`#mm_usual_${tab}_answer textarea`).value =
+                    JSON.stringify({ nonce: request.nonce, ...reply });
+            }, usualDelay);
+        });
+    }
+}
+
+const notices = () => [...document.querySelectorAll('.mm-notice')].map((n) => n.textContent.replace(/×$/, '').trim());
+const lastNotice = () => notices().at(-1);
+
+/** A hand pick in Neo, both boxes ticked, the route answering `route` and the buttons `buttons`. */
+async function pickWith(route, buttons, { start = ['sdxl_vae.safetensors'] } = {}) {
+    ROUTE = route;
+    USUAL_ANSWER = buttons;
+    scope = await begin(true, { modules: true, usual_settings: true });
+    // The top bar's stand-in block, replaced by a control that takes a pick.
+    document.getElementById('setting_sd_modules')?.remove();
+    modulesControl(start);
+    usualButtons();
+    pressedUsual.length = 0;
+    tokensAtPress.length = 0;
+    document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+    await forgeCall(10, ['flux-unet.safetensors [abcd1234]']);
+    await waitFor('the pick\'s notice', () => notices().length > 0);
+    scope.stop();
+}
+const lastInfo = () => [...document.querySelectorAll('.mm-notice')].at(-1)?.classList.contains('mm-notice-info');
+
+const USUAL_ALL = { values: { sampler: 'Euler', schedule_type: 'Simple', steps: 25, cfg: 1, distilled_cfg: 3.5 },
+                    source: 'yours', uses: 37, extra: 'distilled', unset: [] };
+const MODULES = { keep: false, target: ['ae.safetensors', 'clip_l.safetensors'], missing: ['t5xxl'], not_found: [],
+                  bundled: [] };
+await pickWith({ modules: MODULES, usual: USUAL_ALL },
+               { set: ['sampler', 'schedule_type', 'steps', 'cfg', 'distilled_cfg'], not_taken: null });
+check('the control gets the files the server picked, the one before taken out', tokens(),
+      ['ae.safetensors', 'clip_l.safetensors']);
+check('the buttons pressed once the control was set', tokensAtPress,
+      [['ae.safetensors', 'clip_l.safetensors'], ['ae.safetensors', 'clip_l.safetensors']]);
+check('17: a notice of trouble - a kind this WebUI lacks - is not an info one', lastInfo(), false);
+check('both tabs\' usual settings buttons pressed, naming the checkpoint', pressedUsual,
+      [{ tab: 'txt2img', checkpoint: 'flux-unet.safetensors [abcd1234]' },
+       { tab: 'img2img', checkpoint: 'flux-unet.safetensors [abcd1234]' }]);
+check('17: one notice: what was set, from what, and the kind this WebUI lacks', notices(),
+      ['flux-unet: VAE / Text Encoder set to ae.safetensors, clip_l.safetensors. This WebUI has no T5-XXL for it. '
+       + 'Its usual settings, from 37 of your generations with it: Euler, Simple, 25 steps, CFG 1, '
+       + 'Distilled CFG Scale 3.5.']);
+
+await pickWith({ modules: { keep: true }, usual: { ...USUAL_ALL, source: 'civitai', uses: 112,
+                                                   values: { sampler: 'Euler' }, unset: ['schedule_type', 'steps'] } },
+               { set: ['sampler'], not_taken: null });
+check('the control kept where the server says so', tokens(), ['sdxl_vae.safetensors']);
+check('17: some settings only: those set, the rest said to stay', lastNotice(),
+      'flux-unet: Its usual settings, from 112 of Civitai\'s images of its version: Euler. Its schedule type and '
+      + 'number of steps are recorded by too few of them, and stay as they were.');
+check('17: all set as said: an info notice', lastInfo(), true);
+
+await pickWith({ usual: { ...USUAL_ALL, values: {}, uses: 3 } }, { set: [], not_taken: null });
+check('17: no usual settings: said, and no button pressed', [lastNotice(), pressedUsual],
+      ['flux-unet: It has no usual settings: fewer than 5 uses record them. Your settings stay as they are.', []]);
+
+await pickWith({ usual: USUAL_ALL }, { set: ['sampler', 'schedule_type', 'steps', 'cfg'], not_taken: 'distilled_cfg' });
+check('17: a fifth setting the preset selected does not take: said, not set', lastNotice(),
+      'flux-unet: Its usual settings, from 37 of your generations with it: Euler, Simple, 25 steps, CFG 1. '
+      + 'Its usual Distilled CFG Scale, 3.5, was not set: the UI preset selected does not take one.');
+
+await pickWith({ modules: { ...MODULES, target: [], missing: [], bundled: ['clip_l', 't5xxl', 'vae_ae'] } },
+               { set: [], not_taken: null }, { start: ['ae.safetensors', 'clip_l.safetensors'] });
+check('an all-in-one file: the control emptied, and said why', [tokens(), lastNotice()],
+      [[], 'flux-unet: VAE / Text Encoder emptied: the file holds its own.']);
+
+FORGE_HOLDS = ['sdxl_vae.safetensors'];
+await pickWith({ modules: { ...MODULES, missing: [] }, usual: USUAL_ALL }, { set: ['sampler'], not_taken: null });
+FORGE_HOLDS = null;
+check('Forge reading back another list than the control\'s: said', lastNotice(),
+      'flux-unet: The VAE / Text Encoder box was set to ae.safetensors, clip_l.safetensors, but Forge holds '
+      + 'sdxl_vae.safetensors: check "VAE / Text Encoder" before generating. Its usual settings, from 37 of your '
+      + 'generations with it: Euler.');
+await pickWith({ success: false, error: 'no library' }, { set: [], not_taken: null });
+check('the server\'s answer failing: said, nothing set', [lastNotice(), pressedUsual],
+      ['flux-unet: what it needs could not be asked of the server (no library), so nothing was set.', []]);
+
+await pickWith({ usual: { ...USUAL_ALL, values: { cfg: 1 }, unset: ['steps'],
+                          not_listed: [{ key: 'sampler', value: 'Restart' }] } }, { set: ['cfg'], not_taken: null });
+check('17: one setting too few record, and a sampler this WebUI does not list, each said apart', lastNotice(),
+      'flux-unet: Its usual settings, from 37 of your generations with it: CFG 1. Its number of steps is recorded by '
+      + 'too few of them, and stays as it was. Its usual sampler, Restart, is one this WebUI does not list, and stays as '
+      + 'it was.');
+await pickWith({ modules: { ...MODULES, missing: [], not_found: ['ae-custom.safetensors'] } }, { set: [], not_taken: null });
+check('17: a file the settings name that Forge does not list: said', lastNotice(),
+      'flux-unet: VAE / Text Encoder set to ae.safetensors, clip_l.safetensors. The settings name '
+      + 'ae-custom.safetensors for it, which Forge does not list.');
+await pickWith({ modules: { keep: true, unknown: true } }, { set: [], not_taken: null });
+check('17: a file whose family could not be read: said, the control as it was', [lastNotice(), tokens()],
+      ['flux-unet: Its family could not be read, so the VAE / Text Encoder box stays as it was.',
+       ['sdxl_vae.safetensors']]);
+await pickWith({ usual: USUAL_ALL },
+               (tab) => (tab === 'txt2img' ? { error: 'Forge did not answer' } : { set: ['sampler'], not_taken: null }));
+check('a tab that failed while the other set its fields: the other\'s said', lastNotice(),
+      'flux-unet: Its usual settings, from 37 of your generations with it: Euler.');
+await pickWith({ usual: USUAL_ALL },
+               (tab) => (tab === 'img2img' ? { error: 'Forge did not answer' } : { set: ['sampler'], not_taken: null }));
+check('and the other way round: the tab that set its fields said', lastNotice(),
+      'flux-unet: Its usual settings, from 37 of your generations with it: Euler.');
+let looks = 0;
+FORGE_HOLDS = () => (looks++ < 2 ? ['sdxl_vae.safetensors'] : tokens());
+await pickWith({ modules: { ...MODULES, missing: [] } }, { set: [], not_taken: null });
+FORGE_HOLDS = null;
+check('Forge read back until it has taken the change, within its time', lastNotice(),
+      'flux-unet: VAE / Text Encoder set to ae.safetensors, clip_l.safetensors.');
+
+/** A hand pick in Neo whose run is cut by `cut` once `when` holds: what it did after. */
+async function cutPick(route, when, cut, name = 'flux-unet.safetensors') {
+    ROUTE = route;
+    USUAL_ANSWER = { set: ['sampler'], not_taken: null };
+    scope = await begin(true, { modules: true, usual_settings: true });
+    document.getElementById('setting_sd_modules')?.remove();
+    modulesControl(['sdxl_vae.safetensors']);
+    usualButtons();
+    pressedUsual.length = 0;
+    document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+    await forgeCall(10, [name]);
+    await waitFor('the moment to cut', when);
+    await cut();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const did = { tokens: tokens(), pressed: pressedUsual.length, notices: notices() };
+    scope.stop();
+    return did;
+}
+const sendShared = await sharedModule('send.mjs');
+// Optional: the code before #489's commit 3 has none, and its checks fail by name, not by a crash.
+const sendTurn = async () => { sendShared.takeTurn?.(); };
+routeDelay = 150;
+check('15: a Send taking the turn while the server answers: nothing changed, nothing said',
+      await cutPick({ modules: MODULES, usual: USUAL_ALL }, () => asked.length > 0, sendTurn),
+      { tokens: ['sdxl_vae.safetensors'], pressed: 0, notices: [] });
+routeDelay = 0;
+FORGE_HOLDS = ['sdxl_vae.safetensors'];
+check('15: a Send taking the turn while Forge is read back: no button pressed, nothing said',
+      await cutPick({ modules: { ...MODULES, missing: [] }, usual: USUAL_ALL },
+                    () => tokens().includes('ae.safetensors'), sendTurn),
+      { tokens: ['ae.safetensors', 'clip_l.safetensors'], pressed: 0, notices: [] });
+FORGE_HOLDS = null;
+usualDelay = 150;
+check('15: a Send taking the turn after the last button: nothing said',
+      await cutPick({ usual: USUAL_ALL }, () => pressedUsual.length === 2, sendTurn),
+      { tokens: ['sdxl_vae.safetensors'], pressed: 2, notices: [] });
+// The notices column keeps what it has shown and draws it again: names no section before used.
+const named = (name) => notices().filter((n) => n.startsWith(`${name}:`)).length;
+await cutPick({ usual: USUAL_ALL }, () => pressedUsual.length === 1, async () => {
+    await forgeCall(10, ['newer-y.safetensors']);
+    await waitFor('the newer pick\'s notice', () => named('newer-y') > 0);
+}, 'older-x.safetensors');
+check('a newer hand pick stops an older one: the newer says what it set, the older nothing',
+      [named('older-x'), named('newer-y')], [0, 1]);
+usualDelay = 0;
+
+ROUTE = { modules: { keep: true } };
+scope = await begin(true, { modules: true });
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+await forgeCall(10, ['flux-unet.safetensors']);
+await waitFor('the pick asked about', () => asked.length === 1);
+await settle();
+check('nothing set - the control kept, the usual settings not asked for: no notice', notices(), []);
+scope.stop();
+
+// 15. A Send taking the turn while the pick waits for a button: no further change, no notice.
 const send = await sharedModule('send.mjs');
+ROUTE = { usual: USUAL_ALL };
+USUAL_ANSWER = { set: ['sampler'], not_taken: null };
+usualDelay = 150;
+scope = await begin(true, { usual_settings: true });
+usualButtons();
+pressedUsual.length = 0;
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+await forgeCall(10, ['flux-unet.safetensors']);
+await waitFor('the first button pressed', () => pressedUsual.length === 1);
+// Optional: the code before #489's commit 3 has none, and its checks fail by name, not by a crash.
+send.takeTurn?.();
+await new Promise((resolve) => setTimeout(resolve, 400));
+check('15: a Send taking the turn meanwhile: the pick presses no further button, and says nothing',
+      [pressedUsual.length, notices()], [1, []]);
+scope.stop();
+usualDelay = 0;
+
+// Started with Send: every tab that sends starts it, and it stops with the last of them.
 check('16: started by Send, after Forge\'s call watcher it relies on',
       send.STARTS.indexOf('checkpoint_pick.mjs') > send.STARTS.indexOf('forge.mjs')
       && send.STARTS.indexOf('forge.mjs') >= 0, true);

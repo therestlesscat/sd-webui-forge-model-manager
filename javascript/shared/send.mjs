@@ -482,7 +482,7 @@ function selectedModuleLabels(container) {
  * @param {number|null} pressed - its checkpoint's press (pressCheckpoint).
  * @returns {Promise<boolean>} false when the control is absent (not Forge).
  */
-async function patchForgeModules(target, turn = null, pressed = null) {
+export async function patchForgeModules(target, turn = null, pressed = null) {
     const container = getModulesControl();
     if (!container) return false;
 
@@ -680,11 +680,16 @@ async function checkpointLanded(pressed, limit) {
 // would save its files as that preset's own.
 let forgeTurn = 0;
 
-function takeTurn() {
+export function takeTurn() {
     return ++forgeTurn;
 }
 
-function turnOver(turn) {
+/** The turn as it stands, not taken: a checkpoint picked in the top bar (#489) stops once a Send takes one. */
+export function currentTurn() {
+    return forgeTurn;
+}
+
+export function turnOver(turn) {
     return turn !== null && turn !== forgeTurn;
 }
 
@@ -716,13 +721,13 @@ function payOwed() {
 }
 
 /** The files Forge holds now, as it lists them; null where it is not there to ask. */
-async function heldByForge() {
+export async function heldByForge() {
     const answer = await (await fetch('/model-manager/forge-modules/current')).json();
     return answer && answer.modules;
 }
 
 /** Whether two lists of files are the same, in any order. */
-function sameFiles(a, b) {
+export function sameFiles(a, b) {
     const sorted = [...b].sort();
     return a.length === b.length && [...a].sort().every((label, i) => label === sorted[i]);
 }
@@ -817,7 +822,7 @@ async function applyForgeModules(names) {
 // preset to match, and selects them.
 
 // What the server calls each kind of module, as a person would.
-const MODULE_KIND_NAMES = {
+export const MODULE_KIND_NAMES = {
     clip_l: 'CLIP-L', clip_g: 'CLIP-G', t5xxl: 'T5-XXL', umt5xxl: 'UMT5-XXL',
     qwen25_7b: 'Qwen2.5-VL 7B', qwen3_06b: 'Qwen3 0.6B', qwen3_4b: 'Qwen3 4B',
     qwen3_8b: 'Qwen3 8B', qwen3vl_4b: 'Qwen3-VL 4B', qwen3vl_8b: 'Qwen3-VL 8B', qwen35_9b: 'Qwen3.5 9B',
@@ -1378,7 +1383,7 @@ function pressCanvas(mode, request) {
                        `mm_load_img2img_canvas_${Number(mode)}`, request);
 }
 
-async function pressHidden(askedId, answerId, buttonId, request) {
+export async function pressHidden(askedId, answerId, buttonId, request) {
     const app = gradioApp();
     const asked = app.querySelector(`#${askedId} textarea`);
     const answered = app.querySelector(`#${answerId} textarea`);
@@ -1450,7 +1455,7 @@ function waitReason(problem) {
 }
 
 // Each of the usual settings as Send's notice names it (#378).
-const USUAL_WORDS = {
+export const USUAL_WORDS = {
     sampler: (v) => String(v), schedule_type: (v) => String(v), steps: (v) => `${v} steps`, cfg: (v) => `CFG ${v}`,
     distilled_cfg: (v) => `Distilled CFG Scale ${v}`, shift: (v) => `Shift ${v}`,
 };

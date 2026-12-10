@@ -38,9 +38,12 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const [{ apiCall, escapeHtml }, { call }, { eventsOf, listenCalls },
-       { uiOptions, fetchUiOptions, PICK_MODULES_SETTING, PICK_USUAL_SETTING }] = await Promise.all([
-    shared('core.mjs'), shared('calls.mjs'), shared('forge.mjs'), shared('ui_options.mjs')]);
+const [{ TIMING, apiCall, escapeHtml }, { call }, { eventsOf, listenCalls },
+       { uiOptions, fetchUiOptions, PICK_MODULES_SETTING, PICK_USUAL_SETTING }, { showNotice },
+       { MODULE_KIND_NAMES, USUAL_WORDS, currentTurn, heldByForge, patchForgeModules, pressHidden, sameFiles,
+         turnOver }] = await Promise.all([
+    shared('core.mjs'), shared('calls.mjs'), shared('forge.mjs'), shared('ui_options.mjs'), shared('notices.mjs'),
+    shared('send.mjs')]);
 
 const BOXES_ID = 'mm_pick_boxes';
 // Each box by the setting it is, and what ui-options names it.
@@ -62,6 +65,8 @@ let current = null;
 // change that sets it (the original Forge).
 const pressed = [];
 let stopped = true;
+// Hand picks made, so an older one stops when a newer comes.
+let picks = 0;
 
 /**
  * One checkpoint's names as one: Forge's title `dir/x.safetensors [abcd1234]`,
@@ -193,11 +198,41 @@ function heard(callMade, events) {
     });
 }
 
-/** A hand pick with a box ticked: what the server says the checkpoint needs. */
+// The tabs whose fields a pick's usual settings set (issue489.decision.6).
+const USUAL_TABS = ['txt2img', 'img2img'];
+// Each usual setting as a sentence names it.
+const SETTING_NAMES = { sampler: 'sampler', schedule_type: 'schedule type', steps: 'number of steps', cfg: 'CFG scale',
+                        distilled_cfg: 'Distilled CFG Scale', shift: 'Shift' };
+
+/** A checkpoint's name as a notice says it: no hash, no folder, no extension. */
+export function shownName(name) {
+    return String(name || '').replace(/\s*\[[^\]]*\]\s*$/, '').split(/[\\/]/).pop()
+        .replace(/\.(safetensors|ckpt|pt|pth|bin|gguf|sft)$/i, '');
+}
+
+/** Words joined as a sentence lists them: "a", "a and b", "a, b and c". */
+function listed(words) {
+    return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join('');
+}
+
+/**
+ * A hand pick with a box ticked: what the server says the checkpoint needs,
+ * then its VAE / text encoders and its usual settings set, each once the step
+ * before has landed, and one notice saying what was set and what was not. It
+ * notes Send's turn as it starts and makes no change once a Send, the
+ * Resources dialog's Send or Load to UI has taken one since; it never takes
+ * one, and hands Send's patch none, so it neither stops a Send nor touches
+ * what a Send keeps of its own (send.mjs's owed check). A newer hand pick
+ * stops an older one the same way.
+ */
 async function handPick(name, replaced) {
     const modules = ticked[PICK_MODULES_SETTING];
     const usual = ticked[PICK_USUAL_SETTING];
     if (!modules && !usual) return null;
+    const turn = currentTurn();
+    picks += 1;
+    const mine = picks;
+    const ended = () => stopped || turnOver(turn) || mine !== picks;
     let answer = null;
     try {
         answer = await apiCall({ endpoint: '/model-manager/send/checkpoint-pick', params: {
@@ -205,7 +240,128 @@ async function handPick(name, replaced) {
     } catch (error) {
         console.error('[ModelManager] A checkpoint picked in the top bar could not be asked about:', error);
     }
-    return stopped ? null : answer;
+    if (ended()) return null;
+    const label = shownName(name);
+    if (!answer?.success) {
+        showNotice(`${label}: what it needs could not be asked of the server${answer?.error ? ` (${answer.error})` : ''}, `
+                   + 'so nothing was set.');
+        return null;
+    }
+    if (answer.listed === false) return answer;
+    const said = [];
+    let trouble = false;
+    if (answer.modules) {
+        const done = await setModules(answer.modules, ended);
+        if (done === null) return null;
+        said.push(...done.said);
+        trouble = trouble || done.trouble;
+    }
+    if (answer.usual) {
+        const done = await setUsual(name, answer.usual, ended);
+        if (done === null) return null;
+        said.push(...done.said);
+        trouble = trouble || done.trouble;
+    }
+    if (said.length) showNotice(`${label}: ${said.join(' ')}`, { info: !trouble });
+    return answer;
+}
+
+/**
+ * The VAE / Text Encoder control as the server decided (module_answer): kept,
+ * or patched to its labels and then read back from Forge. {said, trouble}, or
+ * null once a Send has taken the turn.
+ */
+async function setModules(decided, ended) {
+    if (decided.unknown) {
+        return { said: ['Its family could not be read, so the VAE / Text Encoder box stays as it was.'], trouble: true };
+    }
+    if (decided.keep) return { said: [], trouble: false };
+    const target = decided.target || [];
+    // Read again once Forge has been read back, before anything is said.
+    const found = await patchForgeModules(target);
+    const said = [];
+    let trouble = false;
+    if (found === false) {
+        said.push('Forge\'s VAE / Text Encoder box was not found, so it stays as it was.');
+        trouble = true;
+    } else {
+        // Forge takes each change on a request of its own: given a moment.
+        const until = Date.now() + TIMING.modulesCheckMax;
+        let held = null;
+        for (;;) {
+            held = await heldByForge().catch(() => null);
+            if (!Array.isArray(held) || sameFiles(held, target) || Date.now() >= until) break;
+            await new Promise((resolve) => setTimeout(resolve, TIMING.modulesCheck));
+        }
+        if (ended()) return null;
+        const files = (labels) => (labels.length ? labels.join(', ') : 'nothing');
+        if (Array.isArray(held) && !sameFiles(held, target)) {
+            said.push(`The VAE / Text Encoder box was set to ${files(target)}, but Forge holds ${files(held)}: `
+                      + 'check "VAE / Text Encoder" before generating.');
+            trouble = true;
+        } else {
+            said.push(target.length ? `VAE / Text Encoder set to ${target.join(', ')}.`
+                : `VAE / Text Encoder emptied${(decided.bundled || []).length ? ': the file holds its own' : ''}.`);
+        }
+    }
+    const missing = (decided.missing || []).map((kind) => MODULE_KIND_NAMES[kind] || kind);
+    if (missing.length) {
+        said.push(`This WebUI has no ${listed(missing)} for it.`);
+        trouble = true;
+    }
+    if ((decided.not_found || []).length) {
+        said.push(`The settings name ${listed(decided.not_found)} for it, which Forge does not list.`);
+        trouble = true;
+    }
+    return { said, trouble };
+}
+
+/**
+ * The usual settings set through each tab's hidden button (scheduler/load.py,
+ * which works them out again from the name), and said as the route answered
+ * them (usual_answer). {said, trouble}, or null once a Send has taken the turn.
+ */
+async function setUsual(name, usual, ended) {
+    const values = usual.values || {};
+    if (!Object.keys(values).length) {
+        return { said: ['It has no usual settings: fewer than 5 uses record them. Your settings stay as they are.'],
+                 trouble: false };
+    }
+    // The answer to say: a tab's that set its fields, else the first that came.
+    let answer = null;
+    for (const tab of USUAL_TABS) {
+        if (ended()) return null;
+        const got = await pressHidden(`mm_usual_${tab}_asked`, `mm_usual_${tab}_answer`, `mm_usual_${tab}`,
+                                      { checkpoint: name });
+        if (got?.no_loader) continue;
+        if (!answer || (answer.error && !got?.error)) answer = got;
+    }
+    if (ended()) return null;
+    if (!answer || answer.error) {
+        return { said: [`Its usual settings could not be set${answer?.error ? `: ${answer.error}` : ''}.`], trouble: true };
+    }
+    const set = (answer.set || []).filter((key) => values[key] !== undefined);
+    const words = set.map((key) => (USUAL_WORDS[key] || String)(values[key]));
+    const said = [];
+    if (words.length) {
+        const from = usual.source === 'yours' ? `${usual.uses} of your generations with it`
+            : `${usual.uses} of Civitai's images of its version`;
+        said.push(`Its usual settings, from ${from}: ${words.join(', ')}.`);
+    }
+    const unset = (usual.unset || []).map((key) => SETTING_NAMES[key] || key);
+    if (unset.length) {
+        said.push(`Its ${listed(unset)} ${unset.length > 1 ? 'are' : 'is'} recorded by too few of them, `
+                  + `and stay${unset.length > 1 ? '' : 's'} as ${unset.length > 1 ? 'they were' : 'it was'}.`);
+    }
+    (usual.not_listed || []).forEach(({ key, value }) => {
+        said.push(`Its usual ${SETTING_NAMES[key] || key}, ${value}, is one this WebUI does not list, `
+                  + 'and stays as it was.');
+    });
+    if (answer.not_taken && values[answer.not_taken] !== undefined) {
+        said.push(`Its usual ${SETTING_NAMES[answer.not_taken] || answer.not_taken}, ${values[answer.not_taken]}, `
+                  + 'was not set: the UI preset selected does not take one.');
+    }
+    return { said, trouble: false };
 }
 
 export function start(scope) {
