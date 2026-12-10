@@ -1,5 +1,19 @@
 [
     {
+        "id": "checkpoint-pick-0-100-3",
+        "version": "0.100.3",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "model_manager",
+            "civitai_browser",
+            "generations",
+            "gallery"
+        ],
+        "title": "A checkpoint picked in Forge's top bar, with what it needs",
+        "text": "Two boxes now sit beside Forge's Checkpoint box at the top of the page: VAE / Text Encoder and Generation settings. Tick one, and a checkpoint you pick there brings what it needs, as Queue for N checkpoints gives it to each checkpoint it runs: the VAE and text encoders its family needs, and the sampler, schedule type, steps and CFG scale it is usually run with in your generations, or else in Civitai's images of it. When it belongs to another UI preset than the one selected, you are asked whether to switch first. One notice says what was set, and what was not."
+    },
+    {
         "id": "civitai-mode-0-98-1",
         "version": "0.98.1",
         "kind": "feature",

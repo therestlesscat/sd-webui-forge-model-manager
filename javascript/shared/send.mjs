@@ -313,7 +313,7 @@ const MODULES_LABEL = 'VAE / Text Encoder';
  * found by its label. Both render Gradio's div.wrap-inner, which is also
  * what Neo's own modelHelp.js keys off.
  */
-function getModulesControl() {
+export function getModulesControl() {
     const app = gradioApp();
 
     const byId = app.querySelector(`#${NEO_MODULES_ID}`);
@@ -447,7 +447,7 @@ function tokenLabel(token) {
     return token.textContent.replace(/\s*×\s*$/, '').trim();
 }
 
-function selectedModuleLabels(container) {
+export function selectedModuleLabels(container) {
     return Array.from(container.querySelectorAll('.wrap-inner .token'))
         .map(tokenLabel)
         .filter(Boolean);
@@ -620,7 +620,7 @@ export async function patchForgeModules(target, turn = null, pressed = null) {
  * it, made while another is, and Forge kept an older Send's checkpoint under a
  * box that showed this one's. Not pressed for a Send a newer one replaced.
  */
-async function pressCheckpoint(plan, turn) {
+export async function pressCheckpoint(plan, turn) {
     if (!plan.checkpoint || typeof selectCheckpoint !== 'function') return null;
     if (!await idle(checkpointCalls(), Date.now() + TIMING.modulesPatch)) {
         console.warn('[ModelManager] An earlier checkpoint change is still open; this one may not be taken');
@@ -1071,7 +1071,7 @@ async function fetchSendText(source, into = null) {
  * Forge's UI preset as it stands, or null where there is none. Neo shows it
  * as a dropdown; the original Forge as radio buttons (sd, xl, flux, all).
  */
-function currentForgePreset() {
+export function currentForgePreset() {
     const container = gradioApp().querySelector('#forge_ui_preset');
     if (!container) return null;
     if (container.querySelector('input[type="radio"]')) {
@@ -1100,7 +1100,7 @@ let presetSwitch = Promise.resolve();       // the last switch asked for: the ne
  * Returns whether Forge is now on `preset`. False where this is not Forge
  * Neo, or the preset is not offered - and then the send goes on as before.
  */
-function switchForgePreset(preset, turn) {
+export function switchForgePreset(preset, turn) {
     const switched = presetSwitch.then(() => (turnOver(turn) ? false : switchPresetNow(preset)));
     presetSwitch = switched.catch(() => {});
     return switched;
@@ -1144,7 +1144,7 @@ async function switchPresetNow(preset) {
  * LoRA list refresh - has no server call of its own, and the refresh it
  * presses sets no field Send sets. [] where the config cannot say.
  */
-function presetEvents() {
+export function presetEvents() {
     const config = window.gradio_config;
     const preset = (config?.components || []).find((c) => c?.props?.elem_id === 'forge_ui_preset');
     if (!preset) return [];

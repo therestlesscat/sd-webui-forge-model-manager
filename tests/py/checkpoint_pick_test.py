@@ -72,6 +72,9 @@ forge_host.selected_models = lambda: {'checkpoint': None, 'modules': list(SCREEN
 REAL_SELECTED_PRESET = forge_host.selected_preset
 forge_host.selected_preset = lambda: PRESET['now']
 forge_host.is_neo = lambda: NEO['is']
+# The presets this WebUI's UI Preset control offers.
+OFFERED = {'presets': ['sd', 'xl', 'flux']}
+forge_host.available_presets = lambda: OFFERED['presets']
 # Neo's word for each preset's slider beside CFG, and the original Forge's (flux alone).
 forge_host.extra_cfg = lambda preset: (({'flux': 'distilled', 'xl': 'shift'} if NEO['is'] else {'flux': 'distilled'})
                                        .get(preset or ''))
@@ -134,8 +137,15 @@ pick = checkpoint_pick.pick_answer
 
 # ------------------------------------------------------ 1. the route's answer, a UNet-only Flux
 answer = pick(db, 'flux-unet.safetensors', 'sdxl-a.safetensors', modules=True, usual=True)
-check('1: listed, its preset and its slider', (answer['listed'], answer['preset'], answer['extra']),
-      (True, 'flux', 'distilled'))
+check('1: listed, its preset, offered by this WebUI, and its slider',
+      (answer['listed'], answer['preset'], answer.get('offered'), answer['extra']), (True, 'flux', True, 'distilled'))
+OFFERED['presets'] = ['sd', 'xl']
+check('1: a preset this WebUI\'s control does not offer: not offered, so never asked to switch to',
+      pick(db, 'flux-unet.safetensors').get('offered'), False)
+OFFERED['presets'] = None
+check('1: the control\'s presets not known: taken as offered', pick(db, 'flux-unet.safetensors').get('offered'), True)
+check('1: no preset read: never offered', pick(db, 'unread.safetensors').get('offered'), False)
+OFFERED['presets'] = ['sd', 'xl', 'flux']
 check('1: another family: Send\'s pick for it, nothing of the screen handed on',
       handed, [(r'F:\m\flux-unet.safetensors', [])])
 check('1: its labels, and the kind this WebUI lacks said, not refused',

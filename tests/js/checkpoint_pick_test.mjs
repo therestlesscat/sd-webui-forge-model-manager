@@ -10,10 +10,12 @@
 // held, as the page load does, nor one a change_checkpoint press asked for.
 // Probed on Gradio 4.40.0 (#489, issue489.decision.9). Forge's calls are made
 // here through the page's own fetch, which forge.mjs watches.
-import { checker, mountTab, sharedModule } from './harness.mjs';
+import { answerQuestions, checker, dialogStandIn, escape, mountTab, sharedModule } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
-window.mmTiming = { frame: 10, modulesCheckMax: 300, modulesCheck: 20 };
+window.mmTiming = { frame: 10, modulesCheckMax: 300, modulesCheck: 20, presetSettle: 60, presetQuiet: 40,
+                    presetMax: 3000, presetFrame: 10 };
+dialogStandIn(window);
 const { check, waitFor, done } = checker();
 
 // The page's updates, run by hand: the WebUI runs them 250 ms after a change.
@@ -62,11 +64,17 @@ const forge = await sharedModule('forge.mjs');
 const pick = await sharedModule('checkpoint_pick.mjs');
 const saved = [];
 let saveFails = false;
+// A Send pressed while a save is on its way to the server.
+let sendDuringSave = false;
 calls.provide('settings.save', async (values) => {
     saved.push(values);
+    if (sendDuringSave) sendShared.takeTurn?.();
     if (saveFails) return { success: false, error: 'Failed to fetch' };
     const key = Object.keys(values)[0];
-    return { success: true, changed: [key], settings: { [key]: { value: values[key] } } };
+    const answer = { success: true, changed: [key], settings: { [key]: { value: values[key] } } };
+    // As settings.mjs's saveSettings: the page is told.
+    window.dispatchEvent(new window.CustomEvent('mm-settings-saved', { detail: answer }));
+    return answer;
 });
 const forgeScope = createScope('forge.mjs');
 forge.start(forgeScope);
@@ -81,11 +89,14 @@ function forgeCall(fn, data, queued = false) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-/** Forge's top bar, its Checkpoint box Neo's (by id) or the original Forge's (by its label alone). */
+/**
+ * Forge's top bar, its Checkpoint box Neo's (by id) or the original Forge's: no id of its own, so the one
+ * Gradio gives such a block, `component-` and its number.
+ */
 function topBar(neo) {
     document.body.innerHTML = `<div id="quicksettings">
         <div class="gradio-dropdown" id="forge_ui_preset"><span data-testid="block-info">UI Preset</span></div>
-        <div class="gradio-dropdown"${neo ? ' id="setting_sd_model_checkpoint"' : ''}>
+        <div class="gradio-dropdown"${neo ? ' id="setting_sd_model_checkpoint"' : ' id="component-1"'}>
             <span data-testid="block-info">Checkpoint</span></div>
         <div class="gradio-dropdown" id="setting_sd_modules"><span data-testid="block-info">VAE / Text Encoder</span></div>
     </div>`;
@@ -95,15 +106,20 @@ function topBar(neo) {
     window.gradio_config = {
         components: [box, { id: 2, type: 'button', props: { elem_id: 'change_checkpoint' } },
                      // The refiner's box is labelled Checkpoint too, with an id of its own.
-                     { id: 3, type: 'dropdown', props: { elem_id: 'txt2img_checkpoint', label: 'Checkpoint' } }],
+                     { id: 3, type: 'dropdown', props: { elem_id: 'txt2img_checkpoint', label: 'Checkpoint' } },
+                     { id: 4, type: 'dropdown', props: { elem_id: 'forge_ui_preset', label: 'UI Preset' } }],
         dependencies: [{ id: 10, targets: [[1, neo ? 'input' : 'change']] }, { id: 11, targets: [[2, 'click']] },
-                       { id: 12, targets: [[3, 'change']] }],
+                       { id: 12, targets: [[3, 'change']] },
+                       // Forge's step after the checkpoint's change, on the server, as Neo chains it.
+                       { id: 13, targets: [], trigger_after: 11, backend_fn: true },
+                       // The UI preset's switch, on the server.
+                       { id: 14, targets: [[4, 'change']], backend_fn: true }],
     };
 }
 
 async function begin(neo, options = {}) {
     topBar(neo);
-    Object.assign(OPTIONS.checkpoint_pick, { modules: false, usual_settings: false, ...options });
+    Object.assign(OPTIONS.checkpoint_pick, { modules: false, usual_settings: false, switch_preset: false, ...options });
     const scope = createScope('checkpoint_pick.mjs');
     updates.length = 0;
     pick.start(scope);
@@ -200,7 +216,7 @@ scope.stop();
 
 // ------------------------------------------------ 10. the original Forge
 scope = await begin(false, { modules: true });
-check('16: the original Forge: the boxes drawn after the Checkpoint box found by its label',
+check('16: the original Forge: the boxes drawn after the Checkpoint box, found by the id Gradio gives it',
       boxes()?.previousElementSibling?.querySelector('[data-testid="block-info"]')?.textContent.trim(), 'Checkpoint');
 await forgeCall(10, ['sdxl-a.safetensors'], true);
 await settle();
@@ -290,9 +306,10 @@ function usualButtons() {
             pressedUsual.push({ tab, checkpoint: request.checkpoint });
             tokensAtPress.push(tokens());
             const reply = typeof USUAL_ANSWER === 'function' ? USUAL_ANSWER(tab) : USUAL_ANSWER;
+            // Answered a moment later, unless the next section has redrawn the page meanwhile.
             setTimeout(() => {
-                document.querySelector(`#mm_usual_${tab}_answer textarea`).value =
-                    JSON.stringify({ nonce: request.nonce, ...reply });
+                const answer = document.querySelector(`#mm_usual_${tab}_answer textarea`);
+                if (answer) answer.value = JSON.stringify({ nonce: request.nonce, ...reply });
             }, usualDelay);
         });
     }
@@ -474,6 +491,272 @@ check('15: a Send taking the turn meanwhile: the pick presses no further button,
       [pressedUsual.length, notices()], [1, []]);
 scope.stop();
 usualDelay = 0;
+
+// ------------------------------------------------ 11-14. the preset popup (#489's commit 4)
+// How a section answers the popup: a button's value, its box ticked first, or Esc.
+let popup = { value: 'switch', tick: false, esc: false, send: false };
+// The popup as it opened: its buttons in order, which has focus, and its box.
+let popupSeen = null;
+const questions = answerQuestions((dialog) => {
+    setTimeout(() => {
+        popupSeen = { buttons: [...dialog.querySelectorAll('[data-value]')].map((b) => [b.dataset.value, b.textContent.trim()]),
+                      focus: document.activeElement?.dataset?.value ?? null,
+                      ticked: dialog.querySelector('[data-tick]')?.checked ?? null };
+    }, 0);
+    if (popup.esc) {
+        setTimeout(() => escape(), 0);
+        return undefined;
+    }
+    // A Send pressed while the popup is open: it takes the turn, as a Send does.
+    if (popup.send) sendShared.takeTurn?.();
+    if (popup.tick) {
+        const box = dialog.querySelector('[data-tick]');
+        box.checked = true;
+        box.dispatchEvent(new window.Event('change', { bubbles: true }));
+    }
+    return popup.value;
+});
+const happened = [];
+// Forge's selectCheckpoint: the hidden change_checkpoint button's call, as Send's press makes it.
+// With slowPress, as Gradio's page makes it: the call a moment after the click, then the step chained
+// after it, which reads the VAE / Text Encoder box as it then stands (stepTokens).
+let slowPress = false;
+// Each Neo preset's saved VAE / Text Encoder list, which its switch brings back.
+let presetModules = {};
+// A Send pressed while the preset switch is on its way.
+let sendDuringSwitch = false;
+let stepTokens = null;
+globalThis.selectCheckpoint = (name) => {
+    happened.push(`press:${name}`);
+    if (!slowPress) {
+        forgeCall(11, [name]);
+        return;
+    }
+    setTimeout(async () => {
+        await forgeCall(11, [name]);
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        stepTokens = tokens();
+        await forgeCall(13, []);
+    }, 40);
+};
+
+/** The UI Preset control: Neo's dropdown, or the original Forge's row of radio buttons. */
+function presetControl(neo, value, offered = ['sd', 'xl', 'flux']) {
+    document.getElementById('forge_ui_preset')?.remove();
+    const root = document.createElement('div');
+    root.id = 'forge_ui_preset';
+    if (neo) {
+        root.innerHTML = '<input><ul class="options"></ul>';
+        const input = root.querySelector('input');
+        input.value = value;
+        input.addEventListener('input', () => {
+            const list = root.querySelector('ul');
+            list.innerHTML = '';
+            for (const label of offered) {
+                const li = document.createElement('li');
+                li.setAttribute('data-testid', 'dropdown-option');
+                li.setAttribute('aria-label', label);
+                li.textContent = label;
+                li.addEventListener('mousedown', () => {
+                    input.value = label;
+                    happened.push(`preset:${label}`);
+                    forgeCall(14, [label]);
+                    if (sendDuringSwitch) sendShared.takeTurn?.();
+                    list.innerHTML = '';
+                    // Neo's switch brings back that preset's own saved VAE / Text Encoder list.
+                    const saved = presetModules[label];
+                    const wrap = document.querySelector('#setting_sd_modules .wrap-inner');
+                    if (saved && wrap) {
+                        wrap.innerHTML = saved.map((file) => `<div class="token">${file}<span class="token-remove">×</span></div>`)
+                            .join('');
+                        wrap.querySelectorAll('.token-remove').forEach((x) => x.addEventListener('click', () => x.parentNode.remove()));
+                    }
+                });
+                list.appendChild(li);
+            }
+        });
+    } else {
+        root.innerHTML = ['sd', 'xl', 'flux', 'all'].map((p) => `<input type="radio" name="preset" value="${p}"`
+            + `${p === value ? ' checked' : ''}>`).join('');
+        root.querySelectorAll('input').forEach((radio) => radio.addEventListener('click', () => {
+            radio.checked = true;
+            happened.push(`preset:${radio.value}`);
+            forgeCall(14, [radio.value]);
+        }));
+    }
+    document.getElementById('quicksettings').prepend(root);
+}
+const presetNow = () => {
+    const root = document.getElementById('forge_ui_preset');
+    return root.querySelector('input[type="radio"]:checked')?.value || root.querySelector('input')?.value;
+};
+
+/** A hand pick under `selected`, the route answering `route`, the popup answered by `answer`. */
+async function presetPick(neo, selected, route, answer, options = {}) {
+    ROUTE = { usual: USUAL_ALL, ...route };
+    USUAL_ANSWER = options.buttons || { set: ['sampler'], not_taken: null };
+    popup = { value: 'switch', tick: false, esc: false, send: false, ...answer };
+    scope = await begin(neo, { usual_settings: true, ...options });
+    presetControl(neo, selected, options.offered);
+    presetModules = options.presetModules || {};
+    if (options.switchOn) {
+        // Turned on on Forge's Settings page: its Apply names this setting alone.
+        OPTIONS.checkpoint_pick.switch_preset = true;
+        window.dispatchEvent(new window.CustomEvent('mm-settings-page-applied',
+                                                    { detail: { changed: ['model_manager_pick_switch_preset'] } }));
+        await settle();
+    }
+    // A save in the settings window, heard by every part of the page.
+    if (options.saved) window.dispatchEvent(new window.CustomEvent('mm-settings-saved', { detail: options.saved }));
+    if (options.modules) {
+        document.getElementById('setting_sd_modules')?.remove();
+        modulesControl(options.start || ['sdxl_vae.safetensors']);
+    }
+    usualButtons();
+    pressedUsual.length = 0;
+    happened.length = 0;
+    questions.length = 0;
+    asked.length = 0;
+    document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+    const name = neo ? 'flux-unet.safetensors' : 'flux-unet.safetensors';
+    await forgeCall(10, [name], !neo);
+    // A pick a Send ends says nothing: the popup's opening is what is waited for.
+    if (answer.send || options.ends) await waitFor('the popup asked', () => questions.length > 0);
+    else await waitFor('the pick\'s notice', () => notices().length > 0 && pressedUsual.length === 2);
+    await settle();
+    scope.stop();
+}
+const FLUX = { preset: 'flux', offered: true, extra: 'distilled' };
+
+await presetPick(true, 'xl', FLUX, { value: 'switch' });
+check('11: Neo: the checkpoint\'s preset not the one selected: the popup asks, saying why', questions,
+      ['Switch the UI preset to flux? flux-unet is a checkpoint of the flux preset, and the UI preset is xl. Its Distilled CFG Scale '
+       + 'is set only under the flux preset. Switching also sets the flux preset\'s own values for its other fields - '
+       + 'size, Hires fix\'s steps and CFG, and the rest - then selects flux-unet again.']);
+check('11: Keep first, and with the focus; then Switch; the box unticked', popupSeen,
+      { buttons: [['keep', 'Keep xl'], ['switch', 'Switch to flux']], focus: 'keep', ticked: false });
+check('12: Switch: the preset pressed first, then the checkpoint again, and that press no pick',
+      [happened, presetNow(), asked.length], [['preset:flux', 'press:flux-unet.safetensors'], 'flux', 1]);
+check('12: then its settings set, and no word of a switch made without asking',
+      [pressedUsual.length, lastNotice()],
+      [2, 'flux-unet: Its usual settings, from 37 of your generations with it: Euler.']);
+
+slowPress = true;
+stepTokens = null;
+await presetPick(true, 'xl', { ...FLUX, modules: { ...MODULES, missing: [] } }, { value: 'switch' }, { modules: true });
+slowPress = false;
+check('12: Neo: the files changed only once the checkpoint pressed again and Forge\'s step after it have answered',
+      [stepTokens, tokens()], [['sdxl_vae.safetensors'], ['ae.safetensors', 'clip_l.safetensors']]);
+
+await presetPick(true, 'xl', { ...FLUX, modules: { keep: true } }, { value: 'switch' },
+                 { modules: true, start: ['ae.safetensors', 'clip_l.safetensors'],
+                   presetModules: { flux: ['sdxl_vae.safetensors'] } });
+check('12: Neo: files kept against the checkpoint replaced: put back over the list the switch brought',
+      [tokens(), lastNotice()],
+      [['ae.safetensors', 'clip_l.safetensors'], 'flux-unet: VAE / Text Encoder set to ae.safetensors, clip_l.safetensors. '
+       + 'Its usual settings, from 37 of your generations with it: Euler.']);
+
+saved.length = 0;
+await presetPick(true, 'xl', FLUX, { value: 'keep', tick: true });
+check('13: the box ticked, then Keep: nothing saved, nothing switched', [saved, happened], [[], []]);
+
+saved.length = 0;
+sendDuringSave = true;
+await presetPick(true, 'xl', FLUX, { value: 'switch', tick: true }, { ends: true });
+await waitFor('the box\'s save', () => saved.length > 0);
+await settle();
+sendDuringSave = false;
+check('15: a Send taking the turn while the box\'s save is on its way: nothing switched, nothing said',
+      [saved.length, happened, presetNow(), notices()], [1, [], 'xl', []]);
+
+sendDuringSwitch = true;
+await presetPick(true, 'xl', { ...FLUX, modules: { ...MODULES, missing: [] } }, { value: 'switch' },
+                 { modules: true, ends: true });
+await waitFor('the preset switched', () => presetNow() === 'flux');
+await settle();
+await settle();
+sendDuringSwitch = false;
+check('15: a Send taking the turn while the preset switches: no checkpoint pressed again, no files, no button, '
+      + 'nothing said', [happened, tokens(), pressedUsual.length, notices()],
+      [['preset:flux'], ['sdxl_vae.safetensors'], 0, []]);
+
+await presetPick(true, 'xl', FLUX, {}, { switchOn: true });
+check('14: the setting turned on on Forge\'s Settings page: no popup, the preset switched',
+      [questions.length, happened[0]], [0, 'preset:flux']);
+
+await presetPick(true, 'xl', FLUX, { value: 'keep' },
+                 { buttons: { set: ['sampler', 'schedule_type', 'steps', 'cfg'], not_taken: 'distilled_cfg' } });
+check('13: Keep: no switch, the settings still set', [happened, presetNow(), pressedUsual.length], [[], 'xl', 2]);
+check('13: and the Distilled CFG Scale xl does not take: not set, and said', lastNotice(),
+      'flux-unet: Its usual settings, from 37 of your generations with it: Euler, Simple, 25 steps, CFG 1. Its usual '
+      + 'Distilled CFG Scale, 3.5, was not set: the UI preset selected does not take one.');
+await presetPick(true, 'xl', FLUX, { value: 'switch', send: true }, { modules: true });
+await settle();
+check('15: a Send taking the turn while the popup is open: nothing switched or set, nothing said',
+      [happened, presetNow(), pressedUsual.length, notices(), tokens()], [[], 'xl', 0, [], ['sdxl_vae.safetensors']]);
+await presetPick(true, 'xl', { ...FLUX, modules: { ...MODULES, missing: [] } }, { value: 'keep', send: true },
+                 { modules: true });
+await settle();
+check('15: and answered Keep: the files the server picked not set over the Send, nothing said',
+      [happened, pressedUsual.length, notices(), tokens()], [[], 0, [], ['sdxl_vae.safetensors']]);
+await presetPick(true, 'xl', FLUX, { esc: true });
+check('13: Esc reads as Keep', [happened, presetNow(), pressedUsual.length], [[], 'xl', 2]);
+
+await presetPick(true, 'xl', FLUX, {}, { switch_preset: true });
+const autoNotice = [...document.querySelectorAll('.mm-notice')].at(-1);
+check('14: switching without asking on: no popup, the preset switched',
+      [questions.length, happened[0], presetNow()], [0, 'preset:flux', 'flux']);
+check('14: and the notice says so, linking to the setting to be asked again',
+      [lastNotice(), autoNotice?.querySelector('[data-action="settings.open"]')?.dataset.focus],
+      ['flux-unet: UI preset switched to flux without asking, as you chose. Its usual settings, from 37 of your '
+       + 'generations with it: Euler. To be asked again, turn off Switch the UI preset without asking.',
+       'model_manager_pick_switch_preset']);
+saved.length = 0;
+await presetPick(true, 'xl', FLUX, { value: 'switch', tick: true });
+check('14: the popup\'s box ticked: Switch the UI preset without asking saved on', saved,
+      [{ model_manager_pick_switch_preset: true }]);
+
+await presetPick(true, 'xl', FLUX, {}, { saved: { changed: ['model_manager_pick_switch_preset'],
+                                               settings: { model_manager_pick_switch_preset: { value: true } } } });
+check('14: the setting turned on in the settings window: the next pick switches without asking',
+      [questions.length, happened[0]], [0, 'preset:flux']);
+
+await presetPick(true, 'xl', FLUX, { value: 'switch' }, { offered: ['sd', 'xl'] });
+check('12: a switch Forge does not take: said, the checkpoint not pressed again, its settings still set',
+      [lastNotice(), happened, presetNow(), pressedUsual.length],
+      ['flux-unet: The UI preset could not be switched to flux, and stays xl. Its usual settings, from 37 of your '
+       + 'generations with it: Euler.', [], 'xl', 2]);
+check('12: and that notice is not an info one', lastInfo(), false);
+
+await presetPick(true, 'xl', { ...FLUX, offered: false }, {});
+check('11: a preset this WebUI does not offer: no popup, no switch', [questions.length, happened], [0, []]);
+await presetPick(true, 'flux', FLUX, {});
+check('11: the checkpoint\'s own preset selected already: no popup', [questions.length, happened], [0, []]);
+await presetPick(false, 'all', FLUX, {});
+check('11: the original Forge\'s all, which shows every control: no popup', [questions.length, happened], [0, []]);
+await presetPick(false, 'xl', FLUX, { value: 'switch' });
+check('12: the original Forge: the radio pressed, the checkpoint not pressed again, as its switch keeps it',
+      [happened, presetNow()], [['preset:flux'], 'flux']);
+check('11: and the popup says it keeps the checkpoint', questions[0]?.endsWith('and keeps flux-unet selected.'), true);
+
+// ------------------------------------------------ Forge's own preset switch moves the checkpoint a pick replaces
+ROUTE = { modules: { keep: true } };
+scope = await begin(true, { modules: true });
+document.querySelector('#setting_sd_model_checkpoint').insertAdjacentHTML('beforeend', '<input>');
+asked.length = 0;
+await forgeCall(10, ['flux-a.safetensors']);
+await waitFor('the first pick asked', () => asked.length === 1);
+await settle();
+// Neo's switch to xl, from its own dropdown: the box comes back holding xl's last checkpoint.
+document.querySelector('#setting_sd_model_checkpoint input').value = 'xl-model.safetensors [1234abcd]';
+await forgeCall(14, ['xl']);
+await settle();
+await forgeCall(10, ['flux-b.safetensors']);
+await waitFor('the second pick asked', () => asked.length === 2);
+check('a preset switched with Forge\'s own dropdown: the next pick replaces the checkpoint it brought back',
+      asked[1]?.replaced, 'xl-model.safetensors [1234abcd]');
+await settle();
+scope.stop();
 
 // Started with Send: every tab that sends starts it, and it stops with the last of them.
 check('16: started by Send, after Forge\'s call watcher it relies on',

@@ -55,10 +55,13 @@ their images, where it read only Forge's. From a ComfyUI workflow it reads the c
 LoRAs, VAE and text encoders too. Those images are searched, judged for NSFW and sent like
 your own, with a checkpoint you pick where the image names none.
 
-**Send from the Civitai Browser (0.91).** A model's images in the Civitai Browser have Send
-to txt2img and Send as…, as in the Model Manager: try a model's examples with one of your
-checkpoints before you download it. The image's data is fetched from Civitai when you
-press.
+**A checkpoint picked in the top bar (0.100).** Two boxes beside Forge's Checkpoint box,
+VAE / Text Encoder and Generation settings, make a checkpoint you pick there bring what it
+needs, as Queue for N checkpoints gives it to each checkpoint it runs: the VAE and text
+encoders its family needs, and the sampler, schedule type, steps and CFG scale it is
+usually run with in your generations, or else in Civitai's images of its version. When it
+belongs to another UI preset than the one selected, you are asked whether to switch first.
+One notice says what was set, and what was not.
 
 Every change, version by version, is in [CHANGELOG.md](CHANGELOG.md).
 

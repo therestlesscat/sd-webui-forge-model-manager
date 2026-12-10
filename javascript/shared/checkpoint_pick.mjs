@@ -1,6 +1,6 @@
 /**
  * A checkpoint picked by hand in Forge's top bar (#489): two boxes after the
- * Checkpoint box - VAE / Text Encoder, Usual settings - each a setting of its
+ * Checkpoint box - VAE / Text Encoder, Generation settings - each a setting of its
  * own, saved when ticked; and the watch that tells the person's pick from the
  * extension's own, and asks the server what the picked checkpoint needs
  * (GET /model-manager/send/checkpoint-pick, checkpoint_pick.py).
@@ -38,12 +38,13 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const [{ TIMING, apiCall, escapeHtml }, { call }, { eventsOf, listenCalls },
-       { uiOptions, fetchUiOptions, PICK_MODULES_SETTING, PICK_USUAL_SETTING }, { showNotice },
-       { MODULE_KIND_NAMES, USUAL_WORDS, currentTurn, heldByForge, patchForgeModules, pressHidden, sameFiles,
-         turnOver }] = await Promise.all([
+const [{ TIMING, apiCall, escapeHtml, settingLink }, { call }, { eventsOf, listenCalls },
+       { uiOptions, fetchUiOptions, PICK_MODULES_SETTING, PICK_USUAL_SETTING, PICK_SWITCH_SETTING }, { showNotice },
+       { MODULE_KIND_NAMES, USUAL_WORDS, currentForgePreset, currentTurn, getModulesControl, heldByForge,
+         patchForgeModules, presetEvents, pressCheckpoint, pressHidden, sameFiles, selectedModuleLabels,
+         switchForgePreset, turnOver }, { ask }] = await Promise.all([
     shared('core.mjs'), shared('calls.mjs'), shared('forge.mjs'), shared('ui_options.mjs'), shared('notices.mjs'),
-    shared('send.mjs')]);
+    shared('send.mjs'), shared('dialog.mjs')]);
 
 const BOXES_ID = 'mm_pick_boxes';
 // Each box by the setting it is, and what ui-options names it.
@@ -51,7 +52,7 @@ const BOXES = [
     { key: PICK_MODULES_SETTING, option: 'modules', label: 'VAE / Text Encoder',
       title: 'Sets the VAE / Text Encoder box to the files a checkpoint you pick here needs, as Queue for N '
              + 'checkpoints picks them.' },
-    { key: PICK_USUAL_SETTING, option: 'usual_settings', label: 'Usual settings',
+    { key: PICK_USUAL_SETTING, option: 'usual_settings', label: 'Generation settings',
       title: 'Sets the sampler, schedule type, steps and CFG scale to what a checkpoint you pick here is '
              + 'usually run with: from 5 or more of your generations with it, else 5 or more of Civitai\'s '
              + 'images of its version.' },
@@ -60,6 +61,8 @@ const BOXES = [
 // What the boxes hold: the settings as the server last said them, and the
 // checkpoint Forge holds - the one a pick replaces.
 const ticked = { [PICK_MODULES_SETTING]: false, [PICK_USUAL_SETTING]: false };
+// Switch the UI preset without asking (issue489.decision.8): the popup's box saves it.
+let switchWithoutAsking = false;
 let current = null;
 // The names change_checkpoint presses asked for, each excusing the box's
 // change that sets it (the original Forge).
@@ -80,12 +83,16 @@ export function checkpointKey(name) {
 
 const sameCheckpoint = (a, b) => Boolean(a) && Boolean(b) && checkpointKey(a) === checkpointKey(b);
 
-/** The Checkpoint box's block in the top bar: Neo's by its id, the original Forge's by its label. */
+/**
+ * The Checkpoint box's block in the top bar: Neo's by its id; the original
+ * Forge's by its label - it has no id of its own, only the one Gradio gives
+ * such a block, `component-` and its number.
+ */
 function checkpointBlock(app) {
     const byId = app.querySelector('#setting_sd_model_checkpoint');
     if (byId) return byId;
     const top = app.querySelector('#quicksettings');
-    return [...(top?.querySelectorAll('.gradio-dropdown') || [])].find((block) => !block.id
+    return [...(top?.querySelectorAll('.gradio-dropdown') || [])].find((block) => (!block.id || block.id.startsWith('component-'))
         && block.querySelector('[data-testid="block-info"]')?.textContent.trim() === 'Checkpoint') || null;
 }
 
@@ -140,6 +147,7 @@ function follow(data) {
     const pick = data?.checkpoint_pick;
     if (!pick) return;
     BOXES.forEach((box) => { ticked[box.key] = pick[box.option] === true; });
+    switchWithoutAsking = pick.switch_preset === true;
     if (current === null && typeof pick.checkpoint === 'string') current = pick.checkpoint;
     draw();
 }
@@ -163,6 +171,18 @@ async function tick(data, input) {
 /** Each of Forge's calls: a hand pick asks the server; any other call of the box moves what it holds. */
 function heard(callMade, events) {
     const { fns, neo } = events();
+    // A UI preset switch: Neo's brings back that preset's last checkpoint, which the next pick replaces.
+    // Read from the box once each of its steps has answered, and Gradio has written the answer in.
+    if (presetEvents().includes(callMade.fn)) {
+        (callMade.answered || Promise.resolve(true)).then(async (ok) => {
+            if (!ok) return;
+            await new Promise((resolve) => setTimeout(resolve, TIMING.presetFrame));
+            const held = checkpointBlock(typeof gradioApp === 'function' ? gradioApp() : document)
+                ?.querySelector('input')?.value;
+            if (held) current = held;
+        });
+        return;
+    }
     if (!fns.includes(callMade.fn)) {
         if (!eventsOf('change_checkpoint').includes(callMade.fn) || typeof callMade.data?.[0] !== 'string') return;
         const name = callMade.data[0];
@@ -193,8 +213,8 @@ function heard(callMade, events) {
         return;
     }
     const answered = callMade.answered || Promise.resolve(true);
-    answered.then((ok) => {
-        if (ok && !stopped) handPick(name, replaced || '');
+    answered.then((ok) => (ok && !stopped ? handPick(name, replaced || '') : null)).catch((error) => {
+        console.error('[ModelManager] A checkpoint picked in the top bar could not be set up:', error);
     });
 }
 
@@ -250,8 +270,16 @@ async function handPick(name, replaced) {
     if (answer.listed === false) return answer;
     const said = [];
     let trouble = false;
+    const preset = await switchPreset(name, label, answer, turn, ended);
+    if (preset === null) return null;
+    said.push(...preset.said);
+    trouble = trouble || preset.trouble;
     if (answer.modules) {
-        const done = await setModules(answer.modules, ended);
+        // Kept against the checkpoint it replaced: after a Neo switch the control shows the new preset's own
+        // saved list, so the files it held before are put back.
+        const decided = answer.modules.keep && preset.before
+            ? { keep: false, target: preset.before, missing: [], not_found: [], bundled: [] } : answer.modules;
+        const done = await setModules(decided, ended, preset.pressed);
         if (done === null) return null;
         said.push(...done.said);
         trouble = trouble || done.trouble;
@@ -262,8 +290,74 @@ async function handPick(name, replaced) {
         said.push(...done.said);
         trouble = trouble || done.trouble;
     }
-    if (said.length) showNotice(`${label}: ${said.join(' ')}`, { info: !trouble });
+    if (!said.length) return answer;
+    const text = `${label}: ${said.join(' ')}`;
+    // A switch made without asking says how to be asked again: the setting, linked (issue489.decision.8).
+    const again = preset.auto ? ' To be asked again, turn off ' : '';
+    showNotice(text + (again ? `${again}Switch the UI preset without asking.` : ''), {
+        info: !trouble,
+        html: again ? `${escapeHtml(text)}${again}${settingLink(PICK_SWITCH_SETTING, 'Switch the UI preset without asking')}.`
+            : null,
+    });
     return answer;
+}
+
+// A UI preset's name as the popup and the notice say it.
+const presetName = (preset) => String(preset || '');
+
+/**
+ * The UI preset, where the checkpoint's is not the one selected
+ * (issue489.decision.1): asked in a popup, or switched without asking where
+ * that setting is on. Only a preset this WebUI's control offers, and never
+ * under the original Forge's `all`, which shows every control. In Neo the
+ * hand-picked checkpoint is pressed again after the switch, which brings
+ * back that preset's own; the original Forge's switch leaves the checkpoint.
+ * {said, trouble, pressed, before} - `pressed`, the checkpoint's press for
+ * the modules' patch to wait for; `before`, in Neo, the VAE / Text Encoder
+ * files the control held before the switch brought the new preset's own -
+ * or null once ended.
+ */
+async function switchPreset(name, label, answer, turn, ended) {
+    const selected = currentForgePreset();
+    const want = answer.preset;
+    if (!want || !answer.offered || !selected || selected === want || selected === 'all') {
+        return { said: [], trouble: false, pressed: null };
+    }
+    const neo = pickEvents().neo;
+    let auto = switchWithoutAsking;
+    if (!auto) {
+        const slider = { distilled: 'Distilled CFG Scale', shift: 'Shift' }[answer.extra];
+        const reply = await ask({
+            title: `Switch the UI preset to ${presetName(want)}?`,
+            message: [`${label} is a checkpoint of the ${presetName(want)} preset, and the UI preset is ${presetName(selected)}. `
+                      + (slider ? `Its ${slider} is set only under the ${presetName(want)} preset.`
+                          : `Its settings are picked for the ${presetName(want)} preset.`),
+                      `Switching also sets the ${presetName(want)} preset's own values for its other fields - size, `
+                      + 'Hires fix\'s steps and CFG, and the rest - '
+                      + (neo ? `then selects ${label} again.` : `and keeps ${label} selected.`)],
+            tick: { label: 'Always switch without asking', checked: false },
+            buttons: [{ label: `Keep ${presetName(selected)}`, value: 'keep', type: 'secondary' },
+                      { label: `Switch to ${presetName(want)}`, value: 'switch', type: 'primary' }],
+        });
+        if (ended()) return null;
+        if (reply?.value !== 'switch') return { said: [], trouble: false, pressed: null };
+        // Saved as the window saves it, which tells the page (mm-settings-saved), and this module follows.
+        if (reply.ticked) await call('settings.save', { [PICK_SWITCH_SETTING]: true });
+        if (ended()) return null;
+    }
+    const control = neo ? getModulesControl() : null;
+    const before = control ? selectedModuleLabels(control) : null;
+    // The turn noted as the pick began: a Send that took one since has queued its own switch, and this one is not made.
+    const switched = await switchForgePreset(want, turn);
+    if (ended()) return null;
+    if (!switched) {
+        return { said: [`The UI preset could not be switched to ${presetName(want)}, and stays ${presetName(selected)}.`],
+                 trouble: true, pressed: null };
+    }
+    const pressed = neo ? await pressCheckpoint({ checkpoint: name }, null) : null;
+    if (ended()) return null;
+    const said = auto ? [`UI preset switched to ${presetName(want)} without asking, as you chose.`] : [];
+    return { said, trouble: false, pressed, auto, before };
 }
 
 /**
@@ -271,14 +365,14 @@ async function handPick(name, replaced) {
  * or patched to its labels and then read back from Forge. {said, trouble}, or
  * null once a Send has taken the turn.
  */
-async function setModules(decided, ended) {
+async function setModules(decided, ended, pressed = null) {
     if (decided.unknown) {
         return { said: ['Its family could not be read, so the VAE / Text Encoder box stays as it was.'], trouble: true };
     }
     if (decided.keep) return { said: [], trouble: false };
     const target = decided.target || [];
     // Read again once Forge has been read back, before anything is said.
-    const found = await patchForgeModules(target);
+    const found = await patchForgeModules(target, null, pressed);
     const said = [];
     let trouble = false;
     if (found === false) {
@@ -378,6 +472,9 @@ export function start(scope) {
     scope.listen(window, 'mm-settings-saved', (event) => {
         const settings = event.detail?.settings || {};
         let changed = false;
+        if (typeof settings[PICK_SWITCH_SETTING]?.value === 'boolean') {
+            switchWithoutAsking = settings[PICK_SWITCH_SETTING].value;
+        }
         BOXES.forEach((box) => {
             const value = settings[box.key]?.value;
             if (typeof value === 'boolean' && value !== ticked[box.key]) {
@@ -389,7 +486,8 @@ export function start(scope) {
     });
     // The Settings page says only which changed: asked afresh.
     scope.listen(window, 'mm-settings-page-applied', (event) => {
-        if (!BOXES.some((box) => (event.detail?.changed || []).includes(box.key))) return;
+        const keys = [...BOXES.map((box) => box.key), PICK_SWITCH_SETTING];
+        if (!keys.some((key) => (event.detail?.changed || []).includes(key))) return;
         fetchUiOptions().then((data) => { if (data) follow(data); });
     });
     scope.onStop(() => {

@@ -31,7 +31,9 @@ def pick_answer(db, checkpoint: str, replaced: str = "", modules: bool = False,
                 usual: bool = False) -> Dict[str, Any]:
     """
     For a checkpoint Forge lists by `checkpoint`, picked in place of
-    `replaced`: {listed, checkpoint, preset, extra}, and with `modules` its
+    `replaced`: {listed, checkpoint, preset, offered, extra} - `offered`
+    whether this WebUI's UI Preset control offers that preset, which only
+    then is asked to be switched to - and with `modules` its
     VAE / text encoders (module_answer), with `usual` its usual settings
     (usual_answer). A name Forge does not list answers {listed: False}, and
     nothing is read.
@@ -42,7 +44,9 @@ def pick_answer(db, checkpoint: str, replaced: str = "", modules: bool = False,
         return {"listed": False}
     path = forge_host.checkpoint_file(checkpoint) or ""
     found = _found(db, picked_model, path)
+    presets = forge_host.available_presets()
     answer: Dict[str, Any] = {"listed": True, "checkpoint": checkpoint, "preset": found.preset or None,
+                              "offered": bool(found.preset) and (presets is None or found.preset in presets),
                               "extra": forge_host.extra_cfg(found.preset)}
     if modules:
         answer["modules"] = module_answer(db, path, found, replaced)
