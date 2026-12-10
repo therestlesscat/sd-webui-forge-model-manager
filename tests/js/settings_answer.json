@@ -1153,6 +1153,75 @@
    "switch": null,
    "value": false
   },
+  "model_manager_pick_modules": {
+   "label": "Top bar checkpoint picks set their VAE / text encoders",
+   "info": "When on, picking a checkpoint in Forge's Checkpoint box at the top of the page also sets the VAE / Text Encoder box for it, as a generation with several checkpoints sets it for each of them: a checkpoint of the same family that needs the same kinds of file from outside as the one before keeps the box as it is, and any other gets the files it needs, or none where its own file holds them. When off, a pick there changes the checkpoint alone. The first of the two boxes beside the Checkpoint box is this setting.",
+   "kind": "bool",
+   "default": false,
+   "name": "Set the VAE / text encoders of a checkpoint picked in the top bar",
+   "group": "send",
+   "heading": "Shared across tabs",
+   "tags": [
+    "send"
+   ],
+   "listed_in": [
+    "generations",
+    "gallery",
+    "model_manager",
+    "civitai_browser"
+   ],
+   "shown_with": [],
+   "under": null,
+   "badges": [],
+   "switch": null,
+   "value": false
+  },
+  "model_manager_pick_usual_settings": {
+   "label": "Top bar checkpoint picks set their usual settings",
+   "info": "When on, picking a checkpoint in Forge's Checkpoint box at the top of the page also sets the sampler, schedule type, steps and CFG scale in txt2img and img2img - and its Distilled CFG Scale or Shift, where the UI preset selected takes one - to what that checkpoint is usually run with: from 5 or more of your generations with it, else from 5 or more of Civitai's images of its version. A checkpoint with fewer keeps your settings. When off, a pick there changes the checkpoint alone. The second of the two boxes beside the Checkpoint box is this setting.",
+   "kind": "bool",
+   "default": false,
+   "name": "Set the usual settings of a checkpoint picked in the top bar",
+   "group": "send",
+   "heading": "Shared across tabs",
+   "tags": [
+    "send"
+   ],
+   "listed_in": [
+    "generations",
+    "gallery",
+    "model_manager",
+    "civitai_browser"
+   ],
+   "shown_with": [],
+   "under": null,
+   "badges": [],
+   "switch": null,
+   "value": false
+  },
+  "model_manager_pick_switch_preset": {
+   "label": "Top bar checkpoint picks switch the UI preset without asking",
+   "info": "When a checkpoint picked in Forge's Checkpoint box belongs to another UI preset than the one selected, and either box beside it is ticked, a popup asks whether to switch the UI preset first: some of its settings are shown only under its own preset. When this is on, the preset is switched without asking. The popup's box, Always switch without asking, turns this on.",
+   "kind": "bool",
+   "default": false,
+   "name": "Switch the UI preset without asking",
+   "group": "send",
+   "heading": "Shared across tabs",
+   "tags": [
+    "send"
+   ],
+   "listed_in": [
+    "generations",
+    "gallery",
+    "model_manager",
+    "civitai_browser"
+   ],
+   "shown_with": [],
+   "under": null,
+   "badges": [],
+   "switch": null,
+   "value": false
+  },
   "model_manager_send_usual_settings": {
    "label": "Send uses a picked checkpoint's usual settings by default",
    "info": "When you pick one of your own checkpoints in the Resources dialog in place of the image's, the dialog shows what that checkpoint is usually run with - its sampler, schedule type, steps and CFG scale - and a box under them, Send with these instead of the image's. When this is on, the box starts ticked at each pick, and Send uses them; you can still untick it for one Send. When off, it starts unticked, and Send keeps the image's own settings unless you tick it. A dialog already open keeps what it started with. When you tick two checkpoints or more to queue them (Queue a generation with several checkpoints), there is no box: each but the image's own, or the same file, runs with its own usual settings where it has them, whatever this says.",
@@ -2044,6 +2113,9 @@
   "model_manager_send_rename_loras",
   "model_manager_send_choose_checkpoint",
   "model_manager_queue_several",
+  "model_manager_pick_modules",
+  "model_manager_pick_usual_settings",
+  "model_manager_pick_switch_preset",
   "model_manager_send_usual_settings",
   "model_manager_keep_past_notices",
   "model_manager_modules_flux",

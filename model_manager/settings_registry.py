@@ -423,6 +423,36 @@ SETTINGS: Tuple[Setting, ...] = (
             "to UI, whatever this says.",
             # The Queue's too: its ticks become the press of Queue for N checkpoints (#427).
             (Q, CI, GEN, SEND), under=("model_manager_send_choose_checkpoint", True), needs=(Q,)),
+    # A checkpoint picked in Forge's top bar (#489): the two boxes the page
+    # draws beside the Checkpoint box are these two settings.
+    Setting("model_manager_pick_modules", "send", "checkbox",
+            "Set the VAE / text encoders of a checkpoint picked in the top bar",
+            "Top bar checkpoint picks set their VAE / text encoders",
+            "When on, picking a checkpoint in Forge's Checkpoint box at the top of the page also sets the VAE / "
+            "Text Encoder box for it, as a generation with several checkpoints sets it for each of them: a "
+            "checkpoint of the same family that needs the same kinds of file from outside as the one before keeps "
+            "the box as it is, and any other gets the files it needs, or none where its own file holds them. When "
+            "off, a pick there changes the checkpoint alone. The first of the two boxes beside the Checkpoint box is "
+            "this setting.",
+            (SEND,)),
+    Setting("model_manager_pick_usual_settings", "send", "checkbox",
+            "Set the usual settings of a checkpoint picked in the top bar",
+            "Top bar checkpoint picks set their usual settings",
+            "When on, picking a checkpoint in Forge's Checkpoint box at the top of the page also sets the sampler, "
+            "schedule type, steps and CFG scale in txt2img and img2img - and its Distilled CFG Scale or Shift, "
+            "where the UI preset selected takes one - to what that checkpoint is usually run with: from 5 or more "
+            "of your generations with it, else from 5 or more of Civitai's images of its version. A checkpoint "
+            "with fewer keeps your settings. When off, a pick there changes the checkpoint alone. The second of the "
+            "two boxes beside the Checkpoint box is this setting.",
+            (SEND,)),
+    Setting("model_manager_pick_switch_preset", "send", "checkbox",
+            "Switch the UI preset without asking",
+            "Top bar checkpoint picks switch the UI preset without asking",
+            "When a checkpoint picked in Forge's Checkpoint box belongs to another UI preset than the one "
+            "selected, and either box beside it is ticked, a popup asks whether to switch the UI preset first: "
+            "some of its settings are shown only under its own preset. When this is on, the preset is switched "
+            "without asking. The popup's box, Always switch without asking, turns this on.",
+            (SEND,)),
     Setting("model_manager_send_usual_settings", "send", "checkbox",
             "Send with a picked checkpoint's usual settings by default",
             "Send uses a picked checkpoint's usual settings by default",
@@ -619,7 +649,7 @@ _PREFIX = re.compile(r"^[^:]{2,40}: ")
 _BARE_TAB = re.compile(r"\b(Queue|Generations|Civitai Images|Model Manager|Civitai Browser) tab\b")
 # Words that are names of their own, capitals and all.
 _PROPER = re.compile(r"\b(Queue Tab|Generations Tab|Civitai Images Tab|Model Manager Tab|Civitai Browser Tab|Civitai|"
-                     r"Forge|Generate|Send|Clip Skip|Clip skip|API|NSFW|PG-13|PG|SFW|VAE|LoRA|X|Model Manager|"
+                     r"Forge|Generate|Send|Clip Skip|Clip skip|UI preset|API|NSFW|PG-13|PG|SFW|VAE|LoRA|X|Model Manager|"
                      r"Flux\.1|Chroma|Flux\.2|Klein|Lumina|Image|Z-Image|Anima|Wan|Qwen-Image|Krea|ERNIE-Image|"
                      r"PiD|MOSS-Image|Your generations|Sync images|Hide explicit images by default)\b")
 

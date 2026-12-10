@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.100 - A checkpoint picked in the top bar
+
+*10 December 2026*
+
+A checkpoint picked in Forge's own Checkpoint box can bring its VAE / text encoders and its usual settings with it, as Queue for several checkpoints gives them to each checkpoint it runs. Two boxes beside the Checkpoint box turn each on, and a checkpoint of another UI preset asks before the preset is switched.
+
+- **0.100.0** (build 953) - Three settings for a checkpoint picked in the top bar - its VAE / text encoders, its usual settings, and switching the preset without asking - and the server's answer for such a pick, with a hidden button that sets the usual settings alone. The page that uses them comes in the versions that follow.
+
 ## 0.99 - Civitai mode by upload date
 
 *9 December 2026*

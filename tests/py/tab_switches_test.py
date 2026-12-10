@@ -192,6 +192,7 @@ SPEC = {
     # The Resources dialog's list of your checkpoints (#377), which /other-versions gave way to.
     ('GET', '/model-manager/send/checkpoints'): 'send',
     ('GET', '/model-manager/send/usual'): 'send',
+    ('GET', '/model-manager/send/checkpoint-pick'): 'send',
     ('GET', '/model-manager/queue/status'): 'queue',
     ('POST', '/model-manager/queue/start'): 'queue',
     ('POST', '/model-manager/queue/stop'): 'queue',
@@ -240,7 +241,7 @@ SPEC = {
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
 }
-check('the spec holds 112 routes', len(SPEC), 112)
+check('the spec holds 113 routes', len(SPEC), 113)
 
 app = FastAPI()
 api.setup_api(app)

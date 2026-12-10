@@ -76,6 +76,11 @@ from . import capture, replay
 ASKED = "mm_load_{tab}_asked"
 ANSWER = "mm_load_{tab}_answer"
 BUTTON = "mm_load_{tab}"
+# A checkpoint picked in the top bar (#489): the button that sets its usual
+# settings, its inputs and outputs those controls alone.
+USUAL_ASKED = "mm_usual_{tab}_asked"
+USUAL_ANSWER = "mm_usual_{tab}_answer"
+USUAL_BUTTON = "mm_usual_{tab}"
 
 # Whether this build of the UI has its hidden buttons yet: the first of our
 # tabs built wires them, inside its Blocks.
@@ -315,6 +320,76 @@ def with_usual(tab: str, named: Dict[str, Any], usual: Dict[str, Any]) -> Dict[s
             if key and usual.get(key) is not None:
                 entry["value"] = usual[key]
     return named
+
+
+def usual_controls(tab: str, inputs: List[Any], names: List[Optional[str]]) -> Dict[str, Any]:
+    """
+    The controls a checkpoint's usual settings set (#489), among Generate's
+    inputs (`inputs`, each named by `names`, None for a script's), by the
+    usual settings' keys: the Sampler script's by their ids, as with_usual
+    finds them in a kept press, and the CFG scale and the one slider Neo
+    fills with a Distilled CFG Scale or a Shift ("fifth") by Generate's own
+    names. A control the tab does not have is left out.
+    """
+    by_id = {getattr(c, "elem_id", None): c for c in inputs}
+    found = {key: by_id[tab + suffix] for suffix, key in _USUAL_CONTROLS.items() if tab + suffix in by_id}
+    by_name = {name: inputs[n] for n, name in enumerate(names) if name}
+    for name, key in (("cfg_scale", "cfg"), ("distilled_cfg_scale", "fifth")):
+        if name in by_name:
+            found[key] = by_name[name]
+    return found
+
+
+def usual_values(keys: List[str], asked: str, given: List[Any]) -> Tuple[List[Any], Dict[str, Any]]:
+    """
+    The usual settings button's answer: for each of `keys` - its controls, in
+    order, handed in as `given` - the checkpoint's usual value where it has
+    one, else the value it was handed, so nothing is left to Gradio's
+    gr.update() copies; and what was set, by the usual settings' keys. The
+    request names the checkpoint, by Forge's name; the values are worked out
+    here again (checkpoint_pick.usual_answer), the page sending the tick and
+    never the values (#378). The fifth setting is set only where the UI
+    preset selected now takes it (checkpoint_pick.fifth_taken); otherwise its
+    key is named in `not_taken`.
+    """
+    from ..checkpoint_pick import FIFTH_KEYS, fifth_taken, usual_answer
+    from ..console import say_failure
+    from ..forge_host import selected_preset
+    out = dict(zip(keys, given))
+    try:
+        request = json.loads(asked or "{}")
+    except ValueError:
+        request = {}
+    answer: Dict[str, Any] = {"nonce": request.get("nonce") if isinstance(request, dict) else None,
+                              "set": [], "not_taken": None}
+    try:
+        found = usual_answer(get_models_db(), str(request.get("checkpoint") or ""))
+        values = found["values"]
+        for key in ("sampler", "schedule_type", "steps", "cfg"):
+            if key in values and key in out:
+                out[key] = values[key]
+                answer["set"].append(key)
+        fifth = FIFTH_KEYS.get(found.get("extra") or "")
+        if fifth and fifth in values and "fifth" in out:
+            if fifth_taken(found.get("extra"), selected_preset()):
+                out["fifth"] = values[fifth]
+                answer["set"].append(fifth)
+            else:
+                answer["not_taken"] = fifth
+    except Exception as e:
+        # Nothing set: every control gets back what it held, and the page says why.
+        say_failure(f"Checkpoint pick: the usual settings could not be set: {e}")
+        out = dict(zip(keys, given))
+        answer = {**answer, "set": [], "error": str(e)}
+    return [out[key] for key in keys], answer
+
+
+def _usual_loader(keys: List[str]) -> Callable:
+    """The usual settings button's function: its controls' values, then the answer for the page."""
+    def load(asked: str, *given: Any):
+        values, answer = usual_values(keys, asked, list(given))
+        return values + [json.dumps(answer)]
+    return load
 
 
 def ran_with(tab: str, named: Dict[str, Any], settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1015,6 +1090,16 @@ def wire_load_buttons() -> None:
         button = gr.Button(visible=False, elem_id=BUTTON.format(tab=tab))
         button.click(fn=_loader(tab, kept, extras, [names[n] for n in kept]), inputs=[asked],
                      outputs=[inputs[n] for n in kept] + extras + [answer], show_progress="hidden")
+        # A checkpoint picked in the top bar (#489): its usual settings, set
+        # by a button whose outputs are those controls alone.
+        controls = usual_controls(tab, inputs, names)
+        if controls:
+            keys = list(controls)
+            usual_asked = gr.Textbox(visible=False, elem_id=USUAL_ASKED.format(tab=tab))
+            usual_answer_box = gr.Textbox(visible=False, elem_id=USUAL_ANSWER.format(tab=tab))
+            usual_button = gr.Button(visible=False, elem_id=USUAL_BUTTON.format(tab=tab))
+            usual_button.click(fn=_usual_loader(keys), inputs=[usual_asked] + [controls[k] for k in keys],
+                               outputs=[controls[k] for k in keys] + [usual_answer_box], show_progress="hidden")
         if tab != "img2img":
             continue
         by_name = {name: inputs[n] for n, name in enumerate(names) if name}

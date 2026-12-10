@@ -198,6 +198,25 @@ def register(app: FastAPI):
             say_failure(f"Send usual settings error: {e}")
             return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
+    @app.get("/model-manager/send/checkpoint-pick")
+    @gate("send")
+    def send_checkpoint_pick(checkpoint: str, replaced: str = "", modules: int = 0, usual: int = 0):
+        """
+        A checkpoint picked by hand in Forge's top bar (#489), by Forge's
+        name, in place of `replaced`: its UI preset, and - for each box ticked
+        beside the Checkpoint box - its VAE / text encoders and its usual
+        settings (checkpoint_pick.pick_answer). Reads the library; a file no
+        sync has read is read and stored, as Send's pick of it is.
+        """
+        from ..checkpoint_pick import pick_answer
+        from ..db import get_models_db
+        try:
+            return JSONResponse({"success": True, **pick_answer(get_models_db(), checkpoint, replaced,
+                                                                bool(modules), bool(usual))})
+        except Exception as e:
+            say_failure(f"Checkpoint pick error: {e}")
+            return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
     @app.get("/model-manager/forge-modules/current")
     @gate("send")
     def forge_modules_current():

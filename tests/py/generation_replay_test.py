@@ -887,12 +887,27 @@ attempt(lambda: load.new_build())
 attempt(lambda: load.wire_send_buttons())
 attempt(lambda: load.wire_send_buttons())
 gr.Textbox, gr.Button = real_textbox, real_button
-check('the hidden buttons are built once per build, named for Send', [b.elem_id for b in built], ['mm_load_txt2img'])
+check('the hidden buttons are built once per build, named for Send', [b.elem_id for b in built], ['mm_load_txt2img', 'mm_usual_txt2img'])
 wired = built[0].wired[0] if built and built[0].wired else {}
 check("their outputs: Generate's inputs, then the paste's other controls, then the answer",
       attempt(lambda: (wired['outputs'][:-1] == OWN.inputs[1:] + [OVERRIDE], wired['outputs'][-1].elem_id)),
       (True, 'mm_load_txt2img_answer'))
 check('and, generations being recorded, our listener on Generate', len(GENERATE.wired), 1)
+# The usual settings button of a checkpoint picked in the top bar (#489): its
+# outputs are its inputs, the same controls in the same order, those five
+# alone - an output out of order would write the sampler into the steps.
+usual_wired = built[1].wired[0] if len(built) > 1 and built[1].wired else {}
+check('the usual settings button: its outputs its inputs, in order, then its answer',
+      attempt(lambda: (usual_wired['outputs'][:-1] == usual_wired['inputs'][1:],
+                       usual_wired['inputs'][0].elem_id, usual_wired['outputs'][-1].elem_id)),
+      (True, 'mm_usual_txt2img_asked', 'mm_usual_txt2img_answer'))
+check('and those controls the five a pick\'s usual settings set',
+      attempt(lambda: [c.elem_id for c in usual_wired['inputs'][1:]]),
+      ['txt2img_sampling', 'txt2img_scheduler', 'txt2img_steps', 'txt2img_cfg_scale', 'txt2img_distilled_cfg_scale'])
+held_values = ['DPM++ 2M', 'Karras', 31, 6.0, 2.5]
+check('pressed for a checkpoint with no usual settings: each control handed back its own value, in order',
+      attempt(lambda: usual_wired['fn'](json.dumps({'checkpoint': 'none.safetensors', 'nonce': 'u1'}),
+                                        *held_values)[:-1]), held_values)
 
 # ============================================================ migration v36
 memory = sqlite3.connect(':memory:')

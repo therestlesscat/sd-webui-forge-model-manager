@@ -157,6 +157,13 @@ DEFAULTS = {
     # The Resources dialog's tick, Send with a pick's usual settings, starts
     # ticked at each pick (#378): on unless turned off.
     "model_manager_send_usual_settings": True,
+    # A checkpoint picked in Forge's top bar sets its VAE / text encoders, and
+    # its usual settings, as a press of several checkpoints gives them (#489);
+    # a pick of another UI preset's asks before switching unless told not to:
+    # each off unless turned on.
+    "model_manager_pick_modules": False,
+    "model_manager_pick_usual_settings": False,
+    "model_manager_pick_switch_preset": False,
     # The notices in the page's corner kept to read again, Past notices
     # (#357): on unless turned off.
     "model_manager_keep_past_notices": True,
@@ -566,6 +573,15 @@ def available_presets() -> Optional[List[str]]:
     try:
         from modules_forge.presets import PresetArch
         return PresetArch.choices()
+    except Exception:
+        return None
+
+
+def selected_preset() -> Optional[str]:
+    """The UI preset selected now (Forge's `forge_preset`), None where it cannot be asked."""
+    try:
+        from modules import shared
+        return getattr(shared.opts, "forge_preset", None) or None
     except Exception:
         return None
 
