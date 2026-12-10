@@ -11,38 +11,42 @@ Otherwise, before any task, and again after a compaction, read these whole, in t
 
 # Working on this extension
 
-**Every change goes through the loop in `WORKFLOW.md`: read it before any task.**
-It holds the steps from taking an issue to committing, each with its rules;
-their backgrounds are in `BACKGROUND.md`.
+**Every change goes through reverse-ponytail's loop: its core,
+`.reverse-ponytail/core/WORKFLOW.md`, and this project's local workflow,
+`.reverse-ponytail/WORKFLOW.md`, both imported by the root `CLAUDE.md`.**
+They hold the steps from taking an issue to committing, each with its rules;
+their backgrounds are in the `WORKFLOW-BACKGROUND.md` beside each, which
+nothing loads.
 
 **A numbered rule's background, where it has one - the case it came from,
-its numbers, the owner's words - is in `BACKGROUND.md`: a rule of this file's
-under the same number, a rule of `WORKFLOW.md` under its label,
-`workflow.2.writeplan.3` for 2.3.** Nothing loads that file: read it when a
+its numbers, the owner's words - is in `BACKGROUND.md`, under the rule's
+number.** Nothing loads that file: read it when a
 rule's edge is unclear, and before changing the rule.
 
 A model manager for SD WebUI Forge: it lists what is on disk, enriches it with
 Civitai metadata, and lets you browse and download more.
 
-This file, `WORKFLOW.md` and the AGENTS.md in each folder are everything an
-agent needs here: how to work with the owner, the shape of the codebase -
+This file, the loop's files and the AGENTS.md in each folder are everything
+an agent needs here: how to work with the owner, the shape of the codebase -
 what each part is *for*, and which of its rules were learned the hard way.
-`WORKFLOW.md` holds the loop every change goes through; this file the rest
+The loop's files hold the loop every change goes through; this file the rest
 of the working agreement and what spans the whole repository; each folder's
 holds the rules for its own code ("Folder files", under "Layout"). None is a
 file listing; `ls` does that better. A `CLAUDE.md` only imports the AGENTS.md
-beside it - the root's imports `WORKFLOW.md` first - and holds nothing of its
-own: the root's once described the
-architecture as well, drifted, and named three modules that no longer
-existed.
+beside it - the root's ends with reverse-ponytail's block, as its setup
+writes it, which imports the loop's files - and holds nothing of its own:
+the root's once described the architecture as well, drifted, and named three
+modules that no longer existed.
 
-**Every item added to an AGENTS.md or `WORKFLOW.md` is checked first, on four
-counts.**
+**Every item added to an AGENTS.md or the local workflow is checked first, on
+four counts.**
 Verified: its facts and numbers read from the source - the diff, a
 read-only query, a run - not remembered. Required: an agent working here
 would get something wrong without it. Adding value: the code, its comments
 and git history do not already say it. Not a duplicate: searched for in
-every AGENTS.md, `WORKFLOW.md`, `BACKGROUND.md` and `tests/README.md`; an
+every AGENTS.md, the core (`.reverse-ponytail/core/WORKFLOW.md`), the local
+workflow, `BACKGROUND.md`, `.reverse-ponytail/WORKFLOW-BACKGROUND.md` and
+`tests/README.md`; an
 entry that covers it is updated instead. A proposed item says how it passed
 each. Of the #287
 round's six proposed lessons, three failed when the owner asked: one was in
@@ -62,7 +66,8 @@ number; a rule that is only a rule needs no entry.
 - **ask.1** Understand the question before answering it. If the ask is ambiguous, say
   which reading you took.
 - **ask.2** **Public text - an issue, a comment, a commit message, a changelog line,
-  test data - holds nothing of the owner's library**: `WORKFLOW.md`, 5.4.
+  test data - holds nothing of the owner's library**: the core's
+  rule.publictext, and the local workflow's localrule.6.library.
 - **ask.3** **User data is deleted only where the user decides.** A fix of
   rows an earlier version wrote wrong never runs as a migration or a startup
   tidy: it is a window the user opens, removing only what they tick. A guard
@@ -180,12 +185,12 @@ files.** A plan drafted from greps alone would miss them.
 A rule lives in the folder that holds most of the code it governs. Another
 folder it governs gets a line in its own file, under "Kept elsewhere, and
 true here too". A rule for the whole repository, or for files at its top,
-stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
-(`WORKFLOW.md`, 9.4).
+stays here; a rule of the loop goes to the local workflow, never to memory
+(rule.loopchange).
 
 | File | What it holds | Sections from here |
 | --- | --- | --- |
-| `WORKFLOW.md`, at the root | The loop every change goes through, from an issue to a commit: each step's rules; their backgrounds are in `BACKGROUND.md`. Not a folder's file: the root `CLAUDE.md` imports it first | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right. Conventions: the commit message. Learned the hard way: one of Proving a change |
+| `.reverse-ponytail/`, at the root | reverse-ponytail's loop, every change's steps from an issue to a commit: the copy of its core under `core/`, never edited, which the plugin replaces whole; this project's local workflow, `WORKFLOW.md`, its own rules and the settings' values; and its backgrounds, `WORKFLOW-BACKGROUND.md`, which nothing loads. Not a folder's file: the root `CLAUDE.md` imports the core and the local workflow. Until 2026-12-09 the loop was the root `WORKFLOW.md` | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right. Conventions: the commit message. Learned the hard way: one of Proving a change |
 | `model_manager/AGENTS.md` | The Python package: what each module is for, and what its parts assume | Layout: `model_manager/`; Where each rule lives; The library: files, versions and rows; Civitai: sync and downloads; The page; Your generations; Two WebUIs: everything has to work in both; Known gaps; The data; The code; The environment |
 | `model_manager/db/AGENTS.md` | Everything that touches SQLite: tables, migrations, queries | Where each rule lives; The library: files, versions and rows; Civitai's images; Your generations; Proving a change; The data; The code |
 | `model_manager/civitai/AGENTS.md` | What Civitai's API does that its documentation does not say | Civitai: sync and downloads; The data |
@@ -193,7 +198,7 @@ stays here; a rule of the loop goes to `WORKFLOW.md`, never to memory
 | `javascript/AGENTS.md` | How the WebUI loads the page's scripts, and what the tabs' scripts assume | The page; The WebUI's rules, which are not obvious; Proving a change |
 | `javascript/shared/AGENTS.md` | What the tabs share: each module, and the page parts they draw | Layout: `javascript/shared/`; The page; Two WebUIs: everything has to work in both |
 | `tests/AGENTS.md` | How a check is written so that it proves something | Proving a change; The code; The environment; Testing |
-| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from, under each rule's number: the bullets as they stood until 2026-11-26, word for word, and later the case each new rule line was learned from; then where `WORKFLOW.md`'s rules come from, each under its rule's label (`workflow.2.writeplan.3`): its "Where these come from" bullets, regrouped by rule, moved there on 2026-12-03. Not a folder's file, and nothing loads it | Every section's background |
+| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from, under each rule's number: the bullets as they stood until 2026-11-26, word for word, and later the case each new rule line was learned from. Until 2026-12-09 it also held the root `WORKFLOW.md`'s backgrounds, which the core's and the local workflow's backgrounds files now hold. Not a folder's file, and nothing loads it | Every section's background |
 
 ## The WebUI's rules, which are not obvious
 
@@ -507,7 +512,7 @@ only when the owner asks - and every push to `dev` and `main` takes them all
 ## Learned the hard way
 
 What earlier sessions got wrong, or took too long to find. Each of these cost
-real time once. The working agreement's own lessons are in `WORKFLOW.md`
+real time once. The working agreement's own lessons are in the loop's files
 and under "How to work here"; a suite's traps - what linkedom lacks, a test
 something else rescues, waits - are in `tests/README.md`.
 

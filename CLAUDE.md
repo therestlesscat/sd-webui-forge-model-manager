@@ -1,4 +1,3 @@
-@WORKFLOW.md
 @AGENTS.md
 
 ## reverse-ponytail
