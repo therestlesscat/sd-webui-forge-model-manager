@@ -53,6 +53,7 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 ## 6. Prepare the commit
 
 - <a id="localrule.14.fixeslast"></a>**localrule.14.fixeslast:** Adds to [rule.messagepublic](core/WORKFLOW.md#rule.messagepublic), whose commits end with a line of their own naming the issue: "Fixes #N" is never in the message's first line. Background: [step 6](WORKFLOW-BACKGROUND.md#background.preparecommit).
+- <a id="localrule.16.failingcheck"></a>**localrule.16.failingcheck:** A check that fails on the change is read before it is blamed: the rule it enforces, from its own text and the agents files' rule it backs, and why it was written, from its history (`git log` on it). A change to the check is proposed only after that, naming the rule it enforces and why the change, not the check, is wrong about it. Proposed for core: reverse-ponytail#45. Background: [step 6](WORKFLOW-BACKGROUND.md#background.preparecommit).
 
 ## 7. Build review
 

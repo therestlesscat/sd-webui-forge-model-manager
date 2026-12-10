@@ -66,6 +66,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.14.fixeslast](WORKFLOW.md#localrule.14.fixeslast): "fixes" on the last line.** Both commits were prepared with "fixes #N" ending the first line, as 32 earlier commits since 2026-11-17 had it. The owner: "we usually put fixes as last line". 269 commits carry it as a line of their own. 039ade5 was reworded to 160b345 on the same tree, its tag moved, nothing pushed. "refs #N" sits in the first line in 68 commits and on a line of its own in 121; the owner said nothing of it.
 
+*Learned setting up reverse-ponytail, 2026-12-09:*
+
+- **[localrule.16.failingcheck](WORKFLOW.md#localrule.16.failingcheck): the checker was right.** Setup's block made `check_agents_files.py` fail the root `CLAUDE.md`, and the agent proposed widening the checker to allow it. The owner: "why do you think checker is the issue. you didnt write that, do you know why its written that way. may be whats written is correct, what you did something wrong". The checker's history (408c57a, 6476250) and the root `AGENTS.md` said why: a `CLAUDE.md` holds imports alone, since the root's once held text of its own that drifted and named three modules no longer there. The proposed change would also have left that `AGENTS.md` sentence contradicting the checker. The block was kept, as setup writes it, and the checker learned it in the move that followed.
+
 <a id="background.afterlastcommit"></a>
 
 ## 9. After the last commit
