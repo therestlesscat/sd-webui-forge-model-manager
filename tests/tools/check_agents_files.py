@@ -11,7 +11,10 @@ naming the line, on:
 
   1. a folder's AGENTS.md with no CLAUDE.md beside it, or a CLAUDE.md that
      holds anything but `@AGENTS.md` - the root's may hold `@WORKFLOW.md`
-     on the line above it - or imports a file that is not there;
+     on the line above it, and reverse-ponytail's block after it, as its
+     setup writes it: the heading, its one sentence, and its imports - or
+     imports a file that is not there (the block's `settings.local.json`,
+     this machine's own and git-ignored, may be missing);
   2. a reference in an AGENTS.md or WORKFLOW.md -
      `model_manager/db/AGENTS.md`, "Absent is not empty" - to a file that is
      not there, or to a name that file does not hold as a heading, a bold
@@ -31,6 +34,12 @@ naming the line, on:
      `@`: Claude Code follows an import inside an imported file, so it would
      load that file into every session that loads this one.
 
+reverse-ponytail's local workflow, `.reverse-ponytail/WORKFLOW.md`, and its
+backgrounds beside it are read as WORKFLOW.md and BACKGROUND.md are (2, 3,
+6). Its copy of the core, `.reverse-ponytail/core/`, is read by nothing
+here: written for any project, it names AGENTS.md files in general, and the
+plugin replaces it whole.
+
 It reads names, not meaning: a right name on a wrong rule passes.
 """
 import os
@@ -39,7 +48,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SKIP_DIRS = {'.git', '.claude', '.agent-review', 'node_modules', '__pycache__'}
-SKIP_PATHS = {os.path.join('tests', 'work')}
+SKIP_PATHS = {os.path.join('tests', 'work'), os.path.join('.reverse-ponytail', 'core')}
 TEXT = ('.py', '.mjs', '.js', '.md', '.css', '.json', '.txt', '.yml', '.yaml', '.sh', '.html', '.bat')
 THIS = os.path.abspath(__file__)
 # `path/AGENTS.md`, "Name" - or the root's, `AGENTS.md` or AGENTS.md - with
@@ -48,6 +57,13 @@ REFERENCE = re.compile(r'`?((?:[\w.-]+/)*)AGENTS\.md`?,\s*(?:(?:#+|//+|\*)\s*)?"
 WRAP = re.compile(r'\s*\n\s*(?:#+|//+|\*)?\s*')
 WORKFLOW = os.path.join(ROOT, 'WORKFLOW.md')
 BACKGROUND = os.path.join(ROOT, 'BACKGROUND.md')
+LOCAL = os.path.join(ROOT, '.reverse-ponytail', 'WORKFLOW.md')
+LOCAL_BACKGROUND = os.path.join(ROOT, '.reverse-ponytail', 'WORKFLOW-BACKGROUND.md')
+# reverse-ponytail's block in the root CLAUDE.md, as its setup writes it: this,
+# then one import a line.
+SETUP_BLOCK = ("## reverse-ponytail\n\nThis project follows reverse-ponytail's loop: the core, the adapters it "
+               "chose, its local workflow and its settings, loaded here in this order:\n\n")
+SETUP_IMPORT = re.compile(r'@(\.reverse-ponytail/\S+)$')
 # `WORKFLOW.md`, 5.4 - a step's rule by its number, A.2 for the agents' part -
 # wrapped across lines, comment markers and all, as a REFERENCE may be.
 STEP = re.compile(r'`?WORKFLOW\.md`?,\s*(?:(?:#+|//+|\*)\s*)?((?:[1-9]\d*|A)\.\d+)\b')
@@ -127,8 +143,23 @@ for path in agents:
         fail(path, 1, 'no CLAUDE.md beside it holding @AGENTS.md: Claude Code would never read it')
 for path in claudes:
     body = open(path, encoding='utf-8').read().strip()
+    at_root = os.path.dirname(path) == ROOT
+    # The root's may end with reverse-ponytail's block, which loads its loop;
+    # setup writes it, and it holds nothing of its own beyond that sentence.
+    start = body.find(SETUP_BLOCK.split('\n')[0]) if at_root else -1
+    if start >= 0:
+        block, body = body[start:], body[:start].strip()
+        lines = block[len(SETUP_BLOCK):].split('\n') if block.startswith(SETUP_BLOCK) else None
+        if not lines or not all(SETUP_IMPORT.match(l) for l in lines):
+            fail(path, 1, "reverse-ponytail's block holds more than its setup writes: its heading, "
+                          'its sentence and its imports')
+        for l in lines or []:
+            m = SETUP_IMPORT.match(l)
+            if (m and m.group(1) != '.reverse-ponytail/settings.local.json'
+                    and not os.path.isfile(os.path.join(ROOT, *m.group(1).split('/')))):
+                fail(path, 1, 'imports %s, which is not there' % m.group(1))
     # The root's may import the loop first, so it loads before the rest.
-    allowed = ['@AGENTS.md'] + (['@WORKFLOW.md\n@AGENTS.md'] if os.path.dirname(path) == ROOT else [])
+    allowed = ['@AGENTS.md'] + (['@WORKFLOW.md\n@AGENTS.md'] if at_root else [])
     if body not in allowed:
         fail(path, 1, 'a CLAUDE.md holds @AGENTS.md alone (the root\'s may hold @WORKFLOW.md on the '
                       'line above); what it says belongs in AGENTS.md')
@@ -137,9 +168,10 @@ for path in claudes:
     if '@WORKFLOW.md' in body and not os.path.isfile(WORKFLOW):
         fail(path, 1, 'imports a WORKFLOW.md that is not there')
 
-# 2. A reference between the AGENTS.md files, and from WORKFLOW.md, names a
-# rule its file holds.
-read_as_agents = [p for p in (WORKFLOW, BACKGROUND) if os.path.isfile(p)]
+# 2. A reference between the AGENTS.md files, and from WORKFLOW.md, BACKGROUND.md
+# and reverse-ponytail's local workflow and its backgrounds, names a rule its
+# file holds.
+read_as_agents = [p for p in (WORKFLOW, BACKGROUND, LOCAL, LOCAL_BACKGROUND) if os.path.isfile(p)]
 for path in agents + read_as_agents:
     text = open(path, encoding='utf-8').read()
     for match in REFERENCE.finditer(text):
@@ -148,7 +180,7 @@ for path in agents + read_as_agents:
 # 3. Anything else that cites AGENTS.md names the file and the rule.
 for path in walk():
     if (os.path.basename(path) in ('AGENTS.md', 'CLAUDE.md') or os.path.abspath(path) == THIS
-            or os.path.abspath(path) in (os.path.abspath(WORKFLOW), os.path.abspath(BACKGROUND))):
+            or os.path.abspath(path) in (os.path.abspath(p) for p in (WORKFLOW, BACKGROUND, LOCAL, LOCAL_BACKGROUND))):
         continue
     if not path.endswith(TEXT):
         continue

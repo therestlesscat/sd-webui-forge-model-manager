@@ -14,6 +14,13 @@ WORKFLOW.md's, each under its rule's workflow. label; the file is read as an
 agents file too. A numbered rule line is still named by
 its words, after the number.
 
+reverse-ponytail's loop sits under .reverse-ponytail/: its local workflow
+and that workflow's backgrounds are read as WORKFLOW.md and BACKGROUND.md
+are; its copy of the core, written for any project, is read by nothing; and
+the root CLAUDE.md may end with the block its setup writes, importing them.
+Before this, the checker failed the copy's every mention of the agents files,
+the local workflow's too, and the root CLAUDE.md with the block.
+
 Each tree gets a copy of the checker, which finds its root from where it
 sits, so the same situations run unchanged on an older checker.
 """
@@ -159,6 +166,67 @@ check('a reference in the background file is checked as an agents file\'s is',
 check('an agents file that imports another fails, naming the line',
       run('agents-import', **{A: NUMBERED + '\n@' + B + '\n', B: BACK}),
       ([A + ':%d: an @ line imports ' % (NUMBERED.count('\n') + 2) + B + ' into every session that loads this file'], 1))
+
+RP = '.reverse-ponytail/'
+SETUP = ("## reverse-ponytail\n\nThis project follows reverse-ponytail's loop: the core, the adapters it "
+         "chose, its local workflow and its settings, loaded here in this order:\n\n")
+CORE = '# The loop\n\nThe rest is in the project\'s own files: its `' + A + '` or CLAUDE.md.\n'
+LOCAL = '# Local workflow\n\n- **localrule.1.x:** The root `' + A + '` holds the rest, and `' + A + '`, "Versions".\n'
+LOCAL_BG = '# Backgrounds\n\n- **localrule.1.x:** As the ' + A + ' files said.\n'
+WITH_BLOCK = '@' + A + '\n\n' + SETUP + '@' + RP + 'core/' + W + '\n@' + RP + W + '\n@' + RP + 'settings.local.json\n'
+RP_TREE = {RP + 'core/' + W: CORE, RP + W: LOCAL, RP + 'WORKFLOW-BACKGROUND.md': LOCAL_BG}
+
+check('the root CLAUDE.md with reverse-ponytail\'s block after its import passes, its local settings missing',
+      run('rp-block', **dict(RP_TREE, **{'CLAUDE.md': WITH_BLOCK})), ([], 0))
+
+check('the block with a line of its own added fails',
+      run('rp-block-own', **dict(RP_TREE, **{'CLAUDE.md': WITH_BLOCK + 'And read the notes too.\n'})),
+      (["CLAUDE.md:1: reverse-ponytail's block holds more than its setup writes: its heading, "
+        'its sentence and its imports'], 1))
+
+check('the block importing a file that is not there fails, naming it',
+      run('rp-block-missing', **{RP + W: LOCAL, 'CLAUDE.md': WITH_BLOCK}),
+      (['CLAUDE.md:1: imports ' + RP + 'core/' + W + ', which is not there'], 1))
+
+check('text before the root\'s import still fails, the block or not (a guard: it held before)',
+      run('rp-block-before', **dict(RP_TREE, **{'CLAUDE.md': 'Read this first.\n' + WITH_BLOCK}))[1], 1)
+
+check('the copy of the core names the agents files in general: it passes',
+      run('rp-core', **{RP + 'core/' + W: CORE}), ([], 0))
+
+check('the local workflow and its backgrounds mention the agents files bare and name a section: they pass',
+      run('rp-local', **{RP + W: LOCAL, RP + 'WORKFLOW-BACKGROUND.md': LOCAL_BG}), ([], 0))
+
+check('a section the local workflow names that a folder\'s file does not hold fails, and that alone',
+      run('rp-local-section', **{RP + W: LOCAL + '- **localrule.2.y:** See `sub/' + A + '`, "No such rule".\n'}),
+      ([RP + W + ':%d: sub/' % (LOCAL.count('\n') + 1) + A + ' holds no "No such rule"'], 1))
+
+check('the local workflow importing a file fails, naming the line',
+      run('rp-local-import', **{RP + W: LOCAL + '\n@' + B + '\n', B: '# Background\n'}),
+      ([RP + W + ':%d: an @ line imports ' % (LOCAL.count('\n') + 2) + B + ' into every session that loads this file'], 1))
+
+check('the local backgrounds importing a file fails, naming the line',
+      run('rp-bg-import', **{RP + 'WORKFLOW-BACKGROUND.md': LOCAL_BG + '\n@' + B + '\n', B: '# Background\n'}),
+      ([RP + 'WORKFLOW-BACKGROUND.md:%d: an @ line imports ' % (LOCAL_BG.count('\n') + 2) + B
+        + ' into every session that loads this file'], 1))
+
+check('the block importing a file outside the folder fails as more than its setup writes',
+      run('rp-block-outside', **dict(RP_TREE, **{'CLAUDE.md': WITH_BLOCK + '@' + A + '\n'})),
+      (["CLAUDE.md:1: reverse-ponytail's block holds more than its setup writes: its heading, "
+        'its sentence and its imports'], 1))
+
+check('a folder\'s CLAUDE.md with the block still holds its own import alone',
+      run('rp-block-folder', **dict(RP_TREE, **{'sub/CLAUDE.md': WITH_BLOCK})),
+      (['sub/CLAUDE.md:1: a CLAUDE.md holds @' + A + ' alone (the root\'s may hold @' + W + ' on the '
+        'line above); what it says belongs in ' + A], 1))
+
+check('only the folder\'s own local settings may be missing: the shared settings may not',
+      run('rp-block-settings', **dict(RP_TREE, **{'CLAUDE.md': WITH_BLOCK + '@' + RP + 'settings.json\n'})),
+      (['CLAUDE.md:1: imports ' + RP + 'settings.json, which is not there'], 1))
+
+check('another file under the folder still names the file and the rule (a guard: it held before)',
+      run('rp-elsewhere', **{RP + 'notes.md': 'See the ' + A + ' files.\n'}),
+      ([RP + 'notes.md:1: cites ' + A + ' without the file and the rule: path/' + A + ', "Name"'], 1))
 
 shutil.rmtree(WORK, ignore_errors=True)
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')

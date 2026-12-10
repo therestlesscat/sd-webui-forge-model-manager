@@ -4,26 +4,39 @@ Core: 0.10.0, the copy in `core/WORKFLOW.md` beside this file, with its changelo
 
 This file holds this project's own rules and the values of the core's settings and adapters. The copy of the core is replaced whole with each new core version and never edited: a change to the loop is made here ([rule.loopchange](core/WORKFLOW.md#rule.loopchange)). A rule of this project's own opens with its key, `localrule.<number>.<name>`, as [rule.keys](core/WORKFLOW.md#rule.keys) says, under the step it belongs to; where it learned from a case, a "Where these come from" under the step's rules keeps the case.
 
+This project keeps those cases in `WORKFLOW-BACKGROUND.md` beside this file, under the same step headings, and no session loads that file: an agent reads it as needed. A local rule learned from a case ends with a pointer there, and a new case is written there.
+
+## The loop
+
+- <a id="localrule.1.agentsmd"></a>**localrule.1.agentsmd:** The project's own files are the root `AGENTS.md`, for what spans the repository - the two WebUIs, the data, testing, versions, branches - and each folder's `AGENTS.md`, for the rules of its own code. Background: [the loop](WORKFLOW-BACKGROUND.md#background.loop).
+
 ## Settings
 
 The values a tool reads are in `settings.json` beside this file, and this machine's own in `settings.local.json`, which git ignores; the lines below say which, and why where it matters. The rest are written here. A setting still to be written is asked of the owner when a step first needs it, never guessed, and the answer is written into its line.
 
 - Full test run ([adapter.testrun](core/WORKFLOW.md#adapter.testrun)): in `settings.json`, `adapters.testrun`.
-- Owner's review ([adapter.review](core/WORKFLOW.md#adapter.review)): the owner reviews the staged change their own way, in a tool they start themselves or by reading it: the agent asks them to, with the commit message quoted whole, and waits for their word. A tool the owner names is read up from its own instructions, and how it goes is written here.
+- Owner's review ([adapter.review](core/WORKFLOW.md#adapter.review)): agent-review.nvim, in Neovim. The owner is asked to type `/agent-review:review`; the agent then runs `agent-review start`, gives the owner the `OPEN` line exactly as printed, and never runs it itself, and waits with the `NEXT` command and `--timeout 3600`, in the background, one wait at a time. Each comment in a batch gets its reply as the batch file says. A finished review shows as `EVENT finish`, and the commit follows it ([rule.commitonyes](core/WORKFLOW.md#rule.commitonyes)); a wait that ended with no event is no review. `agent-review start --base <ref>` diffs from the merge-base of that ref and HEAD, so a base made on top of HEAD shows the whole change ([rule.partreview](core/WORKFLOW.md#rule.partreview)).
 - Plan doc ([rule.plandoc](core/WORKFLOW.md#rule.plandoc)): in `settings.json`, `adapters.plandoc`, one for each agent.
-- Commands ([setting.commands](core/WORKFLOW.md#setting.commands)): plain `git` and `gh`, unless `settings.json` names others in `commands`; this machine's own spellings in `settings.local.json`.
-- Live check ([adapter.livecheck](core/WORKFLOW.md#adapter.livecheck)): to be written: what is started, and where a bug's failure is seen before its fix and gone after it.
-- Labels ([setting.labels](core/WORKFLOW.md#setting.labels)): to be written: the types and areas a new issue gets, the labels for the next release's work and for the shortlist after it, and the two for an issue that does not reproduce.
-- Platforms ([setting.platforms](core/WORKFLOW.md#setting.platforms)): to be written: the versions, programs and agents the project supports.
-- Commit size ([setting.commitsize](core/WORKFLOW.md#setting.commitsize)): to be written: the size a commit aims for, tests included, and the size past which a plan says why it cannot be cut further.
-- Repository ([setting.repository](core/WORKFLOW.md#setting.repository)): to be written: the GitHub repository issues and plans go to, and the account that posts.
-- Versioning ([setting.versioning](core/WORKFLOW.md#setting.versioning)): to be written: the files that hold the version, when a commit raises it, and which versions are tagged.
-- Work folder ([setting.workfolder](core/WORKFLOW.md#setting.workfolder)): to be written: the git-ignored folder for files set aside, trees, break scripts and agents' reports.
-- Branches ([setting.branches](core/WORKFLOW.md#setting.branches)): to be written: the branch work is done on, where each push goes, what is never pushed, whether tags go with a push, and the branch an outside pull request's base is changed to.
+- Commands ([setting.commands](core/WORKFLOW.md#setting.commands)): plain WSL `git` for commits and pushes, as `origin` goes through an SSH host alias only WSL's ssh has; Windows' `git.exe` only to read a Windows checkout's state, whose line endings WSL's git reads as changes; gh as Windows' `gh.exe`, always given `--repo`, as it cannot tell the repository from `origin`. This machine's spellings are in `settings.local.json`.
+- Live check ([adapter.livecheck](core/WORKFLOW.md#adapter.livecheck)): on the WebUI at port 7880, its own copy of the extension, which a change reaches as the root `AGENTS.md`'s env.6 says; downloads or other writes only as the owner names them; Playwright asked each time ([localrule.7.playwright](#localrule.7.playwright)).
+- Labels ([setting.labels](core/WORKFLOW.md#setting.labels)): the types `bug`, `enhancement` and `code-refactor`, and an area; `next` for the next release's work and `backlog` for the shortlist for the weeks after; `investigate` and `low-priority` for an issue that does not reproduce.
+- Platforms ([setting.platforms](core/WORKFLOW.md#setting.platforms)): Forge Neo and the original Forge, as the root `AGENTS.md`'s "Two WebUIs" says; a plan's costs name the other WebUI. The agents: Claude Code and Codex.
+- Commit size ([setting.commitsize](core/WORKFLOW.md#setting.commitsize)): 200 to 400 lines each with tests; over about 600, the plan says why it cannot be cut further.
+- Repository ([setting.repository](core/WORKFLOW.md#setting.repository)): `therestlesscat/sd-webui-forge-model-manager`, posted to by the `therestlesscat` account, confirmed first. A doc tab posted as an issue is renamed "#N title".
+- Versioning ([setting.versioning](core/WORKFLOW.md#setting.versioning)): as the root `AGENTS.md`'s "Versions" says: a version where a user can see the change or a bug is fixed, and a commit that carries one tagged `vMAJOR.MINOR.PATCH`. A commit put ahead of one already prepared moves its build: `version.json`'s `build` and its changelog line are read again from `git rev-list --count HEAD`, plus one, after each commit made before it.
+- Work folder ([setting.workfolder](core/WORKFLOW.md#setting.workfolder)): `tests/work/`, git-ignored, agents' reports included; a commit's message, and text quoted to the owner, under `tests/work/<issue>/`.
+- Branches ([setting.branches](core/WORKFLOW.md#setting.branches)): as the root `AGENTS.md`'s "Branches" says: work is committed on `dev`; `main` is the default branch, never pushed without `dev`: whenever it is updated, `dev` goes to the same commit in the same push, with every tag (`git push origin dev dev:main --tags`), and "push to dev/main" means both branches and every tag; `rc` is pushed first to try a release, and an outside pull request's base is changed to it; the commits to go are listed first with `git log origin/dev..dev`, with author and committer.
 
 ## 1. Take the issue
 
+- <a id="localrule.2.librarycases"></a>**localrule.2.librarycases:** An issue also says how many cases one library has; before its draft is shown, it is searched for ids ([rule.issuetext](core/WORKFLOW.md#rule.issuetext)). Background: [step 1](WORKFLOW-BACKGROUND.md#background.takeissue).
+
 ## 2. Write the plan
+
+- <a id="localrule.3.pageui"></a>**localrule.3.pageui:** A plan names actions as the page shows them ([rule.plainwords](core/WORKFLOW.md#rule.plainwords)). Any mock-up of a page change ([rule.mockup](core/WORKFLOW.md#rule.mockup)) is one the owner can press - the control working, a switch for each open choice - on the stylesheets the WebUI loads. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
+- <a id="localrule.4.livedata"></a>**localrule.4.livedata:** The data already stored that a plan's costs name ([rule.plancontents](core/WORKFLOW.md#rule.plancontents)) is the live database. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
+- <a id="localrule.11.yesno"></a>**localrule.11.yesno:** Adds to [rule.questions](core/WORKFLOW.md#rule.questions): a yes-or-no question is worded once - its heading, its table and its numbered line asking the same way round - so "no" has one meaning. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
+- <a id="localrule.12.boxwidth"></a>**localrule.12.boxwidth:** A plan that puts words into a box of fixed width says which of them fit, measured: each choice's text against the box's room, in headless Edge on the WebUI's stylesheets (root `AGENTS.md`, theme.12), before the plan goes out. Never "the longest may be cut". Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
 
 ## 3. Plan review
 
@@ -31,7 +44,15 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 
 ## 5. Post, then build
 
+- <a id="localrule.5.finalports"></a>**localrule.5.finalports:** A Final ([rule.finaltab](core/WORKFLOW.md#rule.finaltab)) names no ports. Background: [step 5](WORKFLOW-BACKGROUND.md#background.postbuild).
+- <a id="localrule.6.library"></a>**localrule.6.library:** Public text ([rule.publictext](core/WORKFLOW.md#rule.publictext)) holds nothing of the owner's library by id, name or file, and no prompt; a measurement of Civitai names no model. Changes rule.publictext's path: a path starts inside a WebUI's folder, the WebUI named in words, not inside the repository. Background: [step 5](WORKFLOW-BACKGROUND.md#background.postbuild).
+- <a id="localrule.7.playwright"></a>**localrule.7.playwright:** Playwright is asked each time (`AGENTS.md`), for a live check ([rule.livebefore](core/WORKFLOW.md#rule.livebefore)) as for any other. Background: [step 5](WORKFLOW-BACKGROUND.md#background.postbuild).
+- <a id="localrule.8.checkmodels"></a>**localrule.8.checkmodels:** Steps for the owner's own check ([rule.ownercheck](core/WORKFLOW.md#rule.ownercheck)) name the models as well as the files. What a step on the owner's own data will show is read first, read-only, from that case's data: every hash kind each file matches, and which model each matched version belongs to. Background: [step 5](WORKFLOW-BACKGROUND.md#background.postbuild).
+- <a id="localrule.13.foldissue"></a>**localrule.13.foldissue:** Narrows the "folded in" of [rule.samefault](core/WORKFLOW.md#rule.samefault): an older problem the owner folds in as a commit of its own is built now, and still gets an issue of its own: its plan is posted there, never on the issue in hand, and its commit fixes it. Background: [step 5](WORKFLOW-BACKGROUND.md#background.postbuild).
+
 ## 6. Prepare the commit
+
+- <a id="localrule.14.fixeslast"></a>**localrule.14.fixeslast:** Adds to [rule.messagepublic](core/WORKFLOW.md#rule.messagepublic), whose commits end with a line of their own naming the issue: "Fixes #N" is never in the message's first line. Background: [step 6](WORKFLOW-BACKGROUND.md#background.preparecommit).
 
 ## 7. Build review
 
@@ -39,4 +60,9 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 
 ## 9. After the last commit
 
+- <a id="localrule.9.learningfiles"></a>**localrule.9.learningfiles:** A learnings round ([rule.learnings](core/WORKFLOW.md#rule.learnings)) also checks `BACKGROUND.md` and `tests/README.md`. An item for the root `AGENTS.md` is a numbered rule line, and its case, where it has one, goes in `BACKGROUND.md` under the same number. Background: [step 9](WORKFLOW-BACKGROUND.md#background.afterlastcommit).
+- <a id="localrule.15.learningslast"></a>**localrule.15.learningslast:** The learnings round ([rule.learnings](core/WORKFLOW.md#rule.learnings)) is proposed after the plan's last commit, never mid-plan to make room in the context: a long session goes on, its state kept in `tests/work/<issue>/notes.md`. Background: [step 9](WORKFLOW-BACKGROUND.md#background.afterlastcommit).
+
 ## A. Agents in the loop
+
+- <a id="localrule.10.agenttimes"></a>**localrule.10.agenttimes:** One agent's time ([rule.splitagents](core/WORKFLOW.md#rule.splitagents)): a plan or commit review takes 4 to 8 minutes. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).

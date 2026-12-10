@@ -1,0 +1,91 @@
+# Local workflow's backgrounds: sd-webui-forge-model-manager
+
+The cases this project's local rules were learned from, under the local workflow's step headings. No session loads this file: a local rule learned from a case ends with a pointer here, and an agent reads it as needed.
+
+A bullet that opens with a rule's key alone is from reverse-ponytail's draft of this local workflow (reverse-ponytail#3), each naming the rule of model-manager's `WORKFLOW.md` it came from; localrule.1's and localrule.8's end with a sentence added when this file was written, dated 2026-12-09. A bullet under an italic line is as it stood in this repository's `BACKGROUND.md`, word for word but for its bold title, which now opens with the key, and under an italic line naming where and when it was learned; "this rule" in one is the rule of the `WORKFLOW.md` this file replaced that the local rule came from.
+
+<a id="background.loop"></a>
+
+## The loop
+
+### Where these come from
+
+- **[localrule.1.agentsmd](WORKFLOW.md#localrule.1.agentsmd): where the rest is.** model-manager's WORKFLOW.md opened by naming where the rest of the project's knowledge is kept. The core's opening says it for any project; the places that are this project's own stay here. In the move of 2026-12-09 the rule kept only what the core's opening does not say.
+
+<a id="background.takeissue"></a>
+
+## 1. Take the issue
+
+### Where these come from
+
+- **[localrule.2.librarycases](WORKFLOW.md#localrule.2.librarycases): a library's cases and its ids.** model-manager's rule 1.7 asked an issue for how many cases one library has, and had its draft searched for ids, as an issue names no image, model or version from the owner's library. Both are this project's; the core's [rule.issuetext](core/WORKFLOW.md#rule.issuetext) keeps the rest of that rule for any project.
+
+<a id="background.writeplan"></a>
+
+## 2. Write the plan
+
+### Where these come from
+
+- **[localrule.3.pageui](WORKFLOW.md#localrule.3.pageui): the page.** model-manager's rules 2.6 and 2.9 named its UI as a page and a window, its actions as the page shows them, and asked for mock-ups the owner can press on the WebUI's own stylesheets. The core names UI and actions for any project; the page and its stylesheets are this project's.
+
+- **[localrule.4.livedata](WORKFLOW.md#localrule.4.livedata): the live database.** model-manager's rule 2.3 named the live database among a plan's costs. The core names data already stored, for any project; the live database is this project's.
+
+*Learned on #481, 2026-12-08:*
+
+- **[localrule.11.yesno](WORKFLOW.md#localrule.11.yesno): a yes-or-no question is worded once.** On #481's follow-up 2 (2026-12-08) a question's heading asked "Should the NSFW switch and the level picks also wait for Apply?" and its numbered line "leave them drawing at once?", recommending leaving them. The owner answered "3 no", which meant the opposite under each; it was asked again, and the owner: "no apply for nsfw switches".
+
+*Learned on #485, 2026-12-09:*
+
+- **[localrule.12.boxwidth](WORKFLOW.md#localrule.12.boxwidth): "may be cut" was every choice.** #485's plan put the Uploaded button in the toolbar's 150 px rule and said "'Uploaded (Last ~1.5 years)' may be cut, which the probe measures", and three plan reviews passed it. The probe, run while building commit 4, found 107 px for the text and every choice wider: "Uploaded (Last ~30 days)" 157 px, "(Last ~12 months)" 176, even "(All time)" 120. Order's choices are cut too, all but Shuffled. The owner kept 150 px: "1 A, but open issue to custom widths for buttons based on window width" (#486).
+
+<a id="background.postbuild"></a>
+
+## 5. Post, then build
+
+### Where these come from
+
+- **[localrule.5.finalports](WORKFLOW.md#localrule.5.finalports): no ports.** model-manager's rule 5.1 left the ports out of a Final. The core's Final rule is the rest.
+
+- **[localrule.6.library](WORKFLOW.md#localrule.6.library): the owner's library.** model-manager's rule 5.4 kept the owner's models, images and prompts, and Civitai's names for them, out of public text, and set where a path starts in a WebUI. The core keeps personal information and paths out for any project; the library and the WebUIs are this project's.
+
+- **[localrule.7.playwright](WORKFLOW.md#localrule.7.playwright): Playwright.** model-manager's rule 5.14 asked for Playwright each time, as its `AGENTS.md` does. The core says when a live check runs, and how it runs is the project's.
+
+- **[localrule.8.checkmodels](WORKFLOW.md#localrule.8.checkmodels): models by name.** model-manager's rule 5.17 named the models a check uses. The core names the files and whatever else a check uses. Its second sentence is the last clause of model-manager's rule 5.17, which the core's retention ledger reworded into the core's general "every value the step's outcome depends on"; the hash kinds and the model each matched version belongs to are this project's, and the move's plan review found them in no file (2026-12-09).
+
+*Learned on #488, 2026-12-09:*
+
+- **[localrule.13.foldissue](WORKFLOW.md#localrule.13.foldissue): a fold of an older bug still gets its own issue.** A Civitai mode bug was found after #480's commit, older than it (0.92.9): an image Civitai has no generation data for, asked by its id, was drawn with its Send enabled. The owner: "no fold it as new commit, this is simple 2 line change is it not?". Its plan was then drafted as a second comment on #480, as this rule's "unless the owner folds it in" read. Asked to post it there: "dont post it on 480, create new issue and post it there". It became #488, its plan posted on it and its commit saying "Fixes #488".
+
+<a id="background.preparecommit"></a>
+
+## 6. Prepare the commit
+
+### Where these come from
+
+*Learned on #480 and #488, 2026-12-09:*
+
+- **[localrule.14.fixeslast](WORKFLOW.md#localrule.14.fixeslast): "fixes" on the last line.** Both commits were prepared with "fixes #N" ending the first line, as 32 earlier commits since 2026-11-17 had it. The owner: "we usually put fixes as last line". 269 commits carry it as a line of their own. 039ade5 was reworded to 160b345 on the same tree, its tag moved, nothing pushed. "refs #N" sits in the first line in 68 commits and on a line of its own in 121; the owner said nothing of it.
+
+<a id="background.afterlastcommit"></a>
+
+## 9. After the last commit
+
+### Where these come from
+
+- **[localrule.9.learningfiles](WORKFLOW.md#localrule.9.learningfiles): where learnings go here.** model-manager's rule 9.3 named the files its learnings check and how its root `AGENTS.md` holds a lesson. The core's learnings rule is the rest.
+
+*From the owner, during #470, 2026-12-07:*
+
+- **[localrule.15.learningslast](WORKFLOW.md#localrule.15.learningslast): learnings after the last commit, not mid-plan.** During #470, 9
+  replies proposed `/learnings`, 8 of them before the plan's last commit, to
+  make room in a long session. The owner declined each time - "continue",
+  "lets continue this session, whats next", "no, start 7 now" - and then
+  asked: "then we do that now, why's youn suggest learnings in mid plan?"
+
+<a id="background.agents"></a>
+
+## A. Agents in the loop
+
+### Where these come from
+
+- **[localrule.10.agenttimes](WORKFLOW.md#localrule.10.agenttimes): times of past runs.** model-manager's rule A.1 gave its own runs' times for judging one agent's time. The core judges it from past runs of the kind, and its backgrounds hold the measurements.
