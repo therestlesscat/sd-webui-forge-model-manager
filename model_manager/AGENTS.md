@@ -614,6 +614,14 @@ LoRAs from); anything that shows one says whose it is (a whole path).
   (`send_plan.row_model`). And `usual_settings.usual` from an image reaches
   `local_checkpoint`, which does the same for the image's own files:
   `send_usual`'s docstring said "no file" from #378 until #406.
+  It reads when the row's `architecture_checked` differs from
+  `identity_store.file_modified(path)`, both ISO text: a live check that
+  must write nothing compares the two first, read-only, for every file the
+  route names, the checkpoint it replaced included. #489's live check asked
+  the pick's route on the live database before comparing them, its first
+  comparison reading the text as a number (`ValueError`); compared as text
+  afterwards, all ten files matched, so nothing had been written
+  (2026-12-10).
 - **An import inside a function hides a cycle; it does not break it.**
   `architecture` imported `file_identity` that way while `file_identity`
   imported it at the top: one moved line from failing at startup. The cut was

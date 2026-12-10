@@ -380,7 +380,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   picks by path, whatever family it was handed, and its file with no library
   row was of the selected one's family, so the press's bug for such a file
   of another family - no VAE or text encoder, no refusal - never showed from
-  #400 to #406 (0.76.17).
+  #400 to #406 (0.76.17). And with the attributes Gradio gives it: the
+  original Forge's top-bar blocks have no `elem_id`, yet carry Gradio's
+  `component-<n>`; #489's stand-in left the id out and passed 0.100.1's
+  lookup of a block with no id (`javascript/shared/AGENTS.md`, "The
+  Checkpoint box").
 - **A stand-in for a failure fails as the system does.** #388's check of a
   move failing partway raised before anything moved. A file another program
   holds does not fail that way on Windows: `shutil.move`'s rename is

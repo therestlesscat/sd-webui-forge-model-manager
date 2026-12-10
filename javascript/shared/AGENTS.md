@@ -236,6 +236,11 @@ showed:
   cleared the first radio's value.
 - **The Checkpoint box.** Neo's is `#setting_sd_model_checkpoint`; the
   original Forge's has no id, and is found by its label in the quick settings.
+  Its block has no `elem_id`, but Gradio gives every such block an id of its
+  own, `component-<n>`: a lookup for "the block with no id" finds nothing.
+  0.100.1's top-bar boxes were never drawn in the original Forge for that
+  reason, with every suite passing, since the suite's stand-in block had no
+  id; the live check on the original Forge found it (#489).
   Forge's `selectCheckpoint` matches a name loosely. Neo
   (`get_closet_checkpoint_match`) takes an alias, else the shortest title
   holding the name, and warned "Failed to find model" for none until its
@@ -300,7 +305,13 @@ showed:
   old list back after Send's changes, 3 of 3, and with no notice; at its own
   speed it was never seen to (2026-11-25). So a checkpoint is pressed through
   `pressCheckpoint`, its answer passed to `applyModules` as `pressed`, and
-  waited on before the first change (0.84.5). The
+  waited on before the first change (0.84.5). A hand pick in Neo's
+  Checkpoint box is one straight call, `ui_checkpoint.input(checkpoint_change,
+  ...)` (`modules_forge/main_entry.py:77`), with no step chained after it,
+  unlike Send's press of `change_checkpoint`: a patch that starts once that
+  call has answered meets no later write of the list. The original Forge's
+  box (`change`, queued) runs `checkpoint_change`, which writes no list
+  (`main_entry.py:242`-`255`). The
   control can also be stale
   before Send acts, so a patch with nothing to change leaves Forge holding
   something else: a page loaded fresh draws it as the UI was built, while
