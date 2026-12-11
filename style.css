@@ -1340,6 +1340,16 @@ body.mm-modal-open {
     vertical-align: middle !important;
 }
 
+/* Under a label spanning rows (License, NSFW Level), a row's one cell is a
+   value, not a label: the text colour, as the first row's value (#490). */
+.detail-table td:only-child:not([colspan]) {
+    color: var(--body-text-color, #1f2937);
+}
+
+.dark .detail-table td:only-child:not([colspan]) {
+    color: var(--body-text-color, #f3f4f6);
+}
+
 /* Trigger words */
 .trigger-words {
     display: flex;

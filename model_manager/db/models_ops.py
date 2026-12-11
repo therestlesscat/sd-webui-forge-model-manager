@@ -37,8 +37,13 @@ def _json_or_none(value):
 
 
 def _permissive(value):
-    """A licence flag as the rest of the code reads it: unknown means allowed."""
+    """A licence flag shown nowhere, read as unknown means allowed."""
     return True if value is None else bool(value)
+
+
+def _said(value):
+    """A licence flag as the page shows it: True, False, or None for "nobody said" (#490)."""
+    return None if value is None else bool(value)
 
 
 def _flag(value):
@@ -1539,10 +1544,10 @@ class ModelsOps:
             "stats_rating": row["stats_rating"],
             "allow_no_credit": _permissive(row["allow_no_credit"]),
             "allow_commercial_use": row["allow_commercial_use"],
-            # NULL is "unknown", which query.py reads as permissive; the
-            # two must not disagree about the same row.
-            "allow_derivatives": _permissive(row["allow_derivatives"]),
-            "allow_different_license": _permissive(row["allow_different_license"]),
+            # NULL is "unknown", which query.py passes on as None; the two
+            # must not disagree about the same row.
+            "allow_derivatives": _said(row["allow_derivatives"]),
+            "allow_different_license": _said(row["allow_different_license"]),
             "supports_generation": bool(row["supports_generation"]),
             "updated_at": row["updated_at"],
             "checkpoint_type": row["checkpoint_type"],

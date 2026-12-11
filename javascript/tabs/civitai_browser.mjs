@@ -55,7 +55,7 @@ const {
 const {
     renderThumbs, balanceGridRows, renderModelCard, renderGridPagination, renderModelGrid: renderSharedGrid,
     newerVersionsBadge,
-    createCardSize, statsRows,
+    createCardSize, statsRows, licenceRows,
 } = await shared('grid.mjs');
 const {
     isVideoUrl, cardMediaUrl, originalMediaUrl, videoPosterUrl, viewerVideoUrl, galleryImageWidth, setupLazyMedia,
@@ -1350,6 +1350,8 @@ function renderModelDetails() {
                                   downloads: stats.downloadCount || 0 })}
                     ${stats.favoriteCount !== undefined ? `<tr><td>Favorites</td><td>${formatNumber(stats.favoriteCount)}</td></tr>` : ''}
                     <tr><td>Comments</td><td>${formatNumber(stats.commentCount || 0)}</td></tr>
+                    ${licenceRows({ commercial: model.allowCommercialUse, derivatives: model.allowDerivatives,
+                                    differentLicense: model.allowDifferentLicense })}
                     <tr><td>File</td><td id="cb_file_name">${escapeHtml(fileName)}</td></tr>
                     <tr><td>File Size</td><td id="cb_file_size">${fileSize}</td></tr>
                     <tr><td>Images</td><td id="cb_images_count">${imageCounts ? imageCounts.total : '...'}</td></tr>

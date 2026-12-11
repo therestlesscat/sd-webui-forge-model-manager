@@ -114,6 +114,24 @@ if True:
     _, one = db.query_models_grouped(GridQuery(limit=5000, allow_derivatives='unknown'))
     check('both filters intersect', both <= one)
     check('unknown+unknown is the unsynced set', both, one)
+
+    # What the details panel is handed (#490): a permission nobody sent is
+    # None, as the filters call it unknown - both reads read it as True.
+    # Compared by repr: the page reads true and false alone, and 1 == True
+    # here would pass a 0 or a 1 handed on as it is stored.
+    rows, _ = db.query_models_grouped(GridQuery(limit=5000))
+    by_model = {r.get('model_id'): r.get('civitai_model') or {} for r in rows}
+    names = ('allow_derivatives', 'allow_different_license')
+    said = lambda model: [repr(model.get(n, 'missing')) for n in names]
+    allowed_id = next(m for m in sorted(i for i in by_model if i)
+                      if m not in (facts['unlicensed_id'], facts['restrictive_id']))
+    check('490. the grid hands an unknown permission as None',
+          said(by_model.get(facts['unlicensed_id'], {})), ['None', 'None'])
+    check('490. and a refused one as False', said(by_model.get(facts['restrictive_id'], {})), ['False', 'False'])
+    check('490. and an allowed one as True', said(by_model.get(allowed_id, {})), ['True', 'True'])
+    check('490. the stored model reads it the same way',
+          [said(db.get_civitai_model(i) or {}) for i in (facts['unlicensed_id'], facts['restrictive_id'], allowed_id)],
+          [['None', 'None'], ['False', 'False'], ['True', 'True']])
     raw.close()
 
 print()

@@ -87,6 +87,50 @@ export function statsRows({ rating, up, down, downloads }) {
             ? `<tr><td>Downloads</td><td>${formatNumber(downloads)}</td></tr>` : '');
 }
 
+const COMMERCIAL_USES = {
+    // Each permission named in full.
+    'None': 'No commercial use permitted',
+    'Image': 'Sell generated images',
+    'Rent': 'Use in paid generation services outside Civitai',
+    'RentCivit': 'Use in paid generation services on Civitai',
+    'Sell': 'Sell the original model',
+    'SellMerge': 'Sell merged models',
+};
+
+/**
+ * What a model allows for commercial use, as markup: escaped, since a record
+ * file beside a model can hold any text here. Civitai sends a list
+ * (["Image","Rent"]); the library stores it as "{Image,Rent}".
+ */
+function formatCommercialUse(value) {
+    if (Array.isArray(value)) value = `{${value.join(',')}}`;
+    if (!value) return 'Unknown';
+    value = String(value);
+    // Civitai's list of what is allowed, empty: nothing is (#444).
+    if (value.trim() === '{}') return 'No commercial use permitted';
+
+    const match = value.match(/^\{(.+)\}$/);
+    if (match) {
+        const values = match[1].split(',').map(v => v.trim());
+        return escapeHtml(values.map(v => COMMERCIAL_USES[v] || v).join(', '));
+    }
+    return escapeHtml(COMMERCIAL_USES[value] || value);
+}
+
+const yesNo = (value) => (value === true ? 'Yes' : value === false ? 'No' : 'Unknown');
+
+/**
+ * A model's licence, as rows of a details table - the same in both tabs, and
+ * in a version not downloaded (#490): Civitai sets it per model. Nothing when
+ * none of it is known.
+ */
+export function licenceRows({ commercial, derivatives, differentLicense }) {
+    if ([commercial, derivatives, differentLicense].every((v) => v === null || v === undefined)) return '';
+    return `<tr><td rowspan="3" class="license-label-cell">License</td><td>Commercial: ${formatCommercialUse(commercial)}</td></tr>`
+        + `<tr><td>Share merges or derivative models: ${yesNo(derivatives)}</td></tr>`
+        + `<tr><td>Apply a different license to derivative models: ${yesNo(differentLicense)}</td></tr>`;
+}
+
 /**
  * How many columns to lay a page of cards out in, so its rows come out even.
  *

@@ -634,8 +634,11 @@ def _grouped_row_to_dict(row) -> Dict[str, Any]:
             "allow_no_credit": bool(row["cm_allow_no_credit"]) if row["cm_allow_no_credit"] is not None else True,
             "allow_commercial_use": row["cm_allow_commercial_use"],
             "checkpoint_type": row["cm_checkpoint_type"] if "cm_checkpoint_type" in row.keys() else None,
-        "allow_derivatives": bool(row["cm_allow_derivatives"]) if row["cm_allow_derivatives"] is not None else True,
-            "allow_different_license": bool(row["cm_allow_different_license"]) if row["cm_allow_different_license"] is not None else True,
+            # A permission Civitai never sent stays unknown, as the filters
+            # read it (#490): the details read it as Yes before.
+            "allow_derivatives": None if row["cm_allow_derivatives"] is None else bool(row["cm_allow_derivatives"]),
+            "allow_different_license": (None if row["cm_allow_different_license"] is None
+                                        else bool(row["cm_allow_different_license"])),
             "supports_generation": bool(row["cm_supports_generation"]) if row["cm_supports_generation"] is not None else False,
         }
         result["display_name"] = row["cm_name"]

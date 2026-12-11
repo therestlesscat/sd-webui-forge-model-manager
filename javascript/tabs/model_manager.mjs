@@ -56,7 +56,7 @@ const {
 const {
     renderThumbs, balanceGridRows, renderModelCard, renderGridPagination, renderModelGrid: renderSharedGrid,
     newerVersionsBadge,
-    createCardSize, statsRows,
+    createCardSize, statsRows, licenceRows,
 } = await shared('grid.mjs');
 const {
     isVideoUrl, cardMediaUrl, originalMediaUrl, videoPosterUrl, viewerVideoUrl, IMAGE_PLACEHOLDER_SVG, galleryImageWidth,
@@ -1654,6 +1654,7 @@ function renderRemoteVersion() {
                     <tr><td>Updated</td><td>${formatDay(version.updatedAt)}</td></tr>
                     ${statsRows({ rating: model.rating, up: model.thumbs_up, down: model.thumbs_down,
                                   downloads: model.download_count || 0 })}
+                    ${licenceOf(model)}
                     <tr><td>File</td><td id="mm_file_name">${escapeHtml(file?.name || 'Unknown')}</td></tr>
                     <tr><td>File Size</td><td id="mm_file_size">${file?.sizeKB ? formatBytes(file.sizeKB * 1024) : 'Unknown'}</td></tr>
                 </table>
@@ -1829,11 +1830,7 @@ function renderModelDetails(model, fullDetails = null) {
                     ${model.creator ? `<tr><td>Creator</td><td>${escapeHtml(model.creator)}</td></tr>` : ''}
                     ${statsRows({ rating: model.rating, up: model.thumbs_up, down: model.thumbs_down,
                                   downloads: model.download_count > 0 ? model.download_count : null })}
-                    ${model.civitai_model ? `
-                    <tr><td rowspan="3" class="license-label-cell">License</td><td>Commercial: ${formatCommercialUse(model.civitai_model.allow_commercial_use)}</td></tr>
-                    <tr><td>Share merges or derivative models: ${model.civitai_model.allow_derivatives ? 'Yes' : 'No'}</td></tr>
-                    <tr><td>Apply a different license to derivative models: ${model.civitai_model.allow_different_license ? 'Yes' : 'No'}</td></tr>
-                    ` : ''}
+                    ${licenceOf(model)}
                     <tr class="mm-file-fact"><td>File</td><td class="file-path-cell">${filePathCell(model)}</td></tr>
                     <tr id="mm_images_count_row"><td>Images</td><td id="mm_images_count_cell">Loading...</td></tr>
                 </table>
@@ -3332,34 +3329,11 @@ function formatDate(dateStr) {
     }
 }
 
-// Format commercial use value for display, as markup: escaped, since a record
-// file beside a model can hold any text here.
-// Value comes in PostgreSQL array format: "{Image,RentCivit,Rent}"
-function formatCommercialUse(value) {
-    if (!value) return 'Unknown';
-    value = String(value);
-    // Civitai's list of what is allowed, empty: nothing is (#444).
-    if (value.trim() === '{}') return 'No commercial use permitted';
-
-    const labels = {
-        // Each permission named in full.
-        'None': 'No commercial use permitted',
-        'Image': 'Sell generated images',
-        'Rent': 'Use in paid generation services outside Civitai',
-        'RentCivit': 'Use in paid generation services on Civitai',
-        'Sell': 'Sell the original model',
-        'SellMerge': 'Sell merged models'
-    };
-
-    // Parse brace-delimited format: {val1,val2,val3}
-    const match = value.match(/^\{(.+)\}$/);
-    if (match) {
-        const values = match[1].split(',').map(v => v.trim());
-        return escapeHtml(values.map(v => labels[v] || v).join(', '));
-    }
-
-    // Fallback for single value or other formats
-    return escapeHtml(labels[value] || value);
+// The model's licence rows: Civitai's, as the library stores them (#490).
+function licenceOf(model) {
+    const civitai = model.civitai_model;
+    return civitai ? licenceRows({ commercial: civitai.allow_commercial_use, derivatives: civitai.allow_derivatives,
+                                   differentLicense: civitai.allow_different_license }) : '';
 }
 
 

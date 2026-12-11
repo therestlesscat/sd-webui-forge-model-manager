@@ -112,11 +112,13 @@ raw.row_factory = sqlite3.Row
 fresh = raw.execute('SELECT * FROM models WHERE id = ?', (MODEL_ID + 1,)).fetchone()
 raw.close()
 check('an unsaid flag is NULL, not a guess', fresh['allow_derivatives'], None)
+# Read back as unknown too, as the licence filter asks for it (#490): it read
+# as allowed, and the details panel said Yes.
 check('which the licence filter can ask for as "unknown"',
-      db.get_civitai_model(MODEL_ID + 1)['allow_derivatives'], True)
+      db.get_civitai_model(MODEL_ID + 1)['allow_derivatives'], None)
 
-# And the reader agrees with query.py, which treats NULL as permissive.
-check('the details panel reads unknown as allowed',
+# allow_no_credit, shown nowhere, is still read as permissive, as query.py reads it.
+check('allow_no_credit reads unknown as allowed',
       db.get_civitai_model(MODEL_ID + 1)['allow_no_credit'], True)
 check('a recorded refusal still reads as refused',
       db.get_civitai_model(MODEL_ID)['allow_no_credit'], False)

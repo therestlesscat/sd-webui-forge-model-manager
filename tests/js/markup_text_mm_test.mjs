@@ -24,6 +24,8 @@ const MODEL = {
 };
 let model = MODEL;
 let commercial = `{Image,${MARKER}}`;
+// The two permissions, as the grid answers them: null when Civitai never sent one (#490).
+let derivatives = true, differentLicense = false;
 
 globalThis.fetch = async (url) => {
     const href = String(url);
@@ -44,7 +46,8 @@ globalThis.fetch = async (url) => {
     if (href.includes('/model-manager/models')) {
         // The licence is the grid's: the panel draws it from the model's entry.
         return reply({ success: true, total: 1, page: 1, page_size: 10, models: [{ ...model,
-            civitai_model: { allow_commercial_use: commercial, allow_derivatives: true, allow_different_license: false } }] });
+            civitai_model: { allow_commercial_use: commercial, allow_derivatives: derivatives,
+                             allow_different_license: differentLicense } }] });
     }
     return reply({ success: true });
 };
@@ -58,7 +61,7 @@ const row = (label) => Array.from(document.querySelectorAll('#mm_details .detail
     .find((tr) => tr.querySelector('td')?.textContent.trim() === label)?.querySelectorAll('td')[1]?.textContent.trim();
 const commercialRow = () => Array.from(document.querySelectorAll('#mm_details .detail-table td'))
     .find((td) => td.textContent.trim().startsWith('Commercial:'))?.textContent.trim();
-async function open() {
+async function open(drawn = () => !!commercialRow()) {
     // Loaded again, so the grid's entry carries the licence as it now stands;
     // the grid and the panel emptied, so each wait is for the new one.
     document.getElementById('mm_details').innerHTML = '';
@@ -71,7 +74,7 @@ async function open() {
     } catch (e) {
         return e.message;
     }
-    await waitFor('the details', () => !!commercialRow());
+    await waitFor('the details', drawn);
     return null;
 }
 
@@ -133,5 +136,26 @@ await act('modelManager.selectPill', { index: remote });
 await waitFor('the version not downloaded', () => row('Downloads') !== undefined);
 check('its download count, not a number, says 0', row('Downloads'), '0');
 check('and nothing in its view is drawn as markup', markers(), 0);
+// The licence is the model's, the same for every version (#490): it was drawn
+// for a version on disk alone.
+check("490. its licence, the model's", [commercialRow(), ...licenceRows()],
+      ['Commercial: No commercial use permitted', 'Share merges or derivative models: Yes',
+       'Apply a different license to derivative models: No']);
+
+// ------------------------------------------------- a licence not known (#490)
+// A permission Civitai never sent reads Unknown, as the licence filters call
+// it: the details read it as Yes, and the page read a null as No.
+commercial = '{Image}';
+derivatives = null;
+differentLicense = null;
+await open();
+check('490. a permission never sent reads Unknown', [commercialRow(), ...licenceRows()],
+      ['Commercial: Sell generated images', 'Share merges or derivative models: Unknown',
+       'Apply a different license to derivative models: Unknown']);
+// Nothing of the licence known: no License rows, as in the Civitai Browser.
+commercial = null;
+await open(() => !!document.querySelector('#mm_details .detail-table'));
+check('490. nothing of the licence known, no License rows',
+      document.querySelector('#mm_details .license-label-cell'), null);
 
 done();
