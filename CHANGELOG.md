@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.101 - The Generations tab's Order menu
+
+*11 December 2026*
+
+The Generations tab can show your images oldest first, shuffled by a seed of its own, or by their checkpoint's name, as well as newest first. Every level follows the order picked: the batches, the groups, and the images each group's tile shows first.
+
+- **0.101.0** (build 962) - The Generations tab's orders on the server: Newest first, Oldest first, Shuffled by the tab's own seed, and Checkpoint, A to Z, for every level the tab reads, with a route that keeps the tab's seed. The page does not offer them yet (#478).
+
 ## 0.100 - A checkpoint picked in the top bar
 
 *10 December 2026*

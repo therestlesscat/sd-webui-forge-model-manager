@@ -42,6 +42,8 @@ from .images import gallery_switches
 SEED_KEY = "gallery_seed"
 # Civitai mode's own seed (#481), beside Library mode's: its draw's, 1 to random_images.MOST_SEED.
 CIVITAI_SEED_KEY = "gallery_civitai_seed"
+# The Generations tab's own seed (#478), for its Shuffled order, apart from both.
+GENERATIONS_SEED_KEY = "generations_seed"
 MAX_SEED = 2 ** 31 - 1
 # How many images a group's tile shows.
 PREVIEWS = 4
@@ -61,24 +63,31 @@ _lock = threading.Lock()
 _groups_kept: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
 
 
-def gallery_seed(db, civitai: bool = False) -> int:
+def _seed_place(civitai: bool, generations: bool) -> Tuple[str, int]:
+    """Where a seed is kept, and its highest: Library mode's, Civitai mode's (#481) or the Generations tab's (#478)."""
+    if generations:
+        return GENERATIONS_SEED_KEY, MAX_SEED
+    return (CIVITAI_SEED_KEY, random_images.MOST_SEED) if civitai else (SEED_KEY, MAX_SEED)
+
+
+def gallery_seed(db, civitai: bool = False, generations: bool = False) -> int:
     """
     The seed kept, or a new one, kept, if there is none or it cannot be read:
-    Library mode's, or Civitai mode's (#481).
+    Library mode's, Civitai mode's (#481), or the Generations tab's (#478).
     """
-    key, most = (CIVITAI_SEED_KEY, random_images.MOST_SEED) if civitai else (SEED_KEY, MAX_SEED)
+    key, most = _seed_place(civitai, generations)
     try:
         seed = int(db.get_info(key))
         if 1 <= seed <= most:
             return seed
     except (TypeError, ValueError):
         pass
-    return keep_seed(db, random.randint(1, most), civitai)
+    return keep_seed(db, random.randint(1, most), civitai, generations)
 
 
-def keep_seed(db, seed: int, civitai: bool = False) -> int:
+def keep_seed(db, seed: int, civitai: bool = False, generations: bool = False) -> int:
     """Keep `seed`, held to 1 .. MAX_SEED - Civitai mode's to 1 .. random_images.MOST_SEED."""
-    key, most = (CIVITAI_SEED_KEY, random_images.MOST_SEED) if civitai else (SEED_KEY, MAX_SEED)
+    key, most = _seed_place(civitai, generations)
     seed = min(max(int(seed), 1), most)
     db.set_info(key, str(seed))
     return seed

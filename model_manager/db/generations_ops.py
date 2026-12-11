@@ -37,6 +37,7 @@ from ..console import say_failure
 from ..gallery import nsfw_kept_sql, switch_counts_sql
 from ..nsfw import SFW_MAX
 from ..prompt_rules import MIN_PROMPT_LENGTH
+from .gallery_ops import _MIX, _SPAN
 from .library import LIBRARY
 from .params_table import GENERATION_COLUMNS, generation_params_row, settings_group, sqlite_whole
 from .prompt_table import PromptTable, like_pattern, tidy  # noqa: F401 - tidy is read from here
@@ -129,6 +130,71 @@ _ORDER = "created_at DESC, generation_id DESC, position"
 # position, each at a fixed width.
 _SORT_KEY = ("g.created_at || char(1) || printf('%012d', gi.generation_id) || char(1) "
              "|| printf('%06d', 999999 - gi.position)")
+
+# The Generations tab's Order menu (#478): each order the key a level's
+# images are read by, highest first, as `sk`. Every read of a level follows
+# `sk`, so an order is only its key - but Shuffled, whose tiles are placed by
+# the seed (_placement). Each keeps a batch's images in press order: they
+# share its date, its number and its checkpoint.
+NEWEST, OLDEST, SHUFFLED, CHECKPOINT = "newest", "oldest", "shuffled", "checkpoint"
+# A date's digits, its first 19 characters alone: Sync images stores a time
+# zone after it where a file name's pattern gives one, and "-05:00" read with
+# the rest made the number negative, and its batch last.
+_DATE_DIGITS = "CAST(replace(replace(replace(substr(g.created_at, 1, 19), '-', ''), 'T', ''), ':', '') AS INTEGER)"
+ORDERS = {
+    NEWEST: _SORT_KEY,
+    OLDEST: (f"printf('%014d', 99999999999999 - {_DATE_DIGITS}) || char(1) "
+             "|| printf('%012d', 999999999999 - gi.generation_id) || char(1) || printf('%06d', 999999 - gi.position)"),
+    SHUFFLED: _SORT_KEY,
+    CHECKPOINT: f"printf('%06d', 999999 - COALESCE(ckr.r, 999999)) || char(1) || {_SORT_KEY}",
+}
+# Each generation's checkpoint name - the least, where it names two - numbered
+# in letter order, case ignored, an empty name as none: joined by the
+# generation, not by the name - joined by
+# the name, a level of 102,902 images took 1.8 s, and by the generation 135 ms.
+_CHECKPOINT_RANKS = ("ckr AS (SELECT generation_id, DENSE_RANK() OVER (ORDER BY name COLLATE NOCASE, name) AS r "
+                     "FROM (SELECT generation_id, MIN(NULLIF(name, '')) AS name FROM generation_resources "
+                     "WHERE role = 'checkpoint' GROUP BY generation_id) WHERE name IS NOT NULL)")
+# The tiles whose own key is a number: Shuffled places them by it, so a tile
+# keeps its place whatever the NSFW switch, a rating or a search leaves of it.
+_NUMBERED = ("image", "generation", "run") + PROMPT_GROUPINGS
+
+
+def _score(number: str, seed: int) -> str:
+    """
+    The seed's score of a number, as SQL: the Civitai Images tab's mix
+    (gallery_ops._SCORE), of the number's 31 low bits - an id as it is, and a
+    task's tile's key, its number negated, as a positive number of its own:
+    SQLite's % keeps the sign of what it divides, and every task's tile came
+    after every batch. Kept to 31 bits, the product stays inside 64.
+    """
+    masked = f"(({number}) & 2147483647)"
+    return f"((({masked} | {int(seed)}) - ({masked} & {int(seed)})) * {_MIX}) % {_SPAN}"
+
+
+def _placement(scope: "Scope", unit: str, section: Optional[str], own: str) -> Dict[str, str]:
+    """
+    How a level's tiles are placed, as SQL over its rows grouped by tile (`own`
+    the tile's key; `s` the section's): `first_key`, highest first; `low`, a
+    column only a section placed by its lowest image reads; `section_first`,
+    over the tiles; and `latest`, the tile's date. Shuffled places a tile by
+    the seed's score of one number - its own key where that is a number, else
+    its lowest image id - never by its best image's, which put the biggest
+    first for nearly every seed (#209). Oldest first dates a tile by its
+    oldest image, the one it is placed by.
+    """
+    place = {"first_key": "MAX(sk)", "low": "", "section_first": "MAX(first_key) OVER (PARTITION BY s)",
+             "latest": "MAX(created_at)"}
+    if scope.order == OLDEST:
+        place["latest"] = "MIN(created_at)"
+    elif scope.order == SHUFFLED:
+        place["first_key"] = _score(own if unit in _NUMBERED else "MIN(id)", scope.seed)
+        if section in _NUMBERED:
+            place["section_first"] = _score("s", scope.seed)
+        elif section:
+            place["low"] = "MIN(id) AS low, "
+            place["section_first"] = _score("MIN(low) OVER (PARTITION BY s)", scope.seed)
+    return place
 
 
 def group_id(grouping: str, key: Any) -> str:
@@ -280,6 +346,9 @@ class Scope:
     task_key: bool = False
     # These generations alone, as one JSON value: a task tile's (#401).
     only_generations: Optional[List[int]] = None
+    # The Order menu's (#478, ORDERS), and under Shuffled its seed.
+    order: str = NEWEST
+    seed: int = 0
 
 
 def _unit_columns(unit: str, section: Optional[str]) -> List[str]:
@@ -289,11 +358,12 @@ def _unit_columns(unit: str, section: Optional[str]) -> List[str]:
     return ([f"k_{section}"] if section else []) + [own]
 
 
-def _units_sql(source: str, names: Sequence[str], section: bool) -> str:
+def _units_sql(source: str, names: Sequence[str], section: bool, place: Dict[str, str]) -> str:
     """
     Single pass's units of a level, from `source`'s images, as scope_units()
     gives them, in the tab's order, ending in `LIMIT ? OFFSET ?`: `names` the
-    columns naming a unit, its section's first. Its own copy of Classic's
+    columns naming a unit, its section's first; `place` how they are placed
+    (_placement). Its own copy of Classic's
     SQL, which stays as it was while Single pass is new: a fault here must
     leave Classic a way out. tile_reading_test holds the two to one answer.
     """
@@ -301,13 +371,13 @@ def _units_sql(source: str, names: Sequence[str], section: bool) -> str:
         return (f"CASE WHEN COUNT(DISTINCT {column}) = 1 AND SUM({column} IS NULL) = 0 "
                 f"THEN MIN({column}) END")
 
-    sectioned = (", MAX(first_key) OVER (PARTITION BY s) AS section_first, "
+    sectioned = (f", {place['section_first']} AS section_first, "
                  "SUM(n) OVER (PARTITION BY s) AS section_count, "
                  "COUNT(*) OVER (PARTITION BY s) AS section_groups") if section else ""
     return f"""units AS (
-            SELECT {(names[0] + ' AS s, ') if section else ''}{names[-1]} AS u, MAX(sk) AS first_key,
-                   COUNT(*) AS n, COUNT(DISTINCT generation_id) AS generations,
-                   MAX(created_at) AS latest, {shared('level')} AS level,
+            SELECT {(names[0] + ' AS s, ') if section else ''}{names[-1]} AS u, {place['first_key']} AS first_key,
+                   {place['low']}COUNT(*) AS n, COUNT(DISTINCT generation_id) AS generations,
+                   {place['latest']} AS latest, {shared('level')} AS level,
                    {shared('user_level')} AS user_level
             FROM {source} GROUP BY {', '.join(names)})
         SELECT *{sectioned} FROM units
@@ -387,9 +457,10 @@ class _TableLevel:
     Each read answers as Classic's does.
     """
 
-    def __init__(self, cursor, cols: List[str]):
+    def __init__(self, cursor, cols: List[str], place: Dict[str, str]):
         self._cursor = cursor
         self._cols = cols
+        self._place = place
 
     def _part(self, part: Sequence[Tuple[Any, ...]]) -> Tuple[str, List[Any]]:
         values = ", ".join("(" + ", ".join("?" * len(self._cols)) + ")" for _ in part)
@@ -400,7 +471,7 @@ class _TableLevel:
         return " AND ".join(f"part.{c} = {table}.{c}" for c in self._cols)
 
     def units(self, offset: int, limit: int) -> List[Dict[str, Any]]:
-        self._cursor.execute(f"WITH {_units_sql(_LEVEL_TABLE, self._cols, len(self._cols) == 2)}",
+        self._cursor.execute(f"WITH {_units_sql(_LEVEL_TABLE, self._cols, len(self._cols) == 2, self._place)}",
                              [int(limit), int(offset)])
         return [dict(r) for r in self._cursor.fetchall()]
 
@@ -1005,9 +1076,12 @@ class GenerationsOps:
             else:
                 where.append(f"{GROUP_KEYS[grouping]} = ?")
                 args_where.append(key)
+        if scope.order == CHECKPOINT:
+            ctes.append(_CHECKPOINT_RANKS)
+            joins.append("LEFT JOIN ckr ON ckr.generation_id = g.id")
         columns = ["gi.id AS id", "gi.generation_id AS generation_id", "gi.position AS position",
                    "g.created_at AS created_at", f"{_LEVEL} AS level", "gi.user_nsfw_level AS user_level",
-                   f"{_SAFE} AS safe", f"{_SORT_KEY} AS sk"]
+                   f"{_SAFE} AS safe", f"{ORDERS[scope.order]} AS sk"]
         if "readable" in needs:
             columns += [f"COALESCE(ip.length, 0) >= {MIN_PROMPT_LENGTH} AS readable",
                         "COALESCE(ip.length, 0) AS prompt_length"]
@@ -1107,14 +1181,15 @@ class GenerationsOps:
             return (f"CASE WHEN COUNT(DISTINCT {column}) = 1 AND SUM({column} IS NULL) = 0 "
                     f"THEN MIN({column}) END")
 
-        sectioned = (", MAX(first_key) OVER (PARTITION BY s) AS section_first, "
+        place = _placement(scope, unit, section, own)
+        sectioned = (f", {place['section_first']} AS section_first, "
                      "SUM(n) OVER (PARTITION BY s) AS section_count, "
                      "COUNT(*) OVER (PARTITION BY s) AS section_groups") if section else ""
         with self._cursor() as cursor:
             cursor.execute(f"""{sql}, units AS (
-                    SELECT {(names[0] + ' AS s, ') if section else ''}{own} AS u, MAX(sk) AS first_key,
-                           COUNT(*) AS n, COUNT(DISTINCT generation_id) AS generations,
-                           MAX(created_at) AS latest, {shared('level')} AS level,
+                    SELECT {(names[0] + ' AS s, ') if section else ''}{own} AS u, {place['first_key']} AS first_key,
+                           {place['low']}COUNT(*) AS n, COUNT(DISTINCT generation_id) AS generations,
+                           {place['latest']} AS latest, {shared('level')} AS level,
                            {shared('user_level')} AS user_level
                     FROM shown GROUP BY {by})
                 SELECT *{sectioned} FROM units
@@ -1265,7 +1340,7 @@ class GenerationsOps:
                                f"created_at, level, user_level, "
                                f"{', '.join(f'{n} AS {c}' for n, c in zip(names, cols))} FROM shown", args)
                 cursor.execute(f"CREATE INDEX temp.{_LEVEL_TABLE}_unit ON {_LEVEL_TABLE} ({', '.join(cols)}, sk)")
-                yield _TableLevel(cursor, cols)
+                yield _TableLevel(cursor, cols, _placement(scope, unit, section, "u"))
             finally:
                 try:
                     cursor.execute(f"DROP TABLE IF EXISTS temp.{_LEVEL_TABLE}")

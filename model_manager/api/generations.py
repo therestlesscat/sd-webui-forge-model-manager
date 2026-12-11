@@ -14,6 +14,7 @@ import dataclasses
 import json
 import os
 import re
+import random
 import secrets
 import threading
 import time
@@ -26,11 +27,12 @@ from starlette.concurrency import run_in_threadpool
 
 from ..prompt_rules import MIN_PROMPT_LENGTH
 from ..db import get_models_db
-from ..db.generations_ops import PROMPT_GROUPINGS, Scope, group_id, group_key, lora_weight, tidy
+from ..db.generations_ops import NEWEST, ORDERS, PROMPT_GROUPINGS, SHUFFLED, Scope, group_id, group_key, lora_weight, tidy
 from ..forge_host import setting
 from ..nsfw import PG, SFW_MAX, user_level
 from ..gallery import ALL, SAFE, gallery_page_size, generations_page_size, nsfw_mode, switch_counts
 from ..tile_reading import SINGLE_PASS, reading
+from .gallery import MAX_SEED, gallery_seed, keep_seed
 from .images import gallery_switches
 from . import levels
 from .common import failed, gate
@@ -346,17 +348,23 @@ def search_terms(text: str) -> levels.Search:
 
 
 def _scope(group: str = "", in_group: str = "", generation: Optional[int] = None,
-           in_subgroup: str = "", search: str = "", task: Optional[int] = None) -> Scope:
+           in_subgroup: str = "", search: str = "", task: Optional[int] = None,
+           order: str = NEWEST, seed: int = 0) -> Scope:
     """
     The images a level of the Generations tab holds - inside a group, one of
     its groups when grouped twice, a task (#401), a generation, or these
-    together - that the search finds.
+    together - that the search finds, in the Order menu's order (#478). A
+    batch opened keeps press order under every order: shuffled, its images
+    would come as the seed placed them.
     """
     chain = grouping_chain(group)
     terms = search_terms(search)
+    if generation is not None and order == SHUFFLED:
+        order = NEWEST
     return Scope(generation=generation, words=terms.words, task=terms.task, images=terms.images,
                  versions=terms.versions, models=terms.models, named_generations=terms.generations,
-                 opened=[(k, g) for k, g in zip(chain, (in_group, in_subgroup)) if g], in_task=task)
+                 opened=[(k, g) for k, g in zip(chain, (in_group, in_subgroup)) if g], in_task=task,
+                 order=order, seed=seed)
 
 
 def _group_values(db, grouping: str, keys) -> Dict[Any, str]:
@@ -459,7 +467,8 @@ def _tiles(db, level, kind: str, by: Optional[str], section: Optional[str],
 def _level_info(db, scope: Scope, chain: List[str], generation: Optional[int],
                 nsfw: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """The banner's totals and the level's header, for `scope`: (state, scope)."""
-    counts = db.generation_scope_counts(scope, nsfw, False)
+    # A count needs no order: Checkpoint, A to Z's numbering would run once more (#478).
+    counts = db.generation_scope_counts(dataclasses.replace(scope, order=NEWEST), nsfw, False)
     scope_info: Dict[str, Any] = {"count": counts["filtered"], "first": counts["oldest"],
                                   "last": counts["newest"]}
     if chain:
@@ -490,7 +499,8 @@ def _level_info(db, scope: Scope, chain: List[str], generation: Optional[int],
 
 
 def rated_batch(db, nsfw: Any, generation: int, group: str = "", in_group: str = "",
-                in_subgroup: str = "", search: str = "", task: Optional[int] = None) -> Dict[str, Any]:
+                in_subgroup: str = "", search: str = "", task: Optional[int] = None,
+                order: str = NEWEST, seed: int = 0) -> Dict[str, Any]:
     """
     After a batch's rating in the Generations tab (#239): its tile as the level
     it is on now draws it - none, if the NSFW switch now hides every image of
@@ -500,7 +510,7 @@ def rated_batch(db, nsfw: Any, generation: int, group: str = "", in_group: str =
     """
     chain = grouping_chain(group)
     # Inside a task (#401), the level is the task's: its header counts it.
-    level = _scope(group, in_group, None, in_subgroup, search, task)
+    level = _scope(group, in_group, None, in_subgroup, search, task, order, seed)
     one = dataclasses.replace(level, generations=[generation])
     # Classic, whatever the setting: one batch is found by index in about a
     # millisecond, and a table of it would cost more than it saves.
@@ -516,7 +526,7 @@ def _ids(text: str) -> List[int]:
 
 
 def rated_task(db, nsfw: Any, generations: List[int], group: str = "", in_group: str = "",
-               in_subgroup: str = "", search: str = "") -> Dict[str, Any]:
+               in_subgroup: str = "", search: str = "", order: str = NEWEST, seed: int = 0) -> Dict[str, Any]:
     """
     After a task tile's rating (#401): the level narrowed to the tile's
     generations, as it now draws them, keyed by task - `tiles`, one task's
@@ -526,7 +536,7 @@ def rated_task(db, nsfw: Any, generations: List[int], group: str = "", in_group:
     a batch: the generations are found by index.
     """
     chain = grouping_chain(group)
-    level = _scope(group, in_group, None, in_subgroup, search)
+    level = _scope(group, in_group, None, in_subgroup, search, None, order, seed)
     narrowed = dataclasses.replace(level, only_generations=list(generations), task_key=True)
     with db.generation_scope_level(narrowed, "run", None, nsfw, single_pass=False) as those:
         tiles = _tiles(db, those, "generation", None, None, those.units(0, len(generations) + 1))
@@ -537,9 +547,11 @@ def rated_task(db, nsfw: Any, generations: List[int], group: str = "", in_group:
 def browse_page(db, nsfw: Any, page: int = 1, group: str = "",
                 in_group: str = "", generation: Optional[int] = None,
                 in_subgroup: str = "", search: str = "", expand: bool = False,
-                task: Optional[int] = None, tasks: bool = False, removed: int = 0) -> Dict[str, Any]:
+                task: Optional[int] = None, tasks: bool = False, removed: int = 0,
+                order: str = NEWEST, seed: int = 0) -> Dict[str, Any]:
     """
-    Part `page` of a level of the Generations tab, newest first. The top level
+    Part `page` of a level of the Generations tab, in `order` (ORDERS, #478;
+    `seed` Shuffled's), newest first unless said. The top level
     is a tile per generation - its first images and how many it has - or, with
     `group`, a tile per group of images (GROUPINGS), whatever generations they
     are of. A level inside one, `in_group` (a group's id) or `generation`, is
@@ -572,7 +584,7 @@ def browse_page(db, nsfw: Any, page: int = 1, group: str = "",
     size = gallery_page_size()
     page = max(1, int(page or 1))
     chain = grouping_chain(group)
-    scope = _scope(group, in_group, generation, in_subgroup, search, task)
+    scope = _scope(group, in_group, generation, in_subgroup, search, task, order, seed)
 
     # The grouping this level's groups are by, if it is a level of groups:
     # the first at the top - or, grouped twice, the second, in sections of the
@@ -953,7 +965,7 @@ def _register(app: FastAPI):
                               group: str = "", in_group: str = "",
                               generation: Optional[int] = None, in_subgroup: str = "",
                               search: str = "", expand: bool = False, task: Optional[int] = None,
-                              tasks: bool = False, removed: int = 0):
+                              tasks: bool = False, removed: int = 0, order: str = ""):
         """
         Part `page` of a level of the Generations tab, through the NSFW switch's
         mode (gallery.NSFW_MODES) - the tab's own setting decides it when not
@@ -972,14 +984,35 @@ def _register(app: FastAPI):
                 say so gets none, as it would draw one as a batch.
             removed: the tiles the page took off since the level's first part
                 (browse_page).
+            order: the Order menu's (#478, generations_ops.ORDERS); none,
+                Newest first. Shuffled answers its seed, the tab's own.
         """
         try:
+            if order and order not in ORDERS:
+                raise ValueError("order is one of " + ", ".join(ORDERS))
+            db = get_models_db()
             nsfw = generations_nsfw() if nsfw_images is None else nsfw_mode(nsfw_images)
+            seed = gallery_seed(db, generations=True) if order == SHUFFLED else 0
             return JSONResponse({"success": True, **browse_page(
-                get_models_db(), nsfw, page, group, in_group, generation, in_subgroup, search, expand,
-                task, tasks, removed)})
+                db, nsfw, page, group, in_group, generation, in_subgroup, search, expand,
+                task, tasks, removed, order or NEWEST, seed), **({"seed": seed} if seed else {})})
         except Exception as e:
             return failed(e, "Generations page error")
+
+    @app.post("/model-manager/generations/seed")
+    @gate("generations")
+    def post_generations_seed(seed: Optional[int] = Form(default=None)):
+        """
+        Keep the Generations tab's seed (#478), its Shuffled order's: the one
+        given, or, given none, a new one. Answers the seed kept, from 1 to
+        2,147,483,647, apart from the Civitai Images tab's.
+        """
+        try:
+            kept = keep_seed(get_models_db(), seed if seed is not None else random.randint(1, MAX_SEED),
+                             generations=True)
+            return JSONResponse({"success": True, "seed": kept})
+        except Exception as e:
+            return failed(e, "Generations seed error")
 
     @app.get("/model-manager/generations/page")
     @gate("generations")
@@ -1111,7 +1144,7 @@ def _register(app: FastAPI):
                               nsfw_images: str = Form(default=SAFE),
                               hide_promptless_images: bool = Form(default=False),
                               search: str = Form(default=""), task: Optional[int] = Form(default=None),
-                              generations: str = Form(default="")):
+                              generations: str = Form(default=""), order: str = Form(default="")):
         """
         Rate your own images' NSFW level - `level` one of nsfw.USER_LEVELS, or
         empty to clear the rating, back to what the prompt gives. Which images:
@@ -1126,6 +1159,8 @@ def _register(app: FastAPI):
         - `generations`, comma-joined: a task's tile (#401) - the generations
           it stood for when drawn, their images the tab shows, the same way.
           Sent with no `generation`, so a server before it rates nothing.
+
+        A batch's or a task's tile is drawn again in `order`, the level's (#478).
 
         Only what the page showed is rated: an image a switch hid, nobody saw.
         A group is not rated whole: its images are of any number of prompts
@@ -1161,12 +1196,16 @@ def _register(app: FastAPI):
                 return JSONResponse({"success": False, "error": "Nothing to rate"}, status_code=400)
             rated = db.set_generation_image_levels(ids, chosen)
             answer = {"success": True, "rated": rated}
+            order = order if order in ORDERS else NEWEST
+            seed = gallery_seed(db, generations=True) if order == SHUFFLED else 0
             if image_id is None and not path and generation is None:
                 # A task's tile (#401): the level's tiles of its generations, as it now draws them.
-                answer.update(rated_task(db, nsfw, tile_generations, group, in_group, in_subgroup, search))
+                answer.update(rated_task(db, nsfw, tile_generations, group, in_group, in_subgroup, search,
+                                         order, seed))
             elif image_id is None and not path:
                 # A Generations batch: its tile, as the level now draws it (#239).
-                answer.update(rated_batch(db, nsfw, generation, group, in_group, in_subgroup, search, task))
+                answer.update(rated_batch(db, nsfw, generation, group, in_group, in_subgroup, search, task,
+                                          order, seed))
             if image_id is not None:
                 row = db.get_generation_images([image_id]).get(image_id)
                 if row:

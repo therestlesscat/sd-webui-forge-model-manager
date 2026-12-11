@@ -140,6 +140,7 @@ SPEC = {
     ('POST', '/model-manager/civitai/download/control'): 'downloads',
     ('POST', '/model-manager/civitai/download/dismiss'): 'downloads',
     ('GET', '/model-manager/generations/browse'): 'generations',
+    ('POST', '/model-manager/generations/seed'): 'generations',
     ('GET', '/model-manager/generations/page'): 'generations',
     ('GET', '/model-manager/generations/{generation_id}/images'): 'generations',
     ('GET', '/model-manager/generations/images/{image_id}/file'): 'generations',
@@ -241,7 +242,7 @@ SPEC = {
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
 }
-check('the spec holds 113 routes', len(SPEC), 113)
+check('the spec holds 114 routes', len(SPEC), 114)
 
 app = FastAPI()
 api.setup_api(app)

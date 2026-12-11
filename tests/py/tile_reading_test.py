@@ -123,6 +123,25 @@ for search in ('cat', '"red fox"', 'nothing-matches', f'task:{facts["task"]}',
         same(f'search {search!r}, grouped by {group or "nothing"}', nsfw=False, group=group, search=search)
 check('every grouping and pair was compared both ways, with what lies inside', compared >= 2 * len(chains) * 2,
       True)
+# Each order of the Order menu (#478), both ways alike: Shuffled places a tile
+# in each way's own copy of the SQL, and a section by its own key or its
+# lowest image; Oldest first dates a tile by its oldest image.
+for order, order_seed in (('oldest', 0), ('shuffled', 12345), ('checkpoint', 0)):
+    for group in ('', 'model', 'prompt', 'day', 'model>prompt_written', 'prompt>base_model'):
+        label = f'{order}, grouped by {group or "nothing"}'
+        try:
+            first = same(label, nsfw=False, group=group, order=order, seed=order_seed)
+            if not group:
+                same(f'{label}, expanded', nsfw=False, group=group, order=order, seed=order_seed, expand=True)
+            for tile in first['tiles'][:1]:
+                if 'section' in tile:
+                    same(f'{label}, a section', nsfw=False, group=group, order=order, seed=order_seed,
+                         in_group=tile['section']['id'])
+                elif tile['kind'] == 'group':
+                    same(f'{label}, a group', nsfw=False, group=group, order=order, seed=order_seed,
+                         in_group=tile['group']['id'])
+        except TypeError as error:
+            check(f'{label}: a level read in an order', repr(error), 'read')
 # The comparison can fail: Single pass's tiles drawn from another level differ.
 check('a level differs from another: this comparison can fail',
       read_as(tile_reading.SINGLE_PASS, api.browse_page, db, False, group='model')
