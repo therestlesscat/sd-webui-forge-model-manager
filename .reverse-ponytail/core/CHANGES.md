@@ -2,6 +2,13 @@
 
 From 0.2.0 on, a version's section has one line for each rule, setting or adapter it touches: `Added`, `Changed`, `Retired` or `Background` first, then the key as the line's first link, then what changed and the issue it came from, as `reverse-ponytail#N`. A session's start reads the `Added`, `Changed` and `Retired` lines newer than a project's local workflow, and lists the local rules that name their keys ([rule.coreupdate](WORKFLOW.md#rule.coreupdate)). `Background` is for a change to a rule's background, to its closing pointer, or to text no rule holds, such as this opening: it lists nothing. A change to a rule's own words, even one that asks nothing new, is a `Changed` line with the rule as its first key, so that the update check lists the local rules that name it. A `Background` line may name every rule of one step, when a change touches them all alike, as a move of a step's backgrounds does.
 
+## 0.11.0
+
+A local rule can be deleted, its key with it (reverse-ponytail#39).
+
+- Changed [rule.keys](WORKFLOW.md#rule.keys): a removed local rule is deleted, its key and every link to it with it; a removed rule, setting or adapter of the core still keeps its key, marked retired; the key check no longer refuses a deleted local rule. From reverse-ponytail#39.
+- Background [rule.keys](WORKFLOW.md#rule.keys): its first case, in step 2, Write the plan. From reverse-ponytail#39.
+
 ## 0.10.0
 
 What building reverse-ponytail#34 taught: an emptied folder when commits are cut from trees, and when the owner's own live check is asked.

@@ -167,6 +167,7 @@
 
 - **[rule.foundlater](WORKFLOW.md#rule.foundlater): a hole in the leak check, named in passing (reverse-ponytail#33).** While the splitter was taught to keep a ledger line whose sentence its source had reworded or dropped (33a), the agent noted once, in passing, that the leak check looked for an owner's quote only in a source's current text, so a quote in such a line would no longer be searched for. A side agent flagged it; the owner asked for it to be closed before the port, and it was, in 33b: the check reads each such line's old text back at its old pin.
 - **[rule.foldcost](WORKFLOW.md#rule.foldcost): a check recommended as its own issue (reverse-ponytail#33).** A build review noted that nothing checked that every changed rule has a line in `CHANGES.md`. The commit ask recommended filing it as a follow-up issue; the owner asked for it to be built at once, and it became 06dcbb1, +99 -1, each of its 6 breaks caught by a test.
+- **[rule.keys](WORKFLOW.md#rule.keys): a local rule deleted, in no form left (reverse-ponytail#39).** On 2026-12-09 the owner asked that a local rule be removed from the rules, with no retired entry and none of its text left. The key check refused the deletion: `rule.keys` then kept every removed rule's key, marked retired, and the check failed any key the commit before had defined. A local rule is now deleted; a core rule, setting or adapter stays retired, as the changelog links every core key.
 
 <a id="background.planreview"></a>
 
