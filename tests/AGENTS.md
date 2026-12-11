@@ -161,6 +161,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   Send's source has no `usual`, written `check(label, source.usual,
   undefined)`, demanded `true`; it is `check(label, 'usual' in source,
   false)`.
+- **A Python suite's `check` compares with `!=`, and `0 == False`.** A
+  value the page reads with `=== true` / `=== false` passes as a 0 or a 1:
+  #490's `licence_test` passed a break that handed the stored 0 or 1 on as
+  it is, which would have shown every known permission as Unknown. Such a
+  check compares `repr(value)`, and holds an allowed case as well as a
+  refused one (2026-12-10).
 - **A break of the settings registry reaches the browser suites only
   through a regenerated `settings_answer.json`.** `settings_window_test.mjs`
   reads that file (line 23), not the registry; left as it was, a registry

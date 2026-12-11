@@ -355,7 +355,11 @@ git-ignored: a probe is local, and written again when needed.
   For styles, load what the WebUI loads (the root AGENTS.md, "Seen in both
   modes"), from the page's own `<link>`s: their hrefs are relative
   (`./assets/...`, `file=...` with backslashes), so join each to the WebUI's
-  address with forward slashes.
+  address with forward slashes. A WebUI with a login serves `./assets/...`
+  and `theme.css`, and answers each `file=` stylesheet with `{"detail":"Not
+  authenticated"}`, 30 bytes, which the page loads as an empty stylesheet
+  without a word: check each fetched file's size, and take the WebUI's and
+  its extensions' stylesheets from that WebUI's folder (#490).
 - **A dialog's markup comes from its module, not by hand.** A Node script
   beside the suite, using the suite's harness and fetch stand-ins, opens the
   dialog and writes `modal().closest('dialog').outerHTML` to a file - run once
