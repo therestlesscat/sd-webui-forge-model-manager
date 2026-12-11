@@ -1,5 +1,7 @@
 /**
- * The Generations tab: every image you have generated, newest first.
+ * The Generations tab: every image you have generated, newest first or in the
+ * order the Order menu picks (#478): oldest first, shuffled by the tab's seed,
+ * or by checkpoint, A to Z.
  *
  * A tile per generation - a batch its first four images and how many it has
  * - or, with "Group by", a tile per group of images: the same prompt, model,
@@ -90,7 +92,7 @@ await shared('settings.mjs');
 // Previous Position (#250): Send and the ⋯ menu's links note where the page
 // was, and the toolbar's button goes back there.
 const { previousPosition, TILE_BUTTON } = await shared('previous_position.mjs');
-const { groupChain: chainOf, groupMenu: makeGroupMenu, startSearchBox } = await shared('grouping.mjs');
+const { groupChain: chainOf, groupMenu: makeGroupMenu, placeToolbarMenu, showButtonText, startSearchBox } = await shared('grouping.mjs');
 // The grid as Previous Position looks for the tile left in it (#264).
 const placeGrid = {
     count: () => tiles.length,
@@ -117,13 +119,21 @@ export const STARTS = ['core.mjs', 'calls.mjs', 'ui_options.mjs', 'notes.mjs', '
 const work = tabWork();
 let tabScope = null;        // this tab's, from start()
 
-// "Preserve order" and "Group by", remembered in this browser.
+// "Same-size tiles" and "Group by", remembered in this browser. Same-size
+// tiles keeps the key it had as Preserve order, until #478 named the menu.
 const PRESERVE_ORDER_KEY = 'mm_generations_preserve_order';
 // "Expand generations" (#252): a tile per image where a level lists generations.
 // How the grid is placed (#240), as Settings -> Model Manager says.
 const GRID_SETTING = 'model_manager_generations_grid';
 const EXPAND_KEY = 'mm_generations_expand';
 const GROUP_BY_KEY = 'mm_generations_group_by';
+// "Order" (#478), remembered in this browser, as Group by is.
+const ORDER_KEY = 'mm_generations_order';
+// The orders, as the server names them (db/generations_ops.ORDERS), and as the menu does.
+const ORDER_NAMES = {
+    newest: 'Newest first', oldest: 'Oldest first', shuffled: 'Shuffled', checkpoint: 'Checkpoint, A to Z',
+};
+const SEED_ROUTE = '/model-manager/generations/seed';
 // What a group is called, by what the images are grouped by (GROUPINGS on the server).
 const GROUP_NAMES = {
     prompt_written: 'Prompt, as written', prompt: 'Prompt, as generated', base_model: 'Base model',
@@ -143,6 +153,136 @@ const groupMenu = makeGroupMenu(work, {
 });
 const showGroupChoice = () => groupMenu.showChoice();
 const closeGroupMenu = () => groupMenu.close();
+
+// ------------------------------------------------------------- Order (#478)
+// The Civitai Images tab's Order, on the shared parts both tabs use; that
+// tab's list opens and closes with its Uploaded and Filters menus, so each
+// tab keeps its own few lines.
+
+/** What a request says of the order: nothing under Newest first, so it reads as before the orders. */
+function sentOrder() {
+    return order === 'newest' ? undefined : order;
+}
+
+/** The Order button says the order; the seed and the die show while it is Shuffled - the seed's. */
+function showOrder() {
+    showButtonText(byId('gen_order'), `Order (${ORDER_NAMES[order]})`);
+    const hide = order !== 'shuffled';
+    const seedPart = byId('gen_seed_part');
+    if (seedPart && seedPart.hidden !== hide) seedPart.hidden = hide;
+}
+
+function orderListHtml() {
+    return Object.entries(ORDER_NAMES).map(([value, name]) => `<button type="button" data-action="generations.order"
+        data-order="${value}" class="${value === order ? 'gen-group-chosen' : ''}">${escapeHtml(name)}</button>`).join('');
+}
+
+/** The list placed in the tab where it is open: as it opens, and as the window changes size. */
+function placeOrderMenu() {
+    const menu = byId('gen_order_list');
+    if (menu && !menu.hidden) placeToolbarMenu(menu, byId('gen_order'), byId('generations_app'));
+}
+
+/** The list closed; whether it was open. */
+function closeOrderMenu() {
+    const menu = byId('gen_order_list');
+    if (!menu || menu.hidden) return false;
+    menu.hidden = true;
+    byId('gen_order')?.setAttribute('aria-expanded', 'false');
+    return true;
+}
+
+/** The list opened, Group by's closed; or closed where it was open. */
+function toggleOrderMenu() {
+    const menu = byId('gen_order_list');
+    if (!menu || closeOrderMenu()) return;
+    closeGroupMenu();
+    menu.innerHTML = orderListHtml();
+    menu.hidden = false;
+    byId('gen_order')?.setAttribute('aria-expanded', 'true');
+    placeOrderMenu();
+}
+
+// A press on the button opens the list; a click anywhere else but inside it
+// closes it, as Group by's does.
+work.listen(document, 'click', (event) => {
+    const target = event.target;
+    if (target.closest?.('#gen_order')) {
+        toggleOrderMenu();
+        return;
+    }
+    if (!target.closest?.('#gen_order_list')) closeOrderMenu();
+});
+work.listen(window, 'resize', placeOrderMenu);
+
+/** Another order: kept, the list closed, the tab from its top level again, as Group by does. */
+function setOrder(value) {
+    closeOrderMenu();
+    if (!Object.hasOwn(ORDER_NAMES, value) || value === order) return undefined;
+    order = value;
+    writeFlag(ORDER_KEY, order);
+    showOrder();
+    return toTop();
+}
+
+/** The top level again, from its first part: the order or the seed changed. */
+function toTop() {
+    levels.length = 0;
+    at = {};
+    title = '';
+    scope = null;
+    return reload();
+}
+
+/** The seed in its box, as the server says - not while it is being typed in. */
+function showSeed(value) {
+    if (value === undefined || value === null) return;
+    seed = Number(value);
+    const box = byId('gen_seed');
+    if (box && document.activeElement !== box && box.value !== String(value)) box.value = String(value);
+}
+
+/** Keep a seed - the one typed, or a new one at random - and start again from the top, in its order. */
+async function keepSeed(value) {
+    // An answer that comes once the order has left Shuffled starts nothing again.
+    const forOrder = order;
+    const body = new URLSearchParams();
+    if (value !== null) body.set('seed', String(value));
+    try {
+        const response = await fetch(SEED_ROUTE, { method: 'POST', body });
+        const data = await response.json();
+        if (!data.success) {
+            setStatus(`Could not keep the seed: ${data.error || 'no answer'}`);
+            showKeptSeed();
+            return;
+        }
+        seed = Number(data.seed);
+        const box = byId('gen_seed');
+        if (box) box.value = String(data.seed);
+    } catch (error) {
+        setStatus(`Could not keep the seed: ${error.message}`);
+        showKeptSeed();
+        return;
+    }
+    if (order === forOrder) await toTop();
+}
+
+/** The box back at the seed the tab is in, where one is known: a seed not kept is not shown. */
+function showKeptSeed() {
+    const box = byId('gen_seed');
+    if (box && seed !== null) box.value = String(seed);
+}
+
+/** A seed typed: kept if it is a whole number from 1; anything else puts the kept one back. */
+function typedSeed(box) {
+    const value = Number(box.value);
+    if (!Number.isInteger(value) || value < 1) {
+        showKeptSeed();
+        return undefined;
+    }
+    if (value === seed) return undefined;
+    return keepSeed(value);
+}
 
 // What a section's groups are, counted in its header: "5 prompts".
 const GROUP_PLURALS = {
@@ -178,6 +318,9 @@ let selecting = false;
 const selected = new Set();
 let lastPicked = -1;
 let groupBy = groupChain(readSetting(GROUP_BY_KEY, '')).length ? readSetting(GROUP_BY_KEY, '') : '';
+// The order kept; any other value - one the menu no longer offers - reads as Newest first.
+let order = Object.hasOwn(ORDER_NAMES, readSetting(ORDER_KEY, '')) ? readSetting(ORDER_KEY, '') : 'newest';
+let seed = null;            // the tab's seed, as the server last said
 // The NSFW switch's mode (shared/gallery.mjs, NSFW_MODES): Safe until the tab's setting is read.
 let nsfwMode = 'safe';
 // What the images must match: words in their prompts, ids (image:, version:, model:), or task:<id>. Not remembered.
@@ -257,7 +400,7 @@ async function loadNext() {
         // `tasks`: this page draws a task's tile (#401) - a server sends one to no
         // page that does not say so, as an older page would draw it as a batch.
         const data = await apiCall({ endpoint: '/model-manager/generations/browse', params: {
-            page: part + 1, nsfw_images: nsfwMode, group: groupBy,
+            page: part + 1, nsfw_images: nsfwMode, group: groupBy, order: sentOrder(),
             in_group: at.in_group, in_subgroup: at.in_subgroup, generation: at.generation, task: at.task,
             search, expand, tasks: 1, removed,
         } });
@@ -268,6 +411,8 @@ async function loadNext() {
         }
         part += 1;
         more = !!data.more;
+        // Shuffled, the server says the seed it shuffled by.
+        if (data.seed !== undefined) showSeed(data.seed);
         state = data.state;
         scope = data.scope;
         const first = tiles.length;
@@ -545,7 +690,8 @@ function tileHtml(tile, index) {
                           data-action="generations.menu" data-tile="${index}">⋯</button>`;
     }
 
-    // When, and its size: a group's newest image's, a batch's first's.
+    // When, and its size: a group's image the order places it by - its newest,
+    // its oldest under Oldest first (the server's `latest`) - a batch's first's.
     const when = formatWhen(tile.kind === 'group' ? tile.group.latest : generation.created_at);
     const size = image.width && image.height ? `${Number(image.width)}×${Number(image.height)}` : '';
     const label = [when, size].filter(Boolean).join(' · ');
@@ -583,9 +729,9 @@ function tileHtml(tile, index) {
 }
 
 /**
- * Every wide tile's columns, as the grid now is; with "Preserve order", every
+ * Every wide tile's columns, as the grid now is; with "Same-size tiles", every
  * tile one column: the grid fills a gap a wide tile leaves with a later tile,
- * so the order is only roughly newest first, and fitting wide tiles to their
+ * so the order is only roughly kept, and fitting wide tiles to their
  * rows instead still left gaps, and drew images of one size at different sizes.
  */
 function applySpans() {
@@ -713,7 +859,10 @@ async function changing(asked) {
 
 /** Ask the server to rate: the switch this tab counts under goes with it (shared/generations.mjs). */
 function postRating(fields) {
-    return changing(() => requestRating({ nsfw_images: nsfwMode, ...fields }, setStatus));
+    // The order goes with it, read at the press as the level's fields are: a
+    // task's tile drawn again shows the images its level does.
+    const sent = sentOrder();
+    return changing(() => requestRating({ nsfw_images: nsfwMode, order: sent, ...fields }, setStatus));
 }
 
 // An image with nothing to send has its button disabled, saying why: the
@@ -1415,14 +1564,15 @@ function viewTile(index, image = 0) {
 }
 
 /**
- * Esc with Group by's list open closes it, caught on the way down as the ⋯
- * menu catches it, and goes no further: it reached the WebUI's own Esc
- * handler, which looks for the showing tab's Interrupt button, finds none in
- * this tab, and threw an error in the console (#444, as the Civitai Images
- * tab's since 0.92.2).
+ * Esc with Group by's or Order's list open closes it, caught on the way down
+ * as the ⋯ menu catches it, and goes no further: it reached the WebUI's own
+ * Esc handler, which looks for the showing tab's Interrupt button, finds none
+ * in this tab, and threw an error in the console (#444, as the Civitai Images
+ * tab's since 0.92.2). Inside a group it would also have gone back a level
+ * (onKey), the list left open.
  */
 function escapeGroupMenu(event) {
-    if (event.key !== 'Escape' || dialogShowing() || !closeGroupMenu()) return;
+    if (event.key !== 'Escape' || dialogShowing() || !(closeOrderMenu() | closeGroupMenu())) return;
     event.preventDefault?.();
     event.stopImmediatePropagation?.();
 }
@@ -1639,7 +1789,7 @@ function removeTile(index) {
 async function refreshTotals() {
     try {
         const data = await apiCall({ endpoint: '/model-manager/generations/browse', params: {
-            page: 1, nsfw_images: nsfwMode, group: groupBy, in_group: at.in_group,
+            page: 1, nsfw_images: nsfwMode, group: groupBy, order: sentOrder(), in_group: at.in_group,
             in_subgroup: at.in_subgroup, generation: at.generation, task: at.task, search, expand,
         } });
         if (data.success) {
@@ -1775,6 +1925,9 @@ work.provide('generations.delete', ({ tile }) => deleteTile(Number(tile)));
 // Not markup's: for code, and tests - grouping by a chain, the next part now,
 // and how many columns a wide image spans.
 work.provide('generations.groupBy', (value) => setGroupBy(value));
+work.provide('generations.order', ({ order: value }) => setOrder(value));
+work.provide('generations.seed', (data, box) => typedSeed(box));
+work.provide('generations.newSeed', () => keepSeed(null));
 work.provide('generations.loadMore', () => loadNext());
 work.provide('generations.spanFor', spanFor);
 work.provide('generations.syncImages', () => openSyncDialog());
@@ -2155,8 +2308,8 @@ export async function start(scope) {
     // A menu open as it stops goes with it: it is on the page's body, not in the tab.
     tabScope.onStop(() => closeMenu(tabScope));
     showNotes('generations', 'gen_notes');
-    const order = byId('gen_preserve_order');
-    if (order) order.checked = preserveOrder;
+    const sameSize = byId('gen_preserve_order');
+    if (sameSize) sameSize.checked = preserveOrder;
     const expanded = byId('gen_expand');
     if (expanded) expanded.checked = expand;
     // "Rate" starts off, whatever the browser kept ticked from before.
@@ -2166,6 +2319,7 @@ export async function start(scope) {
     if (select) select.checked = false;
     startSearchBox(byId('gen_search'), setSearch);
     showGroupChoice();
+    showOrder();
     byId('gen_grid')?.classList.toggle('gen-ordered', preserveOrder);
     placed = placedGrid({
         scope: tabScope,
@@ -2176,7 +2330,7 @@ export async function start(scope) {
         imageOf: (index) => tileImage(tiles[index]),
         head: startsSection,
         oneColumn: () => preserveOrder,
-        // As the browser's grid: nothing packed back with Preserve order, or above a section's header.
+        // As the browser's grid: nothing packed back with Same-size tiles, or above a section's header.
         dense: () => !preserveOrder && !tiles.some((t) => t.section),
         drawn: (grid) => setupLazyMedia(grid),
     });
@@ -2205,6 +2359,7 @@ export async function start(scope) {
     tabScope.listen(window, 'resize', layout);
     tabScope.afterUpdate(layout);
     tabScope.afterUpdate(showGroupChoice);
+    tabScope.afterUpdate(showOrder);
     tabScope.onStop(() => { syncFollowing = null; });
     tabScope.listen(document, 'keydown', (event) => {
         if (event.key === 'Enter' && event.target?.id === 'gen_sync_add_path') addSyncFolder();

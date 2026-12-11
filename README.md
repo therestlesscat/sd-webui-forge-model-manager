@@ -221,9 +221,13 @@ keeps what was recorded.
 
 ![Generations tab: batches and images, newest first, with the toolbar and the count line](docs/images/generations-grid.png)
 
-- **Grid** of batches and images, newest first, loading on as you scroll. A batch is one
-  tile, opening onto its images; **Expand generations** gives every image a tile of its
-  own, and **Preserve order** keeps every tile one column, strictly newest first
+- **Grid** of batches and images, newest first unless Order says otherwise, loading on as
+  you scroll. A batch is one tile, opening onto its images; **Expand generations** gives
+  every image a tile of its own, and **Same-size tiles** keeps every tile one column,
+  strictly in the order chosen
+- **Order**: newest first, oldest first, shuffled by a seed - the same seed, the same
+  order; the die beside it picks a new one - or by checkpoint, A to Z. A batch opened
+  shows its images in the order they were made
 - **Viewer**: a click opens an image large, its prompt and settings beside it, the arrow
   keys or the wheel through every image
 - **Search** the prompts and negative prompts, as generated or as typed: every word must be

@@ -196,7 +196,8 @@ check('the stylesheet hides what is marked, in Civitai mode alone',
     check('New seed is a small die, in both modes',
           [die?.textContent.trim(), die?.getAttribute('aria-label'), !!die?.querySelector('svg'),
            die?.closest('#gal_seed_part')?.id, !!die?.closest('.gal-library-only'),
-           /#gallery_app \.gal-icon-btn\[type="button"\] \{\s*width: 24px;\s*height: 24px;/
+           // The rule may name the Generations tab's die beside it (#478): one rule for both (css.1).
+           /#gallery_app \.gal-icon-btn\[type="button"\](?:,\s*#generations_app \.gal-icon-btn\[type="button"\])?\s*\{\s*width: 24px;\s*height: 24px;/
                .test(readFileSync(`${ROOT}/style.css`, 'utf8'))],
           ['', 'New seed', true, 'gal_seed_part', false, true]);
 }

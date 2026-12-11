@@ -6429,7 +6429,8 @@ textarea.mm-settings-input {
    tall as the bar beside it - the switches' row stretches it. Quiet like the
    bar's other options until pressed. */
 #gallery_app .mm-level-switch[type="button"],
-#gallery_app .gal-icon-btn[type="button"] {
+#gallery_app .gal-icon-btn[type="button"],
+#generations_app .gal-icon-btn[type="button"] {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -6447,24 +6448,29 @@ textarea.mm-settings-input {
 #gallery_app .mm-level-switch svg *,
 #gallery_app .gal-icon-btn svg,
 #gallery_app .gal-icon-btn svg *,
+#generations_app .gal-icon-btn svg,
+#generations_app .gal-icon-btn svg *,
 .mm-level-bars svg,
 .mm-level-bars svg * {
     color: inherit !important;
 }
 
 .dark #gallery_app .mm-level-switch[type="button"],
-.dark #gallery_app .gal-icon-btn[type="button"] {
+.dark #gallery_app .gal-icon-btn[type="button"],
+.dark #generations_app .gal-icon-btn[type="button"] {
     color: var(--body-text-color-subdued, #9ca3af) !important;
 }
 
 #gallery_app .mm-level-switch:hover,
-#gallery_app .gal-icon-btn:hover {
+#gallery_app .gal-icon-btn:hover,
+#generations_app .gal-icon-btn:hover {
     color: var(--body-text-color, #1f2937) !important;
     border-color: var(--neutral-400, #9ca3af);
 }
 
 .dark #gallery_app .mm-level-switch:hover,
-.dark #gallery_app .gal-icon-btn:hover {
+.dark #gallery_app .gal-icon-btn:hover,
+.dark #generations_app .gal-icon-btn:hover {
     color: var(--body-text-color, #e5e7eb) !important;
 }
 
@@ -6478,14 +6484,17 @@ textarea.mm-settings-input {
 }
 
 #gallery_app .mm-level-switch:focus-visible,
-#gallery_app .gal-icon-btn:focus-visible {
+#gallery_app .gal-icon-btn:focus-visible,
+#generations_app .gal-icon-btn:focus-visible {
     outline: 2px solid var(--primary-500, #3b82f6);
     outline-offset: 1px;
 }
 
 /* New seed (#481): the level switch's quiet look, a small square close
-   beside the seed's box, so the seed and its die take little room. */
-#gallery_app .gal-icon-btn[type="button"] {
+   beside the seed's box, so the seed and its die take little room. The
+   Generations tab's die too (#478). */
+#gallery_app .gal-icon-btn[type="button"],
+#generations_app .gal-icon-btn[type="button"] {
     width: 24px;
     height: 24px;
     min-width: 0;
@@ -6509,11 +6518,13 @@ textarea.mm-settings-input {
     width: 200px;
 }
 
-#gallery_app input.gen-search.gal-seed[type="number"] {
+#gallery_app input.gen-search.gal-seed[type="number"],
+#generations_app input.gen-search.gal-seed[type="number"] {
     font-size: 14px !important;
 }
 
-#gallery_app #gal_seed_part {
+#gallery_app #gal_seed_part,
+#generations_app #gen_seed_part {
     gap: 8px 4px;
 }
 

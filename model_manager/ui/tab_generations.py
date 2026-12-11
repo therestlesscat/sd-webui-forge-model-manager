@@ -1,5 +1,6 @@
 """
-The Generations tab's markup: every image you have generated, newest first.
+The Generations tab's markup: every image you have generated, newest first or
+in the order its Order menu picks (#478).
 
 Static HTML only, as the other tabs: javascript/tabs/generations.mjs fills the
 grid from the API. A tile per generation - its first images, and how many it
@@ -37,6 +38,38 @@ def create_generations_ui():
                            placeholder="Search prompts, or image:12 version:345 model:67 task:17" aria-label="Search your generations"
                            title="Every word must be in an image's prompt or negative prompt; a &quot;quoted phrase&quot; as one. image:12,13 - those images. version:345 - the images made with a file of that Civitai version, as any resource; model:67 - of any version of that model. generation:41,42 - every image of those generations. task:17 - the images task 17 of the Queue made. Several ids: any of them; words and keys together: all.">
                     <span class="gen-tool-group">
+                    <!-- Order (#478): newest first, or another order, kept in this
+                         browser; its list filled by generations.mjs. Ids of its
+                         own: the Civitai Images tab's are on the same page -->
+                    <span class="gen-view-switch gen-order-menu">
+                        <span class="gen-group-anchor">
+                            <button type="button" id="gen_order" class="gen-group-button"
+                                    data-hint="The order the images come in"
+                                    title="Order (Newest first)&#10;The order the images come in"
+                                    aria-haspopup="true" aria-expanded="false"><span class="gen-group-text">Order (Newest first)</span></button>
+                            <div id="gen_order_list" class="gen-order-list gen-menu-panel" hidden></div>
+                        </span>
+                    </span>
+                    <!-- The seed and New seed, shown while the order is Shuffled -->
+                    <span class="gen-tool-group" id="gen_seed_part" hidden>
+                    <!-- The seed: typed, it is kept and the grid starts again in its order -->
+                    <label class="gen-view-switch" title="The same seed always gives the same order; another seed, another order">
+                        Seed
+                        <input type="number" id="gen_seed" class="gen-search gal-seed" min="1" max="2147483647" step="1"
+                               data-action="generations.seed" aria-label="Sorting seed">
+                    </label>
+                    <!-- New seed: the Civitai Images tab's die (#481) -->
+                    <button type="button" class="gal-icon-btn" id="gen_new_seed" data-action="generations.newSeed"
+                            title="New seed: a seed at random, and the tiles in a new order"
+                            aria-label="New seed">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/>
+                            <g fill="currentColor" stroke="none"><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/>
+                            <circle cx="12" cy="12" r="1.5"/><circle cx="8.5" cy="15.5" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/></g></svg>
+                    </button>
+                    </span>
+                    </span>
+                    <span class="gen-tool-group">
                     <!-- Group by: a menu, each grouping with a "then by" list beside
                          it, filled by generations.mjs -->
                     <!-- The button says what it groups by; its hint, on hover under
@@ -53,9 +86,11 @@ def create_generations_ui():
                     </span>
                     </span>
                     <span class="gen-tool-group">
-                    <label class="gen-view-switch" title="Every tile the same size, strictly newest first: wide images are cropped to a single column rather than a later tile filling in beside them">
+                    <!-- Same-size tiles, Preserve order until #478: its box's id and
+                         the tick kept in the browser stay as they were -->
+                    <label class="gen-view-switch" title="Every tile the same size, strictly in the order chosen: wide images are cropped to a single column rather than a later tile filling in beside them">
                         <input type="checkbox" id="gen_preserve_order" data-action="generations.preserveOrder">
-                        Preserve order
+                        Same-size tiles
                     </label>
                     <label class="gen-view-switch" title="Every image a tile of its own, instead of a tile per generation. Groups stay groups; a group opens onto its images.">
                         <input type="checkbox" id="gen_expand" data-action="generations.expand">

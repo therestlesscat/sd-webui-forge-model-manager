@@ -66,7 +66,7 @@ export function spanFor(ratio, columnWidth, gap, imageHeight, columns) {
  * width, gap, tile height and how many columns fit. Again on every resize - a
  * narrower window has fewer. Nothing while the tab is hidden, where every
  * width reads 0; the stylesheet's two columns stand until then. `oneColumn`
- * (the Generations tab's Preserve order): every tile one column.
+ * (the Generations tab's Same-size tiles): every tile one column.
  */
 export function applySpans(grid, { oneColumn = false } = {}) {
     const width = grid?.getBoundingClientRect?.().width || 0;
@@ -185,7 +185,7 @@ export const DRAW_AHEAD_PX = 3000;
  * An empty placement for `columns` columns. `dense`: each tile goes in the
  * first free spot from the grid's top, as `grid-auto-flow: row dense` puts
  * it, so a narrow tile fills the hole a wide one left; otherwise on from the
- * last one, as `row` does - Preserve order, and sections, where nothing is
+ * last one, as `row` does - Same-size tiles, and sections, where nothing is
  * packed back above.
  */
 export function newPlacement(columns, { dense = true } = {}) {
@@ -273,7 +273,7 @@ export function placeTiles(p, items) {
  * - `count()`: how many tiles the tab holds; `html(index)`: a tile's set, as
  *   the tab draws it; `imageOf(index)`: the image its width goes by.
  * - `head(index)`: whether its set starts with a section's header.
- * - `oneColumn()`: every tile one column (Preserve order); `dense()`: whether
+ * - `oneColumn()`: every tile one column (Same-size tiles); `dense()`: whether
  *   later tiles may fill holes above.
  * - `drawn(grid)`: after sets came onto the page - their images to load.
  *
