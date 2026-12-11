@@ -335,8 +335,9 @@ the current code and passes. So with `MM_TEST_GRID=Classic`, which makes
 ui-options say Classic for both tile grids whatever a suite's stand-in answers:
 without `WSLENV=MM_TEST_GRID`, 28 suites ran on Fast and passed. In `--all`,
 `grid_classic_test.mjs` reruns every suite that mounts either tab that way,
-from node, where the variable passes - 27 of them - and a suite run as Classic
-fails if any grid ended placed by the tab.
+from node, where the variable passes - 60 of them, four at a time - and a suite
+run as Classic fails if any grid ended placed by the tab. It is `--all`'s
+slowest suite: 31.0 to 38.9 s of runs taking 47.6 to 59.5 s (2026-12-11).
 
 A stand-in wraps a suite's `fetch` as it is set, never the newest one read at
 call time: `generations_send_test.mjs` keeps the `fetch` before and calls it

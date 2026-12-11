@@ -37,6 +37,7 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 - <a id="localrule.4.livedata"></a>**localrule.4.livedata:** The data already stored that a plan's costs name ([rule.plancontents](core/WORKFLOW.md#rule.plancontents)) is the live database. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
 - <a id="localrule.11.yesno"></a>**localrule.11.yesno:** Adds to [rule.questions](core/WORKFLOW.md#rule.questions): a yes-or-no question is worded once - its heading, its table and its numbered line asking the same way round - so "no" has one meaning. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
 - <a id="localrule.12.boxwidth"></a>**localrule.12.boxwidth:** A plan that puts words into a box of fixed width says which of them fit, measured: each choice's text against the box's room, in headless Edge on the WebUI's stylesheets (root `AGENTS.md`, theme.12), before the plan goes out. Never "the longest may be cut". Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
+- <a id="localrule.17.letteredoptions"></a>**localrule.17.letteredoptions:** Adds to [rule.questions](core/WORKFLOW.md#rule.questions): a question that offers options letters each - A, B, C - with the recommended one marked, so the owner answers with a letter as [rule.shortanswers](core/WORKFLOW.md#rule.shortanswers) reads it; a question with no options is asked yes or no. Proposed for core: reverse-ponytail#52. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
 
 ## 3. Plan review
 

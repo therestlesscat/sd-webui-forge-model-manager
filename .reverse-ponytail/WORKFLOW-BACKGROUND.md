@@ -38,6 +38,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.12.boxwidth](WORKFLOW.md#localrule.12.boxwidth): "may be cut" was every choice.** #485's plan put the Uploaded button in the toolbar's 150 px rule and said "'Uploaded (Last ~1.5 years)' may be cut, which the probe measures", and three plan reviews passed it. The probe, run while building commit 4, found 107 px for the text and every choice wider: "Uploaded (Last ~30 days)" 157 px, "(Last ~12 months)" 176, even "(All time)" 120. Order's choices are cut too, all but Shuffled. The owner kept 150 px: "1 A, but open issue to custom widths for buttons based on window width" (#486).
 
+*Learned on #478, 2026-12-11:*
+
+- **[localrule.17.letteredoptions](WORKFLOW.md#localrule.17.letteredoptions): options lettered.** #478's first round asked nine questions, each naming its options in words. The owner: "none of questions have A/B/C set for options i can easily pick, i have to type whole option name". Every option was lettered in the next write, and the answers came back as letters and "ar": Q1 B, Q6 B, the rest ar.
+
 <a id="background.postbuild"></a>
 
 ## 5. Post, then build
