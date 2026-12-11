@@ -1,6 +1,6 @@
 # Local workflow
 
-Core: 0.10.0, the copy in `core/WORKFLOW.md` beside this file, with its changelog `core/CHANGES.md`.
+Core: 0.11.0, the copy in `core/WORKFLOW.md` beside this file, with its changelog `core/CHANGES.md`.
 
 This file holds this project's own rules and the values of the core's settings and adapters. The copy of the core is replaced whole with each new core version and never edited: a change to the loop is made here ([rule.loopchange](core/WORKFLOW.md#rule.loopchange)). A rule of this project's own opens with its key, `localrule.<number>.<name>`, as [rule.keys](core/WORKFLOW.md#rule.keys) says, under the step it belongs to; where it learned from a case, a "Where these come from" under the step's rules keeps the case.
 
