@@ -14,8 +14,25 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OWN = new Set([basename(fileURLToPath(import.meta.url)), 'generations_grid_test.mjs', 'gallery_grid_test.mjs',
                      'tiles_placed_test.mjs']);
+// Suites that mount a tab and run no page code under the Classic grid that
+// they do not run under Fast: each run with V8's block coverage both ways, a
+// block's count read from the innermost range holding it, no block ran under
+// Classic that had not run under Fast (2026-12-11). Run again here they
+// repeated their Fast run: about 40 % of the 60 suites' time, 40.5 of
+// 102.6 s at twelve at a time, 41.8 of 105.9 s at sixteen. A suite added to
+// the list is measured so first; nothing notices one that starts drawing a
+// grid later, which comes off it.
+const SAME_EITHER_WAY = new Set([
+    'gallery_alone_test.mjs', 'gallery_period_kept_test.mjs', 'gallery_place_test.mjs', 'gallery_viewer_test.mjs',
+    'generations_place_test.mjs', 'generations_shared_test.mjs', 'media_queue_test.mjs', 'newer_database_test.mjs',
+    'refused_page_test.mjs', 'resources_other_versions_test.mjs', 'resources_pick_list_test.mjs',
+    'resources_several_test.mjs', 'resources_usual_test.mjs', 'save_file_test.mjs', 'send_several_test.mjs',
+    'settings_window_test.mjs', 'shared_version_test.mjs', 'tabs_all_off_test.mjs', 'ui_options_failed_test.mjs',
+]);
+const present = new Set(readdirSync(HERE));
+const missing = [...SAME_EITHER_WAY].filter((name) => !present.has(name));
 const suites = readdirSync(HERE)
-    .filter((name) => name.endsWith('_test.mjs') && !OWN.has(name))
+    .filter((name) => name.endsWith('_test.mjs') && !OWN.has(name) && !SAME_EITHER_WAY.has(name))
     .filter((name) => /tab_(generations|gallery)\.py/.test(readFileSync(join(HERE, name), 'utf8')));
 
 function run(name) {
@@ -49,7 +66,7 @@ try {
 }
 const took = (name) => (typeof times[name] === 'number' ? times[name] : Infinity);
 
-// Four at a time: in a run this suite is one of the runner's sixteen, and
+// Four at a time: in a run this suite is one of the runner's twenty, and
 // these come on top of them.
 const results = [];
 // Two with no time give NaN, which the sort takes as a tie.
@@ -60,5 +77,8 @@ await Promise.all(Array.from({ length: 4 }, async () => {
 const failed = results.filter((r) => r.code !== 0);
 failed.forEach((r) => console.log(`FAIL ${r.name} with the Classic grid\n${r.output.split('\n').filter((l) => /FAIL|Error|got|want/.test(l)).slice(0, 12).join('\n')}`));
 if (suites.length < 10) console.log(`FAIL only ${suites.length} suites found that mount either tab`);
-console.log(failed.length || suites.length < 10 ? '' : `All checks passed: ${suites.length} suites with the Classic grid.`);
-process.exit(failed.length || suites.length < 10 ? 1 : 0);
+// A suite renamed or removed leaves its name here naming nothing.
+missing.forEach((name) => console.log(`FAIL ${name}, listed as the same either way, is no suite here`));
+const bad = failed.length || suites.length < 10 || missing.length;
+console.log(bad ? '' : `All checks passed: ${suites.length} suites with the Classic grid.`);
+process.exit(bad ? 1 : 0);

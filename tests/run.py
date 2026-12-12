@@ -4,7 +4,7 @@ Run everything, and say what could not be run and why.
     python tests/run.py                 the offline suites and the checks
     python tests/run.py --online        those, plus the ones that call Civitai
     python tests/run.py nsfw hash       only suites whose name contains these
-    python tests/run.py -j 8            at most 8 suites at a time (default: 16)
+    python tests/run.py -j 8            at most 8 suites at a time (default: 20)
     python tests/run.py --changed       only the suites the uncommitted changes need
     python tests/run.py --all           everything, said outright (what a bare run does)
     python tests/run.py --tools         those, plus the suites of tools run by hand (TOOLS)
@@ -80,6 +80,8 @@ def have_linkedom():
 # label says which run it was.
 VARIANTS = {
     'forge_preset_test.mjs': [(part, {'MM_PART': part}) for part in ('waits', 'sends', 'checkpoint', 'rest')],
+    # 31 to 36 s whole, the run's floor from twenty at a time (2026-12-11).
+    'tile_reading_test.py': [(part, {'MM_PART': part}) for part in ('levels', 'tasks', 'work')],
 }
 
 
@@ -276,28 +278,34 @@ def run_one(command, env, suite=None, record=False):
     """One suite, in its own process: its result, how long it took, and -
     when recording - the files it used."""
     out = None
+    # A suite run in parts traces each part to files of its own: the parts
+    # run at once, and one sharing a name read another's half written, or
+    # removed its coverage as it started.
+    part = (env or {}).get('MM_PART') if suite and suite[2] in VARIANTS else None
+    key = suite[2] + ('.' + part if part else '') if suite else None
     if record and suite and suite[0] in ('py', 'js'):
-        command, env, out = traced(suite[0], suite[1], suite[2], command, env)
+        command, env, out = traced(suite[0], suite[1], key, command, env)
     started = time.time()
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env)
     took = time.time() - started
     if not out:
         return result, took, None
-    files = files_used(suite[0], suite[2], out)
-    shutil.rmtree(os.path.join(TRACE, suite[2] + '.cov'), ignore_errors=True)    # read; a megabyte or more
+    files = files_used(suite[0], key, out)
+    shutil.rmtree(os.path.join(TRACE, key + '.cov'), ignore_errors=True)    # read; a megabyte or more
     return result, took, files
 
 
 def main(argv):
     online = '--online' in argv
-    # Sixteen at a time, not one per CPU: each suite is a Python or Node process
+    # Twenty at a time, not one per CPU: each suite is a Python or Node process
     # of its own, and 32 of them beside two running WebUIs left Windows out of
     # memory to commit ("the paging file is too small"). Most suites wait on
     # timers more than they work: twelve ran everything in 27.6 s against
     # 61.3 s at four, and their processes peaked at about 2 GB (#270). By
-    # 2026-12-11 twelve took 59.4 to 61.0 s and sixteen 47.0 s, the machine's
-    # committed memory rising 8.6 GB during the run against twelve's 7.7.
-    jobs = 16
+    # 2026-12-11 twelve took 59.4 to 61.0 s, sixteen 47.0 s, and twenty 41.0 s
+    # - 38.5 to 39.7 s once tile_reading_test ran in parts - the machine's
+    # committed memory rising 7.7, 8.6 and 10.6 to 12.7 GB during the run.
+    jobs = 20
     for i, arg in enumerate(argv):
         if arg in ('-j', '--jobs') and i + 1 < len(argv):
             jobs = max(1, int(argv[i + 1]))
@@ -340,13 +348,16 @@ def main(argv):
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         started_runs = {label: pool.submit(run_one, command, env, suite, record)
                         for label, command, env, suite in slowest_first(runs, times)}
-        failures, timings, used = [], [], {}
+        failures, timings, used, took_now = [], [], {}, {}
         for label, _, _, suite in runs:
             result, took, files = started_runs[label].result()
             if files is not None:
                 used.setdefault(suite[2], set()).update(files)
             timings.append((took, label))
-            times[suite[2]] = round(took, 2)
+            # A suite run in parts keeps its slowest part's time, which its
+            # parts are started by; the last in the list was its quickest.
+            took_now[suite[2]] = max(took_now.get(suite[2], 0), took)
+            times[suite[2]] = round(took_now[suite[2]], 2)
             if result.returncode == 0:
                 print('  ok    %-44s %5.1fs' % (label, took))
             else:

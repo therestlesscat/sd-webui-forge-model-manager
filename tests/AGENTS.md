@@ -301,7 +301,7 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   cost nothing (#270). A probe charging each idle gap to the timer that ended
   it found which waits were the harness's own (#271) and which the suites'
   (#272). A saving across suites is the sum over the number at once
-  (twelve then, sixteen since 2026-12-11): 13 s summed was about 1 s - a
+  (twelve then, twenty since 2026-12-11): 13 s summed was about 1 s - a
   side agent caught a table that gave the sums.
 - **Importing `model_manager/ui/settings.py` loads Gradio**, 2.6 s: a
   setting's `onchange` check in `download_test.py` took that suite from 0.9 s

@@ -6,24 +6,35 @@ python tests/run.py --changed       only the suites the uncommitted changes need
 python tests/run.py --online        those, plus the ones that call Civitai
 python tests/run.py --tools         those, plus the suites of tools run by hand (TOOLS: the NSFW trainer)
 python tests/run.py nsfw hash       only suites matching these words
-python tests/run.py -j 8            at most 8 at a time (default: 16)
+python tests/run.py -j 8            at most 8 at a time (default: 20)
 python tests/py/hash_test.py        any suite, on its own, always
 python tests/coverage.py            line coverage, by hand: tests/work/coverage/report.txt
 ```
 
 The suites run side by side, each in its own process with its own folder under
-`tests/work/`, sixteen at a time: 46.6 to 47.6 s for all of them, where
-twelve took 59.4 to 61.0 s (2026-12-11) - most suites wait on timers more
-than they work: `gallery_civitai_test` takes 6.8 s and 0.4 s of CPU. A run
-that long is bound by the sum of the suites' times over the number at once,
-not by its slowest suite. Not one per CPU: 32 processes beside two running
-WebUIs left Windows out of memory, where twelve's processes peaked at about
-2 GB (#270); with both WebUIs up, the machine's committed memory rose 8.6 GB
-during a run at sixteen, 7.7 GB at twelve. The slowest suites of the last
-run start first, after the static checks, by the times each run keeps in
-`tests/work/test_times.json`; the results are printed in the list's order. A failing suite's tail is
-printed after the list, its name in the last line, and its whole output kept
-in `tests/work/last_failures.log` until the next run.
+`tests/work/`, twenty at a time: 38.5 to 39.7 s for all of them, where sixteen took
+46.6 to 47.6 s and twelve 59.4 to 61.0 s (2026-12-11) - most suites wait on
+timers more than they work: `gallery_civitai_test` takes 6.8 s and 0.4 s of
+CPU. A run that long is bound by the sum of the suites' times over the number
+at once, not by its slowest suite, and each suite slows as more run beside
+it: the same suites summed 643 s at twelve, 678 s at sixteen, 744 s at
+twenty. Not one per CPU: 32 processes beside two running WebUIs left Windows
+out of memory, where twelve's processes peaked at about 2 GB (#270); with
+both WebUIs up, the machine's committed memory rose 7.7 GB during a run at
+twelve, 8.6 GB at sixteen and 10.6 to 12.7 GB at twenty. The slowest suites
+of the last run start first, after the static checks, by the times each run
+keeps in `tests/work/test_times.json`; the results are printed in the list's
+order. A failing suite's tail is printed after the list, its name in the last
+line, and its whole output kept in `tests/work/last_failures.log` until the
+next run.
+
+A suite long enough to end a run alone runs in parts, side by side
+(`VARIANTS` in `run.py`): `MM_PART` names the part, and the suite run with
+none runs whole; a part it does not know fails `tile_reading_test.py`.
+`forge_preset_test.mjs` runs in four, `tile_reading_test.py` in three - 31 to
+36 s whole, and twenty at a time ended with it; its parts made the same 4,358
+checks as the whole, in the same order (2026-12-11). Each part is traced to
+files of its own, and the suite keeps its slowest part's time.
 
 **--changed** compares the working tree with the last commit and runs the
 suites that use a changed file, a changed suite itself, and the static checks.
@@ -339,12 +350,18 @@ the current code and passes. So with `MM_TEST_GRID=Classic`, which makes
 ui-options say Classic for both tile grids whatever a suite's stand-in answers:
 without `WSLENV=MM_TEST_GRID`, 28 suites ran on Fast and passed. In `--all`,
 `grid_classic_test.mjs` reruns every suite that mounts either tab that way,
-from node, where the variable passes - 60 of them, four at a time - and a suite
-run as Classic fails if any grid ended placed by the tab. It starts the
-slowest of them first, by `tests/work/test_times.json`: in the list's order
-`settings_window_test` (23 s) started late and ran on alone, and the suite was
-`--all`'s slowest, 31.0 to 38.9 s; slowest first it took 27.9 and 28.1 s
-(2026-12-11).
+from node, where the variable passes - 41 of them, four at a time - and a suite
+run as Classic fails if any grid ended placed by the tab. It leaves out 19
+that mount a tab and run no page code under Classic that they do not run
+under Fast, which their Fast run already covers: measured with V8's block
+coverage both ways, a block's count read from the innermost range holding it
+(`SAME_EITHER_WAY`, about 40 % of the 60 suites' time). A suite goes on that
+list only measured so, and a name there that is no suite fails it; nothing
+notices a listed suite that starts drawing a grid later. It starts the slowest first, by
+`tests/work/test_times.json`: in the list's order `settings_window_test`
+(23 s) started late and ran on alone, and the suite was `--all`'s slowest,
+31.0 to 38.9 s; slowest first it took 27.9 and 28.1 s, and 16.2 to 18.3 s
+once the 19 were left out (2026-12-11).
 
 A stand-in wraps a suite's `fetch` as it is set, never the newest one read at
 call time: `generations_send_test.mjs` keeps the `fetch` before and calls it
