@@ -4,7 +4,7 @@ Run everything, and say what could not be run and why.
     python tests/run.py                 the offline suites and the checks
     python tests/run.py --online        those, plus the ones that call Civitai
     python tests/run.py nsfw hash       only suites whose name contains these
-    python tests/run.py -j 8            at most 8 suites at a time (default: 12)
+    python tests/run.py -j 8            at most 8 suites at a time (default: 16)
     python tests/run.py --changed       only the suites the uncommitted changes need
     python tests/run.py --all           everything, said outright (what a bare run does)
     python tests/run.py --tools         those, plus the suites of tools run by hand (TOOLS)
@@ -290,12 +290,14 @@ def run_one(command, env, suite=None, record=False):
 
 def main(argv):
     online = '--online' in argv
-    # Twelve at a time, not one per CPU: each suite is a Python or Node process
+    # Sixteen at a time, not one per CPU: each suite is a Python or Node process
     # of its own, and 32 of them beside two running WebUIs left Windows out of
     # memory to commit ("the paging file is too small"). Most suites wait on
     # timers more than they work: twelve ran everything in 27.6 s against
-    # 61.3 s at four, and their processes peaked at about 2 GB (#270).
-    jobs = 12
+    # 61.3 s at four, and their processes peaked at about 2 GB (#270). By
+    # 2026-12-11 twelve took 59.4 to 61.0 s and sixteen 47.0 s, the machine's
+    # committed memory rising 8.6 GB during the run against twelve's 7.7.
+    jobs = 16
     for i, arg in enumerate(argv):
         if arg in ('-j', '--jobs') and i + 1 < len(argv):
             jobs = max(1, int(argv[i + 1]))

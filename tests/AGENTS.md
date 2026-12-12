@@ -292,16 +292,17 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
 - **Look at what a run leaves behind.** Node's coverage reports were never
   removed: 9,429 of them, 4.6 GB. Every `--all` parsed them all, and two
   modules deleted long ago stayed "used" in `test_map.json` (92 entries). With
-  a tracer that hooked every call, `--all` had grown to 72-83 s; it takes 31
-  s since both were fixed. Time a run plain and traced before guessing why
+  a tracer that hooked every call, `--all` had grown to 72-83 s; it took 31
+  s once both were fixed. Time a run plain and traced before guessing why
   it is slow.
 - **A slow run: wall time against CPU first.** The browser suites ran 95 s
   summed against 31 s of CPU: they waited, mostly on timers. More at once,
   4 to 12, took `--all` from 61.3 s to 27.6 s, and tracing for `--changed`
   cost nothing (#270). A probe charging each idle gap to the timer that ended
   it found which waits were the harness's own (#271) and which the suites'
-  (#272). A saving across suites is the sum over the twelve at once: 13 s
-  summed was about 1 s - a side agent caught a table that gave the sums.
+  (#272). A saving across suites is the sum over the number at once
+  (twelve then, sixteen since 2026-12-11): 13 s summed was about 1 s - a
+  side agent caught a table that gave the sums.
 - **Importing `model_manager/ui/settings.py` loads Gradio**, 2.6 s: a
   setting's `onchange` check in `download_test.py` took that suite from 0.9 s
   to 3.2 s. Such checks go in `settings_api_test.py`, which loads it already,

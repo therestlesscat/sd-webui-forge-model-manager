@@ -7,7 +7,7 @@
 // for both grids, whatever the suite's stand-in answers (harness.mjs,
 // gridLayout). The suites that switch the setting themselves are left out.
 import { spawn } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,10 +34,26 @@ function run(name) {
     });
 }
 
-// Four at a time: in a run this suite is one of the runner's twelve, and
+// The slowest first, by the times the runner keeps of each suite's own run
+// (run.py, TIMES), as the runner orders its own: in the list's order, the
+// 23 s settings_window_test started late and ended alone, this suite's 31
+// to 39 s against its suites' 102.6 s summed over four (2026-12-11). A suite with no
+// time yet is taken for a slow one.
+const TIMES = join(HERE, '..', 'work', 'test_times.json');
+let times = {};
+try {
+    const parsed = existsSync(TIMES) ? JSON.parse(readFileSync(TIMES, 'utf8')) : {};
+    times = parsed && typeof parsed === 'object' ? parsed : {};
+} catch {
+    // An unreadable file orders nothing: the list's order, as before.
+}
+const took = (name) => (typeof times[name] === 'number' ? times[name] : Infinity);
+
+// Four at a time: in a run this suite is one of the runner's sixteen, and
 // these come on top of them.
 const results = [];
-const queue = [...suites];
+// Two with no time give NaN, which the sort takes as a tie.
+const queue = [...suites].sort((a, b) => took(b) - took(a));
 await Promise.all(Array.from({ length: 4 }, async () => {
     while (queue.length) results.push(await run(queue.shift()));
 }));

@@ -864,8 +864,8 @@ Test what a change needs, not everything.
 - **test.5** What runs as a check, and where a tool run by hand lives: `tests/AGENTS.md`,
   "Testing".
 
-`--all` runs every suite, twelve at a time and the slowest first, in about
-22 s; `tests/README.md` says why no wider, what each suite covers, how the
+`--all` runs every suite, sixteen at a time and the slowest first, in about
+47 s; `tests/README.md` says why no wider, what each suite covers, how the
 choice is made, and how to write one.
 
 - **test.6** **A test run takes a minute at most; one that needs longer is
