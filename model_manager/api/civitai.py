@@ -34,7 +34,7 @@ from ..civitai.client import tell
 from ..civitai.licensing import versions_on_site_only
 from ..version_order import newest_first
 from .annotations import (annotate_image_levels, annotate_local_ownership, annotate_paid_access,
-                          annotate_version_order, has_newer_version, held_model_ids, held_versions,
+                          annotate_version_order, has_newer_version, held_model_ids, held_of, held_versions,
                           ownership)
 from ..nsfw import image_id, stamp_levels
 from ..send import stamp_readings
@@ -259,16 +259,19 @@ class _Search:
         The models the library holds, with their held versions, are read once
         for the request, by the rule a draw leaves them out by. One Civitai
         lists a newer version of stays (#386), by the New version badge's
-        rule. A read that fails fails the search, as each card's Owned badge,
+        rule - for the search's base models where it names any (#387). A
+        read that fails fails the search, as each card's Owned badge,
         reading the same rows, would.
         """
         held = held_versions(get_models_db()) if self.hide_owned else {}
-        every_held = set().union(*held.values()) if held else set()
+        every_held = {vid: row for versions in held.values() for vid, row in versions.items()}
+        base_models = self.params.get("base_models") or []
         return _filter_options(client, require_prompt=require_prompt, sfw_only=sfw_only,
                                nsfw=self.params["nsfw"], size_check=self.size_check, limit=self.limit,
                                min_usable=self.min_usable, fill_page=_fill_page_setting(),
                                leave_out=set(held),
-                               keep_held=(lambda model: has_newer_version(model, every_held)) if held else None,
+                               keep_held=(lambda model: has_newer_version(model, held_of(model, held, every_held),
+                                                                         base_models)) if held else None,
                                paid=self.paid, paid_fill_page=_paid_fill_page_setting())
 
     def stats(self, summary, *, require_prompt: bool, sfw: bool):
@@ -338,11 +341,13 @@ def _count(ids: List[int], what: str) -> str:
     return f"{len(ids):,} {what}{'' if len(ids) == 1 else 's'}"
 
 
-def _annotate(models: List[Dict[str, Any]]) -> None:
+def _annotate(models: List[Dict[str, Any]], base_models: Optional[List[str]] = None) -> None:
     """What a card shows besides Civitai's own: whether the library holds it,
-    what is paid, each image's level, and its versions' order."""
+    what is paid, each image's level, and its versions' order. `base_models`:
+    the search's, which then lists only their versions (#387); none for a
+    card opened by its id, whose answer no filter of the page narrowed."""
     annotate_version_order(models)
-    annotate_local_ownership(get_models_db(), models)
+    annotate_local_ownership(get_models_db(), models, base_models)
     annotate_paid_access(models)
     annotate_image_levels(models)
 
@@ -431,7 +436,7 @@ def register(app: FastAPI):
             finally:
                 client.close()
 
-            _annotate(items)
+            _annotate(items, search.params["base_models"])
             return JSONResponse({
                 "success": True,
                 "models": items,
@@ -506,7 +511,7 @@ def register(app: FastAPI):
                     **options,
                 ):
                     if kind == "model":
-                        _annotate([payload])
+                        _annotate([payload], search.params["base_models"])
                         yield json.dumps({"type": "model", "model": payload}) + "\n"
                     elif kind == "progress":
                         yield json.dumps({"type": "progress", **payload}) + "\n"
@@ -590,7 +595,7 @@ def register(app: FastAPI):
                         random_draw.remember_shown(filters, [m["id"] for m in models if m.get("id") is not None])
                         payload.update(shown_before=len(shown - library), in_library=len(library),
                                        shown_total=len(random_draw.shown_for(filters) - library))
-                        _annotate(models)
+                        _annotate(models, search.params["base_models"])
                         yield json.dumps({"type": "done", "models": models, "draw": payload}) + "\n"
             except Exception as e:
                 say_failure(f"Civitai random draw error: {e}")

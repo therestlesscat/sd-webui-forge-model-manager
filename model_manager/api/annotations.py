@@ -5,7 +5,7 @@ A model listed by Civitai says nothing about whether it is already on this
 disk, or whether it costs Buzz. These add that, in place, so the browser can
 answer both without a second request.
 """
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from ..civitai import paid_access_info
 from ..hashing import changed_since_read, read_hashes
@@ -64,11 +64,16 @@ def annotate_image_levels(models: List[Dict[str, Any]]):
         stamp_readings(fill_images(stamp_levels(images, filled=True, ratings=ratings)))
 
 
-def ownership(db, model_ids, version_ids, shown=None) -> Dict[str, Dict[int, Dict[str, Any]]]:
+def ownership(db, model_ids, version_ids, shown=None) -> Dict[str, Dict[int, Any]]:
     """
     What the library holds of these models and versions, by the one meaning
     of held (model_dirs.held_here, #188): {"models": {id: {"owned", "listed",
-    "ignored"}}, "versions": {id: {"owned", "files", "ignored", "judged"}}}.
+    "ignored"}}, "versions": {id: {"owned", "files", "ignored", "judged"}},
+    "held": {model id: {each version held under a row naming the model, one
+    the search did not list included: (its row's base model, published
+    date)}}} - the last for New version with a base model picked (#387),
+    kept apart so the routes that hand the first two to the page hand the
+    same.
     Owned is a held file; listed, any row - what the Model Manager lists, so
     what "Show in MM" can open. A version's files are the Civitai ids of its
     held files (#189). Ignored, for one not owned, is why this WebUI does not
@@ -84,6 +89,7 @@ def ownership(db, model_ids, version_ids, shown=None) -> Dict[str, Dict[int, Dic
     """
     models = {i: {"owned": False, "listed": False, "ignored": None} for i in model_ids if i}
     versions = {i: {"owned": False, "files": [], "ignored": None, "judged": False} for i in version_ids if i}
+    by_model: Dict[int, Dict[int, Tuple[Optional[str], Optional[str]]]] = {}
     for row in db.library_files(list(models), list(versions)):
         held = held_here(row["file_path"])
         ignored = None if held else ignored_because(row["file_path"])
@@ -92,6 +98,8 @@ def ownership(db, model_ids, version_ids, shown=None) -> Dict[str, Dict[int, Dic
             model["listed"] = True
             model["owned"] = model["owned"] or held
             model["ignored"] = model["ignored"] or ignored
+            if held:
+                by_model.setdefault(row["model_id"], {})[row["version_id"]] = (row["base_model"], row["published_at"])
         version = versions.get(row["version_id"])
         if version is not None:
             version["ignored"] = version["ignored"] or ignored
@@ -106,7 +114,7 @@ def ownership(db, model_ids, version_ids, shown=None) -> Dict[str, Dict[int, Dic
         _by_bytes(db, versions, shown)
     for version in versions.values():
         version["files"].sort()
-    return {"models": models, "versions": versions}
+    return {"models": models, "versions": versions, "held": by_model}
 
 
 # A hash of every byte of a file, the kind compared first first: AutoV1 reads
@@ -169,42 +177,68 @@ def held_model_ids(db) -> Set[int]:
             if row["model_id"] is not None and held_here(row["file_path"])}
 
 
-def held_versions(db) -> Dict[int, Set[int]]:
+Held = Dict[int, Tuple[Optional[str], Optional[str]]]   # as newer_versions.Held reads it, by version id
+
+
+def held_versions(db) -> Dict[int, Held]:
     """
-    The versions the library holds a file of, by model - the same rows and
-    the same rule as `held_model_ids`, with what the Hide box needs to keep
-    a model Civitai has a newer version of (#386).
+    The versions the library holds a file of, by model, each with its row's
+    base model and published date - the same rows and the same rule as
+    `held_model_ids`, with what the Hide box needs to keep a model Civitai
+    has a newer version of (#386), for a base model picked too (#387).
     """
-    held: Dict[int, Set[int]] = {}
+    held: Dict[int, Held] = {}
     for row in db.library_files():
         if row["model_id"] is not None and held_here(row["file_path"]):
-            held.setdefault(row["model_id"], set()).add(row["version_id"])
+            held.setdefault(row["model_id"], {})[row["version_id"]] = (row["base_model"], row["published_at"])
     return held
 
 
-def has_newer_version(model: Dict[str, Any], held_ids: Set[int]) -> bool:
+def held_of(model: Dict[str, Any], by_model: Mapping[int, Held], every_held: Held) -> Held:
+    """
+    Which versions of this model are held, the badge's and Hide's alike
+    (#387): those held under a row naming the model - with a base model
+    picked, the search lists none of another base model, yet they are held -
+    and any version its list names that is held under another model's row,
+    as the badge counts one held by its id (`ownership`): a version Civitai
+    moved to this model since the last sync is still held. `every_held` is
+    every version held, whatever model its row names.
+    """
+    mine = dict(by_model.get(model.get("id"), {}))
+    for version in model.get("modelVersions") or []:
+        vid = version.get("id") if isinstance(version, dict) else None
+        if vid in every_held:
+            mine[vid] = every_held[vid]
+    return mine
+
+
+def has_newer_version(model: Dict[str, Any], held: Held, base_models: Optional[Iterable[str]] = None) -> bool:
     """
     Whether a version of this model was published after every one the
     library holds: the New version badge's rule (`newer_versions`, #218, #463),
-    asked of the search's own version list before the page is filled.
-    `held_ids` is every version held, whatever model its row names, as the
-    badge counts one held by its id (`ownership`): a version Civitai moved
-    to this model since the last sync is still held.
+    asked of the search's own version list before the page is filled -
+    with a base model picked, its rule for that base model (`newer_on`,
+    #387). `held` is the model's held versions (`held_of`).
     """
-    return bool(newer_versions.newer_versions(model.get("modelVersions") or [], held_ids))
+    return bool(newer_versions.newer_on(model.get("modelVersions") or [], held, list(base_models or [])))
 
 
-def annotate_local_ownership(db, models: List[Dict[str, Any]]):
+def annotate_local_ownership(db, models: List[Dict[str, Any]], base_models: Optional[Iterable[str]] = None):
     """
     Mark which of these models, versions and files the library holds, in
     place - and which models it lists, for "Show in MM". See ownership().
     An owned model also gets the versions published after every one it
     holds here (`newer_versions`, #218, #463), from its own `modelVersions`:
-    a search answers every version.
+    a search answers every version. With base models picked - the search's
+    own, which then answers only their versions (#387) - its rule for them
+    (`newer_on`), its held versions by `held_of`; `newer_for` names them and
+    `newer_held_on_base` says a version is held on one, for the tooltip.
 
     Args:
         db: Models database.
         models: Models from a Civitai search response.
+        base_models: the search's base models; none for a card opened by
+            its id, which no filter of the page narrowed.
     """
     if not models:
         return
@@ -215,6 +249,7 @@ def annotate_local_ownership(db, models: List[Dict[str, Any]]):
     shown = {v["id"]: v["files"] for m in models for v in (m.get("modelVersions") or [])
              if v.get("id") and isinstance(v.get("files"), list)}
     held = ownership(db, model_ids, version_ids, shown)
+    picked = list(base_models or [])
     for model in models:
         mine = held["models"].get(model.get("id"), {})
         model["owned_locally"] = bool(mine.get("owned"))
@@ -229,5 +264,14 @@ def annotate_local_ownership(db, models: List[Dict[str, Any]]):
             version["ignored_because"] = theirs.get("ignored")
             if version["owned_locally"]:
                 model["owned_versions"].append(version.get("id"))
-        model["newer_versions"] = newer_versions.describe(newer_versions.newer_versions(
-            model.get("modelVersions") or [], model["owned_versions"]))
+        if picked:
+            # The listed versions held, whatever model their rows name, and
+            # those held under this model's rows the search did not list.
+            mine = held_of(model, held["held"], {vid: (None, None) for vid in model["owned_versions"]})
+            listed = model.get("modelVersions") or []
+            model["newer_versions"] = newer_versions.describe(newer_versions.newer_on(listed, mine, picked))
+            model["newer_for"] = ", ".join(picked)
+            model["newer_held_on_base"] = newer_versions.held_on_base(listed, mine, picked)
+        else:
+            model["newer_versions"] = newer_versions.describe(newer_versions.newer_versions(
+                model.get("modelVersions") or [], model["owned_versions"]))

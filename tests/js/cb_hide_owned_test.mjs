@@ -78,7 +78,10 @@ check('and, held over, that owned means the library here', $('cb_hide_owned_labe
 check('that one with a newer version stays, and how a Base Model narrows it',
       [$('cb_hide_owned_label')?.title.startsWith('Leaves out the models you have a file of'),
        $('cb_hide_owned_label')?.title.includes('except one Civitai has a newer version of, which stays, marked New version.'),
-       $('cb_hide_owned_label')?.title.includes('Pick a Base Model to keep only those with a newer version for it.')],
+       // #387: newer than what, with a Base Model picked.
+       $('cb_hide_owned_label')?.title.includes('Pick a Base Model to keep only those with a newer version for it: '
+           + 'newer than the versions you have for that base model, or, where you have none for it, '
+           + 'newer than every version you have.')],
       [true, true, true]);
 // The status line, which the library's count makes longer, sits at the left
 // of the row with Search, taking the room the buttons leave and wrapping

@@ -21,6 +21,13 @@ const MODELS = [
     // Not owned.
     { id: 3, name: 'Not owned', type: 'LORA', stats: {}, creator: {}, owned_locally: false, owned_versions: [],
       modelVersions: [version(30, 'v1')], newer_versions: [] },
+    // A base model picked (#387): one held on it, one held only on others.
+    { id: 4, name: 'Held on Krea 2', type: 'LORA', stats: {}, creator: {}, owned_locally: true, owned_versions: [41],
+      modelVersions: [version(40, 'v2 Krea', { baseModel: 'Krea 2' }), version(41, 'v1 Krea', { baseModel: 'Krea 2' })],
+      newer_versions: [newer(40, 'v2 Krea', { base_model: 'Krea 2' })], newer_for: 'Krea 2', newer_held_on_base: true },
+    { id: 5, name: 'Held on Illustrious', type: 'LORA', stats: {}, creator: {}, owned_locally: true, owned_versions: [],
+      modelVersions: [version(50, 'v1 Krea', { baseModel: 'Krea 2' })],
+      newer_versions: [newer(50, 'v1 Krea', { base_model: 'Krea 2' })], newer_for: 'Krea 2', newer_held_on_base: false },
 ];
 
 globalThis.fetch = async (url) => {
@@ -51,5 +58,10 @@ check('an Owned card whose newest is held has none', badgeOf(1), null);
 check('the type badge names itself in full, held over, as the Model Manager\'s does',
       $('cb_grid').querySelectorAll('.model-card')[0]?.querySelector('.badge.type-badge')?.getAttribute('title'), 'LORA');
 check('nor a card not owned', badgeOf(2), null);
+check('387. a base model picked, a version held on it: newer than the versions held for it',
+      badgeOf(3)?.getAttribute('title'), 'Newer on Civitai than the Krea 2 versions you have: v2 Krea (Krea 2)');
+check('387. a base model picked, none held on it: newer than every version held, none of them for it',
+      badgeOf(4)?.getAttribute('title'),
+      'Newer on Civitai than every version you have, none of them for Krea 2: v1 Krea (Krea 2)');
 
 done();

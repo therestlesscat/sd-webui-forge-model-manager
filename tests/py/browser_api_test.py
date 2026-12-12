@@ -529,6 +529,111 @@ with client.stream('GET', '/model-manager/civitai/models/stream',
 check('the stream keeps the same models, in the same order',
       [line['model']['id'] for line in lines if line['type'] == 'model'], [HELD[0], GONE + 100, TWO_SIDES])
 
+# ---------------------------- New version with a base model picked (#387)
+# With a base model set, Civitai's search lists only that base model's
+# versions, so a version held on another one is not in the answer. Each held
+# row carries its base model and date, as a sync writes them.
+def held_file(name, version_id, model_id, base, published):
+    path = os.path.join(facts['models_dir'], 'Lora', name)
+    open(path, 'wb').write(b'weights')
+    db.upsert_version({'file_path': path, 'file_name': name, 'id': version_id, 'model_id': model_id,
+                       'base_model': base, 'published_at': published, 'has_civitai_data': True})
+
+
+def krea(model_id, *versions):
+    """A model as a search with Krea 2 set answers it: (version id, publishedAt), each on Krea 2."""
+    return {'id': model_id, 'name': 'Remote %d' % model_id, 'type': 'LORA',
+            'modelVersions': [remote(model_id, vid, baseModel='Krea 2', publishedAt=at)['modelVersions'][0]
+                              for vid, at in versions]}
+
+
+JAN, FEB, MAR, MAY = ('2026-01-01T10:00:00.000Z', '2026-02-01T10:00:00.000Z',
+                      '2026-03-01T10:00:00.000Z', '2026-05-01T10:00:00.000Z')
+ONLY_ILL, ONLY_ILL_OLD, MOVED_IN, MOVED_OUT = 777101, 777102, 777103, 777104
+held_file('only_ill.safetensors', ONLY_ILL * 10 + 1, ONLY_ILL, 'Illustrious', MAR)
+held_file('only_ill_old.safetensors', ONLY_ILL_OLD * 10 + 1, ONLY_ILL_OLD, 'Illustrious', MAR)
+# Held on Krea 2 under this model's row (January), and under another
+# model's row a Krea 2 version this model now lists (February).
+held_file('moved_in_v1.safetensors', MOVED_IN * 10 + 1, MOVED_IN, 'Krea 2', JAN)
+held_file('moved_in_v2.safetensors', MOVED_IN * 10 + 2, MOVED_OUT, 'Krea 2', FEB)
+# Held only in another WebUI's folder: not held here, so not Owned, whatever
+# its base model.
+ELSEWHERE_ONLY = 777109
+there_only = os.path.join(WORK, 'elsewhere', 'else_only_v1.safetensors')
+open(there_only, 'wb').write(b'weights')
+db.upsert_version({'file_path': there_only, 'file_name': os.path.basename(there_only), 'id': ELSEWHERE_ONLY * 10 + 1,
+                   'model_id': ELSEWHERE_ONLY, 'base_model': 'Illustrious', 'published_at': MAR,
+                   'has_civitai_data': True})
+PICKED_ANSWER = [krea(ONLY_ILL, (ONLY_ILL * 10 + 2, MAY)),                   # after the March one held
+                 krea(ONLY_ILL_OLD, (ONLY_ILL_OLD * 10 + 2, FEB)),           # before it
+                 krea(MOVED_IN, (MOVED_IN * 10 + 2, FEB), (MOVED_IN * 10 + 1, JAN)),
+                 krea(ELSEWHERE_ONLY, (ELSEWHERE_ONLY * 10 + 2, MAY))]
+newer_ids = lambda m: [v.get('id') for v in (m or {}).get('newer_versions') or []]
+
+civitai(models={'items': PICKED_ANSWER, 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', base_models='Krea 2', limit=10)
+shown = {m['id']: m for m in body.get('models') or []}
+check('387. Krea 2 picked, held only on Illustrious (March), a Krea 2 version from May: the badge names it, '
+      'none held on Krea 2',
+      (newer_ids(shown.get(ONLY_ILL)), shown.get(ONLY_ILL, {}).get('newer_for'),
+       shown.get(ONLY_ILL, {}).get('newer_held_on_base')), ([ONLY_ILL * 10 + 2], 'Krea 2', False))
+check('387. Krea 2 picked, its Krea 2 version from February only: no badge', newer_ids(shown.get(ONLY_ILL_OLD)), [])
+check('387. Krea 2 picked, a version held under another model\'s row, listed here: held - not newer, '
+      'and the one held here compared with it', newer_ids(shown.get(MOVED_IN)), [])
+check('387. Krea 2 picked, held only in another WebUI\'s folder: not Owned, and no badge',
+      (shown.get(ELSEWHERE_ONLY, {}).get('owned_locally'), newer_ids(shown.get(ELSEWHERE_ONLY))), (False, []))
+
+civitai(models={'items': PICKED_ANSWER, 'nextCursor': None})
+with client.stream('GET', '/model-manager/civitai/models/stream',
+                   params={'limit': 10, 'base_models': 'Krea 2', 'require_prompt': 'false'}) as response:
+    lines = [json.loads(line) for line in response.iter_lines() if line.strip()]
+check('387. the stream marks it so too',
+      [newer_ids(line['model']) for line in lines if line['type'] == 'model' and line['model']['id'] == ONLY_ILL],
+      [[ONLY_ILL * 10 + 2]])
+
+
+def picked_draw(civitai_client, filters, page_size, leave_out=None):
+    # As a draw whose library could not be read: the library's models kept in.
+    yield 'done', {'models': [krea(ONLY_ILL, (ONLY_ILL * 10 + 2, MAY))], 'asked': 1, 'requests': 1,
+                   'listed': False, 'matches': 1, 'rate_limited': False, 'stopped': False}
+
+
+endpoints.iter_random_models = picked_draw
+try:
+    with client.stream('GET', '/model-manager/civitai/models/random', params={'base_models': 'Krea 2'}) as response:
+        lines = [json.loads(line) for line in response.iter_lines() if line.strip()]
+finally:
+    endpoints.iter_random_models = real_draw
+check('387. and a draw with Krea 2 set, its library model kept in',
+      [newer_ids(m) for m in lines[-1].get('models') or []], [[ONLY_ILL * 10 + 2]])
+
+civitai(models={'items': PICKED_ANSWER, 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', base_models='Krea 2', hide_owned='true', limit=10)
+check('387. Hide ticked, Krea 2 picked: the one with a Krea 2 version after every one held stays; '
+      'one with only an older one, and the one whose newest Krea 2 version is held, are left out; '
+      'one held only in another WebUI\'s folder is not in the library here, and stays',
+      [m['id'] for m in body.get('models') or []], [ONLY_ILL, ELSEWHERE_ONLY])
+
+# Nothing picked, every version listed: as before.
+FULL = {'id': ONLY_ILL, 'name': 'Remote', 'type': 'LORA', 'modelVersions': [
+    remote(ONLY_ILL, ONLY_ILL * 10 + 2, baseModel='Krea 2', publishedAt=MAY)['modelVersions'][0],
+    remote(ONLY_ILL, ONLY_ILL * 10 + 3, baseModel='MOSS Image', publishedAt=JAN)['modelVersions'][0],
+    remote(ONLY_ILL, ONLY_ILL * 10 + 1, baseModel='Illustrious', publishedAt=MAR)['modelVersions'][0]]}
+civitai(models={'items': [FULL], 'nextCursor': None})
+status, body = get('/model-manager/civitai/models', limit=10)
+check('387. nothing picked: the versions sorted before the held one, whatever their base model, as before; '
+      'no base model named', (newer_ids((body.get('models') or [{}])[0]), (body.get('models') or [{}])[0].get('newer_for')),
+      ([ONLY_ILL * 10 + 2], None))
+# A card opened by its id was narrowed by no filter of the page: today's rule.
+civitai(model=FULL)
+status, body = get('/model-manager/civitai/models/%d' % ONLY_ILL)
+check('387. a card opened by its id: today\'s rule, no base model named',
+      (newer_ids(body.get('model')), (body.get('model') or {}).get('newer_for')), ([ONLY_ILL * 10 + 2], None))
+# What the page is told the library holds is as before: the held versions'
+# base models and dates stay on the server.
+status, body = get('/model-manager/civitai/owned', model_ids=str(ONLY_ILL), version_ids=str(ONLY_ILL * 10 + 1))
+check('387. the library\'s answer to the page keeps its own keys', sorted(body), ['models', 'success', 'versions'])
+
 # A library that cannot be read fails the search, as the cards' Owned badges,
 # reading the same rows, would.
 def unreadable(db):
