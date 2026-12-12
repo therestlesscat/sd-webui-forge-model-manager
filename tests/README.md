@@ -30,7 +30,8 @@ next run.
 
 A suite long enough to end a run alone runs in parts, side by side
 (`VARIANTS` in `run.py`): `MM_PART` names the part, and the suite run with
-none runs whole; a part it does not know fails `tile_reading_test.py`.
+none runs whole; a part it does not know fails it, so a part named wrong in
+`VARIANTS` cannot pass having run no check.
 `forge_preset_test.mjs` runs in four, `tile_reading_test.py` in three - 31 to
 36 s whole, and twenty at a time ended with it; its parts made the same 4,358
 checks as the whole, in the same order (2026-12-11). Each part is traced to

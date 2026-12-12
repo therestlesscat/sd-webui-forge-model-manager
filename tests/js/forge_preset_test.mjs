@@ -23,8 +23,11 @@ window.mmTiming = { poll: 100, presetSettle: 60, presetQuiet: 40, presetMax: 300
 // The suite in parts, run side by side (tests/run.py, VARIANTS): its waits on
 // slow answers are most of its time. On its own it runs them all.
 const PART = process.env.MM_PART || '';
+const PARTS = ['waits', 'sends', 'checkpoint', 'rest'];
 const inPart = (part) => !PART || PART === part;
 const { check, waitFor, done } = checker(PART);
+// A part named wrong runs no block, and would pass with no check made.
+check(`MM_PART=${JSON.stringify(PART)} names a part of this suite, or is not set`, !PART || PARTS.includes(PART));
 
 // ------------------------------------------------ a stand-in for Forge's page
 const events = [];                       // what happened, in order
