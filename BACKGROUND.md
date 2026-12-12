@@ -420,6 +420,15 @@ from the follow-up's mock-up, which already held 0.98.6's save icon; on
 icon took two (88 px). The local commit's message was reworded before it
 was pushed.
 
+On #486 (2026-12-11) the plan decided the toolbar menus' lists keep their
+width while their buttons grow, and its probe measured the rows, the
+toolbar's height and the buttons, not the lists. A list is absolute in its
+button's anchor and sized against it: the build review's probe read the
+Civitai Images Order list 200 px wide before and 300 px after at a 2000 px
+tab, 277 px tall before and 258 after. One `max-width` rule put it back;
+measured at six tab widths from 700 to 2400 px, both tabs' lists matched
+the previous stylesheet.
+
 ## Conventions
 
 **conv.2**

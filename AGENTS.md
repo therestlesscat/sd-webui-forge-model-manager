@@ -394,7 +394,8 @@ does not yet look at `gen-` rules.
   the stylesheet before it (`git show HEAD:style.css`): what should not move,
   in either mode, must come out the same. And measure a new control against
   the same control elsewhere in the window; what it does to the box it sits
-  in; a row's fit at the width the live tab gives it; a window's fit in its
+  in; a box placed against one the change resizes - a menu's list, absolute
+  in its button's anchor - measured as well as the box itself; a row's fit at the width the live tab gives it; a window's fit in its
   own placement at a short window's height (headless Edge's
   `--window-size=1280,720` gives a 628 px page, a 720 px page needs
   `1280,812`), and "unchanged where it fit" at more than one height; a change

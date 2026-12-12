@@ -360,7 +360,14 @@ git-ignored: a probe is local, and written again when needed.
   and `theme.css`, and answers each `file=` stylesheet with `{"detail":"Not
   authenticated"}`, 30 bytes, which the page loads as an empty stylesheet
   without a word: check each fetched file's size, and take the WebUI's and
-  its extensions' stylesheets from that WebUI's folder (#490).
+  its extensions' stylesheets from that WebUI's folder (#490). The theme's
+  font is not among the page's `<link>`s: `theme.css` names Source Sans Pro,
+  and the page links only a `preconnect` to fonts.googleapis.com. A probe
+  adds
+  `https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600&display=swap`
+  and measures after `document.fonts.ready`: in the fallback font, #486's
+  menu choices measured 1 to 17 px wider - the longest Order choice 210 px
+  against 198 (2026-12-11).
 - **A dialog's markup comes from its module, not by hand.** A Node script
   beside the suite, using the suite's harness and fetch stand-ins, opens the
   dialog and writes `modal().closest('dialog').outerHTML` to a file - run once
