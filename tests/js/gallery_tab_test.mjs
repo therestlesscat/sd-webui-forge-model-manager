@@ -951,7 +951,7 @@ check('first in it, Show All and Resources (#362): Resources greyed for an image
       [[['Show All', false], ['Resources', true], ['Save image', false]], 'This image\'s data names no resources']);
 const shownBefore = shownVersions.length;
 showItem(0).dispatchEvent(new window.Event('click', { bubbles: true }));
-// Read at once: the stand-in Model Manager is no tab Gradio can show, and the place is let go after.
+// Read at once: the stand-in Model Manager is no tab Gradio can show.
 const noted = localStorage.getItem('gal_scroll_target') || '';
 await waitFor('the Model Manager asked', () => shownVersions.length > shownBefore);
 check('the checkpoint opens in the Model Manager at its version and file, the menu closed',

@@ -177,40 +177,56 @@ await waitFor('the Model Manager asked', () => shownInManager.length > 0);
 check('Show model in Model Manager shows Previous Position', showing(), true);
 check('pressed, its tile comes back into view', pressBack(), 'tile 0, centred');
 
-// ------------------------------------------------------------ the grid starting again clears it
-// The place is a height in the grid it was noted in: in another grid - a
-// group opened, Back, a search, Refresh - it would land on other images.
+// ------------------------------------------------------------ the grid starting again keeps it (#476)
+// The place is the tile left, which the button looks for in whatever grid
+// the tab shows: a group opened, Back, a search or Refresh keeps it, and
+// only the right-click clears it.
 const noteBySend = async (y) => {
     scrollY(y);
     const sent = pastes.length;
     await press(document.querySelector('#gen_grid [data-action="generations.send"][data-tile="0"]'));
     await waitFor('the paste', () => pastes.length > sent);
 };
+clear();
+await noteBySend(4000);
 await press(document.getElementById('gen_refresh_btn'));
 await waitFor('the grid again', () => document.querySelectorAll('#gen_grid .gen-tile').length === 1);
-check('Refresh starts the grid again, and clears Previous Position', showing(), false);
-check("and from the browser's storage", localStorage.getItem('gen_scroll_target'), null);
+check('Refresh starts the grid again, and keeps Previous Position', showing(), true);
+check("and in the browser's storage, as the tile and its image",
+      JSON.parse(localStorage.getItem('gen_scroll_target') || 'null'), ['image:11', 'generation:1']);
+check('pressed after Refresh, Back to image finds its tile in the new grid', pressBack(), 'tile 0, centred');
 
-await noteBySend(4000);
 const box = document.getElementById('gen_search');
 box.value = 'lighthouse';
 await press(box);
-check('a search clears it', showing(), false);
+check('a search keeps it', showing(), true);
 box.value = '';
 await press(box);
 
-// A batch of two, which opens onto its images.
-tiles[0] = { ...tiles[0], matching_count: 2, images: [image, { ...image, id: 12, url: '/model-manager/generations/images/12/file' }] };
+// A batch of two, which opens onto its images: the Send from the level
+// above sends its first, 12, which the batch lists second.
+const image12 = { ...image, id: 12, position: 1, url: '/model-manager/generations/images/12/file' };
+const batch = { ...tiles[0], matching_count: 2, images: [image12, image] };
+tiles[0] = batch;
 await press(document.getElementById('gen_refresh_btn'));
 await waitFor('the batch', () => document.querySelector('#gen_grid [data-action="generations.open"][data-tile="0"]'));
 await noteBySend(4500);
+check('a Send from the batch notes its first image and the batch',
+      JSON.parse(localStorage.getItem('gen_scroll_target') || 'null'), ['image:12', 'generation:1']);
+// What the batch's level answers: a tile per image, in their order.
+tiles.splice(0, tiles.length, ...[image, image12].map((i) => (
+    { kind: 'image', generation, matching_count: 1, images: [i], loras: [], level: 1, user_level: null, checkpoint })));
 await press(document.querySelector('#gen_grid [data-action="generations.open"][data-tile="0"]'));
-check('opening a batch clears it', showing(), false);
-await waitFor('the batch opened', () => document.querySelector('[data-action="generations.back"]'));
+check('opening a batch keeps it', showing(), true);
+await waitFor('the batch opened', () => document.querySelector('[data-action="generations.back"]')
+    && document.querySelectorAll('#gen_grid .gen-tile').length === 2);
+check('pressed inside the batch, Back to image finds the image itself, second', pressBack(), 'tile 1, centred');
 await noteBySend(2500);
 check('noted inside the batch, it shows', showing(), true);
+tiles.splice(0, tiles.length, batch);
 await press(document.querySelector('[data-action="generations.back"]'));
-check('Back clears it', showing(), false);
+check('Back keeps it', showing(), true);
+check('pressed after Back, Back to image finds the batch that holds the image', pressBack(), 'tile 0, centred');
 
 // ------------------------------------------------------------ a task's tile (#401)
 // A Send from the first run's batch noted its image and batch; the task's

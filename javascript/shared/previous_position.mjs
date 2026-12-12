@@ -17,8 +17,9 @@
  * Send pushes every tile down, and after a reload a grid starts again from its
  * first part. The tile is named by what it shows - the image, its batch, the
  * groups opened to reach it - and found in whatever grid the tab shows: the
- * image itself, or the batch or group that holds it. They still forget it as
- * their grid starts again, but not as the tab starts after a reload.
+ * image itself, or the batch or group that holds it. So no tab forgets it as
+ * its grid starts again or Back is pressed: only the button's right-click
+ * does, or the next place noted (#476).
  */
 
 // The other shared modules, under the version this one was asked for under -
@@ -80,6 +81,7 @@ export function previousPosition({ id, action, row, before = '', storageKey = ''
                                    tip = 'Scroll to previous position. Right-click to clear.', grid = null }) {
     const store = storageKey ? storageStore(storageKey) : memoryStore();
     let seeking = null;     // the search under way, while there is one
+    let seekingView = null; // the grid it looks in
     let stopping = false;   // asked to stop: it ends as its part comes
 
     function update() {
@@ -133,8 +135,11 @@ export function previousPosition({ id, action, row, before = '', storageKey = ''
         if (ids) {
             if (!seeking) return seek(ids);
             // Pressed while it looks: the button is Stop. Pressed again before
-            // the part on its way has come: a new search, once that one ends.
-            if (stopping) return seeking.then(() => seek(ids));
+            // the part on its way has come, or once the grid has started again -
+            // the place is kept through that now (#476), and the search will
+            // not look in the new grid: a new search, once that one ends. One,
+            // however many presses wait on it.
+            if (stopping || grid.view() !== seekingView) return seeking.then(() => seeking || seek(ids));
             stop();
             return undefined;
         }
@@ -154,7 +159,7 @@ export function previousPosition({ id, action, row, before = '', storageKey = ''
         }
     }
 
-    /** Forget the place - asked, or as the grid it was noted in goes. */
+    /** Forget the place: the button's right-click, and only it. */
     function clear() {
         if (store.get('position') === null && store.get('target') === null) return;
         store.remove('position');
@@ -183,6 +188,7 @@ export function previousPosition({ id, action, row, before = '', storageKey = ''
      * other images. A new grid meanwhile - a reload, Back - ends the search.
      */
     function seek(ids) {
+        seekingView = grid.view();
         seeking = looking(ids).finally(() => {
             seeking = null;
             stopping = false;

@@ -169,6 +169,36 @@ await Promise.all(presses);
 check('pressed again after Stop, it looks again once the stopped search ends, on from the part that came',
       [grid.loads, grid.shown], [2, [5]]);
 
+// ------------------------------------------------------------ pressed over a new grid
+// The grid starts again while a part is on its way - a Refresh, Back - and the
+// place is kept through it (#476). Pressed before that part comes, the button
+// is no Stop: the old search will not look in the new grid, so a new one does,
+// once the old one ends.
+grid = standIn(generations(6));
+grid.hold = new Promise((resolve) => { release = resolve; });
+const renewed = place(grid, ['generation:1']);
+const before = renewed.restore();
+grid.v += 1;
+const over = renewed.restore();
+release();
+await Promise.all([before, over]);
+check('pressed over a new grid while the old search waits on its part, it looks in the new grid',
+      [grid.said.includes(STOPPED), grid.loads, grid.shown], [false, 2, [5]]);
+check('and the button is itself again once found', looks(), [false, 'false', false, '↓ Back to image']);
+
+// Pressed twice there - the button still says Looking... until that part
+// comes: one new search, not two over the same grid.
+grid = standIn(generations(6));
+grid.hold = new Promise((resolve) => { release = resolve; });
+const twice = place(grid, ['generation:1']);
+const old = twice.restore();
+grid.v += 1;
+const both = [twice.restore(), twice.restore()];
+release();
+await Promise.all([old, ...both]);
+check('pressed twice over a new grid, one search: never stopped, one more part, the tile shown once',
+      [grid.said.includes(STOPPED), grid.loads, grid.shown], [false, 2, [5]]);
+
 // ------------------------------------------------------------ no tile noted
 grid = standIn(generations(6));
 window.scrollY = 1200;

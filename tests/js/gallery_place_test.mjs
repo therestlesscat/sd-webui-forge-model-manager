@@ -134,13 +134,41 @@ await waitFor('the Model Manager asked', () => shownVersions.length > 0);
 check('Show model shows Previous Position', showing(), true);
 check('pressed, its tile comes back into view', pressBack(), 'tile 0, centred');
 
-// ------------------------------------------------------------ the grid starting again clears it
-// The place is a height in the grid it was noted in: in another grid it
-// would land on other images.
+// ------------------------------------------------------------ the grid starting again keeps it (#476)
+// The place is the tile left, which the button looks for in whatever grid
+// the tab shows: only the right-click clears it.
 await press(document.getElementById('gal_refresh_btn'));
 await waitFor('the grid again', () => document.querySelectorAll('#gal_grid .gen-tile').length === 1);
-check('Refresh starts the grid again, and clears Previous Position', showing(), false);
-check("and from the browser's storage", localStorage.getItem('gal_scroll_target'), null);
+check('Refresh starts the grid again, and keeps Previous Position', showing(), true);
+check("and in the browser's storage", JSON.parse(localStorage.getItem('gal_scroll_target') || 'null'), ['image:1']);
+check('pressed after Refresh, its tile comes back into view', pressBack(), 'tile 0, centred');
+const box = document.getElementById('gal_search');
+box.value = 'a cat';
+await press(box);
+check('a search keeps it', showing(), true);
+box.value = '';
+await press(box);
+
+// Grouped: a Send from inside the second group, then Back. The place names
+// the image and the group opened, and Back keeps it: the group's tile holds it.
+const groupTile = (key, value, id) => ({ kind: 'group', group: { key, value, by: 'model', count: 1 },
+                                         matching_count: 1, images: [imageTile(id).image] });
+listed = [groupTile(41, 'B LoRA', 2), groupTile(40, 'A LoRA', 1)];
+await press(document.getElementById('gal_refresh_btn'));
+await waitFor('the groups', () => document.querySelector('#gal_grid [data-action="gallery.open"][data-tile="1"]'));
+listed = [imageTile(1)];
+await press(document.querySelector('#gal_grid [data-action="gallery.open"][data-tile="1"]'));
+await waitFor('the group opened', () => document.querySelector('[data-action="gallery.back"]')
+    && document.querySelector('#gal_grid [data-action="gallery.send"][data-tile="0"]'));
+check('opening a group keeps it, shown and in storage',
+      [showing(), JSON.parse(localStorage.getItem('gal_scroll_target') || 'null')], [true, ['image:1']]);
+scrollY(3000);
+await quietly(() => press(document.querySelector('#gal_grid [data-action="gallery.send"][data-tile="0"]')));
+check('a Send inside a group notes the image, then the group',
+      JSON.parse(localStorage.getItem('gal_scroll_target') || 'null'), ['image:1', 'group:model:40']);
+await press(document.querySelector('[data-action="gallery.back"]'));
+check('Back keeps it', showing(), true);
+check('pressed after Back, the group that holds the image comes back into view', pressBack(), 'tile 1, centred');
 
 check('nothing was put before a button outside the row it was given (a browser refuses it)', refused, []);
 

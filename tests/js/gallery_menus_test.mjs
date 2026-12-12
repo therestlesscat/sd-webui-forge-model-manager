@@ -154,7 +154,7 @@ check('444. Newest first picked: asked from the first part, kept, the menu close
        byId('gal_order').textContent.trim()], ['newest', '1', 'newest', false, 'Order (Newest first)']);
 check('444.     its words in its text part; on hover the whole of them, over what Order does',
       [textPart('gal_order'), byId('gal_order').title], ['Order (Newest first)', 'Order (Newest first)\nThe order the images come in']);
-check('444.     the grid started again, Previous Position forgotten', localStorage.getItem('gal_scroll_target'), null);
+check('476.     the grid started again, Previous Position kept', localStorage.getItem('gal_scroll_target'), '["image:2"]');
 click(byId('gal_order'));
 asked = await afterChange('Shuffled asked', () => act('gallery.order', { order: 'shuffled' }));
 check('444. Shuffled: no order sent, as before the orders; the seed and New seed shown again',
@@ -411,8 +411,8 @@ check('444. the lists asked once, however often the panel opens', listAsks, 1);
 // Every key the browser keeps, before the presses and after: the order and Group by alone changed.
 const changed = [...new Set([...Object.keys(keptAtStart), ...Object.keys(localStorage._d)])]
     .filter((key) => keptAtStart[key] !== localStorage._d[key]).sort();
-check('444. of everything kept in the browser, only the order and Group by changed; nothing of the filters without Save',
-      changed.filter((key) => key !== 'gal_scroll_target' && key !== 'gal_scroll_position'),
+check('444. of everything kept in the browser, only the order and Group by changed; nothing of the filters without Save, nor the place (#476)',
+      changed,
       ['mm_gallery_group_by', 'mm_gallery_order']);
 
 done();

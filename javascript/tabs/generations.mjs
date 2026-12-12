@@ -367,16 +367,14 @@ const byId = (id) => document.getElementById(id);
 
 // ------------------------------------------------------------- loading
 /**
- * This level again from its first part: a switch, Refresh, or opening. The
- * opening keeps Previous Position (`keepPlace`): the place noted before the
- * page was reloaded, kept in the browser's storage (#264).
+ * This level again from its first part: a switch, Refresh, or opening.
+ * Previous Position stays: its place is the tile left, which Back to image
+ * looks for in whatever grid the tab shows (#264, #476).
  */
-async function reload({ keepPlace = false } = {}) {
+async function reload() {
     views += 1;
     closeViewer();
     clearSelection();
-    // Previous Position is a height in the grid that goes now.
-    if (!keepPlace) previousPlace.clear();
     tiles = [];
     part = 0;
     more = true;
@@ -508,7 +506,6 @@ async function goBack() {
     if (!levels.length) return;
     views += 1;
     closeViewer();
-    previousPlace.clear();
     request += 1;
     loading = false;
     const above = levels.pop();
@@ -2373,5 +2370,5 @@ export async function start(scope) {
     pickUpSync();
     // A place noted before the page was reloaded shows its button.
     previousPlace.update();
-    await reload({ keepPlace: true });
+    await reload();
 }
