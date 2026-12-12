@@ -292,12 +292,64 @@ check('444.     the row is the licence filters\'', '<div class="filter-row mm-li
 
 # The toolbar's menu buttons - Group by, Order, Filters: one width whatever is
 # chosen, the words cut with an ellipsis where longer, the whole on hover (#444).
-check('444. a toolbar menu button is 200 px, a row with its words from the left',
+# The width at rest is the toolbar's variable since #486.
+check('444. a toolbar menu button is as wide as the toolbar says, a row with its words from the left',
       [(r.get('width'), r.get('display'), r.get('text-align')) for r in rule_of('.gen-group-button') if 'width' in r],
-      [('200px', 'inline-flex !important', 'left !important')])
+      [('var(--gen-menu-width, 200px)', 'inline-flex !important', 'left !important')])
 check('444.     its words cut with an ellipsis where longer than the button',
       [(r.get('overflow'), r.get('text-overflow'), r.get('white-space'), r.get('min-width')) for r in rule_of('.gen-group-text')],
       [('hidden', 'ellipsis', 'nowrap', '0')])
+
+# ------------------------------------------------- menu buttons grow into their row (#486)
+# The two tabs' menu buttons were a fixed 150 px (Civitai Images) and 200 px
+# (Generations), and cut most choices however wide the window. Their sizes are
+# set once, on the toolbar, for both tabs; the toolbar wraps from the width at
+# rest, then a group holding a menu button takes a share of its row's spare
+# room, its buttons growing to the cap, and the group no further than they can.
+# That no row is added and no gap opens was measured in headless Edge, by hand:
+# linkedom has no layout.
+check('486. the toolbar sets its menu buttons\' width at rest and their cap, once for both tabs',
+      [(r.get('--gen-menu-width'), r.get('--gen-menu-cap')) for r in rule_of('.gen-toolbar') if '--gen-menu-width' in r],
+      [('200px', '300px')])
+check("486.     the Civitai Images tab's narrower at rest, so Filters' Apply and save fit",
+      rule_of('#gallery_app .gen-toolbar'), [{'--gen-menu-width': '150px'}])
+MENU_IDS = ('#gal_order', '#gal_period', '#gal_group_by', '#gal_filters', '#gen_order', '#gen_group_by')
+SIZING = ('width', 'min-width', 'max-width', 'flex')
+check('486.     no rule sizes one tab\'s menu button of its own',
+      [sel for sel, body in RULES if any(i in sel for i in MENU_IDS)
+       and any(d.split(':', 1)[0].strip() in SIZING or d.startswith('flex-') for d in body)], [])
+SUPPORTS = re.search(r'@supports \(max-width: calc-size\(max-content, size\)\)\s*\{(.*?)\n\}', BARE, flags=re.S)
+GROWN = dict((' '.join(m.group(1).split()), dict(d.strip().split(': ', 1) for d in m.group(2).split(';') if d.strip()))
+             for m in re.finditer(r'([^{}]+)\{([^{}]*)\}', SUPPORTS.group(1) if SUPPORTS else ''))
+GROUP = '.gen-toolbar > .gen-tool-group:has(.gen-group-button)'
+TWO = '#gallery_app:not(.gal-civitai) .gen-toolbar > .gen-tool-group:has(#gal_group_by)'
+WRAP = '.gen-toolbar > .gen-tool-group > :has(.gen-group-button)'
+ANCHOR = '.gen-toolbar .gen-view-switch > .gen-group-anchor'
+BUTTON = '.gen-toolbar .gen-group-button'
+check('486.     a group holding a menu button grows into its row, no further than its buttons can',
+      GROWN.get(GROUP),
+      {'flex-grow': '1',
+       'max-width': 'calc-size(max-content, size + (var(--gen-menu-cap) - var(--gen-menu-width)) * var(--gen-menu-count, 1))'})
+check("486.     Library mode's Group by and Filters, one group, grow by two buttons' room",
+      GROWN.get(TWO), {'--gen-menu-count': '2'})
+# The count of two holds only while the markup keeps both in one group.
+GALLERY_MARKUP = io.open(os.path.join(ROOT, 'model_manager', 'ui', 'tab_gallery.py'), encoding='utf-8').read()
+BETWEEN = re.search(r'id="gal_group_by"(.*?)id="gal_filters"', GALLERY_MARKUP, flags=re.S)
+check('486.     the two are in one group of the markup, Group by first',
+      bool(BETWEEN) and 'gen-tool-group' not in BETWEEN.group(1), True)
+check('486.     a menu button\'s wrapper starts at the width at rest and grows to the cap',
+      GROWN.get(WRAP), {'display': 'flex', 'width': 'var(--gen-menu-width)', 'flex': '1 1 auto',
+                        'max-width': 'var(--gen-menu-cap)'})
+check('486.     its anchor fills the wrapper',
+      GROWN.get(ANCHOR), {'display': 'flex', 'flex': '1 1 auto', 'min-width': '0'})
+check('486.     and the button its anchor',
+      GROWN.get(BUTTON), {'width': 'auto', 'flex': '1 1 auto', 'min-width': '0'})
+LISTS = '.gen-toolbar .gen-group-anchor > .gen-group-list, .gen-toolbar .gen-group-anchor > .gen-order-list'
+check('486.     a menu\'s list keeps the width it had beside a button at rest',
+      GROWN.get(LISTS), {'max-width': 'var(--gen-menu-width)'})
+check('486.     only where calc-size() is known: no browser without it draws them grown',
+      [sel for sel, body in RULES if sel in (GROUP, TWO, WRAP, ANCHOR, BUTTON, LISTS)],
+      [GROUP, TWO, WRAP, ANCHOR, BUTTON, LISTS])
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

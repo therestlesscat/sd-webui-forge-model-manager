@@ -6502,15 +6502,63 @@ textarea.mm-settings-input {
     flex: 0 0 auto;
 }
 
-/* The Civitai Images tab's toolbar, narrower than the shared parts' defaults
-   (#481's follow-up 2): Order, Uploaded (#485), Group by, Filters and the
-   search, so Apply and the save icon fit. A longer choice is cut with "…",
-   whole on hover. */
-#gallery_app #gal_order,
-#gallery_app #gal_period,
-#gallery_app #gal_group_by,
-#gallery_app #gal_filters {
-    width: 150px;
+/* The two tabs' toolbar menu buttons (#486) - Order, Uploaded (#485), Group
+   by and Filters - sized here alone, for both tabs. At rest each is
+   --gen-menu-width wide, and the toolbar wraps from that width: the Civitai
+   Images tab's narrower (#481's follow-up 2), so Filters' Apply and the save
+   icon fit beside them. A longer choice is cut with "…", whole on hover. */
+.gen-toolbar {
+    --gen-menu-width: 200px;
+    /* The widest a menu button grows into its row's spare room. */
+    --gen-menu-cap: 300px;
+}
+
+#gallery_app .gen-toolbar {
+    --gen-menu-width: 150px;
+}
+
+/* Once the toolbar has wrapped, a group holding a menu button takes a share of
+   its row's spare room, and its menu buttons with it, each up to the cap: the
+   rows stay as they were. The group grows no further than its buttons can -
+   its width at rest, and each button's room to the cap - so the rest stays at
+   the row's end, with no gap between controls. Without calc-size(), so far
+   Chromium's alone, the buttons keep their width at rest. */
+@supports (max-width: calc-size(max-content, size)) {
+    .gen-toolbar > .gen-tool-group:has(.gen-group-button) {
+        flex-grow: 1;
+        max-width: calc-size(max-content, size + (var(--gen-menu-cap) - var(--gen-menu-width)) * var(--gen-menu-count, 1));
+    }
+
+    /* Library mode's Group by and Filters, in one group: room for two. */
+    #gallery_app:not(.gal-civitai) .gen-toolbar > .gen-tool-group:has(#gal_group_by) {
+        --gen-menu-count: 2;
+    }
+
+    .gen-toolbar > .gen-tool-group > :has(.gen-group-button) {
+        display: flex;
+        width: var(--gen-menu-width);
+        flex: 1 1 auto;
+        max-width: var(--gen-menu-cap);
+    }
+
+    .gen-toolbar .gen-view-switch > .gen-group-anchor {
+        display: flex;
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .gen-toolbar .gen-group-button {
+        width: auto;
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    /* A menu's list keeps the width it had beside a button at rest: sized
+       against its anchor, it would widen with the button. */
+    .gen-toolbar .gen-group-anchor > .gen-group-list,
+    .gen-toolbar .gen-group-anchor > .gen-order-list {
+        max-width: var(--gen-menu-width);
+    }
 }
 
 #gallery_app #gal_search {
@@ -6805,7 +6853,7 @@ textarea.mm-settings-input {
        end: Gradio's reset makes a button in an HTML block a centred block. */
     display: inline-flex !important;
     align-items: center;
-    width: 200px;
+    width: var(--gen-menu-width, 200px);
     text-align: left !important;
     padding: 5px !important;
     margin: 0 !important;

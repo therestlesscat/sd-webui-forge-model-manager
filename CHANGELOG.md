@@ -12,6 +12,7 @@ structure keeps its version and moves the build on, and is not listed here.
 
 The Generations tab can show your images oldest first, shuffled by a seed of its own, or by their checkpoint's name, as well as newest first. Every level follows the order picked: the batches, the groups, and the images each group's tile shows first.
 
+- **0.101.2** (build 965) - The Civitai Images and Generations tabs' menu buttons - Order, Uploaded, Group by, Filters - grow into the spare room of their toolbar row, up to 300 px, so more choices show whole; the toolbar wraps onto as many rows as before. A browser without CSS `calc-size()` keeps their fixed widths (#486).
 - **0.101.1** (build 963) - The Generations tab's Order menu, after the search box: Newest first, Oldest first, Shuffled and Checkpoint, A to Z, kept in this browser. Under Shuffled the seed's box and the die beside it, as in the Civitai Images tab. Preserve order is now Same-size tiles; a tick kept before stays (#478).
 - **0.101.0** (build 962) - The Generations tab's orders on the server: Newest first, Oldest first, Shuffled by the tab's own seed, and Checkpoint, A to Z, for every level the tab reads, with a route that keeps the tab's seed. The page does not offer them yet (#478).
 
