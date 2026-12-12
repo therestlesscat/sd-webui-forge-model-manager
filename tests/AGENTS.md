@@ -90,9 +90,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   Old-code and break runs of page code go in a scratch tree (`git archive
   HEAD | tar -x`), the edited suite copied in, the swap checked with `cmp` against
   `git show <commit>:<file>` - `git diff --stat` shows only a difference from
-  HEAD (2026-11-13, #397's checks). It cannot open a script under WSL's `/tmp`
-  either: put one under `tests/work/`. Nor a WSL path: handed `/mnt/f/...`,
-  Windows' Python looks for `F:\mnt\f\...`, exits 2 and prints nothing on
+  HEAD (2026-11-13, #397's checks). Neither Windows' Python nor Windows'
+  `node.exe` can run a script under WSL's `/tmp`: put one under
+  `tests/work/`. `node.exe` starts there, from `\\wsl.localhost\...`, and a
+  suite throws at its first `fileURLToPath(import.meta.url)`
+  (`ERR_INVALID_FILE_URL_PATH`, 2026-12-12). Nor a WSL path: handed
+  `/mnt/f/...`, Windows' Python looks for `F:\mnt\f\...`, exits 2 and prints nothing on
   stdout, and #385's break runner read that as "no check failed" for all 15
   breaks. A runner passes paths relative to its working folder, and counts a
   suite that prints no result line as a failure. A tree for breaks is built from `git

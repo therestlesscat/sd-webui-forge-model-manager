@@ -69,3 +69,4 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 ## A. Agents in the loop
 
 - <a id="localrule.10.agenttimes"></a>**localrule.10.agenttimes:** One agent's time ([rule.splitagents](core/WORKFLOW.md#rule.splitagents)): a plan or commit review takes 4 to 8 minutes. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).
+- <a id="localrule.19.agentcopy"></a>**localrule.19.agentcopy:** Adds to [rule.ownfolder](core/WORKFLOW.md#rule.ownfolder) and [rule.offlinecopy](core/WORKFLOW.md#rule.offlinecopy): an agent's copy that runs suites is made under `tests/work/<its own folder>/`, not the scratchpad, as Windows' Python and `node.exe` cannot run a suite from WSL's `/tmp` (`tests/AGENTS.md`); the brief says so. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).
