@@ -42,6 +42,8 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.17.letteredoptions](WORKFLOW.md#localrule.17.letteredoptions): options lettered.** #478's first round asked nine questions, each naming its options in words. The owner: "none of questions have A/B/C set for options i can easily pick, i have to type whole option name". Every option was lettered in the next write, and the answers came back as letters and "ar": Q1 B, Q6 B, the rest ar.
 
+- **[localrule.18.removedguard](WORKFLOW.md#localrule.18.removedguard): the clear also hid the button.** #476 removed the `previousPlace.clear()` that each tile tab's `reload()` and `goBack()` made, so ↓ Back to image is kept through a grid starting again. The clear had also hidden the button while a search of the old grid waited on its part; with it gone, a press over the new grid was taken as Stop ("Stopped looking for the image you left.", nothing found). The plan was on the short path, with no plan review; the build review found it (its finding 4), a probe confirmed it, and it became a change to the posted plan while building: the owner chose B, `seekingView` in `previous_position.mjs`, and a second comment on the issue (0.101.3).
+
 <a id="background.postbuild"></a>
 
 ## 5. Post, then build
