@@ -19,9 +19,10 @@ const OWN = new Set([basename(fileURLToPath(import.meta.url)), 'generations_grid
 // block's count read from the innermost range holding it, no block ran under
 // Classic that had not run under Fast (2026-12-11). Run again here they
 // repeated their Fast run: about 40 % of the 60 suites' time, 40.5 of
-// 102.6 s at twelve at a time, 41.8 of 105.9 s at sixteen. A suite added to
-// the list is measured so first; nothing notices one that starts drawing a
-// grid later, which comes off it.
+// 102.6 s at twelve at a time, 41.8 of 105.9 s at sixteen. Measured by hand
+// with tools/measure_classic_grid.mjs, before a suite is added to the list and
+// after a change to how a tab draws its grid: nothing notices a listed suite
+// that starts drawing a grid later, which comes off it.
 const SAME_EITHER_WAY = new Set([
     'gallery_alone_test.mjs', 'gallery_period_kept_test.mjs', 'gallery_place_test.mjs', 'gallery_viewer_test.mjs',
     'generations_place_test.mjs', 'generations_shared_test.mjs', 'media_queue_test.mjs', 'newer_database_test.mjs',

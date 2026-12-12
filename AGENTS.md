@@ -166,6 +166,10 @@ tools/measure_generations.py  times the Generations tab's requests at scale, v36
                               today's, on a throwaway synthetic library - by hand
 tools/civitai_image_dates.py  measures when Civitai's images were posted, by id, for Civitai
                               mode's Uploaded menu - by hand, before a release (#485)
+tools/measure_classic_grid.mjs
+                              measures which suites grid_classic_test leaves out: those that run
+                              no page code under the Classic grid that they do not run under Fast
+                              - by hand
 tests/v36_generations.py, generation_fixture.py
                               the v36 reads, frozen, and v36 libraries to migrate, for #231's suites
 ```

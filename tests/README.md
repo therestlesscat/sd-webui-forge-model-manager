@@ -357,9 +357,12 @@ that mount a tab and run no page code under Classic that they do not run
 under Fast, which their Fast run already covers: measured with V8's block
 coverage both ways, a block's count read from the innermost range holding it
 (`SAME_EITHER_WAY`, about 40 % of the 60 suites' time). A suite goes on that
-list only measured so, and a name there that is no suite fails it; nothing
-notices a listed suite that starts drawing a grid later. It starts the slowest first, by
-`tests/work/test_times.json`: in the list's order `settings_window_test`
+list only measured so, by hand, with `tools/measure_classic_grid.mjs`: each
+suite four times, twice each way, which took 22 and 35 s for two halves of the
+60 (2026-12-11). A name on the list that is no suite fails it; nothing
+notices a listed suite that starts drawing a grid later, so the tool is run
+again after a change to how a tab draws its grid. It starts the slowest
+first, by `tests/work/test_times.json`: in the list's order `settings_window_test`
 (23 s) started late and ran on alone, and the suite was `--all`'s slowest,
 31.0 to 38.9 s; slowest first it took 27.9 and 28.1 s, and 16.2 to 18.3 s
 once the 19 were left out (2026-12-11).
