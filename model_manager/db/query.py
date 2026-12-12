@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 
 from ..nsfw import SFW_MAX, UNKNOWN, max_mode_ceiling, model_level_sql
-from ..newer_versions import NEWER_SQL
+from ..newer_versions import NEWER_ON_SQL, NEWER_SQL
 from .images_ops import GALLERY_ORDER
 from .library import LIBRARY
 
@@ -391,7 +391,13 @@ def query_models_grouped(
             ) WHERE effective_nsfw_level > ?
         )""")
         outer_params.extend([SFW_SAMPLE_SIZE, SFW_MAX])
-    if grid.newer_only:
+    if grid.newer_only and grid.base_model:
+        # A base model picked (#387): only its versions count, against those
+        # held on it - the badge's `newer_on`. The card's version is one held
+        # on it, as `v.base_model = ?` chose the rows.
+        outer_conditions.append(NEWER_ON_SQL.format(version_id="ranked.id"))
+        outer_params.extend([grid.base_model, grid.base_model])
+    elif grid.newer_only:
         # Of the version the card shows, which names its model - the rule
         # the cards' badge takes in Python (newer_versions.py).
         outer_conditions.append(NEWER_SQL.format(version_id="ranked.id"))

@@ -20,6 +20,9 @@ const MODELS = [
     CARD(2, []),
     CARD(3, [v(31, 'v9')]),
     CARD(4, Array.from({ length: 7 }, (_, n) => v(40 + n, `v${10 - n}`))),
+    // A base model picked (#387): the server says which, and whether a version is held on it.
+    { ...CARD(5, [v(51, 'v2 Krea', { base_model: 'Krea 2' })]), newer_for: 'Krea 2', newer_held_on_base: true },
+    { ...CARD(6, [v(61, 'v1 Krea', { base_model: 'Krea 2' })]), newer_for: 'Krea 2', newer_held_on_base: false },
 ];
 
 const listed = [];
@@ -84,6 +87,16 @@ check('seven: the newest five named, then how many more',
       badgeOf(4)?.getAttribute('title')?.split('\n')[0],
       'Newer on Civitai than any version you have: v10 (SDXL 1.0), v9 (SDXL 1.0), v8 (SDXL 1.0), '
       + 'v7 (SDXL 1.0), v6 (SDXL 1.0), and 2 more');
+const firstLine = (id) => badgeOf(id)?.getAttribute('title')?.split('\n')[0];
+check('387. a base model picked, a version held on it: newer than the versions held for it',
+      firstLine(5), 'Newer on Civitai than the Krea 2 versions you have: v2 Krea (Krea 2)');
+check('387. a base model picked, none held on it: newer than every version held, none of them for it',
+      firstLine(6), 'Newer on Civitai than every version you have, none of them for Krea 2: v1 Krea (Krea 2)');
+check('387. no base model named: today\'s line', firstLine(3), 'Newer on Civitai than any version you have: v9 (SDXL 1.0)');
+check('387. Newer Version\'s tooltip says what a picked base model does',
+      select.closest('.filter-group')?.getAttribute('title'),
+      'Models Civitai lists a version of that is newer than any you have, as of each model\'s last sync. '
+      + 'With a Base Model picked, only versions for that base model count, against the versions you have for it.');
 
 // ------------------------------------------------------- saved, and loosened
 select.value = '';

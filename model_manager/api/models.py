@@ -30,24 +30,38 @@ from .. import newer_versions
 from ..version_order import newest_first
 
 
-def mark_newer_versions(db, models) -> None:
+def mark_newer_versions(db, models, base_model: Optional[str] = None) -> None:
     """
     Each card's `newer_versions` (#218, #463): the versions published after
     every one the library holds of its model, from the stored list - asked of
     the page's models alone, two reads for the page - and when Civitai last
     gave that list (`versions_synced_at`). Whether each allows downloads is
     what the last sync's lookup by hash said; nothing is asked of Civitai.
+    With a base model picked (#387), only its versions count, against the
+    versions held on it (`newer_versions.newer_on`); `newer_for` names it
+    and `newer_held_on_base` says a version is held on it, for the tooltip.
+    `base_model` is the grid's, "All" already none: the raw "All" would
+    filter every version away. A card is shown for a version its row puts on
+    the picked base model; where Civitai's list puts every held version on
+    another - a sync wrote the two at different moments - none is newer, as
+    the Newer Version filter's `NEWER_ON_SQL` answers.
     """
     ids = {m.get("model_id") for m in models if m.get("model_id")}
     lists = db.civitai_versions_for(ids) if ids else {}
     held = db.held_version_ids(ids) if ids else {}
-    newer = {model_id: newer_versions.newer_versions(listed, held.get(model_id, ()))
+    picked = [base_model] if base_model else []
+    newer = {model_id: (newer_versions.newer_on(listed, held.get(model_id, {}), picked)
+                        if not picked or newer_versions.held_on_base(listed, held.get(model_id, {}), picked)
+                        else [])
              for model_id, (listed, _) in lists.items()}
     words = db.version_usage_controls(v["id"] for found in newer.values() for v in found)
     for model in models:
         model_id = model.get("model_id")
         model["newer_versions"] = newer_versions.describe(newer.get(model_id) or [], words)
         model["versions_synced_at"] = lists.get(model_id, (None, None))[1]
+        model["newer_for"] = base_model or None
+        model["newer_held_on_base"] = (newer_versions.held_on_base(lists[model_id][0], held.get(model_id, {}), picked)
+                                       if picked and model_id in lists else None)
 
 
 def grid_filters(
@@ -302,7 +316,7 @@ def register(app: FastAPI):
             # A file in a folder this WebUI does not load says why (#195).
             for model in models:
                 model["ignored_because"] = ignored_because(model.get("file_path") or "")
-            mark_newer_versions(db, models)
+            mark_newer_versions(db, models, grid.base_model)
 
             # Get the setting value for JS to initialize checkbox
             preview_least_nsfw_setting = setting('model_manager_preview_least_nsfw')

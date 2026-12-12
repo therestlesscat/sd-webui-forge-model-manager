@@ -290,8 +290,8 @@ class ModelsDatabase:
         """Many models' stored versions and their times, in one read (#218). See db/models_ops.py."""
         return self._models.civitai_versions_for(model_ids)
 
-    def held_version_ids(self, model_ids) -> Dict[int, set]:
-        """{model id: its versions with a file in the library}. See db/models_ops.py."""
+    def held_version_ids(self, model_ids) -> Dict[int, Dict[int, Tuple[Optional[str], Optional[str]]]]:
+        """{model id: {each of its versions with a file in the library: (base model, published date)}}. See db/models_ops.py."""
         return self._models.held_version_ids(model_ids)
 
     def store_version_lookups(self, versions: List[Dict[str, Any]]) -> int:

@@ -82,6 +82,47 @@ db.store_civitai_versions(D, [version(held_d, 'v1', index=0, publishedAt='2025-0
                               version(990022, 'v3', index=2, publishedAt='2026-01-01T10:00:00.000Z')], from_civitai=True)
 
 
+# A base model picked (#387). Models E and F are held on Krea 2 - the held
+# version's own row says so, which the Base Model filter reads, as well as
+# its list entry. E's only newer version is for MOSS; F has a newer Krea 2
+# one too.
+E, F = facts['lora_ids'][2], facts['lora_ids'][3]
+held_e, held_f = held_of(E)[0], held_of(F)[0]
+with db._cursor() as cursor:
+    cursor.executemany("UPDATE versions SET base_model = 'Krea 2', published_at = ? WHERE id = ?",
+                       [('2026-02-01T10:00:00.000Z', held_e), ('2026-02-01T10:00:00.000Z', held_f)])
+db.store_civitai_versions(E, [version(held_e, 'v1', index=0, baseModel='Krea 2', publishedAt='2026-02-01T10:00:00.000Z'),
+                              version(990031, 'v1 MOSS', index=1, baseModel='MOSS Image',
+                                      publishedAt='2026-05-01T10:00:00.000Z')], from_civitai=True)
+db.store_civitai_versions(F, [version(held_f, 'v1', index=0, baseModel='Krea 2', publishedAt='2026-02-01T10:00:00.000Z'),
+                              version(990041, 'v1 MOSS', index=1, baseModel='MOSS Image',
+                                      publishedAt='2026-05-01T10:00:00.000Z'),
+                              version(990042, 'v2', index=2, baseModel='Krea 2',
+                                      publishedAt='2026-06-01T10:00:00.000Z')], from_civitai=True)
+# Model G is held on Krea 2 too, but Civitai deleted the version held: its
+# list names only a later Krea 2 one. The held version's base model comes
+# from its own row here, the list being silent.
+G = facts['checkpoint_ids'][2]
+held_g = held_of(G)[0]
+with db._cursor() as cursor:
+    cursor.execute("UPDATE versions SET base_model = 'Krea 2', published_at = ? WHERE id = ?",
+                   ('2026-02-01T10:00:00.000Z', held_g))
+db.store_civitai_versions(G, [version(990051, 'v2', index=0, baseModel='Krea 2',
+                                      publishedAt='2026-05-01T10:00:00.000Z')], from_civitai=True)
+# Model H's held version: its row says Krea 2, so the card shows under Krea
+# 2, but Civitai's list - written at another moment - says Illustrious. Its
+# list also has a later Krea 2 version.
+H = facts['checkpoint_ids'][3]
+held_h = held_of(H)[0]
+with db._cursor() as cursor:
+    cursor.execute("UPDATE versions SET base_model = 'Krea 2', published_at = ? WHERE id = ?",
+                   ('2026-02-01T10:00:00.000Z', held_h))
+db.store_civitai_versions(H, [version(held_h, 'v1', index=0, baseModel='Illustrious',
+                                      publishedAt='2026-02-01T10:00:00.000Z'),
+                              version(990061, 'v2', index=1, baseModel='Krea 2',
+                                      publishedAt='2026-05-01T10:00:00.000Z')], from_civitai=True)
+
+
 def cards(**params):
     r = client.get('/model-manager/models', params=dict(page_size=100, **params))
     body = r.json()
@@ -117,6 +158,30 @@ check('463. listed oldest first, its newest held: no newer version, on the card 
       (c.get('newer_versions'), C in newer), ([], False))
 check('463. listed oldest first, its oldest held: the two after it, newest first, on the card and under the filter',
       ([v.get('id') for v in d.get('newer_versions') or []], D in newer), ([990022, 990021], True))
+
+# ------------------------------------------- a base model picked (#387)
+ids = lambda m: [v.get('id') for v in (m or {}).get('newer_versions') or []]
+krea, _ = cards(base_model='Krea 2')
+krea_newer, krea_newer_total = cards(base_model='Krea 2', newer_version='available')
+check('387. Krea 2 picked, held on Krea 2, only a MOSS version newer: no badge, and Newer Version leaves it out',
+      (ids(krea.get(E)), E in krea_newer), ([], False))
+check('387. Krea 2 picked, a newer Krea 2 version too: the badge names it alone, and Newer Version lists the card',
+      (ids(krea.get(F)), F in krea_newer), ([990042], True))
+check('387. Krea 2 picked: the filter counts the cards it lists', krea_newer_total, len(krea_newer))
+check('387. Krea 2 picked, the version held on it deleted by Civitai: no badge, and Newer Version leaves it out, as today',
+      (G in krea, ids(krea.get(G)), G in krea_newer), (True, [], False))
+check('387. Krea 2 picked, the held version on Krea 2 by its row but Illustrious by Civitai\'s list: '
+      'no badge, as Newer Version leaves it out - the two agree',
+      (H in krea, ids(krea.get(H)), H in krea_newer), (True, [], False))
+check('387. Krea 2 picked: the card says which base model counted, and that a version is held on it',
+      ((krea.get(F) or {}).get('newer_for'), (krea.get(F) or {}).get('newer_held_on_base')), ('Krea 2', True))
+check('387. nothing picked: the MOSS version still counts, as today; and the card names no base model',
+      (ids(shown.get(E)), E in newer, ids(shown.get(F)), (shown.get(E) or {}).get('newer_for')),
+      ([990031], True, [990042, 990041], None))
+every, _ = cards(base_model='All')
+every_newer, _ = cards(base_model='All', newer_version='available')
+check('387. Base Model "All" is nothing picked, not every version filtered away',
+      (ids(every.get(E)), E in every_newer, ids(every.get(F))), ([990031], True, [990042, 990041]))
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

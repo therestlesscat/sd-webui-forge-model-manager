@@ -20,11 +20,20 @@ merged from sidecars reads as one Civitai gave.
 The rule lives here twice, as `nsfw.py` keeps a level and its SQL: in Python
 for the cards' badge, in SQL for the Model Manager's Newer Version filter.
 `newer_versions_test.py` puts every case to both.
+
+With a base model picked in a tab's Base Model filter (#387), only that base
+model's versions count (`newer_on`, `NEWER_ON_SQL`): a port of a held model
+to a base model the user does not use is no new version of it.
 """
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .civitai.licensing import on_site_only, paid_access_info
-from .version_order import newest_first
+from .version_order import _published, newest_first
+
+# A held version as `newer_on` takes it: its version id, with its own row's
+# base model and published date, which count only where the list does not
+# name the version.
+Held = Mapping[int, Tuple[Optional[str], Optional[str]]]
 
 
 def newer_versions(listed: List[Dict[str, Any]], held_ids: Iterable[int]) -> List[Dict[str, Any]]:
@@ -39,6 +48,57 @@ def newer_versions(listed: List[Dict[str, Any]], held_ids: Iterable[int]) -> Lis
         if version.get("id") in held:
             return ordered[:place]
     return []
+
+
+def _held_as_listed(listed: List[Dict[str, Any]], held: Held) -> Dict[int, Tuple[Optional[str], Optional[str]]]:
+    """
+    Each held version's base model and published date: its list entry's
+    where the list names it, its own row's where not - a version Civitai
+    deleted, or in the Civitai Browser one its search left out for being on
+    another base model. The list first, as `NEWER_ON_SQL` reads only the
+    list: a row a sync wrote at another moment would make the two disagree.
+    """
+    entries = {v.get("id"): v for v in listed}
+    return {vid: ((entries[vid].get("baseModel"), entries[vid].get("publishedAt")) if vid in entries else row)
+            for vid, row in held.items()}
+
+
+def held_on_base(listed: List[Dict[str, Any]], held: Held, base_models: Iterable[str]) -> bool:
+    """Whether a version held is on one of the picked base models, as `newer_on` decides it."""
+    picked = set(base_models)
+    return any(base in picked for base, _ in _held_as_listed(listed, held).values())
+
+
+def newer_on(listed: List[Dict[str, Any]], held: Held, base_models: Iterable[str]) -> List[Dict[str, Any]]:
+    """
+    The listed versions on a picked base model that are newer, newest first
+    (#387). Nothing held: none, as for a model not owned. A version held on
+    a picked base model: those sorted before every version held on it
+    (`newer_versions`), so none when Civitai deleted it. Held only on other
+    base models: those published after every version held, by date - a tie
+    is not newer, as the held version is not in this list to break it by
+    place; an undated one is never newer; an undated held version counts as
+    the oldest, as `newest_first` places it. No base model picked: today's
+    rule.
+    """
+    picked = set(base_models)
+    if not picked:
+        return newer_versions(listed, held)
+    if not held:
+        return []
+    kept = [v for v in listed if v.get("baseModel") in picked]
+    as_listed = _held_as_listed(listed, held)
+    on_base = {vid for vid, (base, _) in as_listed.items() if base in picked}
+    if on_base:
+        return newer_versions(kept, on_base)
+    dates = [when for when in (_published({"publishedAt": at}) for _, at in as_listed.values()) if when]
+    latest = max(dates) if dates else None
+    newer = []
+    for version in newest_first(kept):
+        when = _published(version)
+        if when is not None and (latest is None or when > latest):
+            newer.append(version)
+    return newer
 
 
 def describe(versions: List[Dict[str, Any]],
@@ -109,4 +169,23 @@ NEWER_SQL = f"""EXISTS (
       AND (SELECT MAX({_order_key_sql("j.value", "j.key")}) FROM json_each(nm.versions) j)
           > (SELECT MAX({_order_key_sql("h.value", "h.key")}) FROM json_each(nm.versions) h
              WHERE EXISTS (SELECT 1 FROM files f WHERE f.version_id = json_extract(h.value, '$.id')))
+)"""
+
+# The same with a base model picked (#387), bound twice - the list's entries
+# on it, then the held entries on it: the first branch of `newer_on` alone.
+# The Model Manager draws a card only for a version held on the picked base
+# model (`v.base_model = ?` picks the rows before the card's version is
+# chosen), so the branches for nothing held on it are not asked there: where
+# a sync left a held version's row on it and its list entry on another,
+# `api/models.mark_newer_versions` answers none too.
+# A held version's base model is its list entry's, as `newer_on` reads it.
+# Nothing held on it is no maximum, and no newer version.
+NEWER_ON_SQL = f"""EXISTS (
+    SELECT 1 FROM versions nv JOIN models nm ON nm.id = nv.model_id
+    WHERE nv.id = {{version_id}} AND nm.versions IS NOT NULL
+      AND (SELECT MAX({_order_key_sql("j.value", "j.key")}) FROM json_each(nm.versions) j
+           WHERE json_extract(j.value, '$.baseModel') = ?)
+          > (SELECT MAX({_order_key_sql("h.value", "h.key")}) FROM json_each(nm.versions) h
+             WHERE json_extract(h.value, '$.baseModel') = ?
+               AND EXISTS (SELECT 1 FROM files f WHERE f.version_id = json_extract(h.value, '$.id')))
 )"""

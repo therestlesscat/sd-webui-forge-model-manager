@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.102 - New version for the base model you pick
+
+*12 December 2026*
+
+With a base model picked in the Base Model filter, the New version badge and the Newer Version filter count only that base model's versions: a LoRA you use on one base model no longer shows "New version" because its creator ported it to another. A version counts when it is newer than those you have for that base model. With no base model picked, both work as before.
+
+- **0.102.0** (build 975) - The Model Manager, with a base model picked in the Base Model filter: the New version badge names only newer versions for that base model, newer than the versions you have for it, and Newer Version "Available" lists only the models that have one. The badge's tooltip says which versions they are newer than (#387).
+
 ## 0.101 - The Generations tab's Order menu
 
 *11 December 2026*

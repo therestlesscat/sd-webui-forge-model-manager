@@ -119,6 +119,96 @@ check('a file Civitai does not know, no version: no badge, in SQL',
       db.execute(sql, (None,)).fetchone() is None)
 
 
+# ------------------------------------------- a base model picked (#387)
+# Only the picked base model's versions count. Held on it: newer than the
+# versions held on it. Held only on others: published after every version
+# held, by date. `held` is each held version's id with its row's base model
+# and date, which count only where the list does not name the version.
+try:
+    from model_manager.newer_versions import NEWER_ON_SQL, newer_on   # noqa: E402
+except ImportError:
+    NEWER_ON_SQL = newer_on = None    # each check of them fails on its own
+
+FEB, MAR, MAY, JUN = ('2026-02-01T10:00:00.000Z', '2026-03-01T10:00:00.000Z',
+                      '2026-05-01T10:00:00.000Z', '2026-06-01T10:00:00.000Z')
+
+
+def on(*entries):
+    """A version list in Civitai's order: (id, baseModel, publishedAt) each, None for no date."""
+    return [dict({'id': i, 'name': 'v%d' % i, 'baseModel': base}, **({'publishedAt': d} if d else {}))
+            for i, base, d in entries]
+
+
+PICKED = [
+    # (what, the list, held {id: (row's base model, row's date)}, the ids newer with Krea 2 picked, SQL too)
+    ('1. held on Krea 2, a newer Krea 2 and a newer MOSS: only the Krea 2 one',
+     on((1, 'Krea 2', FEB), (2, 'Krea 2', MAY), (3, 'MOSS Image', JUN)), {1: ('Krea 2', FEB)}, [2], True),
+    ('2. held on Krea 2 (February) and Illustrious (June), a Krea 2 from May: newer than the Krea 2 one held',
+     on((4, 'Krea 2', FEB), (5, 'Illustrious', JUN), (6, 'Krea 2', MAY)),
+     {4: ('Krea 2', FEB), 5: ('Illustrious', JUN)}, [6], True),
+    ('3. held only on Illustrious (March), unlisted: only the Krea 2 one published after it - '
+     'not one of the same moment, nor an undated one',
+     on((7, 'Krea 2', FEB), (8, 'Krea 2', MAY), (9, 'Krea 2', MAR), (10, 'Krea 2', None)),
+     {11: ('Illustrious', MAR)}, [8], False),
+    ('4. held only on Illustrious, undated: every dated Krea 2 one, newest first',
+     on((12, 'Krea 2', FEB), (13, 'Krea 2', MAY), (14, 'Krea 2', None)), {15: ('Illustrious', None)}, [13, 12], False),
+    ('5. nothing held: nothing is newer',
+     on((16, 'Krea 2', FEB), (17, 'Krea 2', MAY)), {}, [], True),
+    ('6. held on Krea 2 but gone from the list (Civitai deleted it): nothing is newer',
+     on((18, 'Krea 2', MAY)), {19: ('Krea 2', FEB)}, [], True),
+    ('7. a held version whose row says Illustrious, its list entry Krea 2: taken as Krea 2, from the list',
+     on((20, 'Krea 2', FEB), (21, 'Krea 2', '2026-01-01T10:00:00.000Z')), {20: ('Illustrious', '2025-01-01T10:00:00.000Z')},
+     [], True),
+    ('1b. held on Krea 2, only a MOSS version newer: none',
+     on((22, 'Krea 2', FEB), (23, 'MOSS Image', MAY)), {22: ('Krea 2', FEB)}, [], True),
+    ('3b. held only on Illustrious, listed in March though its row says January: '
+     'the list\'s date counts - only the Krea 2 one after March',
+     on((24, 'Illustrious', MAR), (25, 'Krea 2', FEB), (26, 'Krea 2', MAY)),
+     {24: ('Illustrious', '2026-01-01T10:00:00.000Z')}, [26], False),
+]
+
+for what, versions, held, want, _ in PICKED:
+    check('in Python, Krea 2 picked: %s' % what,
+          [v['id'] for v in newer_on(versions, held, ['Krea 2'])] if newer_on else None, want)
+
+# Whether a version is held on the picked base model, which the tooltip
+# says: by the list where it names the version, as the rule decides.
+try:
+    from model_manager.newer_versions import held_on_base   # noqa: E402
+except ImportError:
+    held_on_base = None
+check('held on the picked base model, as the rule decides it: case 1 yes, case 3 no, case 7 yes by its list entry',
+      [held_on_base(PICKED[n][1], PICKED[n][2], ['Krea 2']) for n in (0, 2, 6)] if held_on_base else None,
+      [True, False, True])
+
+# The SQL form holds the Model Manager's branch only: its card is always a
+# version held on the picked base model. Model n holds case n's versions.
+picked_db = sqlite3.connect(':memory:')
+picked_db.executescript("""
+    CREATE TABLE models (id INTEGER PRIMARY KEY, versions TEXT);
+    CREATE TABLE versions (id INTEGER PRIMARY KEY, model_id INTEGER);
+    CREATE TABLE files (file_path TEXT PRIMARY KEY, version_id INTEGER);
+""")
+for n, (what, versions, held, want, in_sql) in enumerate(PICKED, start=1):
+    picked_db.execute('INSERT INTO models VALUES (?, ?)', (n, json.dumps(versions)))
+    picked_db.execute('INSERT INTO versions VALUES (?, ?)', (n * 100000, n))
+    for vid in held:
+        picked_db.execute('INSERT INTO files VALUES (?, ?)', ('m%d/%d' % (n, vid), vid))
+picked_sql = 'SELECT 1 WHERE ' + NEWER_ON_SQL.format(version_id='?') if NEWER_ON_SQL else None
+for n, (what, versions, held, want, in_sql) in enumerate(PICKED, start=1):
+    if in_sql:
+        check('in SQL, Krea 2 picked, the same: %s' % what,
+              picked_db.execute(picked_sql, (n * 100000, 'Krea 2', 'Krea 2')).fetchone() is not None
+              if picked_sql else None, bool(want))
+
+# 8. Nothing picked: the cases above answer as today, in both forms, and the
+# rule handed no base model is today's.
+check('8. nothing picked: the rule handed no base model answers as today, every case',
+      [[v['id'] for v in newer_on(versions, {i: ('SDXL 1.0', None) for i in held}, [])] for _, versions, held, _ in CASES]
+      if newer_on else None,
+      [want for _, _, _, want in CASES])
+
+
 # ------------------------------------------------- newest first (#463)
 def dated(*pairs):
     """A version list in Civitai's order: (id, publishedAt) each."""

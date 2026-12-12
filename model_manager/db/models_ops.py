@@ -544,21 +544,23 @@ class ModelsOps:
                     found[model_id] = (json.loads(versions), synced_at)
         return found
 
-    def held_version_ids(self, model_ids) -> Dict[int, set]:
+    def held_version_ids(self, model_ids) -> Dict[int, Dict[int, Tuple[Optional[str], Optional[str]]]]:
         """
-        {model id: the ids of its versions with a file in the library} - what
-        the details panel ticks as downloaded, the other WebUI's files too.
+        {model id: {the id of each of its versions with a file in the library,
+        the other WebUI's files too: (its base model, its published date)}} -
+        what the Model Manager's New version badge compares the stored list
+        with (#218), the base model and date for a base model picked (#387).
         """
         ids = sorted({int(m) for m in model_ids if m})
-        found: Dict[int, set] = {}
+        found: Dict[int, Dict[int, Tuple[Optional[str], Optional[str]]]] = {}
         with self._cursor() as cursor:
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
-                cursor.execute(f"SELECT DISTINCT v.model_id, f.version_id FROM files f "
+                cursor.execute(f"SELECT DISTINCT v.model_id, f.version_id, v.base_model, v.published_at FROM files f "
                                f"JOIN versions v ON v.id = f.version_id "
                                f"WHERE v.model_id IN ({', '.join('?' * len(chunk))})", chunk)
-                for model_id, version_id in cursor.fetchall():
-                    found.setdefault(model_id, set()).add(version_id)
+                for model_id, version_id, base_model, published_at in cursor.fetchall():
+                    found.setdefault(model_id, {})[version_id] = (base_model, published_at)
         return found
 
     def get_civitai_model(self, model_id: int) -> Optional[Dict[str, Any]]:

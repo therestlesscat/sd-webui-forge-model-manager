@@ -173,7 +173,7 @@ def create_ui():
                                     <option value="true">Yes</option>
                                 </select>
                             </div>
-                            <div class="filter-group" title="Models Civitai lists a version of that is newer than any you have, as of each model's last sync">
+                            <div class="filter-group" title="Models Civitai lists a version of that is newer than any you have, as of each model's last sync. With a Base Model picked, only versions for that base model count, against the versions you have for it.">
                                 <label>Newer Version</label>
                                 <select id="mm_newer_version">
                                     <option value="">Any</option>

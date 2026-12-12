@@ -34,6 +34,9 @@ const NEWER_NAMED = 5;
  * download; `onSite(id)` answers for a version the server could not say of
  * (the Civitai Browser's own marks), and `versions_synced_at`, where the
  * list is the stored one, says how old it is. Nothing, when nothing is newer.
+ * With a base model picked (#387) the server names it (`newer_for`) and
+ * says whether a version is held on it (`newer_held_on_base`): the first
+ * line says what the versions are newer than.
  */
 export function newerVersionsBadge(model, onSite = () => null) {
     const newer = model?.newer_versions || [];
@@ -43,10 +46,13 @@ export function newerVersionsBadge(model, onSite = () => null) {
     const named = newer.slice(0, NEWER_NAMED).map((v) => (why(v) ? `${v.name} (${why(v)})` : v.name));
     const more = newer.length > NEWER_NAMED ? [`and ${newer.length - NEWER_NAMED} more`] : [];
     const asOf = model.versions_synced_at ? [`As of the last sync, ${formatDay(model.versions_synced_at)}`] : [];
+    const than = !model.newer_for ? 'any version you have'
+        : model.newer_held_on_base ? `the ${model.newer_for} versions you have`
+        : `every version you have, none of them for ${model.newer_for}`;
     return [{
         cls: 'newer-badge',
         text: newer.length === 1 ? 'New version' : `${newer.length} new versions`,
-        title: [`Newer on Civitai than any version you have: ${[...named, ...more].join(', ')}`, ...asOf].join('\n'),
+        title: [`Newer on Civitai than ${than}: ${[...named, ...more].join(', ')}`, ...asOf].join('\n'),
     }];
 }
 
