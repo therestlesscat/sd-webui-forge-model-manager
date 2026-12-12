@@ -17,17 +17,19 @@ const OWN = new Set([basename(fileURLToPath(import.meta.url)), 'generations_grid
 // Suites that mount a tab and run no page code under the Classic grid that
 // they do not run under Fast: each run with V8's block coverage both ways, a
 // block's count read from the innermost range holding it, no block ran under
-// Classic that had not run under Fast (2026-12-11). Run again here they
-// repeated their Fast run: about 40 % of the 60 suites' time, 40.5 of
-// 102.6 s at twelve at a time, 41.8 of 105.9 s at sixteen. Measured by hand
-// with tools/measure_classic_grid.mjs, before a suite is added to the list and
-// after a change to how a tab draws its grid: nothing notices a listed suite
-// that starts drawing a grid later, which comes off it.
+// Classic that had not run under Fast (19 on 2026-12-11, three more on
+// 2026-12-12). Run again here they repeated their Fast run: about 42 % of
+// the 60 suites' time, 43.3 of 102.6 s at twelve at a time, 44.8 of 105.9 s
+// at sixteen. Measured by hand with tools/measure_classic_grid.mjs, before
+// a suite is added to the list and after a change to how a tab draws its
+// grid: nothing notices a listed suite that starts drawing a grid later,
+// which comes off it.
 const SAME_EITHER_WAY = new Set([
     'gallery_alone_test.mjs', 'gallery_period_kept_test.mjs', 'gallery_place_test.mjs', 'gallery_viewer_test.mjs',
     'generations_place_test.mjs', 'generations_shared_test.mjs', 'media_queue_test.mjs', 'newer_database_test.mjs',
-    'refused_page_test.mjs', 'resources_other_versions_test.mjs', 'resources_pick_list_test.mjs',
-    'resources_several_test.mjs', 'resources_usual_test.mjs', 'save_file_test.mjs', 'send_several_test.mjs',
+    'offered_when_running_test.mjs', 'refused_page_test.mjs', 'resources_other_versions_test.mjs',
+    'resources_pick_list_test.mjs', 'resources_send_status_test.mjs', 'resources_several_test.mjs',
+    'resources_usual_test.mjs', 'resources_view_test.mjs', 'save_file_test.mjs', 'send_several_test.mjs',
     'settings_window_test.mjs', 'shared_version_test.mjs', 'tabs_all_off_test.mjs', 'ui_options_failed_test.mjs',
 ]);
 const present = new Set(readdirSync(HERE));

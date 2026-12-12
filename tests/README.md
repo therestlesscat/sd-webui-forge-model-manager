@@ -351,12 +351,12 @@ the current code and passes. So with `MM_TEST_GRID=Classic`, which makes
 ui-options say Classic for both tile grids whatever a suite's stand-in answers:
 without `WSLENV=MM_TEST_GRID`, 28 suites ran on Fast and passed. In `--all`,
 `grid_classic_test.mjs` reruns every suite that mounts either tab that way,
-from node, where the variable passes - 41 of them, four at a time - and a suite
-run as Classic fails if any grid ended placed by the tab. It leaves out 19
+from node, where the variable passes - 38 of them, four at a time - and a suite
+run as Classic fails if any grid ended placed by the tab. It leaves out 22
 that mount a tab and run no page code under Classic that they do not run
 under Fast, which their Fast run already covers: measured with V8's block
 coverage both ways, a block's count read from the innermost range holding it
-(`SAME_EITHER_WAY`, about 40 % of the 60 suites' time). A suite goes on that
+(`SAME_EITHER_WAY`, about 42 % of the 60 suites' time). A suite goes on that
 list only measured so, by hand, with `tools/measure_classic_grid.mjs`: each
 suite four times, twice each way, which took 22 and 35 s for two halves of the
 60 (2026-12-11). A name on the list that is no suite fails it; nothing
@@ -365,7 +365,7 @@ again after a change to how a tab draws its grid. It starts the slowest
 first, by `tests/work/test_times.json`: in the list's order `settings_window_test`
 (23 s) started late and ran on alone, and the suite was `--all`'s slowest,
 31.0 to 38.9 s; slowest first it took 27.9 and 28.1 s, and 16.2 to 18.3 s
-once the 19 were left out (2026-12-11).
+once the first 19 were left out (2026-12-11).
 
 A stand-in wraps a suite's `fetch` as it is set, never the newest one read at
 call time: `generations_send_test.mjs` keeps the `fetch` before and calls it
