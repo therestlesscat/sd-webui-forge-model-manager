@@ -69,7 +69,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   `civitai_pull_test` and `sync_test` passed a break that put the lookup
   back, as every stand-in image already had a prompt; run on the old code,
   they failed only on their other half. One prompt-less image in each made
-  the half fail (2026-12-05).
+  the half fail (2026-12-05). And a check that something is not drawn reads
+  what the old code draws it as: #495's two checks that the paste parser's
+  Hires defaults are left out read the new panel's `mm-info-*` classes,
+  which HEAD's panel lacked, so they found nothing there and passed; read
+  from the panel's text, both failed on HEAD (2026-12-13).
 - **A place found with `findIndex` or `indexOf` is -1 when the thing is
   gone, and -1 is before everything.** #494 moved Base Model out of the
   Civitai Browser's Advanced row, and `size_filter_test`'s
@@ -160,7 +164,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   read from the window passed every suite; a tab 200 px in failed it (a
   build review's break). And a list as wide as its button opens at the same
   place under either side's rule: the check's stand-in list is 240 px
-  against the 200 px button.
+  against the 200 px button. So with a list of one: #495's
+  `image_card_test` held one image in each gallery, and three breaks that
+  drew the first image's panel in the Model Manager's and the Civitai
+  Browser's viewers, or handed `cardSource` the first card, passed every
+  suite (its build review). With a second image, opened on and stepped to,
+  each failed (2026-12-13).
 - **The checker compares values as JSON.** `check()` (`harness.mjs`) compares
   `JSON.stringify` of both, and a function becomes nothing: `check(label,
   globalThis.fetch, standIn)` passes whatever `fetch` is. #321's two such

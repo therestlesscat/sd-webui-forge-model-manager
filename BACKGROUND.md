@@ -298,6 +298,13 @@ in both before it is done. Until 0.45.7 the tabs were drawn for dark mode
 alone, and light mode had black text boxes, grey cards, dark dropdowns, and
 ticked checkboxes that looked empty.
 
+**theme.6**
+
+#495's plan gave Hires fix `#2e7d32` and the VAE chip `#1565c0`, both over
+4.5:1 on the panel's white; on a hovered card they read 4.49 and 4.47 to 1
+(its build review's probe), and became `#1b5e20` and `#0d47a1`
+(2026-12-13).
+
 **theme.7**
 
 - **Gradio colours every element in an HTML block** -

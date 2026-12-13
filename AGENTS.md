@@ -359,7 +359,8 @@ does not yet look at `gen-` rules.
   3:1 for an icon. A control always shown takes `--neutral-500` (`#6b7280`,
   4.83:1) in light mode and the subdued grey under `.dark`, as the gear and
   Feedback do since 0.85.0. #443's plan gave them the version's grey; its
-  fresh review found it.
+  fresh review found it. A colour is weighed on the darkest background it is
+  drawn on too: an image card is 0.03 black, and 0.06 hovered.
 
 **What the WebUI does to our markup, and what wins against it:**
 

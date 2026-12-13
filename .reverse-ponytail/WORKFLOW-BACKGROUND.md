@@ -56,6 +56,16 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.24.questionblock](WORKFLOW.md#localrule.24.questionblock): one shape for a question, an Answer line last.** #495's first round asked eight questions, each a heading, a paragraph with the case and its counts, lettered options with the recommendation marked, and a for and against table. The owner (2026-12-13): "i like this document question format, save it for future, but with minor fix, end of a question, add "Answer: " to my put my answer, otherwise i have to make space for it." Their answers had gone in as words typed onto the end of a question's last paragraph (" ar", " A") or as a new paragraph made for them.
 
+<a id="background.planreview"></a>
+
+## 3. Plan review
+
+### Where these come from
+
+*Learned on #495, 2026-12-13:*
+
+- **[localrule.25.answerswrite](WORKFLOW.md#localrule.25.answerswrite): a write of answers is no round.** #495's first round asked its questions; the owner answered them, and asked in chat for Hires fix and ADetailer drawn as tables. The agent announced the write as a second round, with a fresh review. The owner (2026-12-13): "why second round, i just answered questions, nothing else in plan changed." The answers needed none: each picked an option the first review had read. The tables were the one change outside the questions, about 40 lines already measured in the mock-up; asked, with the cost of the first review (279,150 tokens, 13 min 53 s), the owner chose to skip a review for them, and commit 1's build review read them against the Final. Proposed for core: reverse-ponytail#60.
+
 <a id="background.postbuild"></a>
 
 ## 5. Post, then build
@@ -112,11 +122,15 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
   "lets continue this session, whats next", "no, start 7 now" - and then
   asked: "then we do that now, why's youn suggest learnings in mid plan?"
 
+*Learned on #495, 2026-12-13:*
+
+- **[localrule.26.learningscommit](WORKFLOW.md#localrule.26.learningscommit): no review of a learnings round.** #495's learnings were written on the owner's yes, staged, and put to the owner's review in agent-review before their commit, as step 6 and step 8 would have a code commit. The owner (2026-12-13): "new local rule, there's no agent review or code review by me for learning changes. make changes, ask if i want to commit and commit if yes." #494's learnings had already been committed without the review on the owner's word.
+
 <a id="background.agents"></a>
 
 ## A. Agents in the loop
 
 ### Where these come from
 
-- **[localrule.10.agenttimes](WORKFLOW.md#localrule.10.agenttimes): times of past runs.** model-manager's rule A.1 gave its own runs' times for judging one agent's time. The core judges it from past runs of the kind, and its backgrounds hold the measurements.
+- **[localrule.10.agenttimes](WORKFLOW.md#localrule.10.agenttimes): times of past runs.** model-manager's rule A.1 gave its own runs' times for judging one agent's time. The core judges it from past runs of the kind, and its backgrounds hold the measurements. #495's four reviews (2026-12-13), one agent each, ran past the 8 minutes the rule then said: its plan review 13 min 53 s (279,150 tokens, 84 tool calls), round 3's plan review 7 min 1 s (268,303, 50), commit 1's build review 9 min 52 s (235,774, 38), and commit 2's 10 min 24 s (214,713, 33); the rule became 4 to 14 minutes.
 - **[localrule.19.agentcopy](WORKFLOW.md#localrule.19.agentcopy): a copy that runs suites lives under `tests/work/`.** A build review on 2026-12-12 was briefed, as [rule.ownfolder](core/WORKFLOW.md#rule.ownfolder) says, to make its copy under the session's scratchpad in WSL's `/tmp`. Windows' `node.exe` started there, from `\\wsl.localhost\...`, and the suite threw `ERR_INVALID_FILE_URL_PATH` at its first `fileURLToPath(import.meta.url)`; the reviewer timed the suites with WSL's own node instead, whose times are not comparable with the runner's. Windows' Python was already known to fail the same way (`tests/AGENTS.md`).

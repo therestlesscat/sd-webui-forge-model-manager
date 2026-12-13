@@ -45,6 +45,8 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 
 ## 3. Plan review
 
+- <a id="localrule.25.answerswrite"></a>**localrule.25.answerswrite:** Adds to [rule.planreview](core/WORKFLOW.md#rule.planreview): a write that only applies the owner's answers - each the option its question offered, nothing else in the plan changed - is no new round: it goes on without a fresh review, and the round's line says so. A write that also carries a change asked for outside the questions asks first whether to run the review, with its cost. Proposed for core: reverse-ponytail#60. Background: [step 3](WORKFLOW-BACKGROUND.md#background.planreview).
+
 ## 4. The owner's round
 
 ## 5. Post, then build
@@ -70,8 +72,9 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 
 - <a id="localrule.9.learningfiles"></a>**localrule.9.learningfiles:** A learnings round ([rule.learnings](core/WORKFLOW.md#rule.learnings)) also checks `BACKGROUND.md` and `tests/README.md`. An item for the root `AGENTS.md` is a numbered rule line, and its case, where it has one, goes in `BACKGROUND.md` under the same number. Background: [step 9](WORKFLOW-BACKGROUND.md#background.afterlastcommit).
 - <a id="localrule.15.learningslast"></a>**localrule.15.learningslast:** The learnings round ([rule.learnings](core/WORKFLOW.md#rule.learnings)) is proposed after the plan's last commit, never mid-plan to make room in the context: a long session goes on, its state kept in `tests/work/<issue>/notes.md`. Background: [step 9](WORKFLOW-BACKGROUND.md#background.afterlastcommit).
+- <a id="localrule.26.learningscommit"></a>**localrule.26.learningscommit:** Changes [rule.learnings](core/WORKFLOW.md#rule.learnings)'s "prepare the commit as in step 6": a learnings round's changes, once written on the owner's yes, get no build review (step 7) and no owner's review in the review tool (step 8). The full test run still passes first ([rule.testrun](core/WORKFLOW.md#rule.testrun)); then the owner is asked whether to commit, with the message quoted whole, and the commit is made on their yes. Background: [step 9](WORKFLOW-BACKGROUND.md#background.afterlastcommit).
 
 ## A. Agents in the loop
 
-- <a id="localrule.10.agenttimes"></a>**localrule.10.agenttimes:** One agent's time ([rule.splitagents](core/WORKFLOW.md#rule.splitagents)): a plan or commit review takes 4 to 8 minutes. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).
+- <a id="localrule.10.agenttimes"></a>**localrule.10.agenttimes:** One agent's time ([rule.splitagents](core/WORKFLOW.md#rule.splitagents)): a plan or commit review takes 4 to 14 minutes. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).
 - <a id="localrule.19.agentcopy"></a>**localrule.19.agentcopy:** Adds to [rule.ownfolder](core/WORKFLOW.md#rule.ownfolder) and [rule.offlinecopy](core/WORKFLOW.md#rule.offlinecopy): an agent's copy that runs suites is made under `tests/work/<its own folder>/`, not the scratchpad, as Windows' Python and `node.exe` cannot run a suite from WSL's `/tmp` (`tests/AGENTS.md`); the brief says so. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).
