@@ -12,6 +12,7 @@ structure keeps its version and moves the build on, and is not listed here.
 
 With a base model picked in the Base Model filter, the New version badge and the Newer Version filter count only that base model's versions: a LoRA you use on one base model no longer shows "New version" because its creator ported it to another. A version counts when it is newer than those you have for that base model. With no base model picked, both work as before.
 
+- **0.102.2** (build 978) - The Model Manager and the Civitai Browser: Base Model is on the row of filters always shown, right after Type, and Checkpoint Type is under Advanced filters, where Base Model was (#494).
 - **0.102.1** (build 976) - The Civitai Browser, with a base model picked: an owned model you have only on other base models gets the New version badge when the picked base model has a version published after every one you have, and Hide models in my library keeps it. Before, Civitai's search, which then lists only that base model's versions, left it with no badge, and Hide models in my library left it out (#387).
 - **0.102.0** (build 975) - The Model Manager, with a base model picked in the Base Model filter: the New version badge names only newer versions for that base model, newer than the versions you have for it, and Newer Version "Available" lists only the models that have one. The badge's tooltip says which versions they are newer than (#387).
 

@@ -77,13 +77,10 @@ def create_ui():
                                 </div>
                             </div>
                         </div>
-                        <div class="filter-group" id="mm_checkpoint_type_group">
-                            <label>Checkpoint Type</label>
-                            <select id="mm_checkpoint_type" title="Only applies when Type includes Checkpoint">
-                                <option value="">Any</option>
-                                <option value="Trained">Trained</option>
-                                <option value="Merge">Merge</option>
-                                <option value="unknown">Unknown</option>
+                        <div class="filter-group">
+                            <label>Base Model</label>
+                            <select id="mm_base_model">
+                                <option value="">All</option>
                             </select>
                         </div>
                         <div class="filter-group">
@@ -160,10 +157,13 @@ def create_ui():
                                     <option value="No">No</option>
                                 </select>
                             </div>
-                            <div class="filter-group">
-                                <label>Base Model</label>
-                                <select id="mm_base_model">
-                                    <option value="">All</option>
+                            <div class="filter-group" id="mm_checkpoint_type_group">
+                                <label>Checkpoint Type</label>
+                                <select id="mm_checkpoint_type" title="Only applies when Type includes Checkpoint">
+                                    <option value="">Any</option>
+                                    <option value="Trained">Trained</option>
+                                    <option value="Merge">Merge</option>
+                                    <option value="unknown">Unknown</option>
                                 </select>
                             </div>
                             <div class="filter-group">

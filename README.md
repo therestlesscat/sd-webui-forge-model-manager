@@ -118,9 +118,9 @@ cards a page holds, and their size.
   type too. `.ckpt` and `.pt` files are read without running anything in them. Until a
   file has been read, its Civitai type is used
 - **Filters**: search by name or trigger words, or exactly with `model:`, `version:`,
-  `hash:` or `file:`; type, one or several with Select several; checkpoint type (trained,
-  merge or unknown); NSFW levels, by the highest level or by any level a model has; Only
-  Show Models with SFW images. Advanced filters: Civitai data present, base model,
+  `hash:` or `file:`; type, one or several with Select several; base model; NSFW levels,
+  by the highest level or by any level a model has; Only Show Models with SFW images.
+  Advanced filters: Civitai data present, checkpoint type (trained, merge or unknown),
   bookmarked, a newer version available, a minimum number of versions, file size, and
   licence terms (commercial use, sharing merges or derivative models, applying a different
   license to them). **Save Search** keeps them, and the tab opens with them; a right-click

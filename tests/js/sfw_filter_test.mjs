@@ -72,8 +72,8 @@ check('each keeping to the width its checkboxes need, rather than sharing out th
 // beside Period and Sort when their line has room (#217).
 const firstRow = Array.from($('cb_type_dropdown').closest('.filter-row').querySelectorAll(':scope > *'))
     .map((g) => (g.querySelector('label')?.textContent || '').trim());
-check('on the first row, between Checkpoint Type and Sort',
-      firstRow, ['Type', 'Checkpoint Type', 'API Options', 'Post-processing Options', 'Period', 'Search']);
+check('on the first row, between Base Model and Sort',
+      firstRow, ['Type', 'Base Model', 'API Options', 'Post-processing Options', 'Period', 'Search']);
 const nsfwTip = $('cb_nsfw').closest('label').title;
 const sfwTip = $('cb_sfw_only_label').title;
 check('Include NSFW models explains that Civitai decides, and what it still lets through',

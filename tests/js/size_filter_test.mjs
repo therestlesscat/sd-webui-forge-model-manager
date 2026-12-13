@@ -65,8 +65,8 @@ async function search() {
 const row = $('cb_min_size').closest('.filter-row');
 const groups = Array.from(row.querySelectorAll(':scope > .filter-group'));
 const at = (id) => groups.findIndex((g) => g.querySelector(`#${id}`));
-check('the size boxes sit under Advanced filters, between Base Model and Tag',
-      [row.closest('details')?.id, at('cb_base_model') < at('cb_min_size'),
+check('the size boxes sit under Advanced filters, between Checkpoint Type and Tag',
+      [row.closest('details')?.id, at('cb_checkpoint_type') >= 0 && at('cb_checkpoint_type') < at('cb_min_size'),
        at('cb_min_size') < at('cb_tag_input')], ['cb_advanced', true, true]);
 // Search ends the first row, at least half its width: on Period and Sort's
 // line when that has half the row free, else on a line of its own (#217).

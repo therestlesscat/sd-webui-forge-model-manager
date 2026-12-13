@@ -207,14 +207,45 @@ check('and never at firstChild', 'buttonsRow.firstChild' in JS + PLACE, False)
 BASIC = UI[UI.index('<div class="model-manager-filters">'):UI.index('<details class="mm-advanced"')]
 ADVANCED = UI[UI.index('<details class="mm-advanced"'):UI.index('</details>')]
 
-for control in ('mm_type', 'mm_checkpoint_type', 'mm_nsfw_dropdown',
+for control in ('mm_type', 'mm_base_model', 'mm_nsfw_dropdown',
                 'mm_preview_show_nsfw', 'mm_sort_by', 'mm_sort_order', 'mm_search'):
     check('%s stays in reach without expanding anything' % control, control in BASIC)
 
-for control in ('mm_civitai', 'mm_base_model', 'mm_is_bookmarked', 'mm_min_versions',
+for control in ('mm_civitai', 'mm_checkpoint_type', 'mm_is_bookmarked', 'mm_min_versions',
                 'mm_commercial_dropdown', 'mm_allow_derivatives',
                 'mm_allow_different_license'):
     check('%s is behind Advanced' % control, control in ADVANCED)
+
+# Base Model is on the visible row in both tabs, right after Type, and
+# Checkpoint Type behind Advanced, where Base Model was (#494).
+CB_UI = io.open(os.path.join(ROOT, 'model_manager/ui/tab_civitai_browser.py'),
+                encoding='utf-8').read()
+CB_BASIC = CB_UI[CB_UI.index('<div class="cb-filters">'):CB_UI.index('<details class="mm-advanced"')]
+CB_ADVANCED = CB_UI[CB_UI.index('<details class="mm-advanced"'):CB_UI.index('</details>')]
+check('cb_base_model stays in reach without expanding anything', 'id="cb_base_model"' in CB_BASIC)
+check('cb_checkpoint_type is behind Advanced', 'id="cb_checkpoint_type"' in CB_ADVANCED)
+
+
+def ids_in_order(markup, *ids):
+    """Each id's place in the markup, -1 where it is missing: True when all are there, in this order."""
+    places = [markup.find('id="%s"' % i) for i in ids]
+    return min(places) >= 0 and places == sorted(places)
+
+
+# Each moved group's place in its row, by its neighbours on either side: a
+# group's opening comes before its control's id, so between two neighbours'
+# ids lie the moved group's opening and the second neighbour's.
+check('the Model Manager: Base Model between Type and NSFW Levels',
+      ids_in_order(BASIC, 'mm_type_dropdown', 'mm_base_model', 'mm_nsfw_dropdown')
+      and BASIC.count('class="filter-group', BASIC.index('id="mm_type_dropdown"'),
+                      BASIC.index('id="mm_nsfw_dropdown"')) == 2)
+check('Checkpoint Type between Has Civitai Data and Bookmarked',
+      ids_in_order(ADVANCED, 'mm_civitai', 'mm_checkpoint_type', 'mm_is_bookmarked')
+      and ADVANCED.count('class="filter-group', ADVANCED.index('id="mm_civitai"'),
+                         ADVANCED.index('id="mm_is_bookmarked"')) == 2)
+check('the Civitai Browser: Checkpoint Type first under Advanced, before File Size',
+      ids_in_order(CB_ADVANCED, 'cb_checkpoint_type', 'cb_min_size')
+      and CB_ADVANCED.count('class="filter-group', 0, CB_ADVANCED.index('id="cb_checkpoint_type"')) == 1)
 
 # One row of controls, the search box last: beside Sort By and Order when
 # their line has half the bar free, else on a line of its own (#288).
@@ -316,11 +347,12 @@ check('the actions sit below the whole row',
 check('on the row both tabs use', 'class="filter-buttons-row"' in CB_UI_EARLY)
 # Both tabs caption the trained/merged filter the same way; the browser's
 # used to say just "Checkpoint", which reads like the Type filter beside it.
-for label, source in (('Civitai Browser', CB_UI_EARLY), ('Model Manager', BASIC)):
-    caption = source[:source.index('_checkpoint_type"')]
-    caption = caption[caption.rindex('<label>') + len('<label>'):]
+for label, source in (('Civitai Browser', CB_UI_EARLY), ('Model Manager', ADVANCED)):
+    # Searched, not indexed: a filter missing from where it is looked for
+    # fails this check rather than raising and hiding every other FAIL line.
+    caption = re.search(r'<label>([^<]*)</label>\s*<select id="[a-z]+_checkpoint_type"', source)
     check('the %s captions its checkpoint filter "Checkpoint Type"' % label,
-          caption[:caption.index('</label>')], 'Checkpoint Type')
+          caption and caption.group(1), 'Checkpoint Type')
 check('and CSS lays the checkboxes out', '.filter-checkboxes {' in CSS)
 check('the browser sort box gets the width its options need',
       'class="filter-group filter-group-wide"' in CB_UI_EARLY)
