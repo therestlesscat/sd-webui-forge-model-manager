@@ -44,6 +44,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.18.removedguard](WORKFLOW.md#localrule.18.removedguard): the clear also hid the button.** #476 removed the `previousPlace.clear()` that each tile tab's `reload()` and `goBack()` made, so ↓ Back to image is kept through a grid starting again. The clear had also hidden the button while a search of the old grid waited on its part; with it gone, a press over the new grid was taken as Stop ("Stopped looking for the image you left.", nothing found). The plan was on the short path, with no plan review; the build review found it (its finding 4), a probe confirmed it, and it became a change to the posted plan while building: the owner chose B, `seekingView` in `previous_position.mjs`, and a second comment on the issue (0.101.3).
 
+*Learned on #387, 2026-12-12:*
+
+- **[localrule.20.splitcheck](WORKFLOW.md#localrule.20.splitcheck): the second half could not fail first.** #387's plan marked its page checks 18-19 "fails first" and its commit table put the Civitai Browser's half of them in commit 2. The badge's tooltip they read is drawn by one function both tabs share, shipped in commit 1, so in commit 2 they passed on the code before it. The build review ran them on the commit's parent (pass) and grandparent (fail); the commit's ask and the issue's second comment called them guards. Proposed for core: reverse-ponytail#54.
+
 <a id="background.postbuild"></a>
 
 ## 5. Post, then build

@@ -1060,6 +1060,12 @@ was asked to reselect them; the owner chose to leave them.
   and that file's `.civitai.info` was rewritten twice, its earlier content
   not kept; the owner left it as it was. A read-only count that day: 380 of
   7880's 393 rows named the original Forge's files.
+- **Every file that differs, not the change's own.** #387's look on 7880
+  (2026-12-12) found its copy at 0.101.1, two versions behind dev: the
+  staged tree differed from it in 55 tracked files, 28 outside `tests/`,
+  among them 0.101.2's and 0.101.3's (`previous_position.mjs`, the tile
+  tabs' scripts, `style.css`). Copying only #387's own files would have put
+  0.102's files beside older ones they share the page with.
 
 **env.7**
 

@@ -745,8 +745,11 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   with `bash`. (`tests/AGENTS.md`, "Make sure the old code is what ran".)
 - **env.6** **7880's copy of the extension is its own**: a git clone with
   files copied over it, not a link to this working tree. A change reaches it
-  by copying the changed files there, then a restart (`POST
-  /model-manager/restart`); when its port does not listen, a live check waits
+  by copying there every tracked file that differs from the staged tree
+  (`git checkout-index -a --prefix=` into `tests/work/`, compared with line
+  endings ignored), not only the change's own files - its copy can be
+  versions behind, and the change's files alone mix versions - then a
+  restart (`POST /model-manager/restart`); when its port does not listen, a live check waits
   for the owner to start it. After a restart, wait for the port's PID to
   change, then for `/model-manager/asset-version` to answer - a 404 until the
   extension's routes are added. An extension that fails to load cannot restart
