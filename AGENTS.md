@@ -700,6 +700,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   unticked in `config.json` until a later Start; ticking them back and
   pressing Cancel saves nothing. The ask names that write, or the check ends
   with a Start over the folders as they were.
+- **prove.37** **A live check's Generate writes an image per batch item and
+  the recorder's generation row with them** (`generations`,
+  `generation_images`): the ask names both, counted from the batch size.
 
 ### The code
 

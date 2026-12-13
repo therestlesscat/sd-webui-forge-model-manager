@@ -88,6 +88,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.22.quotefromfile](WORKFLOW.md#localrule.22.quotefromfile): the quote was retyped.** #494's commit message was kept in `tests/work/i494/commit_msg.txt` and quoted to the owner written out again: its wrapping and one phrase ("no other box" for "no other group's box") differed from the file. Caught as the review started, the file was changed to the text quoted, so the commit carried the message the owner had read. Proposed for core: reverse-ponytail#56.
 
+*Learned on #493, 2026-12-12:*
+
+- **[localrule.23.breaklist](WORKFLOW.md#localrule.23.breaklist): two breaks taken as one.** #493's second round named, among its breaks, "no dispatched blur" and "`closeDropdown` always calling `blur()`". The first was run; the second was taken as the same, and the message to the owner said every planned break was caught but one that could not be. The build review ran the second on its own: it failed no check, as linkedom's own `blur()` fired the blur event whatever had the focus, so a `blur()` call and a handed blur looked alike to every suite. The harness's `blur()` was made a browser's, and the break then failed its check.
+
 <a id="background.afterlastcommit"></a>
 
 ## 9. After the last commit

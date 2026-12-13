@@ -167,6 +167,16 @@ own event (#302); the page presses it only where Forge's own paste button
 pasted instead. A
 suite's stand-in has to behave so: a plain `<input>` stood in for the
 upscaler, and the suites passed while it was never set.
+Gradio opens a dropdown's list only in its focus handler (`handle_focus`),
+and a browser refuses the focus to anything outside an open modal dialog:
+under Send's progress popup, or the settings window, every file the VAE /
+Text Encoder box had to add was left out and Neo's UI preset was not
+switched (#493). So the page opens and closes Forge's dropdowns through
+`openDropdown` / `closeDropdown` (`send.mjs`), which hand the input the
+focus or blur event where the browser refused it - only to a rendered input
+(`offsetParent`), so a control in a closed accordion still opens nothing -
+and Send's progress popup covers one fetch at a time (`underPopup`), never
+a change of Forge's controls.
 
 **Forge's paste reads the infotext by its own rules.** The last line is
 read as settings only when it holds 3 or more `key: value` fields;
@@ -335,6 +345,13 @@ showed:
   Since 0.84.6 a Send makes the box's request in the fresh page's case too:
   a Generate after one, the checkpoint already loaded, loaded it again with
   `'additional_modules': []` (2026-11-25).
+  Neo's checkpoint click (`_change_model`), the step after it
+  (`_load_presets`) and the box's change (`modules_change`) are
+  `queue=False` and take no lock: a running generation does not hold them.
+  Measured on 7880 during an SD 1.5 generation, and with Forge's refreshes
+  pressed just before: 5-46 ms each, a Send's whole box step 1.5-1.9 s
+  (#493). "Forge did not take the VAE / Text Encoder change" is not Forge
+  being busy.
 
 ## Kept elsewhere, and true here too
 

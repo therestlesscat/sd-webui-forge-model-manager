@@ -972,6 +972,13 @@ was asked to reselect them; the owner chose to leave them.
   alone, a test folder the owner had ticked now unticked. The owner:
   "leave".
 
+**prove.37**
+
+- #493's timing check on 7880 (2026-12-12) asked for "one generated image",
+  then generated an SD 1.5 batch of 4 to keep Forge busy: 4 images in its
+  outputs, and generation 200 with 4 `generation_images` rows in its
+  database, which the ask had not named. The owner: "keep".
+
 ### The code
 
 **code.1**

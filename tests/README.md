@@ -136,7 +136,14 @@ is close to a browser and not one:
   a stack for the top layer, and `document.activeElement` - and `escape()`
   delivers Esc as a browser does, a keydown to what has focus, then `cancel`
   on the top dialog (#292). A suite that answered `confirm()` answers the
-  question instead (`answerQuestions`).
+  question instead (`answerQuestions`). The harness refuses `focus()`
+  outside the top modal dialog, moves the focus into a modal as it opens,
+  and its `blur()` clears the focus and fires `blur` only on the element
+  that has it, as a browser does. linkedom's own `blur()` sits on
+  `HTMLElement`'s prototype, below the harness's, and fired the event
+  whatever had the focus: no check could tell a handed blur from a `blur()`
+  call, and a planned break passed every suite (#493). linkedom has no
+  `FocusEvent`, and throws on `:modal`.
 - **No refusal in `insertBefore`.** linkedom puts a node before one that is
   not the parent's own child, and names that parent as the node's; a browser
   throws `NotFoundError` and puts nothing in. `gallery_place_test` and
@@ -395,7 +402,10 @@ git-ignored: a probe is local, and written again when needed.
   `https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600&display=swap`
   and measures after `document.fonts.ready`: in the fallback font, #486's
   menu choices measured 1 to 17 px wider - the longest Order choice 210 px
-  against 198 (2026-12-11).
+  against 198 (2026-12-11). A probe reads its result after a timer: in
+  headless Edge the page has no focus, and the focus event `focus()` fires
+  comes after it returns - about 4 ms, before a 0 ms timer - so read at
+  once, it looked as if none came (#493).
 - **A dialog's markup comes from its module, not by hand.** A Node script
   beside the suite, using the suite's harness and fetch stand-ins, opens the
   dialog and writes `modal().closest('dialog').outerHTML` to a file - run once
