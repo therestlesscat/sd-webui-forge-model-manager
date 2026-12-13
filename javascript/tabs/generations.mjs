@@ -46,7 +46,8 @@ const shared = (name) => {
 // here only keeps it from being reported twice.
 const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_options.mjs', 'notes.mjs',
     'gallery.mjs', 'media.mjs', 'nsfw.mjs', 'chips.mjs', 'wan.mjs', 'generations.mjs',
-    'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs', 'notices.mjs', 'tiles.mjs', 'previous_position.mjs', 'resources.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs'];
+    'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs', 'notices.mjs', 'tiles.mjs', 'previous_position.mjs', 'resources.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs',
+    'image_info.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const { TIMING, apiCall, escapeHtml, saveFile, setText } = await shared('core.mjs');
@@ -83,6 +84,8 @@ const {
     openViewer, closeViewer, showImage, viewerIndex, viewerIsOpen, askToDelete,
 } = await shared('viewer.mjs');
 const { dialogShowing, openDialog } = await shared('dialog.mjs');
+// The viewer's panel, the same in every gallery (#495).
+const { imageInfoHtml } = await shared('image_info.mjs');
 // The ⋯ menu, as the Civitai Images tab opens it too (#298).
 const { openMenu, closeMenu, closeMenuOf, tabItem } = await shared('menu.mjs');
 
@@ -111,7 +114,7 @@ const previousPlace = previousPosition({ id: 'gen_scroll_restore_btn', action: '
 // What this tab uses that has work of its own - a listener, a request: the
 // loading module starts each once for the page, before this tab (#182, #183).
 export const STARTS = ['core.mjs', 'calls.mjs', 'ui_options.mjs', 'notes.mjs', 'media.mjs', 'send.mjs',
-    'update_notice.mjs', 'feedback.mjs', 'settings.mjs'];
+    'update_notice.mjs', 'feedback.mjs', 'settings.mjs', 'image_info.mjs'];
 
 // What this tab does once started, declared where it belongs below and done by
 // start(scope) through the scope (shared/loading.mjs, #183): nothing runs as
@@ -1590,68 +1593,23 @@ function onKey(event) {
     }
 }
 
-// The stored fields the panel draws as rows of its own - the infotext's Seed
-// stored as `seed`, Size beside its two halves, a file name's Seed - which it
-// does not list again (#409).
-const OWN_ROWS = new Set(['Size', 'Size-1', 'Size-2', 'Seed', 'seed']);
-// The stored data names these as a Civitai image's does; the panel names them
-// as Forge's infotext does, as an image without infotext stores them.
-const FORGE_NAMES = new Map([['steps', 'Steps'], ['sampler', 'Sampler'], ['cfgScale', 'CFG scale']]);
-
 /**
- * The file's size, and the stored one beside it when that is another: the
- * Width and Height set before Generate, which hires, or Forge's rounding to a
- * multiple of 8, made into the file's. The stored one alone when the file's
- * is not known.
- */
-function sizeShown(image, meta) {
-    const stored = meta.Size === undefined || meta.Size === null ? '' : String(meta.Size);
-    const pair = stored.match(/^\s*(\d+)\s*[x×]\s*(\d+)\s*$/i);
-    const asked = pair ? `${pair[1]}×${pair[2]}` : stored;
-    if (!(image.width && image.height)) return stored;
-    const file = `${image.width}×${image.height}`;
-    return asked && asked !== file ? `${file} · asked ${asked}` : file;
-}
-
-/**
- * Everything recorded about an image, for the viewer's panel: each field its
- * title over its value, which has the panel's whole width - beside its title,
- * in a table, a long value had a sliver of it.
+ * Everything recorded about an image, for the viewer's panel (#495): the
+ * shared drawing, with the tab's own rows - when it was made, its checkpoint
+ * - and its buttons.
  */
 function infoHtml(tile, image, url) {
     const generation = generationOf(tile, image);
-    const meta = image.meta || {};
-    const checkpoint = (generation.checkpoint_path || '').split(/[\\/]/).pop();
-    const rows = [
-        ['Made', [formatWhen(generation.created_at, 'medium'), generation.mode].filter(Boolean).join(' · ')],
-        // To name one image when reporting what it did.
-        ['Image ID', image.id ?? ''],
-        ['Checkpoint', checkpoint],
-        ['Size', sizeShown(image, meta)],
-        // A synced image's own seed can be missing where its stored one is
-        // not: a seed of 0 was lost so before 0.80.9 (#409).
-        ['Seed', image.seed ?? meta.seed ?? meta.Seed ?? ''],
-        ...Object.entries(meta)
-            .filter(([key, value]) => !['prompt', 'negativePrompt'].includes(key) && !OWN_ROWS.has(key)
-                    && value !== null && value !== '' && typeof value !== 'object')
-            .map(([key, value]) => [FORGE_NAMES.get(key) || key, value]),
-    ].filter(([, value]) => value !== '' && value !== undefined && value !== null);
-    return `
-        ${meta.prompt ? `<div class="gen-info-heading">Prompt</div>
-            <div class="gen-info-prompt">${escapeHtml(meta.prompt)}</div>` : ''}
-        ${meta.negativePrompt ? `<div class="gen-info-heading">Negative prompt</div>
-            <div class="gen-info-prompt">${escapeHtml(meta.negativePrompt)}</div>` : ''}
-        <div class="gen-info-fields">
-            ${rows.map(([key, value]) => `<div class="gen-info-field">
-                <div class="gen-info-heading">${escapeHtml(key)}</div>
-                <div class="gen-info-value">${escapeHtml(String(value))}</div></div>`).join('')}
-        </div>
-        <div class="mm-dialog-buttons gen-info-buttons">
+    return imageInfoHtml(image, {
+        rows: [['Made', [formatWhen(generation.created_at, 'medium'), generation.mode].filter(Boolean).join(' · ')],
+               ['Checkpoint', (generation.checkpoint_path || '').split(/[\\/]/).pop()]],
+        buttons: `<div class="mm-dialog-buttons mm-info-buttons">
             ${image.infotext ? `<button type="button" class="mm-btn secondary mm-btn-small"
                 data-copy="${escapeHtml(image.infotext)}">Copy infotext</button>` : ''}
             ${image.exists ? `<button type="button" class="mm-btn secondary mm-btn-small"
                 data-open-url="${escapeHtml(url)}">Open full size</button>` : ''}
-        </div>`;
+        </div>`,
+    });
 }
 
 /**

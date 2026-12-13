@@ -4,7 +4,7 @@
 // hides it now; the click still closes it, so the release lands on the viewer,
 // not on a card under it. A press on the image or a button changes nothing,
 // and a press that ends in no click shows the viewer again.
-import { checker, mountTab, sharedModule } from './harness.mjs';
+import { checker, escape, mountTab, sharedModule, startServices } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
 const { check, waitFor, done } = checker();
@@ -83,5 +83,28 @@ document.dispatchEvent(escEvent);
 check('Esc closes the viewer', viewerIsOpen(), false);
 check('Esc calls stopImmediatePropagation so WebUI document listener does not run', stoppedImmediate, true);
 check('Esc calls preventDefault', prevented, true);
+
+// ---------------------------------------------------- Show JSON over the viewer (#495)
+// A field holding an object of objects opens its JSON in the window Show All
+// opens in, a dialog over the viewer: the first Esc is the window's, the
+// viewer stays; the second closes the viewer.
+await startServices('calls.mjs', 'image_info.mjs');
+const { imageInfoHtml } = await sharedModule('image_info.mjs');
+const panelled = { ...source, details: () => imageInfoHtml({ id: 1, meta: { extra: { remixOf: { imageId: 5 } } } }) };
+openViewer(panelled, 0);
+const showJson = viewer().querySelector('.mm-viewer-info [data-action="imageInfo.showJson"]');
+showJson?.focus();
+// No button, after a break: nothing is pressed, and the checks below fail.
+if (showJson) click(showJson);
+await settled();
+const jsonWindow = () => document.getElementById('mm_meta_modal');
+check('Show JSON opens its window over the viewer, titled with the field\'s name',
+      [!!jsonWindow()?.open, jsonWindow()?.querySelector('h3')?.textContent, viewerIsOpen()], [true, 'extra', true]);
+escape();
+await settled();
+check('the first Esc closes the window and leaves the viewer open', [jsonWindow(), viewerIsOpen()], [null, true]);
+escape();
+await settled();
+check('the second closes the viewer', viewerIsOpen(), false);
 
 done();

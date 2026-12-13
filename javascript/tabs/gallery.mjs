@@ -1915,7 +1915,7 @@ const viewerSource = {
         if (!place) return '';
         const tile = place.tile.kind === 'image' ? place.tile : null;
         const heading = tile?.model?.name
-            ? `<div class="gen-info-heading">Model</div><div class="gen-info-value">${escapeHtml(
+            ? `<div class="mm-info-heading">Model</div><div class="mm-info-value">${escapeHtml(
                 [tile.model.name, tile.version?.name].filter(Boolean).join(' · '))}</div>` : '';
         return heading + imageDetailsHtml(place.image);
     },

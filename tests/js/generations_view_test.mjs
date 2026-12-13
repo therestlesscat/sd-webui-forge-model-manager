@@ -365,11 +365,11 @@ await call('generations.view', { tile: 0 });     // a batch: a click opens it
 check('the viewer steps through the images a batch\'s tile shows, saying where it is in the batch',
       [shownId(), viewer()?.querySelector('.mm-viewer-where')?.textContent], ['31', '1 of 4 in this generation']);
 check('with its details beside it: its prompts and what was recorded, and a way to the file',
-      [viewer()?.querySelector('.gen-info-prompt')?.textContent, viewer()?.textContent.includes('anima.safetensors'),
+      [viewer()?.querySelector('.mm-info-prompt')?.textContent, viewer()?.textContent.includes('anima.safetensors'),
        viewer()?.textContent.includes('Seed'),
        !!viewer()?.querySelector('[data-open-url$="/images/31/file"]')],
       ['prompt 31', true, true, true]);
-const fullSize = Array.from(viewer()?.querySelectorAll('.gen-info-buttons > *') || [])
+const fullSize = Array.from(viewer()?.querySelectorAll('.mm-info-buttons > *') || [])
     .find((e) => e.textContent.trim() === 'Open full size');
 check('Open full size is a button, and opens the file (#144)',
       [fullSize?.tagName, opens(fullSize).map(([url, ...rest]) => [url.endsWith('/images/31/file'), ...rest])],
@@ -429,8 +429,8 @@ await new Promise((resolve) => setTimeout(resolve, 200));
 wheel(120); await settle();
 check('turned down, on an image', shownId(), '13');
 // Its id, to name one image when reporting what it did.
-const field = (name) => Array.from(viewer().querySelectorAll('.mm-viewer-info .gen-info-field'))
-    .find((f) => f.querySelector('.gen-info-heading')?.textContent === name)?.querySelector('.gen-info-value')?.textContent;
+const field = (name) => Array.from(viewer().querySelectorAll('.mm-viewer-info .mm-info-field'))
+    .find((f) => f.querySelector('.mm-info-heading')?.textContent === name)?.querySelector('.mm-info-value')?.textContent;
 check('its details say the image\'s id', field('Image ID'), '13');
 click(viewer().querySelector('[data-panel]'));
 check('the details fold away, and that is remembered',
@@ -887,7 +887,7 @@ globalThis.fetch = answerBefore;
 // Its own rows - Size from the file, Seed from the image - and the stored
 // data's fields as the server sends them: none listed twice, the stored size
 // beside the file's when they differ, Forge's names for the renamed three.
-const headings = () => Array.from(viewer()?.querySelectorAll('.mm-viewer-info .gen-info-field .gen-info-heading') || [])
+const headings = () => Array.from(viewer()?.querySelectorAll('.mm-viewer-info .mm-info-field .mm-info-heading') || [])
     .map((h) => h.textContent);
 const countOf = (...names) => headings().filter((h) => names.includes(h)).length;
 const stored = (id, meta, own = {}) => ({ ...img(id, 900 + id, 0), ...own, meta: { prompt: `prompt ${id}`, ...meta } });
@@ -899,8 +899,19 @@ const FIELDS = [
            { width: 896, height: 1200 }),                                       // Forge rounded it to a multiple of 8
     stored(64, { Seed: '1003', Size: '832x1216', Model: 'model_x' }, { seed: 1003, infotext: null }),  // a file name's Seed
     stored(65, { seed: '0', Size: '832x1216', 'Size-1': '832', 'Size-2': '1216' }, { seed: null }),  // Sync images lost its 0
-    stored(66, { Model: 'model_x', 'Variation seed': '5', 'Unprompted Seed': '7', 'Hires checkpoint': 'Use same checkpoint' }),
+    stored(66, { Model: 'model_x', 'Variation seed': '5', 'Unprompted Seed': '7', Refiner: 'model_y',
+                 'Hires checkpoint': 'Use same checkpoint' }),
     stored(67, { Size: '832x1216' }, { width: null, height: null }),          // no file size known
+    // Forge's paste parser adds its Hires defaults to every infotext (#495):
+    // with no Hires fix run, and a run's VAE and text encoders as a list.
+    stored(68, { 'Hires resize-1': 0, 'Hires resize-2': 0, 'Hires sampler': 'Use same sampler',
+                 'Hires schedule type': 'Use same scheduler', 'Hires checkpoint': 'Use same checkpoint',
+                 'Hires prompt': '', 'Hires negative prompt': '', 'Hires VAE/TE': ['Use same choices'],
+                 'VAE/TE': ['ae.safetensors', 'clip_l.safetensors'] }),
+    // Hires fix ran, the defaults beside it; and a LoRA in its resources.
+    stored(69, { 'Denoising strength': 0.4, 'Hires upscaler': '4x-UltraSharp', 'Hires upscale': 2, 'Hires steps': 15,
+                 'Hires sampler': 'Use same sampler', 'Hires checkpoint': 'Use same checkpoint',
+                 resources: [{ type: 'LORA', name: 'Ink sketch', weight: 0.7 }] }),
 ];
 globalThis.fetch = async (url, init = {}) => {
     if (!String(url).includes('/generations/browse')) return answerBefore(url, init);
@@ -938,8 +949,30 @@ check('a seed read from the file name: one Seed row',
 check('a seed of 0 only the stored data kept: a Seed row reading 0, no `seed` row',
       await panelOf(4, () => [countOf('Seed'), field('Seed'), countOf('seed')]), [1, '0', 0]);
 check('fields that only look alike are listed, under their own names',
-      await panelOf(5, () => [field('Model'), field('Variation seed'), field('Unprompted Seed'), field('Hires checkpoint')]),
-      ['model_x', '5', '7', 'Use same checkpoint']);
+      await panelOf(5, () => [field('Model'), field('Variation seed'), field('Unprompted Seed'), field('Refiner')]),
+      ['model_x', '5', '7', 'model_y']);
+// The Hires fix table and the paste parser's defaults (#495): the defaults
+// say nothing of whether Hires fix ran, and are left out.
+const hiresTable = () => Array.from(viewer()?.querySelectorAll('.mm-viewer-info table.mm-info-table') || [])
+    .find((t) => t.querySelector(':scope > caption')?.textContent === 'Hires fix');
+// Read from the panel's text, whatever its markup: the old panel listed each
+// default as a row of its own.
+const panelText = () => viewer()?.querySelector('.mm-viewer-info')?.textContent || '';
+const hiresRows = () => Array.from(hiresTable()?.querySelectorAll(':scope > tbody > tr') || [])
+    .map((tr) => Array.from(tr.children).map((c) => c.textContent.trim()));
+check('a Hires checkpoint that is the parser\'s default: no row, no Hires fix table',
+      await panelOf(5, () => [panelText().includes('Hires checkpoint'), panelText().includes('Use same checkpoint'),
+                              !!hiresTable()]), [false, false, false]);
+check('only the parser\'s Hires defaults: no Hires row, no Hires fix table',
+      await panelOf(7, () => [/Hires|Use same/.test(panelText()), !!hiresTable()]), [false, false]);
+check('a run\'s VAE and text encoders, joined; the parser\'s Hires VAE/TE left out',
+      await panelOf(7, () => [field('VAE/TE'), countOf('Hires VAE/TE', 'VAE/TE')]), ['ae.safetensors, clip_l.safetensors', 1]);
+check('Hires fix ran: one Hires fix table - Upscaler, Upscale, Steps - its defaults left out',
+      await panelOf(8, () => hiresRows()), [['Upscaler', '4x-UltraSharp'], ['Upscale', '2'], ['Steps', '15']]);
+check('a generation\'s LoRA as a chip in the Generations panel',
+      await panelOf(8, () => [viewer()?.querySelector('.mm-info-resources .mm-resource-lora')?.textContent.replace(/\s+/g, ' ').trim(),
+                               countOf('resources')]),
+      ['LoRA Ink sketch (0.7)', 0]);
 check('no file size known: the stored Size, once',
       await panelOf(6, () => [countOf('Size'), field('Size')]), [1, '832x1216']);
 globalThis.fetch = answerBefore;

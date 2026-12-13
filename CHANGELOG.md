@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.103 - The image viewer's details panel, field by field
+
+*13 December 2026*
+
+The details beside an image in the viewer list every field of its data, each on its own line: a field holding a set of settings, such as a ControlNet unit's, as a small table, and anything deeper behind Show JSON. Hires fix and each ADetailer unit have a table of their own, and the defaults Forge's paste writes into every image's data no longer show a Hires fix that never ran. The Generations tab has it first.
+
+- **0.103.0** (build 983) - The Generations tab's viewer: every field of an image's data is listed, a list such as the VAE and text encoders a run used joined on one line, a set of settings as a table, and a deeper one behind Show JSON, which opens its JSON in a window. Hires fix and each ADetailer unit are tables of their own, and Forge's Hires defaults (Hires sampler: Use same sampler and the rest), which every image's data holds, are left out. The image's LoRAs and embeddings show as chips. In light mode the Hires fix and ADetailer lines and the chips' text are dark enough to read, in the cards too (#495).
+
 ## 0.102 - New version for the base model you pick
 
 *12 December 2026*

@@ -1733,22 +1733,45 @@ body.mm-modal-open {
     border-radius: 4px;
 }
 
+/* Light mode reads each chip's text at 4.5:1 or more on its tint, on white
+   and on a hovered card's 0.06 shade - where the dark mode's colours read 1.4
+   to 1.7 on white, from the first commit (#495). Dark mode keeps its own. */
 .mm-resource-lora {
+    background: rgba(156, 39, 176, 0.12);
+    color: #7b1fa2 !important;
+}
+
+.mm-resource-vae {
+    background: rgba(33, 150, 243, 0.12);
+    color: #0d47a1 !important;
+}
+
+.mm-resource-embed {
+    background: rgba(255, 152, 0, 0.12);
+    color: #a14a00 !important;
+}
+
+.mm-resource-other {
+    background: rgba(158, 158, 158, 0.12);
+    color: #4b5563 !important;
+}
+
+.dark .mm-resource-lora {
     background: rgba(156, 39, 176, 0.25);
     color: #ce93d8 !important;
 }
 
-.mm-resource-vae {
+.dark .mm-resource-vae {
     background: rgba(33, 150, 243, 0.25);
     color: #64b5f6 !important;
 }
 
-.mm-resource-embed {
+.dark .mm-resource-embed {
     background: rgba(255, 152, 0, 0.25);
     color: #ffb74d !important;
 }
 
-.mm-resource-other {
+.dark .mm-resource-other {
     background: rgba(158, 158, 158, 0.25);
     color: #bdbdbd !important;
 }
@@ -1797,14 +1820,26 @@ body.mm-modal-open {
     background: rgba(0, 0, 0, 0.2);
 }
 
+/* A card's Hires fix and ADetailer lines, and the viewer panel's table
+   titles. The green and blue read 2.01 and 2.21 to 1 on white: light mode has
+   its own, 7.87 and 8.63 to 1 on white and 6.89 and 7.55 on a hovered card,
+   where a lighter pair fell under 4.5 (#495). */
 .mm-image-hires {
-    color: #81c784 !important;
+    color: #1b5e20 !important;
     font-style: italic;
 }
 
 .mm-image-adetailer {
-    color: #64b5f6 !important;
+    color: #0d47a1 !important;
     font-style: italic;
+}
+
+.dark .mm-image-hires {
+    color: #81c784 !important;
+}
+
+.dark .mm-image-adetailer {
+    color: #64b5f6 !important;
 }
 
 /* Action buttons */
@@ -7333,41 +7368,130 @@ textarea.mm-settings-input {
     }
 }
 
-/* An image's information: everything recorded, in the viewer's panel. */
-.gen-info-heading {
+/* An image's information, in the viewer's panel of every gallery
+   (shared/image_info.mjs, #495). */
+.mm-info-heading {
     font-weight: 600;
     color: var(--body-text-color-subdued, #9ca3af);
     font-size: 0.85em;
 }
 
-.gen-info-prompt {
+/* A shade, not a colour (theme.4): light mode's own, dark mode's under .dark. */
+.mm-info-prompt {
     white-space: pre-wrap;
     word-break: break-word;
     padding: 8px 10px;
-    background: rgba(0, 0, 0, 0.25);
+    background: rgba(0, 0, 0, 0.05);
     border-radius: 6px;
     font-size: 0.9em;
 }
 
-.gen-info-fields {
+.dark .mm-info-prompt {
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.mm-info-resources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mm-info-fields {
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
 
-.gen-info-field {
+.mm-info-field {
     display: flex;
     flex-direction: column;
     gap: 2px;
 }
 
-.gen-info-value {
+.mm-info-value {
     font-size: 0.9em;
     word-break: break-word;
 }
 
+/* Hires fix, an ADetailer unit, or a field holding an object of plain
+   values: a table, its title above it - a group's in the card's colour,
+   upright where the card's line is italic. A field's name breaks only between
+   words, so its column takes its longest word; a value breaks where it must.
+   Measured at the panel's 360 px and its narrow 260 px: every name whole. */
+.mm-info-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9em;
+}
+
+.mm-info-table caption {
+    caption-side: top;
+    text-align: left;
+    font-weight: 600;
+    font-style: normal;
+    padding: 0 0 4px;
+}
+
+.mm-info-table th,
+.mm-info-table td {
+    border: 1px solid var(--border-color-primary, #e5e7eb);
+    padding: 4px 8px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.mm-info-table th {
+    font-weight: 600;
+    background: rgba(0, 0, 0, 0.04);
+    word-break: normal;
+    overflow-wrap: normal;
+}
+
+.dark .mm-info-table th {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.mm-info-table th[scope="row"] {
+    width: 42%;
+}
+
+.mm-info-table td {
+    word-break: normal;
+    overflow-wrap: anywhere;
+}
+
+.mm-info-table td.mm-info-table-prompt {
+    white-space: pre-wrap;
+}
+
+/* A field holding anything deeper: Show JSON, and how much it holds. */
+.mm-info-object {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Show JSON's window: the JSON, indented, in Show All's window. */
+.mm-info-json {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: monospace;
+    font-size: 0.85em;
+    line-height: 1.45;
+    padding: 12px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.04);
+    color: var(--body-text-color, #1f2937);
+}
+
+.dark .mm-info-json {
+    background: rgba(0, 0, 0, 0.25);
+}
+
 .mm-dialog-buttons,
-.gen-info-buttons {
+.mm-info-buttons {
     display: flex;
     justify-content: flex-end;
     gap: 8px;

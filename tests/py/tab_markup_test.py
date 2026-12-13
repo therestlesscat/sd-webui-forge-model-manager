@@ -118,6 +118,20 @@ for tab in TABS:
 check('each tab that draws the header starts what its Feedback and its gear call',
       starts, {tab: [True, True] for tab in TABS})
 
+# A tab that draws the viewer's panel starts what its Show JSON calls (#495):
+# left out of one, Show JSON did nothing on a page where that tab alone is on,
+# and every page suite passed so (the plan review's break).
+panel = {}
+for tab in TABS:
+    with open(os.path.join(ROOT, 'javascript', 'tabs', f'{tab}.mjs'), encoding='utf-8') as f:
+        source = f.read()
+    if "'image_info.mjs'" not in source:
+        continue
+    listed = re.search(r'export const STARTS = \[(.*?)\];', source, re.S)
+    panel[tab] = 'image_info.mjs' in re.findall(r"'([^']+)'", listed.group(1) if listed else '')
+check('a tab draws the viewer\'s panel', len(panel) > 0, True)
+check('each tab that draws the viewer\'s panel starts it, for its Show JSON', panel, {tab: True for tab in panel})
+
 for prefix, tab in (('mm', 'model_manager'), ('cb', 'civitai_browser')):
     panel = getattr(header, 'downloads_panel', None)
     check(f'the {tab} tab\'s downloads panel is the helper\'s',
