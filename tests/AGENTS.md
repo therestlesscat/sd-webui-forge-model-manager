@@ -70,6 +70,13 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   back, as every stand-in image already had a prompt; run on the old code,
   they failed only on their other half. One prompt-less image in each made
   the half fail (2026-12-05).
+- **A place found with `findIndex` or `indexOf` is -1 when the thing is
+  gone, and -1 is before everything.** #494 moved Base Model out of the
+  Civitai Browser's Advanced row, and `size_filter_test`'s
+  `at('cb_base_model') < at('cb_min_size')` held true with it gone: it
+  passed with the change's markup and with HEAD's alike (a build review's
+  break). A check of an order requires each place found first (`>= 0`);
+  `toolbar_test`'s `ids_in_order` does (2026-12-12).
 - **A rewritten check keeps every direction the old one proved.** #459
   rewrote the Force-sync check to start from Images unticked, and lost "a
   ticked Images comes back ticked", which the old test proved: two breaks -

@@ -48,6 +48,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.20.splitcheck](WORKFLOW.md#localrule.20.splitcheck): the second half could not fail first.** #387's plan marked its page checks 18-19 "fails first" and its commit table put the Civitai Browser's half of them in commit 2. The badge's tooltip they read is drawn by one function both tabs share, shipped in commit 1, so in commit 2 they passed on the code before it. The build review ran them on the commit's parent (pass) and grandparent (fail); the commit's ask and the issue's second comment called them guards. Proposed for core: reverse-ponytail#54.
 
+*Learned on #494, 2026-12-12:*
+
+- **[localrule.21.movesearch](WORKFLOW.md#localrule.21.movesearch): the check read by id.** #494 swapped two filters between the visible row and Advanced filters, and its plan named the checks it found by the filters' labels: `toolbar_test` and `sfw_filter_test`. Before the change nine suite files named the four moved ids (`git grep -l <id> HEAD~1 -- tests`); among them `size_filter_test` compared Base Model's place in the Advanced row by its id, found it gone, and held true on the change and on the code before it. The build review found it; the check was reworded in the same commit and named in the issue's second comment. Proposed for core: reverse-ponytail#55.
+
 <a id="background.postbuild"></a>
 
 ## 5. Post, then build
@@ -79,6 +83,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 *Learned setting up reverse-ponytail, 2026-12-09:*
 
 - **[localrule.16.failingcheck](WORKFLOW.md#localrule.16.failingcheck): the checker was right.** Setup's block made `check_agents_files.py` fail the root `CLAUDE.md`, and the agent proposed widening the checker to allow it. The owner: "why do you think checker is the issue. you didnt write that, do you know why its written that way. may be whats written is correct, what you did something wrong". The checker's history (408c57a, 6476250) and the root `AGENTS.md` said why: a `CLAUDE.md` holds imports alone, since the root's once held text of its own that drifted and named three modules no longer there. The proposed change would also have left that `AGENTS.md` sentence contradicting the checker. The block was kept, as setup writes it, and the checker learned it in the move that followed.
+
+*Learned on #494, 2026-12-12:*
+
+- **[localrule.22.quotefromfile](WORKFLOW.md#localrule.22.quotefromfile): the quote was retyped.** #494's commit message was kept in `tests/work/i494/commit_msg.txt` and quoted to the owner written out again: its wrapping and one phrase ("no other box" for "no other group's box") differed from the file. Caught as the review started, the file was changed to the text quoted, so the commit carried the message the owner had read. Proposed for core: reverse-ponytail#56.
 
 <a id="background.afterlastcommit"></a>
 
