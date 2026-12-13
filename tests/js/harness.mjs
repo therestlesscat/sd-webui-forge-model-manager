@@ -296,7 +296,8 @@ function classicGrid() {
  * The browser's <dialog>, which linkedom (0.18.13) lacks (#292): showModal()
  * puts it on a stack - the top layer - and close() takes it off, saying so
  * with a close event. And focus, which linkedom does not track: focus() makes
- * an element the document's activeElement.
+ * an element the document's activeElement - but not one outside the top modal
+ * dialog, which a browser refuses (#493).
  */
 export function dialogStandIn(window) {
     const document = window.document;
@@ -308,8 +309,21 @@ export function dialogStandIn(window) {
         configurable: true,
         get: () => (focused?.isConnected ? focused : document.body),
     });
-    proto.focus = function focus() { focused = this; };
-    proto.blur = function blur() { if (focused === this) focused = null; };
+    proto.focus = function focus() {
+        // The body's focus stands in for a browser's fallback - a focused control disabled.
+        const top = layer.at(-1);
+        if (top && this !== document.body && !top.contains(this)) return;
+        focused = this;
+    };
+    // A browser blurs only the element that has the focus, and says so. linkedom's
+    // own blur, on HTMLElement's prototype, said so whatever had it (#493).
+    const blur = function blur() {
+        if (focused !== this) return;
+        focused = null;
+        this.dispatchEvent(new window.Event('blur'));
+    };
+    proto.blur = blur;
+    if (window.HTMLElement?.prototype) window.HTMLElement.prototype.blur = blur;
     Object.defineProperty(proto, 'open', {
         configurable: true,
         get() { return this.hasAttribute('open'); },
@@ -319,6 +333,8 @@ export function dialogStandIn(window) {
         if (this.hasAttribute('open')) throw new Error('InvalidStateError: the dialog is already open');
         this.setAttribute('open', '');
         layer.push(this);
+        // A browser moves the focus into a modal dialog as it opens (#493).
+        if (focused && !this.contains(focused)) focused = this;
     };
     proto.close = function close(returnValue) {
         if (!this.hasAttribute('open')) return;

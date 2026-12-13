@@ -41,13 +41,22 @@ function dropdown(id, options, multi, onCommit = null) {
     root.innerHTML = '<div class="wrap-inner"></div><input><ul class="options"></ul>';
     const input = root.querySelector('input');
     const list = root.querySelector('ul');
+    // Gradio opens the list in its focus handler; a dispatched focus reaches it under a modal (#493).
+    let focusEvent = false;
+    input.addEventListener('focus', () => { focusEvent = true; });
+    input.addEventListener('blur', () => { focusEvent = false; });
+    // Hidden - in a closed accordion - it is not rendered, and takes no focus (#138).
+    Object.defineProperty(input, 'offsetParent', { configurable: true, get: () => (root.dataset.hidden ? null : root) });
+    const standInFocus = input.focus;
+    input.focus = function focus() {
+        if (root.dataset.hidden) return;
+        return standInFocus.call(this);
+    };
     input.addEventListener('input', () => {        // typing opens the list
         list.innerHTML = '';
-        // Hidden - in a closed accordion - it takes no focus, and no list opens (#138).
-        if (root.dataset.hidden) return;
-        // Nor under a modal dialog: a browser refuses the focus outside it, and
-        // Gradio opens the list only on focus (#493).
-        if (window.__topLayer?.length) return;
+        // Hidden - in a closed accordion - or under a modal dialog, the focus is
+        // refused, and Gradio opens the list only on a focus event (#138, #493).
+        if ((root.dataset.hidden || window.__topLayer?.length) && !focusEvent) return;
         for (const label of options) {
             const li = document.createElement('li');
             li.setAttribute('data-testid', 'dropdown-option');
@@ -1047,9 +1056,26 @@ check('3 j: nothing to change: no request and no wait',
 // The original Forge's control has no id Gradio's config could name: the
 // changes go as before, one frame apart, its own page keeping the last.
 // Its list is closed once, at the end; where the changes are waited for, after each.
+// Each close Send asks for: a blur() call, or the blur event it hands the box where it never had the focus (#493) -
+// an event a call made is not counted again. Counting until the answer is called.
 let blurs = 0;
-const realBlur = modules.querySelector('input').blur;
-modules.querySelector('input').blur = () => { blurs++; };
+const countCloses = () => {
+    const input = modules.querySelector('input');
+    const standInBlur = input.blur;
+    let calling = false;
+    const counted = () => { if (!calling) blurs++; };
+    input.blur = function blur() {
+        blurs++;
+        calling = true;
+        try { return standInBlur.call(this); } finally { calling = false; }
+    };
+    input.addEventListener('blur', counted);
+    return () => {
+        input.removeEventListener('blur', counted);
+        input.blur = standInBlur;
+    };
+};
+let uncount = countCloses();
 boxOf([CLIP, T5, AE], { config: null });
 neoBox.once = false;
 needing([]);
@@ -1074,7 +1100,7 @@ needing([CLIP, 'gone.safetensors', T5]);
 await send();
 check('and after a file it does not offer', [selected(), blurs], [[CLIP, T5], 3]);
 check('which is said', logged.some((l) => l.includes('"gone.safetensors" is not offered by the control')), true);
-modules.querySelector('input').blur = realBlur;
+uncount();
 // Forge's list opens on the focus, in a browser; here on the text alone.
 let focused = 0;
 const realFocus = modules.querySelector('input').focus;
@@ -1145,9 +1171,9 @@ check('5 d: the same files in any order: nothing changed', [neoBox.sent, asks > 
 
 outOfStep([], ['sub.safetensors']);
 blurs = 0;
-modules.querySelector('input').blur = () => { blurs++; };
+uncount = countCloses();
 await send();
-modules.querySelector('input').blur = realBlur;
+uncount();
 check('5 e: the box offers none of what Forge holds: nothing changed, its list closed, and the notice',
       [neoBox.sent, selected(), blurs, said().length], [[], [], 1, 1]);
 
@@ -1572,6 +1598,39 @@ check('493 c: no modal up at any focus of the preset or the box, into img2img',
       [intoFocus.length > 0, intoFocus.filter(Boolean).length], [true, 0]);
 intoBox.remove();
 unnote.forEach((put) => put());
+preset.querySelector('input').value = 'sd';
+
+// A modal the person opened - the settings window, a question - up through a
+// Model Manager Send, which has no popup: the focus is refused, and Send hands
+// Gradio's handler the event itself, so the preset is switched and the files
+// go in; each list it opens is closed again.
+const trail = [];
+for (const root of [modules, preset]) {
+    const input = root.querySelector('input');
+    input.addEventListener('focus', () => trail.push(`${root.id}:focus`));
+    input.addEventListener('blur', () => trail.push(`${root.id}:blur`));
+}
+const theirs = document.createElement('dialog');
+theirs.innerHTML = '<p>Settings</p>';
+document.body.append(theirs);
+preset.querySelector('input').value = 'sd';
+boxOf([]);
+needing([CLIP, T5, AE]);
+trail.length = 0;
+theirs.showModal();
+await send();
+theirs.close();
+check('493 d: a Model Manager Send under a modal the person opened: the preset switched, every file put in, nothing said',
+      [events.filter((e) => e.startsWith('preset')), selected().sort(), [...neoBox.holds].sort(), said()],
+      [['preset:flux'], [AE, CLIP, T5], [AE, CLIP, T5], []]);
+const closedEach = (id) => {
+    const seen = trail.filter((e) => e.startsWith(`${id}:`)).map((e) => e.split(':')[1]);
+    return seen.includes('focus') && seen.at(-1) === 'blur'
+        && seen.every((e, i) => e !== 'focus' || seen[i + 1] === 'blur');
+};
+check('493 d: and each list it opened under the modal closed again, the box\'s and the preset\'s',
+      [closedEach('setting_sd_modules'), closedEach('forge_ui_preset')], [true, true]);
+theirs.remove();
 preset.querySelector('input').value = 'sd';
 }
 

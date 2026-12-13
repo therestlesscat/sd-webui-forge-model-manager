@@ -152,6 +152,7 @@ const sandbox = {
     // send.mjs's and forge.mjs's waits (core.mjs), the frame nextFrame() waits by default
     TIMING: { frame: 5, modulesPatch: 500, modulesStart: 20 },
     forgeCalls: { begun: [] },  // what the page's watch saw: no Gradio config here, so nothing is waited for
+    document: { activeElement: null },  // nothing takes the focus here: the dropdown helpers hand the events on (#493)
 };
 sandbox.window = sandbox;
 sandbox.gradioApp = () => control.doc;
@@ -172,7 +173,7 @@ function lift(name, src) {
 
 vm.runInContext("const NEO_MODULES_ID = 'setting_sd_modules'; const MODULES_LABEL = 'VAE / Text Encoder'; let forgeTurn = 0, settingTurn = 0, owed = null;", sandbox);
 for (const fn of ['getModulesControl', 'nextFrame', 'readModuleOptions', 'matchVAEName',
-                  'pressOption', 'clearModules', 'tokenLabel', 'selectedModuleLabels', 'applyForgeModules',
+                  'pressOption', 'openDropdown', 'closeDropdown', 'clearModules', 'tokenLabel', 'selectedModuleLabels', 'applyForgeModules',
                   'applyVaeSelection', 'turnOver', 'checkpointCalls', 'checkpointLanded', 'patchForgeModules']) {
     sandbox[fn] = lift(fn, src);
 }

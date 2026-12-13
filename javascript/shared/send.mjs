@@ -388,20 +388,43 @@ function pressOption(element) {
 }
 
 /**
+ * Open a Gradio dropdown's list, as its focus does. Gradio opens the list
+ * only in its focus handler, and a browser refuses the focus to anything
+ * outside an open modal dialog - Send's popup, the settings window, a
+ * question - so a file to put in was left out, and Neo's UI preset was not
+ * switched (#493). Where the focus is refused, the handler is handed the
+ * event itself: a dispatched focus reaches it under a modal. Where it is
+ * taken, the browser's own event comes, as ever. A control not shown - in a
+ * closed accordion - refuses the focus too, and is handed nothing: its list
+ * stays shut, as #138 has it.
+ */
+function openDropdown(input) {
+    input.focus();
+    if (document.activeElement !== input && input.offsetParent !== null) input.dispatchEvent(new Event('focus'));
+}
+
+/** Close it again, as its blur does: the event itself where the focus never came, and Gradio clears its text. */
+function closeDropdown(input) {
+    if (document.activeElement === input) input.blur();
+    else input.dispatchEvent(new Event('blur'));
+}
+
+/**
  * Choose `label` in one of Gradio's dropdowns, as a person does: open its
  * list, press the option. Writing the input's text and firing its events
  * changes nothing - Gradio puts the text back once the field loses focus -
  * and Send's scheduler was set so (#138). False, and the dropdown left as it
  * was, when no list opens - a dropdown in a closed accordion is hidden, takes
- * no focus and opens none - or it does not offer `label`. A field Forge's
- * paste knows is set through the paste instead, hidden or not: Hires fix's
- * upscaler is (send.civitai_infotext, on the server).
+ * no focus and opens none, and is handed none (openDropdown) - or it does not
+ * offer `label`. A field Forge's paste knows is set through the paste
+ * instead, hidden or not: Hires fix's upscaler is (send.civitai_infotext, on
+ * the server).
  */
 async function chooseOption(container, label) {
     const input = container?.querySelector('input');
     if (!input) return false;
     const was = input.value;
-    input.focus();
+    openDropdown(input);
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await nextFrame();
@@ -413,7 +436,7 @@ async function chooseOption(container, label) {
         input.value = was;
         input.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    input.blur();
+    closeDropdown(input);
     return Boolean(option);
 }
 
@@ -501,7 +524,8 @@ export async function patchForgeModules(target, turn = null, pressed = null) {
     const change = async (press) => {
         const from = forgeCalls.begun.length;
         press();
-        if (events.length) container.querySelector('input')?.blur();     // the list closed meanwhile
+        const box = events.length ? container.querySelector('input') : null;
+        if (box) closeDropdown(box);     // the list closed meanwhile
         const came = await answered(events, from, limit);
         if (came === 'none') console.log('[ModelManager] VAE / Text Encoder: a change made no request of Forge');
         await nextFrame();      // Gradio marks the call finished a moment after its answer
@@ -525,7 +549,7 @@ export async function patchForgeModules(target, turn = null, pressed = null) {
     let input = container.querySelector('input');
     let ours = false;                   // a change by putIn or takeOut, not the person's
     const openList = async () => {
-        input.focus();
+        openDropdown(input);
         input.value = '';
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await nextFrame();
@@ -537,13 +561,13 @@ export async function patchForgeModules(target, turn = null, pressed = null) {
         const inAlready = selectedModuleLabels(container).includes(label);      // by hand: a press takes it out again
         const option = readModuleOptions(container).find((o) => o.label === label);
         if (stop || inAlready || !option) {
-            input.blur();
+            closeDropdown(input);
             if (!stop && !inAlready) console.warn(`[ModelManager] "${label}" is not offered by the control; left out`);
             return stop;
         }
         ours = true;
         const late = await change(() => pressOption(option.element));
-        if (late) input.blur();
+        if (late) closeDropdown(input);
         return late;
     };
     const takeOut = async (label) => {
@@ -564,7 +588,7 @@ export async function patchForgeModules(target, turn = null, pressed = null) {
         if (stopped(false)) return true;          // a newer Send's list stays open, its own
         await openList();
         const offered = readModuleOptions(container).map((o) => o.label);
-        input.blur();
+        closeDropdown(input);
         // Nothing is taken out that cannot be put back; what the person did meanwhile stays.
         const label = (current.length ? current.slice(-1) : forgeHas).find((l) => offered.includes(l));
         if (!label || !sameFiles(selectedModuleLabels(container), current)) return true;
@@ -576,7 +600,7 @@ export async function patchForgeModules(target, turn = null, pressed = null) {
         input = container.querySelector('input');
         ours = false;
         if (await second(label) || !ours) return true;
-        input.blur();
+        closeDropdown(input);
         console.log('[ModelManager] VAE / Text Encoder: Forge held', forgeHas, 'where the box shows', current, '- sent again');
         return true;
     }
@@ -601,7 +625,7 @@ export async function patchForgeModules(target, turn = null, pressed = null) {
         if (!input) break;
         if (await putIn(label)) return true;
     }
-    input?.blur();
+    if (input) closeDropdown(input);
     console.log('[ModelManager] VAE / Text Encoder: removed', extra, 'added', missing,
                 'now', selectedModuleLabels(container));
     return true;

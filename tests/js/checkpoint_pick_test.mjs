@@ -281,8 +281,14 @@ function modulesControl(start) {
         token.querySelector('.token-remove').addEventListener('click', () => token.remove());
         root.querySelector('.wrap-inner').appendChild(token);
     };
+    // Gradio opens the list in its focus handler: under a modal, a browser refuses the
+    // focus, and only a focus event handed to the input opens it (#493).
+    let focusEvent = false;
+    input.addEventListener('focus', () => { focusEvent = true; });
+    input.addEventListener('blur', () => { focusEvent = false; });
     input.addEventListener('input', () => {
         list.innerHTML = '';
+        if (window.__topLayer?.length && !focusEvent) return;
         for (const label of MODULE_FILES) {
             const li = document.createElement('li');
             li.setAttribute('data-testid', 'dropdown-option');
@@ -319,7 +325,7 @@ const notices = () => [...document.querySelectorAll('.mm-notice')].map((n) => n.
 const lastNotice = () => notices().at(-1);
 
 /** A hand pick in Neo, both boxes ticked, the route answering `route` and the buttons `buttons`. */
-async function pickWith(route, buttons, { start = ['sdxl_vae.safetensors'] } = {}) {
+async function pickWith(route, buttons, { start = ['sdxl_vae.safetensors'], underModal = false } = {}) {
     ROUTE = route;
     USUAL_ANSWER = buttons;
     scope = await begin(true, { modules: true, usual_settings: true });
@@ -330,8 +336,15 @@ async function pickWith(route, buttons, { start = ['sdxl_vae.safetensors'] } = {
     pressedUsual.length = 0;
     tokensAtPress.length = 0;
     document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+    // A modal the person opened - the settings window, a question - up through the pick (#493).
+    const theirs = underModal ? document.createElement('dialog') : null;
+    if (theirs) {
+        document.body.append(theirs);
+        theirs.showModal();
+    }
     await forgeCall(10, ['flux-unet.safetensors [abcd1234]']);
     await waitFor('the pick\'s notice', () => notices().length > 0);
+    theirs?.close();
     scope.stop();
 }
 const lastInfo = () => [...document.querySelectorAll('.mm-notice')].at(-1)?.classList.contains('mm-notice-info');
@@ -354,6 +367,11 @@ check('17: one notice: what was set, from what, and the kind this WebUI lacks', 
       ['flux-unet: VAE / Text Encoder set to ae.safetensors, clip_l.safetensors. This WebUI has no T5-XXL for it. '
        + 'Its usual settings, from 37 of your generations with it: Euler, Simple, 25 steps, CFG 1, '
        + 'Distilled CFG Scale 3.5.']);
+
+// A modal open through the pick - the settings window, a question: the files go in all the same (#493).
+await pickWith({ modules: MODULES }, { set: [], not_taken: null }, { underModal: true });
+check('493: a top-bar pick under a modal the person opened: the control still gets the files, the one before taken out',
+      tokens(), ['ae.safetensors', 'clip_l.safetensors']);
 
 await pickWith({ modules: { keep: true }, usual: { ...USUAL_ALL, source: 'civitai', uses: 112,
                                                    values: { sampler: 'Euler' }, unset: ['schedule_type', 'steps'] } },
@@ -549,9 +567,13 @@ function presetControl(neo, value, offered = ['sd', 'xl', 'flux']) {
         root.innerHTML = '<input><ul class="options"></ul>';
         const input = root.querySelector('input');
         input.value = value;
+        let focusEvent = false;         // as the VAE / Text Encoder control's (#493)
+        input.addEventListener('focus', () => { focusEvent = true; });
+        input.addEventListener('blur', () => { focusEvent = false; });
         input.addEventListener('input', () => {
             const list = root.querySelector('ul');
             list.innerHTML = '';
+            if (window.__topLayer?.length && !focusEvent) return;
             for (const label of offered) {
                 const li = document.createElement('li');
                 li.setAttribute('data-testid', 'dropdown-option');
