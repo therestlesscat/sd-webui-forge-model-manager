@@ -1936,11 +1936,14 @@ export function whenSendSettled() {
  * takes the server's text.
  *
  * sendSettled answers whether the send landed: false where it said it could
- * not send.
+ * not send. `progress`: the popup over the loader's press, the text's fetch
+ * and the picture's, each alone - closed before the scheduler and afterPaste,
+ * which need focus (#493).
  *
  * @returns {boolean} whether the paste could be made at all
  */
-function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = null, usual = null, turn }) {
+function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = null, usual = null, turn,
+                              progress = null }) {
     const promptTextarea = gradioApp().querySelector(`#${tab}_prompt textarea`);
     if (!promptTextarea) {
         console.error(`[ModelManager] Could not find ${tab} prompt textarea`);
@@ -1954,7 +1957,7 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
     let hasHiresFix = false;
 
     sendSettled = (async () => {
-        const answer = await pressLoader(tab, { source, ...(into ? { into } : {}) });
+        const answer = await underPopup(progress, () => pressLoader(tab, { source, ...(into ? { into } : {}) }));
         // A Civitai Browser image Civitai could not give for the paste (#458):
         // the page has already switched Forge for it, and says so.
         if (answer.image_problem) {
@@ -1964,7 +1967,8 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
         if (answer.no_paste || answer.no_loader) {
             // A source's text, scheduler and Hires fix: in the loader's
             // answer when only Forge's paste was missing, else asked.
-            const pasting = answer.text !== undefined ? answer : await fetchSendText(source, into);
+            const pasting = answer.text !== undefined ? answer
+                : await underPopup(progress, () => fetchSendText(source, into));
             if (pasting?.image_problem) {
                 showNotice(imageProblemNotice(pasting.image_problem, { afterForge: true }));
                 return false;
@@ -1988,7 +1992,7 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             await whenReplayed(answer);
             return true;
         } else {
-            if (into) await putPicture(into);
+            if (into) await underPopup(progress, () => putPicture(into));
             // What the paste button's own click does after it: the prompts' token counts.
             const recount = window[`recalculate_prompts_${tab}`];
             if (typeof recount === 'function') recount();
@@ -2107,14 +2111,27 @@ export async function sendGalleryImage({ img, model, version, useCheckpoint = nu
     // Asked to choose, nothing is fetched until the dialog's Send: no popup -
     // but a Browser image's plan is fetched from Civitai, Send as… too.
     if (!live && (!sending || (choose && !pick))) return sendGalleryImageTo({ ...args, pick, choose, sending });
-    // Held so a question about the prompt (#315) can close it and open it again.
+    // Opened over each fetch alone (underPopup), never over Forge's controls (#493).
     const progress = { open: () => showProgress('Fetching the image from Civitai\u2026') };
-    progress.shown = progress.open();
+    await sendGalleryImageTo({ ...args, pick, choose, sending, progress });
+    await sendSettled;
+}
+
+/**
+ * One fetch under the progress popup, closed as it answers: what `fetching`
+ * answers. The popup is a modal, and nothing outside it takes focus while it
+ * shows - Gradio opens a dropdown's list only on focus, so under it the VAE /
+ * Text Encoder box offered nothing to put in, and Neo's UI preset could not
+ * be switched (#493). So it covers a fetch, never a change of Forge's
+ * controls; the loader's press, whose fetch is inside it, is a click, which a
+ * modal does not stop. Without `progress`, no popup.
+ */
+async function underPopup(progress, fetching) {
+    const shown = progress?.open();
     try {
-        await sendGalleryImageTo({ ...args, pick, choose, sending, progress });
-        await sendSettled;
+        return await fetching();
     } finally {
-        progress.shown?.close();
+        shown?.close();
     }
 }
 
@@ -2141,13 +2158,9 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
         const filesAsked = fetchImageFiles(img);
         // Each answer completes the image before anything reads it (#481's follow-up).
         const askPlan = async () => completedBy(img, await fetchSendPlan(model, version, img, pick, live));
-        const plan = await whenListed(await askPlan(), askPlan);
-        // A Browser image's popup covers its fetch alone: the dialog, a
-        // question or Forge's switch may come next (#458).
-        if (live && progress) {
-            progress.shown?.close();
-            progress.shown = null;
-        }
+        // Under the popup, a Browser image's or one sent into img2img: closed
+        // before the dialog, a question or Forge's switch (#458, #493).
+        const plan = await underPopup(progress, async () => whenListed(await askPlan(), askPlan));
         // The server builds what is pasted (#302): with no plan, there is
         // nothing to send - where the page once built a text of its own.
         if (!plan) {
@@ -2188,15 +2201,11 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
             await stopForCheckpoint(img, model, version, problem, live);
             return;
         }
-        // A weight Forge's paste cannot read (#315): asked before anything in
-        // Forge changes, the progress popup closed meanwhile.
+        // A weight Forge's paste cannot read (#315): asked before anything in Forge changes.
         let mend = false;
         if (plan.prompt_problem) {
-            progress?.shown?.close();
             mend = await weightQuestion(plan.prompt_problem, sending || plan.video === 'i2v' ? 'img2img' : 'txt2img');
             if (!mend) return;
-            // A Browser image's popup opens again for its paste's fetch, below.
-            if (progress && !live) progress.shown = progress.open();
         }
         if (kept) showNotice(kept, { info: true });
         if (plan.instead) {
@@ -2255,11 +2264,11 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
         }
 
         if (replacedBeforePaste(turn)) return false;
-        // A Browser image is fetched again for its text (#458).
-        if (live && progress && !progress.shown) progress.shown = progress.open();
+        // A Browser image is fetched again for its text (#458), under the popup.
         pasted = pasteInfotext(tab, {
             source,
             into: sending,
+            progress,
             usual: pick?.usual,
             turn,
             afterPaste: async () => {

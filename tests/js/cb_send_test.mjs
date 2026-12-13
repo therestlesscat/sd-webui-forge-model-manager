@@ -95,7 +95,8 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/send/plan')) {
         const params = Object.fromEntries(new URL(href, 'http://x').searchParams);
         if (params.text) {
-            texts.push(params);
+            // Whether Send's progress popup was up as the text was fetched (#493).
+            texts.push({ ...params, popup: Boolean(popup()) });
             return reply(textMode === 'problem' ? { success: false, error: GONE, image_problem: { reason: 'gone', message: GONE } }
                 : { success: true, text: 'a lighthouse by the sea\nSteps: 20, Seed: 7', scheduler: 'Automatic', hires: false });
         }
@@ -281,7 +282,7 @@ release();
 await waitFor('the loader asked again', () => loaderAsked.length === 3);
 check('    and again while the paste\'s is', Boolean(popup()), true);
 await waitFor('the popup closed', () => !popup());
-check('    closed once the paste settled', Boolean(popup()), false);
+check('    closed once the loader answered', Boolean(popup()), false);
 // The weight question (#315): asked with the popup closed, the popup back for the paste's fetch.
 planMode = 'weight';
 await openResources();
@@ -360,6 +361,7 @@ tap(dialogSend());
 await waitFor('the text route\'s notice', () => notices().some((n) => n.includes(AFTER)));
 check('    and where Forge\'s paste is not there, the text route\'s problem: the same',
       [texts.at(-1)?.live, notices().some((n) => n.includes(AFTER))], ['true', true]);
+check('    the popup up while that text was fetched (guard, #493)', texts.at(-1)?.popup, true);
 loaderMode = 'pasted';
 textMode = 'ok';
 

@@ -45,6 +45,9 @@ function dropdown(id, options, multi, onCommit = null) {
         list.innerHTML = '';
         // Hidden - in a closed accordion - it takes no focus, and no list opens (#138).
         if (root.dataset.hidden) return;
+        // Nor under a modal dialog: a browser refuses the focus outside it, and
+        // Gradio opens the list only on focus (#493).
+        if (window.__topLayer?.length) return;
         for (const label of options) {
             const li = document.createElement('li');
             li.setAttribute('data-testid', 'dropdown-option');
@@ -207,9 +210,12 @@ const sourceText = (tab, { source }) => {
 // What the loader answers: a paste, unless a section says otherwise.
 let loaderAnswer = () => ({ pasted: true });
 let loaderDelay = 0;                     // the loader's answer, so late
+const popupAtAsk = [];
 const loaderAsked = sendLoaders(document, { sourceText, answer: (tab, request) => loaderAnswer(tab, request),
                                             delay: () => loaderDelay,
                                             onAsk: (tab, request) => {
+    // Whether Send's progress popup was up as each was asked (#493).
+    popupAtAsk.push({ canvas: request.canvas, popup: Boolean(document.querySelector('.mm-progress')) });
     // A Civitai image's Send hands the loader its source, which the server pastes (#302).
     if (request.paste !== undefined || request.source !== undefined) events.push(tab === 'txt2img' ? 'paste' : 'paste:img2img');
 } });
@@ -1490,6 +1496,83 @@ for (const [what, sendIt] of Object.entries({ 'a generation\'s': () => generatio
     check(`4 h: ${what} throwing at its checkpoint: the older's unfinished changes are said`, [threw, unfinished()], [true, 1]);
 }
 generationPlan = null;
+}
+
+if (inPart('sends')) {
+// Send's progress popup is a modal: while it shows, a browser gives no focus
+// outside it, and Gradio's dropdowns open their list only on focus. It was up
+// over the whole of a Civitai Browser image's paste, and of a send into
+// img2img: every file the box had to put in was left out, and Neo's preset
+// was not switched (#493). Each focus of the box or the preset notes whether
+// a modal was up; the popup's own asks, whether it was.
+const focusUnder = [];
+const noteFocus = (root) => {
+    const input = root.querySelector('input');
+    const real = input.focus;
+    input.focus = function focus() {
+        focusUnder.push(window.__topLayer?.length || 0);
+        return real.call(this);
+    };
+    return () => { input.focus = real; };
+};
+const unnote = [noteFocus(modules), noteFocus(preset)];
+const { sendGalleryImage } = await sharedModule('send.mjs');
+const LIVE_VERSION = { id: 5001, base_model: 'Flux.1 D' };
+
+// A Browser Send, the preset already the image's, the box empty.
+preset.querySelector('input').value = 'flux';
+boxOf([]);
+needing([CLIP, T5, AE]);
+events.length = 0;
+let asksFrom = popupAtAsk.length;
+await sendGalleryImage({ img: IMAGE, model: null, version: LIVE_VERSION, live: true });
+await whenSendSettled();
+check('493 a: a Civitai Browser image\'s Send, the box empty: every file it needs put in, Forge holding them, nothing said',
+      [selected().sort(), [...neoBox.holds].sort(), said()], [[AE, CLIP, T5], [AE, CLIP, T5], []]);
+check('    the popup up while the loader was asked, its fetch inside (guard)',
+      popupAtAsk.slice(asksFrom).map((a) => a.popup), [true]);
+const liveFocus = focusUnder.splice(0);
+check('493 c: no modal up at any focus of the box, a Browser Send',
+      [liveFocus.length > 0, liveFocus.filter(Boolean).length], [true, 0]);
+// The same Send where the loader cannot paste: the text fetched under the
+// popup, then Forge's paste button, the scheduler and the box with none up.
+pasteRewrites = true;
+loaderAnswer = (tab, request) => (request.source ? { no_loader: true } : { pasted: true });
+delete commits.txt2img_scheduler;
+promptBox.querySelector('textarea').value = '';
+boxOf([]);
+needing([CLIP, T5, AE]);
+await sendGalleryImage({ img: IMAGE, model: null, version: LIVE_VERSION, live: true });
+await whenSendSettled();
+check('493 a: and where the loader cannot paste: the scheduler chosen after Forge\'s paste button, every file put in',
+      [commits.txt2img_scheduler, selected().sort(), said()], ['Simple', [AE, CLIP, T5], []]);
+loaderAnswer = () => ({ pasted: true });
+pasteRewrites = false;
+focusUnder.length = 0;
+
+// Into img2img from a stored gallery, the preset another's, the box empty.
+const intoBox = document.createElement('div');          // img2img's prompt, which the paste needs
+intoBox.id = 'img2img_prompt';
+intoBox.innerHTML = '<textarea></textarea>';
+document.body.append(intoBox);
+preset.querySelector('input').value = 'sd';
+boxOf([]);
+needing([CLIP, T5, AE]);
+events.length = 0;
+asksFrom = popupAtAsk.length;
+await sendGalleryImage({ img: IMAGE, model: MODEL, version: MODEL, into: { mode: 0 } });
+await whenSendSettled();
+check('493 b: into img2img, another preset, the box empty: the preset switched, every file put in, nothing said',
+      [events.filter((e) => e.startsWith('preset')), selected().sort(), [...neoBox.holds].sort(), said()],
+      [['preset:flux'], [AE, CLIP, T5], [AE, CLIP, T5], []]);
+check('    the popup up while the loader and the picture\'s canvas were asked (guard)',
+      popupAtAsk.slice(asksFrom).map((a) => [a.canvas ?? null, a.popup]), [[null, true], [0, true]]);
+const intoFocus = focusUnder.splice(0);
+check('493 c: no modal up at any focus of the preset or the box, into img2img',
+      [intoFocus.length > 0, intoFocus.filter(Boolean).length], [true, 0]);
+intoBox.remove();
+unnote.forEach((put) => put());
+preset.querySelector('input').value = 'sd';
 }
 
 console.log = realLog;
@@ -3093,9 +3176,10 @@ intoPrompt315.innerHTML = '<textarea></textarea>';
 document.body.append(intoPrompt315);
 const progressFrom = progressOpened.length;
 const into = await sendRefused('send', { into: { mode: 0 } });
+// The popup over each fetch alone (#493): the plan's before the question, the loader's and the picture's after it.
 check('    into img2img: the same question, img2img named, the progress popup closed while it shows and opened again after',
       [into.seen?.message?.[1]?.includes('in what it sends to img2img'), into.seen?.progressOpen,
-       progressOpened.length - progressFrom, into.sources.at(-1)?.mend], [true, false, 2, true]);
+       progressOpened.length - progressFrom, into.sources.at(-1)?.mend], [true, false, 3, true]);
 const progressLeftOpen = [...document.querySelectorAll('dialog.mm-progress')].some((p) => p.open);
 // Into img2img its checkpoint gone: said only once the question has let the send go on.
 const GONE = 'The checkpoint is no longer on disk.';
