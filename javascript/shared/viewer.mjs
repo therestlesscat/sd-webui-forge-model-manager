@@ -325,19 +325,23 @@ function onKey(event) {
 
 /**
  * A source for a gallery of cards - the Civitai images, in either tab - that
- * shows each card as it is: its file large, its buttons below it, the rest of
- * its text beside it. So the viewer offers what the card offers, and the two
- * cannot drift apart. A card says its file on its image column
+ * shows each card's file large and its buttons below it, so the viewer offers
+ * what the card offers. Beside it, the panel every gallery draws (#495),
+ * which the tab hands in: the viewer cannot import image_info.mjs, which
+ * would import it back through chips.mjs and resources.mjs. It showed a copy
+ * of the card's own text until then, which read nine fixed settings and the
+ * first ADetailer unit alone. A card says its file on its image column
  * (data-viewer-url, data-viewer-video); its buttons name it by its place.
  *
  * @param {object} options
  * @param {() => Element[]} options.cards - the gallery's cards, in order
+ * @param {(card: Element) => string} options.details - the panel's markup for a card
  * @param {() => boolean} options.more - whether another page can be loaded
  * @param {() => Promise} options.loadMore - loads it, drawing its cards
  * @param {Function} [options.videoUrl] - (url, {width, height}, box) => what
  *     a video plays: viewerVideoUrl in media.mjs
  */
-export function cardSource({ cards, more, loadMore, videoUrl }) {
+export function cardSource({ cards, details, more, loadMore, videoUrl }) {
     const card = (index) => cards()[index];
     return {
         count: () => cards().length,
@@ -357,11 +361,7 @@ export function cardSource({ cards, more, loadMore, videoUrl }) {
             const save = civitaiSaveUrl({ id: card(index)?.querySelector('.mm-image-left')?.getAttribute('data-image-id') });
             return save ? `${row}<button type="button" class="mm-btn secondary" data-save-url="${escapeHtml(save)}">Save image</button>` : row;
         },
-        details: (index) => {
-            const text = card(index)?.querySelector('.mm-image-right')?.cloneNode(true);
-            text?.querySelector('.mm-image-actions')?.remove();
-            return text?.innerHTML || '';
-        },
+        details: (index) => (card(index) ? details(card(index)) : ''),
         where: () => '',
         more,
         loadMore,

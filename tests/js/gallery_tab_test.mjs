@@ -709,7 +709,9 @@ const sentinelRect = sentinel?.getBoundingClientRect;
 hiddenIds.clear();
 try {
 const viewer = () => document.querySelector('.mm-viewer');
-const shownId = () => viewer()?.querySelector('.mm-image-id')?.textContent.replace(/\D+/g, '');
+// The image shown, by the panel's Image ID field (#495).
+const shownId = () => Array.from(viewer()?.querySelectorAll('.mm-viewer-info .mm-info-field') || [])
+    .find((f) => f.querySelector('.mm-info-heading')?.textContent === 'Image ID')?.querySelector('.mm-info-value')?.textContent;
 const idsShown = () => tileEls().map((el) => el.innerHTML.match(/\/(\d+)\.(?:jpeg|mp4)/)?.[1]);
 const step = (by) => viewer()?.querySelector(by > 0 ? '.mm-viewer-next' : '.mm-viewer-prev')
     ?.dispatchEvent(new window.Event('click', { bubbles: true }));

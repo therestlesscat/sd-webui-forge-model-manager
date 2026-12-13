@@ -29,7 +29,7 @@ const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_
     'filters.mjs', 'gallery.mjs', 'grid.mjs', 'media.mjs', 'nsfw.mjs', 'chips.mjs', 'wan.mjs',
     'generations.mjs', 'downloads.mjs', 'image_card.mjs', 'resources.mjs', 'send.mjs',
     'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs', 'notices.mjs', 'previous_position.mjs', 'dialog.mjs', 'forge.mjs',
-    'tick_list.mjs'];
+    'tick_list.mjs', 'image_info.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const {
@@ -73,6 +73,8 @@ const {
 const { refreshWebUiModelLists } = await shared('forge.mjs');
 const { connectJobs, bindJobControls, checkOngoingProcesses, askImageCount, showSyncDialog } = await shared('jobs.mjs');
 const { renderImageCard: sharedImageCard, showImageMeta, imageTextHtml } = await shared('image_card.mjs');
+// The viewer's panel, the same in every gallery (#495).
+const { imageInfoHtml } = await shared('image_info.mjs');
 const { showImageResources, resourceButtonLabel, learnResourceHashes } = await shared('resources.mjs');
 const {
     sendInfotext, sendTab, sendGalleryImage, cannotSend, gallerySendLine, generationResourcesLine,
@@ -104,7 +106,8 @@ const previousPlace = previousPosition({ id: 'mm_scroll_restore_btn', action: 'm
 // What this tab uses that has work of its own - a listener, a request: the
 // loading module starts each once for the page, before this tab (#182, #183).
 export const STARTS = ['core.mjs', 'calls.mjs', 'ui_options.mjs', 'notes.mjs', 'jobs.mjs', 'media.mjs', 'downloads.mjs',
-    'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'settings.mjs', 'forge.mjs'];
+    'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'settings.mjs', 'forge.mjs',
+    'image_info.mjs'];
 
 // What this tab does once started, declared where it belongs below and done by
 // start(scope) through the scope (shared/loading.mjs, #183): nothing runs as
@@ -2755,9 +2758,9 @@ function generationsFooterHtml() {
 
 // ------------------------------------------------------------- the viewer
 // A card's image opens the shared viewer (shared/viewer.mjs). On the Civitai
-// images, it shows the card's own buttons and text (cardSource); on your
-// generations, the images the cards show, each with its own Send, Resources,
-// Delete and rating.
+// images, it shows the card's own buttons (cardSource); on your generations,
+// the images the cards show, each with its own Send, Resources, Delete and
+// rating. Beside each, the panel every gallery draws (image_info.mjs, #495).
 
 /** The Civitai images' cards, in the order drawn. */
 function civitaiCards() {
@@ -2770,6 +2773,8 @@ function viewCivitaiImage(index) {
     if (at < 0) return;
     openViewer(cardSource({
         cards: civitaiCards,
+        // The card's image, the one its Show All reads; the server's reading of its sampler.
+        details: (card) => imageInfoHtml(imageGallery.images[Number(card.dataset.index)], { reading: true }),
         more: () => !!imageGallery.pages[imageGallery.pages.length - 1]?.more,
         loadMore: () => loadMoreImages(),
         videoUrl: viewerVideoUrl,
@@ -2810,16 +2815,18 @@ const generationViewerSource = {
         const when = card.created_at
             ? new Date(card.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
         const url = new URL(image.url, window.location.origin).href;
-        // Its id, to name one image when reporting what it did.
-        const id = image.id !== undefined && image.id !== null ? `Image ID ${image.id}` : '';
-        return `<div class="mm-generation-when">${escapeHtml([when, card.mode, id].filter(Boolean).join(' · '))}</div>
-            ${imageTextHtml(image)}
-            <div class="mm-dialog-buttons">
+        // The Generations tab's panel for the same image: its own data, no
+        // server reading, which the server writes on some answers' images
+        // and not on others - one generation read two ways.
+        return imageInfoHtml(image, {
+            rows: [['Made', [when, card.mode].filter(Boolean).join(' · ')]],
+            buttons: `<div class="mm-dialog-buttons mm-info-buttons">
                 ${image.infotext ? `<button type="button" class="mm-btn secondary mm-btn-small"
                     data-copy="${escapeHtml(image.infotext)}">Copy infotext</button>` : ''}
                 ${image.exists ? `<button type="button" class="mm-btn secondary mm-btn-small"
                     data-open-url="${escapeHtml(url)}">Open full size</button>` : ''}
-            </div>`;
+            </div>`,
+        });
     },
     where: (index) => {
         const { card, image } = generationViewerImages()[index] || {};

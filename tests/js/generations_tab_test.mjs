@@ -51,6 +51,10 @@ const CARDS = [
 ];
 // The first generation used a LoRA: its images list it, as a Civitai image lists its resources.
 CARDS[0].images[0].meta.resources = [{ type: 'lora', name: 'add_detail', weight: 0.6, hash: 'aaaa1111' }];
+// Its stored sampler and schedule type other than the server's reading beside
+// them, so a panel shows which it read (#495).
+Object.assign(CARDS[0].images[0].meta, { sampler: 'Euler a', 'Schedule type': 'Exponential',
+                                         '<b>Field</b>': '<img src=x>' });
 const STATE = { offset: 0, generation_count: 2, total: 7, filtered: 7, hidden_nsfw: 0,
                 hidden_promptless: 0, hidden: 0, nsfw_count: 0, promptless_count: 0 };
 
@@ -245,9 +249,20 @@ check('with the setting on, its question starts with the files box ticked (#107)
       deleteDialog()?.querySelector('[data-tick]')?.checked, true);
 press(deleteDialog()?.querySelector('[data-value="false"]'));
 deleteFilesSetting = false;
-// Its id, to name one image when reporting what it did.
-check('its details say the image\'s id',
-      viewer().querySelector('.mm-viewer-info .mm-generation-when')?.textContent.trim().endsWith('Image ID 11'), true);
+// The Generations tab's panel for the same image (#495): when it was made,
+// its id, and its data's own sampler and schedule type - not the server's
+// reading, which this answer carries and the Generations tab's does not.
+const panelField = (name) => Array.from(viewer().querySelectorAll('.mm-viewer-info .mm-info-field'))
+    .find((f) => f.querySelector('.mm-info-heading')?.textContent === name)?.querySelector('.mm-info-value')?.textContent;
+check('its details, as the Generations tab draws them: when it was made, its id, its data\'s own sampler and schedule type',
+      [panelField('Made'), panelField('Image ID'), panelField('Sampler'), panelField('Schedule type'),
+       !!viewer().querySelector('.mm-viewer-info .mm-generation-when')],
+      ['Sep 28, 2026, 3:30 PM · txt2img', '11', 'Euler a', 'Exponential', false]);
+check('Copy infotext copies the image\'s infotext',
+      Array.from(viewer().querySelectorAll('.mm-viewer-info .mm-dialog-buttons > *'))
+          .find((e) => e.textContent.trim() === 'Copy infotext')?.getAttribute('data-copy'), 'a lighthouse 11');
+check('a field\'s name and value holding markup read as text, nothing built',
+      [panelField('<b>Field</b>'), viewer().querySelectorAll('.mm-viewer-info b, .mm-viewer-info img').length], ['<img src=x>', 0]);
 const fullSize = Array.from(viewer().querySelectorAll('.mm-viewer-info .mm-dialog-buttons > *'))
     .find((e) => e.textContent.trim() === 'Open full size');
 check('Open full size is a button, and opens the file (#144)',

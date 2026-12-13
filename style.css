@@ -7416,8 +7416,10 @@ textarea.mm-settings-input {
 /* Hires fix, an ADetailer unit, or a field holding an object of plain
    values: a table, its title above it - a group's in the card's colour,
    upright where the card's line is italic. A field's name breaks only between
-   words, so its column takes its longest word; a value breaks where it must.
-   Measured at the panel's 360 px and its narrow 260 px: every name whole. */
+   words, and after a _ or : the panel marks (image_info.mjs, nameHtml), so its
+   column takes its longest word; a value breaks where it must. Measured at the
+   panel's 360 px and its narrow 260 px: every name with spaces whole, and a
+   hashes key with none inside the panel. */
 .mm-info-table {
     width: 100%;
     border-collapse: collapse;

@@ -44,7 +44,14 @@ const MODEL = {
 const IMAGES = [
     { id: 1, url: 'https://example.invalid/1.jpeg', browsingLevel: 1,
       meta: { prompt: QUOTE_BREAKOUT, steps: 20, sampler: 'Euler', cfgScale: 7,
-              resources: [{ type: TAG_PAYLOAD, name: 'n', weight: TAG_PAYLOAD }] } },
+              resources: [{ type: TAG_PAYLOAD, name: 'n', weight: TAG_PAYLOAD }],
+              // Every field shows in the viewer's panel (#495): a field's
+              // name and value, an object's keys and values, and something
+              // deeper whose name titles Show JSON's window.
+              [QUOTE_BREAKOUT]: TAG_PAYLOAD, 'ControlNet 0': { [TAG_PAYLOAD]: QUOTE_BREAKOUT },
+              // A single-level object whose name holds markup: its table's title.
+              [`${TAG_PAYLOAD} unit`]: { a: '1' },
+              [TAG_PAYLOAD]: { deeper: { x: TAG_PAYLOAD } } } },
     { id: 2, url: 'https://example.invalid/2.jpeg', browsingLevel: 1,
       meta: { prompt: TEMPLATE_PAYLOAD, steps: 20, sampler: 'Euler', cfgScale: 7 } },
 ];
@@ -143,5 +150,37 @@ check('and opens somewhere else, without a way back', links.every((a) => a.getAt
 // --- opening an image -------------------------------------------------------------
 const media = document.querySelector('.mm-image-card img[data-view-index]');
 check('an image opens from data, not from a handler', !!media && !media.hasAttribute('onclick'), true);
+
+// --- the viewer's panel (#495) -------------------------------------------------------
+// Every field of the image's data, whatever its name, in the panel every
+// gallery draws: names, values, an object's keys and values as text, none in
+// an event attribute; Show JSON's window titled with a field's name as text.
+media?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the viewer', () => document.querySelector('.mm-viewer .mm-viewer-info'));
+const panel = document.querySelector('.mm-viewer .mm-viewer-info');
+const handlers = (root) => Array.from(root?.querySelectorAll('*') || [])
+    .flatMap((el) => Array.from(el.attributes).filter((a) => a.name.startsWith('on')).map((a) => `<${el.tagName.toLowerCase()} ${a.name}>`));
+const headingNamed = (name) => Array.from(panel?.querySelectorAll('.mm-info-field') || [])
+    .find((f) => f.querySelector('.mm-info-heading')?.textContent === name);
+const controlNet = Array.from(panel?.querySelectorAll('table.mm-info-table') || [])
+    .find((t) => t.querySelector(':scope > caption')?.textContent === 'ControlNet 0');
+check('the panel builds nothing from a hostile name or value: no image, no handler',
+      [panel?.querySelectorAll('img').length, handlers(panel)], [0, []]);
+check('a field\'s name and value, and an object\'s key and value, read as written',
+      [headingNamed(QUOTE_BREAKOUT)?.querySelector('.mm-info-value')?.textContent,
+       controlNet?.querySelector('th')?.textContent, controlNet?.querySelector('td')?.textContent],
+      [TAG_PAYLOAD, TAG_PAYLOAD, QUOTE_BREAKOUT]);
+const jsonButton = panel?.querySelector('[data-action="imageInfo.showJson"]');
+check('a single-level object\'s name holding markup titles its table as text',
+      Array.from(panel?.querySelectorAll('table.mm-info-table > caption') || []).some((c) => c.textContent === `${TAG_PAYLOAD} unit`),
+      true);
+check('Show JSON\'s button carries the name whole, as data', jsonButton?.dataset.field, TAG_PAYLOAD);
+jsonButton?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('Show JSON\'s window', () => document.querySelector('#mm_meta_modal .mm-info-json'));
+const jsonWindow = document.querySelector('#mm_meta_modal');
+check('its window: the title and the JSON as text, nothing built, no handler',
+      [jsonWindow?.querySelector('h3')?.textContent, jsonWindow?.querySelectorAll('img').length, handlers(jsonWindow),
+       JSON.parse(jsonWindow?.querySelector('.mm-info-json')?.textContent || 'null')],
+      [TAG_PAYLOAD, 0, [], { deeper: { x: TAG_PAYLOAD } }]);
 
 done();

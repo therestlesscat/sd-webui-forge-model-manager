@@ -52,7 +52,7 @@ const shared = (name) => {
 // Asked for all at once, then taken one by one below.
 const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'ui_options.mjs', 'notes.mjs', 'gallery.mjs', 'media.mjs',
     'nsfw.mjs', 'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs', 'notices.mjs',
-    'tiles.mjs', 'previous_position.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs', 'rating.mjs'];
+    'tiles.mjs', 'previous_position.mjs', 'grouping.mjs', 'dialog.mjs', 'menu.mjs', 'rating.mjs', 'image_info.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const { apiCall, apiCallTelling, escapeHtml, safeId, saveFile } = await shared('core.mjs');
@@ -67,7 +67,9 @@ const {
     mediaFallback, mediaShape, viewerVideoUrl, civitaiSaveUrl,
 } = await shared('media.mjs');
 const { nsfwBadge, NSFW_LEVELS } = await shared('nsfw.mjs');
-const { imageDetailsHtml, showImageMeta } = await shared('image_card.mjs');
+const { showImageMeta } = await shared('image_card.mjs');
+// The viewer's panel, the same in every gallery (#495).
+const { imageInfoHtml } = await shared('image_info.mjs');
 const { showImageResources, resourceButtonLabel, resourcesMenuItem } = await shared('resources.mjs');
 const { sendGalleryImage, cannotSend, gallerySendLine, IMG2IMG_SENDS } = await shared('send.mjs');
 const { wide, aspect, layoutTiles, pathHtml, endIsNear, watchEnd: watchGridEnd, currentScroll, topOf, MAX_SPAN,
@@ -112,7 +114,7 @@ const previousPlace = previousPosition({ id: 'gal_scroll_restore_btn', action: '
 // What this tab uses that has work of its own: the loading module starts each
 // once for the page, before this tab (#182, #183).
 export const STARTS = ['core.mjs', 'calls.mjs', 'ui_options.mjs', 'notes.mjs', 'media.mjs', 'image_card.mjs',
-    'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'settings.mjs'];
+    'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'settings.mjs', 'image_info.mjs'];
 
 // What this tab does once started, done by start(scope) through the scope.
 const work = tabWork();
@@ -1914,10 +1916,10 @@ const viewerSource = {
         const place = viewerImages()[index];
         if (!place) return '';
         const tile = place.tile.kind === 'image' ? place.tile : null;
-        const heading = tile?.model?.name
-            ? `<div class="mm-info-heading">Model</div><div class="mm-info-value">${escapeHtml(
-                [tile.model.name, tile.version?.name].filter(Boolean).join(' · '))}</div>` : '';
-        return heading + imageDetailsHtml(place.image);
+        // The model whose gallery the image is in: Gallery, apart from the
+        // data's own Model, the checkpoint it was made with (#495).
+        const gallery = tile?.model?.name ? [['Gallery', [tile.model.name, tile.version?.name].filter(Boolean).join(' · ')]] : [];
+        return imageInfoHtml(place.image, { rows: gallery, reading: true });
     },
     // At the last image while Civitai's wait runs, the viewer says it, as the status line does.
     where: (index) => (drawWaiting() && index === viewerImages().length - 1 ? waitText() : ''),

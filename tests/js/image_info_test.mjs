@@ -131,6 +131,11 @@ check('the shapes as the rules read them', [shapeOf({ x: [1, 2] }).kind, shapeOf
                                             shapeOf('[1, 2]').kind, shapeOf('[]').kind, shapeOf(0).kind],
       ['nested', 'nested', 'flat', 'list', 'plain', 'plain']);
 
+draw({ id: 21, meta: { hashes: { 'lora:a_long_style_name': 'abc', model: 'def' } } });
+check('a key with no spaces may break after its _ and :, so its table fits the panel; its text as written',
+      [table('hashes')?.querySelector('th')?.innerHTML, tableRows(table('hashes'))[0]?.map(([, , t]) => t)],
+      ['lora:<wbr>a_<wbr>long_<wbr>style_<wbr>name', ['lora:a_long_style_name', 'abc']]);
+
 // ------------------------------------------------- resources, the gallery's rows and buttons
 draw({ id: 14, meta: { steps: 20, resources: [{ type: 'lora', name: 'Ink sketch', weight: 0.7 }] } },
      { rows: [['Made', 'Dec 12, 2026 · txt2img'], ['Checkpoint', 'model.safetensors']],

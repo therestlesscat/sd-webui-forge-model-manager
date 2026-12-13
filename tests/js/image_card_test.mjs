@@ -22,12 +22,24 @@ const IMAGE = {
     // level (send.card_reading, #302) - from the data's one text below.
     mm_sampler: 'Euler a', mm_scheduler: 'Uniform',
     meta: {
-        prompt: 'a lighthouse at dusk', negativePrompt: 'blurry', steps: 20, cfgScale: 7, seed: 9,
+        // Over 300 characters: the card cuts it, the viewer's panel shows it whole (#495).
+        prompt: `a lighthouse at dusk, ${'watercolor wash, soft light, '.repeat(12)}waves below`,
+        negativePrompt: 'blurry', steps: 20, cfgScale: 7, seed: 9,
         // A scheduler Forge has and the browser's six did not.
-        sampler: 'Euler a Uniform', Size: '512x768',
+        sampler: 'Euler a Uniform',
+        // Its size asked for only as width and height, as 78,041 of one
+        // library's Civitai images give it (#495): the card shows the file's.
+        width: 832, height: 1216,
         'ADetailer model': 'face_yolov8n.pt', 'ADetailer inpaint only masked': 'True',
+        // Civitai's own spellings, which the card's fixed list never read (#495).
+        'ADetailer dilate/erode': 4, 'ADetailer conf': 0.3,
+        // A stranger's field name and value, which the panel draws as text.
+        '<b>Field</b>': '<img src=x onerror="window.__pwned=1">',
     },
 };
+// A second image, so a viewer shows each image's own panel, not the first's.
+const SECOND = { ...IMAGE, id: 4343, url: 'https://example.invalid/4343.jpeg',
+                 meta: { prompt: 'a harbour at dawn', steps: 30, sampler: 'Euler' } };
 const MODEL = { id: 1, model_id: 7, version_id: 70, name: 'Lighthouse', model_type: 'Checkpoint',
                 file_path: 'C:/models/Stable-diffusion/lighthouse.safetensors' };
 
@@ -51,15 +63,15 @@ globalThis.fetch = async (url) => {
     }
     if (href.includes('/model-manager/models')) return reply({ success: true, total: 1, page: 1, page_size: 20, models: [MODEL] });
     if (href.includes('/model-manager/images/gallery-page')) {
-        return reply({ success: true, images: [IMAGE], page: { number: 1, shown: 1 },
-                       images_state: { version_id: 70, total_count: 1, filtered_count: 1 } });
+        return reply({ success: true, images: [IMAGE, SECOND], page: { number: 1, shown: 2 },
+                       images_state: { version_id: 70, total_count: 2, filtered_count: 2 } });
     }
     // The Civitai Browser, showing the same model's gallery.
-    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE]));
+    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE, SECOND]));
     if (href.includes('/model-manager/civitai/models')) {
         return reply({ success: true, nextCursor: null, pageSize: 20,
             models: [{ id: 7, name: 'Lighthouse', type: 'Checkpoint', stats: {}, creator: {},
-                       modelVersions: [{ id: 70, images: [IMAGE], files: [] }] }] });
+                       modelVersions: [{ id: 70, images: [IMAGE, SECOND], files: [] }] }] });
     }
     return reply({ success: true });
 };
@@ -204,6 +216,63 @@ const noIdButtons = cardSource({ cards: () => [noId.firstElementChild], more: ()
 check('    an image with no id: no Save image in its viewer, as no View on Civitai',
       [noIdButtons.includes('Save image'), noIdButtons.includes('View on Civitai'), noIdButtons.includes('Show All')],
       [false, false, true]);
+
+// ------------------------------------------------- the viewers' panel (#495)
+// Both tabs' viewers drew a copy of the card's text: the prompt cut at 300
+// characters, nine fixed settings, the first ADetailer unit's six. They draw
+// the panel every gallery draws, from the card's image, the same in both.
+const panelOf = async (card) => {
+    card?.querySelector('img[data-view-index]')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+    await waitFor('a viewer', () => viewer()?.querySelector('.mm-viewer-info'));
+    const info = viewer()?.querySelector('.mm-viewer-info');
+    const field = (name) => Array.from(info?.querySelectorAll('.mm-info-field') || [])
+        .find((f) => f.querySelector('.mm-info-heading')?.textContent === name)?.querySelector('.mm-info-value')?.textContent;
+    const ad = Array.from(info?.querySelectorAll('table.mm-info-table') || [])
+        .find((t) => t.querySelector(':scope > caption')?.textContent === 'ADetailer');
+    const seen = {
+        prompt: info?.querySelector('.mm-info-prompt')?.textContent, size: field('Size'),
+        reading: [field('Sampler'), field('Schedule type'), field('sampler')],
+        adetailer: Array.from(ad?.querySelectorAll('tr') || []).map((tr) => Array.from(tr.children).map((c) => c.textContent.trim())),
+        params: !!info?.querySelector('.mm-image-params'), text: (info?.textContent || '').replace(/\s+/g, ' ').trim(),
+        built: info?.querySelectorAll('b, img').length,
+    };
+    (await sharedModule('viewer.mjs')).closeViewer();
+    return seen;
+};
+const inManagerViewer = await panelOf(managerCard());
+const inBrowserViewer = await panelOf(browserCard());
+// Each image's own panel: the second card opened, and the first stepped on from.
+const idShown = () => Array.from(viewer()?.querySelectorAll('.mm-viewer-info .mm-info-field') || [])
+    .find((f) => f.querySelector('.mm-info-heading')?.textContent === 'Image ID')?.querySelector('.mm-info-value')?.textContent;
+const ownPanels = [];
+for (const grid of ['#mm_images', '#cb_images']) {
+    document.querySelectorAll(`${grid} .mm-image-card`)[1]?.querySelector('img[data-view-index]')
+        ?.dispatchEvent(new window.Event('click', { bubbles: true }));
+    await waitFor('the second image\'s viewer', () => viewer()?.querySelector('.mm-viewer-info'));
+    ownPanels.push(idShown());
+    viewer()?.querySelector('.mm-viewer-prev')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+    await waitFor('the first image', () => idShown() === '4242');
+    viewer()?.querySelector('.mm-viewer-next')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+    await waitFor('the second image again', () => idShown() === '4343');
+    ownPanels.push(idShown());
+    (await sharedModule('viewer.mjs')).closeViewer();
+}
+check('each viewer shows the panel of the image shown, opened on it and stepped to',
+      ownPanels, ['4343', '4343', '4343', '4343']);
+check('the Model Manager\'s viewer: the prompt whole, past the card\'s 300 characters',
+      [inManagerViewer.prompt, said(managerCard()).includes(IMAGE.meta.prompt)], [IMAGE.meta.prompt, false]);
+check('Civitai\'s ADetailer spellings in its table, which the card\'s fixed list never read',
+      inManagerViewer.adetailer.filter(([name]) => ['Conf', 'Dilate/erode'].includes(name)), [['Dilate/erode', '4'], ['Conf', '0.3']]);
+check('the sampler and schedule type as the server read them, as the card says them, the data\'s text not listed again',
+      inManagerViewer.reading, ['Euler a', 'Uniform', undefined]);
+check('a size asked for only as width and height: the file\'s, and the asked one beside it',
+      inManagerViewer.size, '512×768 · asked 832×1216');
+check('the Civitai Browser\'s viewer says the same, from its own gallery', inBrowserViewer, inManagerViewer);
+check('a field\'s name and value holding markup: text in both viewers\' panels, nothing built',
+      [inManagerViewer.text.includes('<b>Field</b><img src=x onerror="window.__pwned=1">'), inManagerViewer.built,
+       inBrowserViewer.built], [true, 0, 0]);
+check('the card still draws its settings line, and the panel does not',
+      [!!managerCard()?.querySelector('.mm-image-params'), inManagerViewer.params], [true, false]);
 
 // ------------------------------------------------------------ Show All
 const shown = () => document.querySelector('#mm_meta_modal');

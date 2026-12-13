@@ -900,6 +900,7 @@ const FIELDS = [
     stored(64, { Seed: '1003', Size: '832x1216', Model: 'model_x' }, { seed: 1003, infotext: null }),  // a file name's Seed
     stored(65, { seed: '0', Size: '832x1216', 'Size-1': '832', 'Size-2': '1216' }, { seed: null }),  // Sync images lost its 0
     stored(66, { Model: 'model_x', 'Variation seed': '5', 'Unprompted Seed': '7', Refiner: 'model_y',
+                 '<b>Field</b>': '<img src=x>',
                  'Hires checkpoint': 'Use same checkpoint' }),
     stored(67, { Size: '832x1216' }, { width: null, height: null }),          // no file size known
     // Forge's paste parser adds its Hires defaults to every infotext (#495):
@@ -960,6 +961,9 @@ const hiresTable = () => Array.from(viewer()?.querySelectorAll('.mm-viewer-info 
 const panelText = () => viewer()?.querySelector('.mm-viewer-info')?.textContent || '';
 const hiresRows = () => Array.from(hiresTable()?.querySelectorAll(':scope > tbody > tr') || [])
     .map((tr) => Array.from(tr.children).map((c) => c.textContent.trim()));
+check('a field\'s name and value holding markup read as text, nothing built (#495)',
+      await panelOf(5, () => [field('<b>Field</b>'), viewer()?.querySelectorAll('.mm-viewer-info b, .mm-viewer-info img').length]),
+      ['<img src=x>', 0]);
 check('a Hires checkpoint that is the parser\'s default: no row, no Hires fix table',
       await panelOf(5, () => [panelText().includes('Hires checkpoint'), panelText().includes('Use same checkpoint'),
                               !!hiresTable()]), [false, false, false]);

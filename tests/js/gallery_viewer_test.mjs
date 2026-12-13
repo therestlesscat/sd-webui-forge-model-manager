@@ -1,12 +1,14 @@
 // The Civitai Images tab's viewer shows a Civitai image as the other tabs'
 // viewers do (#267).
 //
-// Those show a copy of the image's card: its id, the resources its data lists,
-// its prompt and settings, and Send, Copy Prompt, Show All, View on Civitai
-// and Resources with its count. This tab's viewer (0.57.0) built a panel of
-// its own with part of it: no id, no resources list, no Copy Prompt, Show All
-// or View on Civitai, and a Resources with no count, offered on an image
-// with none. It now draws the card's own text, and the card's buttons.
+// Those show the image's card's buttons: Send, Copy Prompt, Show All, View on
+// Civitai and Resources with its count. This tab's viewer (0.57.0) built a
+// panel of its own with part of them: no Copy Prompt, Show All or View on
+// Civitai, and a Resources with no count, offered on an image with none. It
+// draws the card's buttons, and the panel every gallery draws (#495): its id,
+// the resources its data lists, its prompt, then every field of its data -
+// where the card's text read nine fixed settings and the first ADetailer unit
+// alone.
 // And the Rate row, always (#361), with Hide (#440): a click rates or hides
 // the image shown, and one the grid loses stays shown, so it can be taken
 // back there, until the viewer moves on (#440's decision 8).
@@ -18,6 +20,9 @@ const { check, waitFor, done } = checker();
 const image = (id, meta) => ({
     id, url: `https://image.civitai.com/x/original=true/${id}.jpeg`, width: 1024, height: 1536, mm_level: 1,
     mm_level_from_prompt: false, meta,
+    // The server's reading of its sampler and schedule type (#302), which
+    // this gallery's panel shows (#495).
+    ...(meta?.sampler ? { mm_sampler: 'Euler', mm_scheduler: 'Karras' } : {}),
 });
 const tile = (img) => ({
     kind: 'image', image: img,
@@ -26,6 +31,11 @@ const tile = (img) => ({
 });
 const WITH = image(9001, {
     prompt: 'a lighthouse at dusk', steps: 20, sampler: 'Euler', Model: 'someCheckpoint',
+    // What the card's text never read (#495): a field outside its nine, a
+    // second ADetailer unit, a unit's settings, something deeper.
+    'Model hash': 'a1b2c3d4e5', 'ADetailer model': 'face_yolov8n.pt', 'ADetailer model 2nd': 'hand_yolov8n.pt',
+    'ControlNet 0': { Module: 'canny', Weight: '0.8' }, extra: { remixOf: { imageId: 8001 } },
+    '<b>Field</b>': '<img src=x>',
     civitaiResources: [{ type: 'LORA', name: 'Sea Spray', modelVersionId: 6001, modelId: 600 }],
     resources: [{ type: 'lora', name: 'sea_spray_v1', weight: 0.8 }],
 });
@@ -75,13 +85,36 @@ const buttons = () => Array.from(viewer()?.querySelectorAll('.mm-viewer-actions 
 const button = (label) => Array.from(viewer()?.querySelectorAll('.mm-viewer-actions > button') || [])
     .find((b) => b.textContent.trim().startsWith(label));
 
+// The panel's fields, by their headings; its tables, by their titles.
+const field = (name) => Array.from(viewer()?.querySelectorAll('.mm-viewer-info .mm-info-field') || [])
+    .find((f) => f.querySelector('.mm-info-heading')?.textContent === name)?.querySelector('.mm-info-value')?.textContent;
+const tableTitled = (title) => Array.from(viewer()?.querySelectorAll('.mm-viewer-info table.mm-info-table') || [])
+    .find((t) => t.querySelector(':scope > caption')?.textContent === title);
+
 await press(document.querySelector('#gal_grid [data-action="gallery.view"][data-tile="0"]'));
 await waitFor('the viewer', () => viewer());
-check('its id, as the card shows it', viewer()?.querySelector('.mm-image-id')?.textContent.replace(/\s+/g, ' ').trim(),
-      'Image ID: 9001');
-check('the resources its data lists, as the card shows them',
-      viewer()?.querySelector('.mm-image-resources')?.textContent.includes('sea_spray_v1'), true);
-check('its prompt, as before', viewer()?.querySelector('.mm-image-prompt')?.textContent.includes('a lighthouse at dusk'), true);
+check('its id, in the panel', field('Image ID'), '9001');
+check('the resources its data lists, as chips',
+      viewer()?.querySelector('.mm-info-resources')?.textContent.includes('sea_spray_v1'), true);
+check('its prompt, whole', viewer()?.querySelector('.mm-info-prompt')?.textContent, 'a lighthouse at dusk');
+check('the sampler and schedule type as the server read them', [field('Sampler'), field('Schedule type')], ['Euler', 'Karras']);
+check('the model whose gallery it is in, as Gallery, apart from the data\'s own Model',
+      [field('Gallery'), field('Model')], ['A LoRA · v1', 'someCheckpoint']);
+check('a field the card\'s text never read, and the second ADetailer unit\'s own table',
+      [field('Model hash'), !!tableTitled('ADetailer'), tableTitled('ADetailer 2nd')?.querySelector('td')?.textContent],
+      ['a1b2c3d4e5', true, 'hand_yolov8n.pt']);
+check('a field\'s name and value holding markup read as text, nothing built',
+      [field('<b>Field</b>'), viewer()?.querySelectorAll('.mm-viewer-info b, .mm-viewer-info img').length], ['<img src=x>', 0]);
+check('a unit\'s settings as a table titled with its name; something deeper behind Show JSON',
+      [Array.from(tableTitled('ControlNet 0')?.querySelectorAll('tr') || []).map((tr) => tr.textContent.replace(/\s+/g, ' ').trim()),
+       viewer()?.querySelector('[data-action="imageInfo.showJson"]')?.dataset.field],
+      [['Module canny', 'Weight 0.8'], 'extra']);
+viewer()?.querySelector('[data-action="imageInfo.showJson"]')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('Show JSON\'s window', () => document.querySelector('#mm_meta_modal .mm-info-json'));
+check('Show JSON opens its JSON, over the viewer',
+      [JSON.parse(document.querySelector('#mm_meta_modal .mm-info-json')?.textContent || 'null'), !!viewer()],
+      [{ remixOf: { imageId: 8001 } }, true]);
+document.querySelector('#mm_meta_modal .mm-modal-close')?.dispatchEvent(new window.Event('click', { bubbles: true }));
 check('the card\'s buttons, in its order, Save image after View on Civitai (#130), and Show model',
       buttons().map((b) => b.replace(/ \(.*\)$/, '')),
       ['Send to txt2img', 'Copy Prompt', 'Show All', 'View on Civitai', 'Save image', 'Resources', 'Show model']);
@@ -97,7 +130,7 @@ check('Show All opens every field, over the viewer', !!document.querySelector('#
 document.querySelector('#mm_meta_modal .mm-modal-close')?.dispatchEvent(new window.Event('click', { bubbles: true }));
 
 viewer()?.querySelector('.mm-viewer-next')?.dispatchEvent(new window.Event('click', { bubbles: true }));
-await waitFor('the second image', () => viewer()?.querySelector('.mm-image-id')?.textContent.includes('9002'));
+await waitFor('the second image', () => field('Image ID') === '9002');
 check('an image whose data names no resource offers no Resources', buttons(),
       ['Send to txt2img', 'Copy Prompt', 'Show All', 'View on Civitai', 'Save image', 'Show model']);
 
@@ -107,7 +140,7 @@ const WHY = 'Civitai gave this image no generation data: nothing to send.';
 const tileSend = document.querySelector('#gal_grid [data-action="gallery.send"][data-tile="2"]');
 check('the tile\'s Send disabled, saying why', [tileSend?.disabled, tileSend?.getAttribute('title')], [true, WHY]);
 viewer()?.querySelector('.mm-viewer-next')?.dispatchEvent(new window.Event('click', { bubbles: true }));
-await waitFor('the third image', () => viewer()?.querySelector('.mm-image-id')?.textContent.includes('9003'));
+await waitFor('the third image', () => field('Image ID') === '9003');
 check('the viewer\'s Send disabled, saying why', [button('Send')?.disabled, button('Send')?.getAttribute('title')], [true, WHY]);
 
 // ------------------------------------------------------------- Rate (#361)
@@ -115,9 +148,9 @@ try {
 const chip = (name) => [...(viewer()?.querySelectorAll('.mm-viewer-actions .mm-rate-chip') || [])]
     .find((el) => el.textContent.trim() === name);
 viewer()?.querySelector('.mm-viewer-prev')?.dispatchEvent(new window.Event('click', { bubbles: true }));
-await waitFor('the second image again', () => viewer()?.querySelector('.mm-image-id')?.textContent.includes('9002'));
+await waitFor('the second image again', () => field('Image ID') === '9002');
 const hideChip = () => viewer()?.querySelector('.mm-viewer-actions .mm-rate-hide');
-const shownId = () => viewer()?.querySelector('.mm-image-id')?.textContent.replace(/\D+/g, '');
+const shownId = () => field('Image ID');
 const gridIds = () => [...document.querySelectorAll('#gal_grid [data-action="gallery.view"]')]
     .map((el) => el.querySelector('img')?.getAttribute('data-src')?.match(/(\d+)\.jpeg/)?.[1]);
 check('the viewer has the Rate row, the level it has outlined, and Hide after the levels',

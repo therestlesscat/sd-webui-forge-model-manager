@@ -29,7 +29,7 @@ const shared = (name) => {
 const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_options.mjs', 'notes.mjs',
     'filters.mjs', 'gallery.mjs', 'grid.mjs', 'media.mjs', 'nsfw.mjs', 'chips.mjs', 'downloads.mjs',
     'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs',
-    'notices.mjs', 'dialog.mjs', 'tick_list.mjs', 'previous_position.mjs'];
+    'notices.mjs', 'dialog.mjs', 'tick_list.mjs', 'previous_position.mjs', 'image_info.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const {
@@ -66,6 +66,8 @@ const {
     downloads, onItsWay,
 } = await shared('downloads.mjs');
 const { renderImageCard: sharedImageCard, showImageMeta } = await shared('image_card.mjs');
+// The viewer's panel, the same in every gallery (#495).
+const { imageInfoHtml } = await shared('image_info.mjs');
 const {
     showImageResources, resourceButtonLabel: resourcesLabel, learnResourceHashes,
 } = await shared('resources.mjs');
@@ -98,7 +100,7 @@ const previousPlace = previousPosition({ id: 'cb_scroll_restore_btn', action: 'c
 // What this tab uses that has work of its own - a listener, a request: the
 // loading module starts each once for the page, before this tab (#182, #183).
 export const STARTS = ['core.mjs', 'calls.mjs', 'ui_options.mjs', 'notes.mjs', 'media.mjs', 'downloads.mjs',
-    'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'settings.mjs'];
+    'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'settings.mjs', 'image_info.mjs'];
 
 // What this tab does once started, declared where it belongs below and done by
 // start(scope) through the scope (shared/loading.mjs, #183): nothing runs as
@@ -1678,9 +1680,10 @@ function renderImageCard(img, index) {
 // Show All, the same window in both tabs.
 const showImageMetaAt = (index) => showImageMeta(imageGallery.images[index]);
 
-// A card's image, or a video's ⤢, opens the viewer on the card as it is -
-// its file large, its buttons below, its text beside (shared/viewer.mjs) -
-// from data on it, not an inline handler, as every image here opens.
+// A card's image, or a video's ⤢, opens the viewer on the card - its file
+// large, its buttons below, the panel every gallery draws beside it
+// (shared/viewer.mjs, image_info.mjs, #495) - from data on it, not an inline
+// handler, as every image here opens.
 const browserCards = () => Array.from(document.querySelectorAll('#cb_images .model-images-list .mm-image-card'));
 work.listen(document, 'click', (event) => {
     const target = event.target.closest?.('#cb_images [data-view-index]');
@@ -1691,6 +1694,8 @@ work.listen(document, 'click', (event) => {
     if (at < 0) return;
     openViewer(cardSource({
         cards: browserCards,
+        // The card's image, the one its Show All reads; the server's reading of its sampler.
+        details: (card) => imageInfoHtml(imageGallery.images[Number(card.dataset.index)], { reading: true }),
         more: () => !!imageGallery.pages[imageGallery.pages.length - 1]?.more,
         loadMore: () => loadMoreImages(),
         videoUrl: viewerVideoUrl,

@@ -65,6 +65,11 @@ const written = (value) => (typeof value === 'string' ? value : JSON.stringify(v
 const isDefault = (key, value) => (PARSER_DEFAULTS.get(key) || []).includes(
     isPlain(value) ? String(value) : JSON.stringify(value));
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+// A name as the panel writes it: escaped, and allowed to break after each _
+// and :. The stylesheet breaks a name only between words, so its column takes
+// its longest word, and a key with no spaces - `lora:a_style_v2_final` in
+// `hashes` - made its table wider than the panel (#495's build review).
+const nameHtml = (name) => escapeHtml(name).replace(/([_:])/g, '$1<wbr>');
 const isPromptField = (name) => /prompt$/i.test(name);
 
 /**
@@ -134,19 +139,19 @@ function jsonButton(key, value) {
 
 /** A single-level object's rows: a key and its value each. A list of plain values is joined instead. */
 function rowsOf(value) {
-    return Object.entries(value).map(([name, item]) => `<tr><th scope="row">${escapeHtml(name)}</th>
+    return Object.entries(value).map(([name, item]) => `<tr><th scope="row">${nameHtml(name)}</th>
             <td>${escapeHtml(written(item))}</td></tr>`).join('');
 }
 
 /** A field outside the groups, by its shape. `key` names it in the data, `name` on the page. */
 function fieldHtml(key, name, value) {
     const shape = shapeOf(value);
-    const titled = (inner) => `<div class="mm-info-field"><div class="mm-info-heading">${escapeHtml(name)}</div>${inner}</div>`;
+    const titled = (inner) => `<div class="mm-info-field"><div class="mm-info-heading">${nameHtml(name)}</div>${inner}</div>`;
     if (shape.kind === 'empty') return '';
     if (shape.kind === 'plain') return titled(`<div class="mm-info-value">${escapeHtml(written(shape.value))}</div>`);
     if (shape.kind === 'list') return titled(`<div class="mm-info-value">${escapeHtml(shape.value.map(written).join(', '))}</div>`);
     if (shape.kind === 'flat') {
-        return `<table class="mm-info-table"><caption>${escapeHtml(name)}</caption><tbody>${rowsOf(shape.value)}</tbody></table>`;
+        return `<table class="mm-info-table"><caption>${nameHtml(name)}</caption><tbody>${rowsOf(shape.value)}</tbody></table>`;
     }
     return titled(jsonButton(key, shape.value));
 }
@@ -160,7 +165,7 @@ function fieldHtml(key, name, value) {
  * this (AGENTS.md, "One stylesheet, one definition").
  */
 function groupHtml(title, className, fields) {
-    const across = (name, inner, cellClass = '') => `<tr><th colspan="2" scope="colgroup">${escapeHtml(name)}</th></tr>
+    const across = (name, inner, cellClass = '') => `<tr><th colspan="2" scope="colgroup">${nameHtml(name)}</th></tr>
         <tr><td colspan="2"${cellClass ? ` class="${cellClass}"` : ''}>${inner}</td></tr>`;
     const rows = [], prompts = [], objects = [];
     for (const [key, name, value] of fields) {
@@ -169,7 +174,7 @@ function groupHtml(title, className, fields) {
         if (shape.kind === 'plain' && isPromptField(name)) {
             prompts.push(across(name, escapeHtml(written(shape.value)), 'mm-info-table-prompt'));
         } else if (shape.kind === 'plain') {
-            rows.push(`<tr><th scope="row">${escapeHtml(name)}</th><td>${escapeHtml(written(shape.value))}</td></tr>`);
+            rows.push(`<tr><th scope="row">${nameHtml(name)}</th><td>${escapeHtml(written(shape.value))}</td></tr>`);
         } else if (shape.kind === 'list') {
             objects.push(across(name, escapeHtml(shape.value.map(written).join(', '))));
         } else if (shape.kind === 'flat') {

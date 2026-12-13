@@ -127,10 +127,9 @@ export function imageTextHtml(img) {
 }
 
 /**
- * The text beside a Civitai image: its id, the resources its generation data
- * lists, its prompt and settings. The card draws it, and so does the Civitai
- * Images tab's viewer, which had built a panel of its own with part of it
- * (#267).
+ * The text beside a Civitai image on its card: its id, the resources its
+ * generation data lists, its prompt and settings. The viewer's panel is
+ * image_info.mjs's, in every gallery (#495).
  */
 export function imageDetailsHtml(img) {
     const resources = (img.meta || {}).resources || [];
