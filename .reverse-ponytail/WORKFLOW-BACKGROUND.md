@@ -52,6 +52,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.21.movesearch](WORKFLOW.md#localrule.21.movesearch): the check read by id.** #494 swapped two filters between the visible row and Advanced filters, and its plan named the checks it found by the filters' labels: `toolbar_test` and `sfw_filter_test`. Before the change nine suite files named the four moved ids (`git grep -l <id> HEAD~1 -- tests`); among them `size_filter_test` compared Base Model's place in the Advanced row by its id, found it gone, and held true on the change and on the code before it. The build review found it; the check was reworded in the same commit and named in the issue's second comment. Proposed for core: reverse-ponytail#55.
 
+*Learned on #495, 2026-12-13:*
+
+- **[localrule.24.questionblock](WORKFLOW.md#localrule.24.questionblock): one shape for a question, an Answer line last.** #495's first round asked eight questions, each a heading, a paragraph with the case and its counts, lettered options with the recommendation marked, and a for and against table. The owner (2026-12-13): "i like this document question format, save it for future, but with minor fix, end of a question, add "Answer: " to my put my answer, otherwise i have to make space for it." Their answers had gone in as words typed onto the end of a question's last paragraph (" ar", " A") or as a new paragraph made for them.
+
 <a id="background.postbuild"></a>
 
 ## 5. Post, then build
