@@ -44,6 +44,10 @@
 
 - **[rule.shortpath](WORKFLOW.md#rule.shortpath): the short path.** On 2026-12-06, after #30's 45-line test change had gone through a plan doc, a plan review and two rounds, the owner asked that a change of a few lines go without a plan doc or a plan review, the agent asking first.
 
+*Learned in reverse-ponytail, from 2026-12-10:*
+
+- **[rule.noreproduce](WORKFLOW.md#rule.noreproduce): a failure run in a loop, and under another runtime (reverse-ponytail#49).** On 2026-12-10 the retention check crashed once in a pre-commit hook, with an error its code could not raise. About twenty runs on the same tree - direct, under twelve hash seeds, through the hook, and three commits in a clone - passed, and the issue was filed as not reproduced. Fifty runs under each of two Python versions, alternating, then crashed five times under Python 3.15.3 and never under 3.12.3: the fault was the interpreter's.
+
 <a id="background.writeplan"></a>
 
 ## 2. Write the plan
@@ -168,6 +172,7 @@
 - **[rule.foundlater](WORKFLOW.md#rule.foundlater): a hole in the leak check, named in passing (reverse-ponytail#33).** While the splitter was taught to keep a ledger line whose sentence its source had reworded or dropped (33a), the agent noted once, in passing, that the leak check looked for an owner's quote only in a source's current text, so a quote in such a line would no longer be searched for. A side agent flagged it; the owner asked for it to be closed before the port, and it was, in 33b: the check reads each such line's old text back at its old pin.
 - **[rule.foldcost](WORKFLOW.md#rule.foldcost): a check recommended as its own issue (reverse-ponytail#33).** A build review noted that nothing checked that every changed rule has a line in `CHANGES.md`. The commit ask recommended filing it as a follow-up issue; the owner asked for it to be built at once, and it became 06dcbb1, +99 -1, each of its 6 breaks caught by a test.
 - **[rule.keys](WORKFLOW.md#rule.keys): a local rule deleted, in no form left (reverse-ponytail#39).** On 2026-12-09 the owner asked that a local rule be removed from the rules, with no retired entry and none of its text left. The key check refused the deletion: `rule.keys` then kept every removed rule's key, marked retired, and the check failed any key the commit before had defined. A local rule is now deleted; a core rule, setting or adapter stays retired, as the changelog links every core key.
+- **[rule.ownfinding](WORKFLOW.md#rule.ownfinding): an extra that seems to follow from the ask is still the owner's choice (reverse-ponytail#39).** On 2026-12-09 the owner asked that one local rule be deleted outright. A size of 40 to 80 lines was given before the code was traced; the first draft then planned 250 to 300 lines for its first commit, as it also made a core rule deletable and added a check that a deleted key is never given again: two pieces the author's tracing turned up, which seemed to follow but were not asked for. The owner asked why the plan had grown and chose the change the ask needed, one condition in the key check, built as 30281d4, 13 files, +44 -17 with tests; the two pieces became issues of their own (reverse-ponytail#40, reverse-ponytail#41).
 
 <a id="background.planreview"></a>
 

@@ -2,6 +2,14 @@
 
 From 0.2.0 on, a version's section has one line for each rule, setting or adapter it touches: `Added`, `Changed`, `Retired` or `Background` first, then the key as the line's first link, then what changed and the issue it came from, as `reverse-ponytail#N`. A session's start reads the `Added`, `Changed` and `Retired` lines newer than a project's local workflow, and lists the local rules that name their keys ([rule.coreupdate](WORKFLOW.md#rule.coreupdate)). `Background` is for a change to a rule's background, to its closing pointer, or to text no rule holds, such as this opening: it lists nothing. A change to a rule's own words, even one that asks nothing new, is a `Changed` line with the rule as its first key, so that the update check lists the local rules that name it. A `Background` line may name every rule of one step, when a change touches them all alike, as a move of a step's backgrounds does.
 
+## 0.12.0
+
+What reverse-ponytail#39 and reverse-ponytail#49 taught: an extra the author's own tracing turns up is asked like a reviewer's, and a failure seen once is run many times before it is said not to reproduce.
+
+- Changed [rule.ownfinding](WORKFLOW.md#rule.ownfinding): anything beyond a plan's own finding that the author's own tracing of the code turns up goes to the owner as a question, with its cost, as a reviewer's or a side agent's does. From reverse-ponytail#39.
+- Changed [rule.noreproduce](WORKFLOW.md#rule.noreproduce): a failure seen once is run again in a loop, fifty runs or more, and under another version of its runtime, before it is said not to reproduce. From reverse-ponytail#49.
+- Background [rule.noreproduce](WORKFLOW.md#rule.noreproduce), `rule.ownfinding`: new cases in step 1, Take the issue, and step 2, Write the plan. From reverse-ponytail#49 and reverse-ponytail#39.
+
 ## 0.11.0
 
 A local rule can be deleted, its key with it (reverse-ponytail#39).
