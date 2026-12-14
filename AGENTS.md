@@ -374,7 +374,7 @@ Then, in the same commit:
 
 After committing, tag it `vMAJOR.MINOR.PATCH`. Tags, like commits, are pushed
 only when the owner asks - and every push to `dev` and `main` takes them all
-(see "Branches").
+(the local workflow's Branches setting, setting.branches).
 
 ## Learned the hard way
 
@@ -604,9 +604,6 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
 - **env.9** WSL's git reads a Windows checkout's line endings as changes: 7880's clone
   showed 318 files modified, and 0 with `-c core.autocrlf=true` or Windows'
   `git.exe`. Ask the latter before calling a clone dirty.
-- **env.10** `gh` is Windows' `gh.exe`, and cannot tell the repository from `origin`,
-  which goes through an SSH host alias: pass `--repo
-  therestlesscat/sd-webui-forge-model-manager`.
 - **env.11** **Neo's `webui.bat` calls `webui.settings.bat` first, when there is one**,
   and 7870's arguments are there: `webui-user.bat`'s are overridden, and were
   once read as the real ones. What a running WebUI was given: ui-options'
@@ -663,15 +660,13 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   the label is done and waiting for a release, and closes when it reaches
   `main`. "Refs #N" names an issue without either. Each issue needs its own
   word - `Fixes #84, fixes #85` - and a fix for two issues names both.
-- **branch.4** **Whenever `main` is updated, `dev` is updated at the same
-  time, to the same commit** - one push, never one without the other, and
-  every tag with it: `git push origin dev dev:main --tags`.
-- **branch.5** **"Push to dev/main" means everything: both branches and every
-  tag.** The tags are lightweight, so `--follow-tags` leaves them behind.
 - **branch.6** **The history was rewritten on 2026-10-08**, without its
   attribution lines, and every hash changed: hashes from before - the
   `fixed-in-rc` comments, older notes - name the old history, kept in the
   private `sd-webui-forge-model-manager-old`.
+
+How `dev` and `main` are pushed, with every tag, and what "push to dev/main"
+means: the local workflow's Branches setting (setting.branches).
 
 ## Testing
 

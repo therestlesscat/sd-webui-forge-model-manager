@@ -1173,20 +1173,6 @@ was asked to reselect them; the owner chose to leave them.
   for two issues names both: #129, fixed by 1ccc8e3 under "Fixes #11", needed
   an empty commit too (217e29d).
 
-**branch.4**
-
-- **Whenever `main` is updated, `dev` is updated at the same time, to the
-  same commit** - one push, never one without the other, and every tag with
-  it: `git push origin dev dev:main --tags`. A release on `main` alone leaves
-  every `dev` install behind and told of nothing; on `dev` alone, new installs
-  miss it and its issues stay open.
-
-**branch.5**
-
-- **"Push to dev/main" means everything: both branches and every tag.** The
-  tags are lightweight, so `--follow-tags` leaves them behind. Pushes of the
-  branches alone left 52 tags local (v0.44.0-v0.48.6), pushed apart later.
-
 **branch.6**
 
 - **The history was rewritten on 2026-10-08**, without its attribution lines,

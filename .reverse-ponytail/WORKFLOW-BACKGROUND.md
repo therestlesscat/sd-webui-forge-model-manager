@@ -12,6 +12,16 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.1.agentsmd](WORKFLOW.md#localrule.1.agentsmd): where the rest is.** model-manager's WORKFLOW.md opened by naming where the rest of the project's knowledge is kept. The core's opening says it for any project; the places that are this project's own stay here. In the move of 2026-12-09 the rule kept only what the core's opening does not say.
 
+<a id="background.settings"></a>
+
+## Settings
+
+### Where these come from
+
+*Moved from the root `AGENTS.md`, 2026-12-13:*
+
+- **[setting.branches](core/WORKFLOW.md#setting.branches): `dev` and `main` in one push, with every tag.** Until 2026-12-13 the root `AGENTS.md` held this as two rules of its own, branch.4 and branch.5, which repeated the Branches setting; they were removed there, and their cases are here. A release on `main` alone leaves every `dev` install behind and told of nothing; on `dev` alone, new installs miss it and its issues stay open. Pushes of the branches alone left 52 tags local (v0.44.0-v0.48.6), pushed apart later: the tags are lightweight, so `--follow-tags` leaves them behind.
+
 <a id="background.takeissue"></a>
 
 ## 1. Take the issue
