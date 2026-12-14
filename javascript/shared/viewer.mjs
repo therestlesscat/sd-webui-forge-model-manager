@@ -289,15 +289,21 @@ function onPress(event) {
 /**
  * The wheel steps through the images - down on, up back - one at a time
  * however hard it turns: a trackpad sends many small turns, a wheel a few
- * large ones. Over the details it scrolls them, while they have further to go.
+ * large ones - over the image only. Over the side panel, open or folded, it
+ * never steps, whether the details scroll or not: it is left to the browser,
+ * which scrolls them where they can. It stepped there once, at the details'
+ * end, and went on to the next image under the text being read (#495). The
+ * details keep their scroll to themselves (`overscroll-behavior`), and the
+ * page under the viewer is held still. A turn over the panel that cannot
+ * scroll the details - mostly sideways, or with Ctrl held - is still taken
+ * from the browser, as a panel with no scrollbar once took every turn: a
+ * sideways swipe can be the browser's Back, and Ctrl its zoom.
  */
 function onWheel(event) {
     if (!current) return;
-    const info = event.target.closest?.('.mm-viewer-info');
-    if (info && info.scrollHeight > info.clientHeight) {
-        const atTop = info.scrollTop <= 0;
-        const atBottom = info.scrollTop + info.clientHeight >= info.scrollHeight - 1;
-        if ((event.deltaY < 0 && !atTop) || (event.deltaY > 0 && !atBottom)) return;
+    if (event.target.closest?.('.mm-viewer-panel')) {
+        if (event.ctrlKey || Math.abs(event.deltaX || 0) > Math.abs(event.deltaY || 0)) event.preventDefault();
+        return;
     }
     event.preventDefault();
     const now = Date.now();

@@ -414,8 +414,8 @@ key('ArrowRight'); await settle();
 key('ArrowRight'); await settle();
 check('and at the very end, nothing after', [shownId(), viewer().querySelector('.mm-viewer-next').disabled],
       ['13', true]);
-const wheel = (deltaY, on = viewer().querySelector('.mm-viewer-image')) => {
-    const event = Object.assign(new window.Event('wheel', { bubbles: true, cancelable: true }), { deltaY });
+const wheel = (deltaY, on = viewer().querySelector('.mm-viewer-image'), more = {}) => {
+    const event = Object.assign(new window.Event('wheel', { bubbles: true, cancelable: true }), { deltaY, ...more });
     on.dispatchEvent(event);
     return event.defaultPrevented;
 };
@@ -428,6 +428,50 @@ check('a small turn is not yet a step', [wheel(-20), shownId()], [true, '12']);
 await new Promise((resolve) => setTimeout(resolve, 200));
 wheel(120); await settle();
 check('turned down, on an image', shownId(), '13');
+// Over details that scroll, the wheel only scrolls them, even at their end:
+// it stepped there, and a turn past the end went on to the next image (#495).
+// The browser's sizes, which linkedom does not lay out, are set by hand.
+const info = () => viewer().querySelector('.mm-viewer-info');
+const sized = (scrollHeight, clientHeight, scrollTop) => {
+    for (const [name, value] of Object.entries({ scrollHeight, clientHeight, scrollTop })) {
+        Object.defineProperty(info(), name, { configurable: true, value });
+    }
+};
+// Each turn is read against the image shown just before it, and says
+// whether the viewer took it from the browser, which then scrolls nothing.
+const turnOver = async (deltaY, ...size) => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    sized(...size);
+    const before = shownId();
+    const taken = wheel(deltaY, info()); await settle();
+    return [before, shownId(), taken];
+};
+const [top, afterTop] = await turnOver(-120, 2000, 600, 0);
+check('details that scroll, at their top: a turn up over them stays on the image', [top, afterTop], ['13', '13']);
+key('ArrowLeft'); await settle();
+const [bottom, afterBottom] = await turnOver(120, 2000, 600, 1400);
+check('at their bottom: a turn down over them stays on the image', afterBottom, bottom);
+const [middle, afterMiddle, middleTaken] = await turnOver(120, 2000, 600, 700);
+check('in their middle: the turn is left to the browser, to scroll them, and stays on the image',
+      [afterMiddle, middleTaken], [middle, false]);
+const [flat, afterFlat, flatTaken] = await turnOver(120, 600, 600, 0);
+check('details with no scrollbar: a turn over them stays on the image too, left to the browser',
+      [afterFlat, flatTaken], [flat, false]);
+await new Promise((resolve) => setTimeout(resolve, 200));
+const beforeStrip = shownId();
+const stripTaken = wheel(120, viewer().querySelector('[data-panel]')); await settle();
+check('the panel\'s fold strip: a turn over it stays on the image, left to the browser',
+      [shownId(), stripTaken], [beforeStrip, false]);
+// What cannot scroll the details is kept from the browser: its Back, its zoom.
+await new Promise((resolve) => setTimeout(resolve, 200));
+const sideTaken = wheel(10, info(), { deltaX: 120 }); await settle();
+check('a sideways turn over the details is kept from the browser, and stays on the image',
+      [shownId(), sideTaken], [beforeStrip, true]);
+await new Promise((resolve) => setTimeout(resolve, 200));
+const ctrlTaken = wheel(120, info(), { ctrlKey: true }); await settle();
+check('a turn with Ctrl over the details is kept from the browser, and stays on the image',
+      [shownId(), ctrlTaken], [beforeStrip, true]);
+key('ArrowRight'); await settle();
 // Its id, to name one image when reporting what it did.
 const field = (name) => Array.from(viewer().querySelectorAll('.mm-viewer-info .mm-info-field'))
     .find((f) => f.querySelector('.mm-info-heading')?.textContent === name)?.querySelector('.mm-info-value')?.textContent;
