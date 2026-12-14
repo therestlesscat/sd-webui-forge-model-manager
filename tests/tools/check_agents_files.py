@@ -32,9 +32,11 @@ naming the line, on:
      core update can rename one;
   5. BACKGROUND.md, at the root when there is one, holding an entry whose
      label - **live.3** on a line of its own - names no numbered rule line of
-     the root AGENTS.md (- **live.3** ...), or a number labelled twice, or a
-     number that is a rule line twice. It holds the root's rules'
-     background; it is read as an AGENTS.md is, and nothing imports it (1);
+     any AGENTS.md (- **live.3** ...), or a number labelled twice, or a
+     number that is a rule line twice, in one file or in two. It holds the
+     root's rules' background, a rule moved into a folder's AGENTS.md
+     keeping its number and its entry; it is read as an AGENTS.md is, and
+     nothing imports it (1);
   6. a line of an AGENTS.md, BACKGROUND.md or the local files that starts with
      `@`: Claude Code follows an import inside an imported file, so it would
      load that file into every session that loads this one.
@@ -79,7 +81,7 @@ STEP = re.compile(r'`?WORKFLOW\.md`?,\s*(?:(?:#+|//+|\*)\s*)?((?:[1-9]\d*|A)\.\d
 KEY = re.compile(r'(?<![\w./-])((?:rule|setting|adapter)\.[a-z0-9]+|localrule\.\d+\.[a-z0-9]+)\b(?!\s*\()')
 CODE = re.compile(r'`[^`\n]+`')
 DEFINED = re.compile(r'<a id="([^"]+)"></a>')
-# A numbered rule line of the root AGENTS.md, - **live.3** ..., and an entry's
+# A numbered rule line of an AGENTS.md, - **live.3** ..., and an entry's
 # label in BACKGROUND.md, **live.3** on a line of its own.
 AGENTS_RULE = re.compile(r'^- \*\*([a-z]+\.\d+)\*\*', re.M)
 ENTRY = re.compile(r'^\*\*([a-z]+\.\d+)\*\*$', re.M)
@@ -230,14 +232,19 @@ for path in agents + read_as_agents:
             fail(path, text.count('\n', 0, match.start()) + 1,
                  'names %s, which neither the core nor the local workflow defines' % match.group(1))
 
-# 5. Each entry of BACKGROUND.md backs a numbered rule line of the root AGENTS.md.
+# 5. Each entry of BACKGROUND.md backs a numbered rule line of an AGENTS.md:
+# the root's, or a folder's that a rule moved into with its number.
 if os.path.isfile(BACKGROUND):
-    root_agents = os.path.join(ROOT, 'AGENTS.md')
-    rule_text = open(root_agents, encoding='utf-8').read() if os.path.isfile(root_agents) else ''
-    rules = AGENTS_RULE.findall(rule_text)
-    for number in sorted(set(n for n in rules if rules.count(n) > 1)):
-        match = re.search(r'^- \*\*%s\*\*' % re.escape(number), rule_text, re.M)
-        fail(root_agents, rule_text.count('\n', 0, match.start()) + 1, 'rule %s is numbered twice' % number)
+    rules = {}
+    for path in agents:
+        rule_text = open(path, encoding='utf-8').read()
+        numbers = AGENTS_RULE.findall(rule_text)
+        for number in sorted(set(numbers)):
+            match = re.search(r'^- \*\*%s\*\*' % re.escape(number), rule_text, re.M)
+            line = rule_text.count('\n', 0, match.start()) + 1
+            if numbers.count(number) > 1 or number in rules:
+                fail(path, line, 'rule %s is numbered twice' % number)
+            rules.setdefault(number, path)
     text = open(BACKGROUND, encoding='utf-8').read()
     seen = set()
     for match in ENTRY.finditer(text):
@@ -247,7 +254,7 @@ if os.path.isfile(BACKGROUND):
             fail(BACKGROUND, line, 'a second entry for %s' % number)
         seen.add(number)
         if number not in rules:
-            fail(BACKGROUND, line, 'an entry for %s, which is no rule line of the root AGENTS.md' % number)
+            fail(BACKGROUND, line, 'an entry for %s, which is no rule line of any AGENTS.md' % number)
 
 # 6. No agents file imports another: an @ line would load it into every
 # session that loads this one.

@@ -3,9 +3,11 @@ The agents-files checker (tests/tools/check_agents_files.py), run on small
 made-up trees.
 
 BACKGROUND.md holds the root's rules' background - each entry labelled with
-the number of a rule line of the root's agents file - and is read as an
-agents file too. A numbered rule line is still named by its words, after the
-number.
+the number of a rule line of the root's agents file, or of a folder's that the
+rule moved into with its number - and is read as an agents file too. A
+numbered rule line is still named by its words, after the number. Before
+this, an entry whose rule had moved into a folder's agents file failed, and a
+number that was a rule line in two files passed.
 
 reverse-ponytail's loop sits under .reverse-ponytail/: its local workflow
 and that workflow's backgrounds are read as agents files; its copy of the
@@ -91,9 +93,19 @@ BACK = ('# Background\n\nEach entry is a bullet of the root ' + A + ', word for 
 check('an entry labelled with a rule line\'s number passes, its bare mention of the agents files too',
       run('background', **{A: NUMBERED, B: BACK}), ([], 0))
 
-check('an entry for a number that is no rule line of the root fails, naming the line',
+check('an entry for a number that is no rule line of any agents file fails, naming the line',
       run('background-none', **{A: NUMBERED, B: BACK + '\n**live.9**\n\n- A case.\n'}),
-      ([B + ':%d: an entry for live.9, which is no rule line of the root ' % (BACK.count('\n') + 2) + A], 1))
+      ([B + ':%d: an entry for live.9, which is no rule line of any ' % (BACK.count('\n') + 2) + A], 1))
+
+MOVED = '# Deeper\n\n- **live.3** **Read the old file read-only.** A rule moved here.\n'
+check('an entry for a rule line moved into a folder\'s agents file, two folders down, passes',
+      run('background-moved', **{A: NUMBERED, 'sub/deeper/' + A: MOVED, 'sub/deeper/CLAUDE.md': '@' + A + '\n',
+                                 B: BACK + '\n**live.3**\n\n- A case.\n'}), ([], 0))
+
+check('a number that is a rule line in the root and in a folder\'s agents file fails, naming the folder\'s',
+      run('rule-twice-moved', **{A: NUMBERED, B: BACK,
+                                 'sub/' + A: BASE['sub/' + A] + '- **live.1** Moved, and left behind too.\n'}),
+      (['sub/' + A + ':%d: rule live.1 is numbered twice' % (BASE['sub/' + A].count('\n') + 1)], 1))
 
 check('a second entry for one number fails',
       run('background-twice', **{A: NUMBERED, B: BACK + '\n**live.1**\n\n- Another case.\n'}),
