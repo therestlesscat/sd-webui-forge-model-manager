@@ -768,3 +768,5 @@ keep as well:
   first".
 - `model_manager/api/AGENTS.md`, "A check in one route and an act in another
   race".
+- `javascript/AGENTS.md`, "One stylesheet, one definition": the markup
+  `ui/` builds takes the shared classes too.

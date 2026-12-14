@@ -388,7 +388,7 @@ git-ignored: a probe is local, and written again when needed.
 - **Headless Edge** for a real browser: `msedge --headless
   --allow-file-access-from-files --virtual-time-budget=5000 --dump-dom
   file:///...` on a page under `tests/work/`, with its own `--user-data-dir`.
-  For styles, load what the WebUI loads (the root AGENTS.md, "Seen in both
+  For styles, load what the WebUI loads (`javascript/AGENTS.md`, "Seen in both
   modes"), from the page's own `<link>`s: their hrefs are relative
   (`./assets/...`, `file=...` with backslashes), so join each to the WebUI's
   address with forward slashes. A WebUI with a login serves `./assets/...`
@@ -411,7 +411,7 @@ git-ignored: a probe is local, and written again when needed.
   dialog and writes `modal().closest('dialog').outerHTML` to a file - run once
   on the tree, once with HEAD's module copied in (`>|`, then `cmp` back):
   HEAD's stylesheet over HEAD's markup is the "before" to measure against
-  (the root AGENTS.md, "Seen in both modes"). #378's round probed four states this way, light
+  (`javascript/AGENTS.md`, "Seen in both modes"). #378's round probed four states this way, light
   and dark, at four window sizes. `--dump-dom` prints the page's script too:
   read the result from its element (`id="out">RESULT...`) - grepping for
   `RESULT` alone matched the script's own text in all 48 runs of the first

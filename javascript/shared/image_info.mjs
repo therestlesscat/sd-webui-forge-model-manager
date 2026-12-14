@@ -162,7 +162,7 @@ function fieldHtml(key, name, value) {
  * text, as the main prompts are drawn whole; an object in two rows the same
  * way, its own table, its joined values or Show JSON under its name. Its
  * title takes the card's own class, so one rule colours the card's line and
- * this (AGENTS.md, "One stylesheet, one definition").
+ * this (javascript/AGENTS.md, "One stylesheet, one definition").
  */
 function groupHtml(title, className, fields) {
     const across = (name, inner, cellClass = '') => `<tr><th colspan="2" scope="colgroup">${nameHtml(name)}</th></tr>

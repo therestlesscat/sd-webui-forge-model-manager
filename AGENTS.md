@@ -199,7 +199,7 @@ stays here; a rule of the loop goes to the local workflow, never to memory
 | `model_manager/db/AGENTS.md` | Everything that touches SQLite: tables, migrations, queries | Where each rule lives; The library: files, versions and rows; Civitai's images; Your generations; Proving a change; The data; The code |
 | `model_manager/civitai/AGENTS.md` | What Civitai's API does that its documentation does not say | Civitai: sync and downloads; The data |
 | `model_manager/api/AGENTS.md` | Lessons from the HTTP endpoints | The code |
-| `javascript/AGENTS.md` | How the WebUI loads the page's scripts, and what the tabs' scripts assume | The page; The WebUI's rules, which are not obvious; Proving a change |
+| `javascript/AGENTS.md` | How the WebUI loads the page's scripts, and what the tabs' scripts assume | The page; The WebUI's rules, which are not obvious; One stylesheet, one definition, with Light and dark, every style; Proving a change |
 | `javascript/shared/AGENTS.md` | What the tabs share: each module, and the page parts they draw | Layout: `javascript/shared/`; The page; Two WebUIs: everything has to work in both |
 | `tests/AGENTS.md` | How a check is written so that it proves something | Proving a change; The code; The environment; Testing |
 | `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from, under each rule's number: the bullets as they stood until 2026-11-26, word for word, and later the case each new rule line was learned from. Until 2026-12-09 it also held the root `WORKFLOW.md`'s backgrounds, which the core's and the local workflow's backgrounds files now hold. Not a folder's file, and nothing loads it | Every section's background |
@@ -226,6 +226,11 @@ stays here; a rule of the loop goes to the local workflow, never to memory
 - **webui.4** The rest are the page's: `javascript/AGENTS.md`, "The WebUI's rules, which
   are not obvious" - how the WebUI loads the page's scripts, and what Gradio
   does to them.
+- **webui.5** **Before writing or changing a style in `style.css`, read
+  `javascript/AGENTS.md`, "One stylesheet, one definition"** - one
+  definition for each component, light and dark mode for every style, and
+  what Gradio does to the markup. It loads with a file of `javascript/`,
+  not with `style.css`, which sits here at the top.
 
 ## Two WebUIs: everything has to work in both
 
@@ -301,122 +306,6 @@ Where they differ, and what the extension does about it - on the server in
   nothing that reaches its `modules` - `forge_host.available()`, with its
   `webui` on `sys.path`, imports its `modules.shared`, CUDA and all: check
   which files exist instead.
-
-## One stylesheet, one definition
-
-All three tabs share `style.css`, and draw the same things: a filter bar, a
-grid of cards, a details panel, a pagination strip, buttons. They were built
-separately, each with its own class prefix, so for a long time each of those
-had two definitions.
-
-So:
-
-- **css.1** **A component is defined once.** If both tabs draw it, one rule
-  names both classes: `.mm-btn, .cb-btn { ... }`. Do not scope a copy to a
-  tab: a copy at the same weight, later in the file, overrides the shared rule
-  unseen - when a fix to the shared rule changes nothing in one tab, look for
-  one.
-- **css.2** **A `cb-`, `mm-` or `gen-` class is for something only that tab has** — the
-  manager's sync dialog and its log. Not for a variation on
-  something shared, nor for a state both have: a disabled filter is
-  `.filter-disabled` in either (#84).
-- **css.3** **A tab that needs a variation extends the shared rule**, with a modifier
-  class and a variable where there is one (`--mm-btn-height`, `--mm-btn-bg`),
-  rather than restating the box.
-- **css.4** **State what decides a box; never let it be derived.** A
-  `<select>`, an `<input>` and a `<div>` compute three different heights from
-  the same padding, and Gradio's preflight resets `margin`, `background` and
-  `padding` on every button inside a `gr.HTML` block, and its font, at a
-  specificity one class cannot beat: each needs `!important`.
-
-`tests/py/css_test.py` fails when a `cb-` rule and an `mm-` rule say the same
-thing, so the next component that would have been copied has to be shared. It
-does not yet look at `gen-` rules.
-
-### Light and dark, every style
-
-- **theme.1** **Every style covers light mode and dark mode. No exceptions.**
-  A colour, a background, a border, a shade, a shadow: each is decided for
-  both, and seen in both before it is done.
-
-- **theme.2** **Take the theme's colour where there is one** - `--body-text-color`,
-  `--background-fill-primary`, `--border-color-primary`,
-  `--checkbox-background-color-selected` - with a fallback. Where it does
-  not do in one mode, give that mode its own rule. This theme leaves
-  `--input-background-fill` white even in dark mode, which is why the dark
-  was once set outright, for both.
-- **theme.3** **A colour of its own for one mode goes under `.dark`**: the light rule
-  first, `.dark .x { ... }` after it. A `.dark` rule outweighs a later
-  `:hover`, `.active` or `[data-state]` rule of the same weight, so it goes
-  before them, or names the state itself (`.dark .x:hover`).
-- **theme.4** **A shade is not a colour.** `rgba(0, 0, 0, 0.2)` darkens a dark page and
-  greys a light one: a light mode gets a lighter shade (0.03-0.06), and the
-  dark one moves under `.dark`.
-- **theme.5** **Text on a dark badge over an image** - a date, a count, a button on a
-  tile - is dark in both modes, and says its own text colour.
-- **theme.6** **A grey is weighed on white.** `--body-text-color-subdued`, the
-  version's grey (`#9ca3af`), is 2.54:1 on white: under 4.5:1 for text and
-  3:1 for an icon. A control always shown takes `--neutral-500` (`#6b7280`,
-  4.83:1) in light mode and the subdued grey under `.dark`, as the gear and
-  Feedback do since 0.85.0. #443's plan gave them the version's grey; its
-  fresh review found it. A colour is weighed on the darkest background it is
-  drawn on too: an image card is 0.03 black, and 0.06 hovered.
-
-**What the WebUI does to our markup, and what wins against it:**
-
-- **theme.7** **Gradio colours every element in an HTML block** -
-  `.gradio-container-4-40-0 .prose * { color: var(--body-text-color) }` - at a
-  weight one class cannot beat. A colour of ours is set with `!important`, and
-  so is every state rule that sets a colour on the same element, so their
-  order among themselves holds. It reaches an icon's `<path>` too: an icon
-  takes the button's colour with `svg, svg * { color: inherit !important }`.
-- **theme.8** **Gradio's form reset draws every checkbox in its container itself**
-  (`appearance: none`, and once ticked a white tick) with no fill: a ticked
-  box is filled in our tabs (`#model_manager_app [type="checkbox"]:checked`
-  and the other two roots). The settings window and the dialogs are added to
-  the page's body, outside the container, and keep native controls.
-- **theme.9** **It resets a `<button>`'s font, and not a link's**, so a button
-  that opens a page is a `<button data-open-url>` (`core.mjs`), not an `<a>`:
-  `link_buttons_test.py` fails on any `<a>` with `mm-btn` or `cb-btn`. A
-  button opens on a click alone: no middle click, no "Copy link".
-- **theme.10** **It gives an input a bottom margin**
-  (`.gradio-container-4-40-0 .prose input`, 4px), which only a last child
-  escapes (`.prose :last-child`): a box with something after it says `margin:
-  0` (`.queue-select-switch > input[type="checkbox"]`).
-- **theme.11** **It sizes a text input itself** (`.gradio-container-4-40-0
-  [type="text"]`: 16px text, 8px 12px padding, a white box), beating one
-  class: its type and element name under a parent class win (`.gen-sync-add >
-  input.mm-settings-input[type="text"]`). A `<select>` inside a tab loses the
-  same way (#243).
-
-- **theme.12** **Seen in both modes, in a real browser, before it is done.**
-  linkedom has no layout: probe in headless Edge (`tests/README.md`, "Probes")
-  on a page that loads what the WebUI loads - Gradio's `assets/index-*.css`,
-  the running theme (Windows' `curl.exe http://127.0.0.1:<port>/theme.css`),
-  the WebUI's `style.css` and every extension's, in the page's order (its own
-  `<link>`s list them) - one copy of the markup in light mode and one under
-  `.dark`. Measure what the change is about with `getComputedStyle`, against
-  the stylesheet before it (`git show HEAD:style.css`): what should not move,
-  in either mode, must come out the same. And measure a new control against
-  the same control elsewhere in the window; what it does to the box it sits
-  in; a box placed against one the change resizes - a menu's list, absolute
-  in its button's anchor - measured as well as the box itself; a row's fit at the width the live tab gives it; a window's fit in its
-  own placement at a short window's height (headless Edge's
-  `--window-size=1280,720` gives a 628 px page, a 720 px page needs
-  `1280,812`), and "unchanged where it fit" at more than one height; a change
-  inside Forge's own markup on the running test WebUI, not on copied markup; a
-  control that switches a layout while open, switching, both ways; a list's
-  room with more rows than the room holds; and alignment where the text ends,
-  with a Range over the text
-  (`document.createRange().selectNodeContents(el)`). The probe sets the
-  page's font as the page computes it: the dialog's controls compute Arial at
-  13.6 px, inside a 16 px dialog, where a 9em cell is 144 px. A line count
-  from a Range's rects is taken per element: over a cell holding a button,
-  the button's box and its text give two tops. And a mark drawn outside its
-  box - a ring, a shadow, an outline - is seen in a screenshot of each
-  container it is drawn in: `getComputedStyle` reports it whole where a
-  parent's `overflow` cuts it off. The probe's markup is the change's own,
-  as staged, never a mock-up's, which may hold a later commit's controls.
 
 ## Conventions
 
