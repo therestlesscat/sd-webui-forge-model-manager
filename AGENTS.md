@@ -57,7 +57,10 @@ the code (2026-10-16).
 its edge and the facts needed to act on it, under its section's next number
 (`live.9` after `live.8`). What it was learned from - the case, the numbers,
 the owner's words, the date - goes into `BACKGROUND.md` under the same
-number; a rule that is only a rule needs no entry.
+number; a rule that is only a rule needs no entry. A numbered rule moved into
+a folder's file, beside the code it governs, keeps its number there and its
+entry in `BACKGROUND.md`, and the number is not used again; a new rule in a
+folder's file is written as that file's others are.
 
 ## How to work here
 
@@ -195,14 +198,14 @@ stays here; a rule of the loop goes to the local workflow, never to memory
 | File | What it holds | Sections from here |
 | --- | --- | --- |
 | `.reverse-ponytail/`, at the root | reverse-ponytail's loop, every change's steps from an issue to a commit: the copy of its core under `core/`, never edited, which the plugin replaces whole; this project's local workflow, `WORKFLOW.md`, its own rules and the settings' values; and its backgrounds, `WORKFLOW-BACKGROUND.md`, which nothing loads. Not a folder's file: the root `CLAUDE.md` imports the core and the local workflow. Until 2026-12-09 the loop was the root `WORKFLOW.md` | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right. Conventions: the commit message. Learned the hard way: one of Proving a change |
-| `model_manager/AGENTS.md` | The Python package: what each module is for, and what its parts assume | Layout: `model_manager/`; Where each rule lives; The library: files, versions and rows; Civitai: sync and downloads; The page; Your generations; Two WebUIs: everything has to work in both; Known gaps; The data; The code; The environment |
+| `model_manager/AGENTS.md` | The Python package: what each module is for, and what its parts assume | Layout: `model_manager/`; Where each rule lives; The library: files, versions and rows; Civitai: sync and downloads; The page; Your generations; Two WebUIs: everything has to work in both; Known gaps; Proving a change; The data; The code; The environment |
 | `model_manager/db/AGENTS.md` | Everything that touches SQLite: tables, migrations, queries | Where each rule lives; The library: files, versions and rows; Civitai's images; Your generations; Proving a change; The data; The code |
 | `model_manager/civitai/AGENTS.md` | What Civitai's API does that its documentation does not say | Civitai: sync and downloads; The data |
 | `model_manager/api/AGENTS.md` | Lessons from the HTTP endpoints | The code |
 | `javascript/AGENTS.md` | How the WebUI loads the page's scripts, and what the tabs' scripts assume | The page; The WebUI's rules, which are not obvious; One stylesheet, one definition, with Light and dark, every style; Proving a change |
-| `javascript/shared/AGENTS.md` | What the tabs share: each module, and the page parts they draw | Layout: `javascript/shared/`; The page; Two WebUIs: everything has to work in both |
+| `javascript/shared/AGENTS.md` | What the tabs share: each module, and the page parts they draw | Layout: `javascript/shared/`; The page; Two WebUIs: everything has to work in both; Proving a change |
 | `tests/AGENTS.md` | How a check is written so that it proves something | Proving a change; The code; The environment; Testing |
-| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from, under each rule's number: the bullets as they stood until 2026-11-26, word for word, and later the case each new rule line was learned from. Until 2026-12-09 it also held the root `WORKFLOW.md`'s backgrounds, which the core's and the local workflow's backgrounds files now hold. Not a folder's file, and nothing loads it | Every section's background |
+| `BACKGROUND.md`, at the root | Where the root AGENTS.md's numbered rules come from, under each rule's number, those moved into a folder's file since included: the bullets as they stood until 2026-11-26, word for word, and later the case each new rule line was learned from. Until 2026-12-09 it also held the root `WORKFLOW.md`'s backgrounds, which the core's and the local workflow's backgrounds files now hold. Not a folder's file, and nothing loads it | Every section's background |
 
 ## The WebUI's rules, which are not obvious
 
@@ -251,43 +254,12 @@ Where they differ, and what the extension does about it - on the server in
   without its colon (`+0200`) and a fraction of a second of other than 3 or
   6 digits, each of which Neo's 3.13 reads: a date read with it is put in
   one shape first (`version_order._iso`).
-- **two.2** **SQLite 3.37.2 in the original Forge**, 3.50.4 in Neo's venv. An SQL
-  feature is checked against the older: `WITH ... AS MATERIALIZED` needs 3.35,
-  and 3.37.2 ignores the hint on a CTE it can flatten
-  (`model_manager/db/AGENTS.md`);
-  `json_each` and `json_extract` run there (#218, checked with that install's
-  Python) - but `json_extract` refuses JSON holding `NaN`, which Python's
-  `json.dumps` writes for a float NaN and a ComfyUI workflow can hand the
-  sync: "malformed JSON" (`OperationalError`) under 3.37.2, read under 3.50.4,
-  as NULL.
-  An error in a release note's condition empties the tab's whole notes
-  answer, so #232's condition matches the stored text with `instr`
-  (2026-11-19).
-  `julianday` is not exact in 3.37.2: it read 327 of 16,000 three-digit
-  fractions of a second off (`…01.001Z` as `.000`), and past 3 digits 3.50.4
-  rounds where 3.37.2 cuts (`.0009`): a moment compared to the millisecond
-  is read to the whole second, the milliseconds added as a whole number
-  (`newer_versions._order_key_sql`). And 3.37.2's parser runs out of stack
-  ("parser stack overflow") on a deeply nested expression 3.50.4 parses:
-  each step a subquery of its own.
-- **two.3** **PIL 9.5.0 in the original Forge**, 12.3.0 in Neo's venv. Under 9.5, a
-  value set in `Image.Exif().get_ifd(0x8769)` is not written out by
-  `tobytes()`: `image_sync_test`'s JPEG fixture comes out with no text there
-  (#370). Forge's own `piexif` way reads back under both.
-- **two.4** **Python's limit on long integers.** Neo's 3.13 refuses to turn
-  more than 4,300 digits into an int (`ValueError`); the original Forge's
-  3.10.6 has no limit, so one file can read two ways. Text from a file is
-  parsed with `parse_int` left unconverted where the number is not wanted.
-- **two.5** **Python's limit on nesting.** JSON nested 1,000 deep raises
-  `RecursionError` in the original Forge's 3.10.6 and loads in Neo's 3.13 -
-  1,500 too; 3,000 fails in both: a record Neo stored that deep fails its
-  reader there. #232's Fill passes such a record over (`fill_stored`); the
-  restamp's `json.loads` does not.
 - **two.6** The other differences sit beside their code: `model_manager/AGENTS.md`, "Two
-  WebUIs: everything has to work in both" - no `blake3`, the detector's helpers
-  moved, the other WebUI's files; and `javascript/shared/AGENTS.md`, "Two
-  WebUIs: everything has to work in both" - the UI preset and the VAE / Text
-  Encoder controls.
+  WebUIs: everything has to work in both" - two.2 to two.5 (SQLite 3.37.2,
+  PIL 9.5.0, Python's limits on long integers and on nesting), no `blake3`,
+  the detector's helpers moved, the other WebUI's files; and
+  `javascript/shared/AGENTS.md`, "Two WebUIs: everything has to work in
+  both" - the UI preset and the VAE / Text Encoder controls.
 
 - **two.7** **They can share one database** (Settings -> Model Manager ->
   database path), and do here: Neo's setting points at the file in the
@@ -451,30 +423,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   answers - each Civitai answer held 2 s in the test browser (`page.route`) -
   as a run with copies ready shows no load; the count in flight is weighed
   before the times.
-- **prove.10** **An empty grid: read what it asked the server.** The Model
-  Manager's grid draws nothing until Load Models, and its filters are kept in
-  the browser; the NSFW maximum "Unknown" hides nothing.
 - **prove.11** **Measure; do not estimate.** Time each part of a query rather
   than reading it, and check what a timed call returned, not only how long it
   took.
-- **prove.12** **A disk cost is measured cold.** Warm, Windows holds the
-  folder listings. Sysinternals RAMMap empties the cache without a restart,
-  from an admin prompt: `-Ew`, `-Es`, `-Et`. A second run straight after shows
-  whether the first was cold.
-- **prove.13** **A prototype times the whole answer**, not the query that
-  picks a part: what is built on top of it can be most of the time.
-  `tools/measure_generations.py` times the Generations tab's requests at
-  scale.
-- **prove.14** **Synthetic data takes the real data's shape: read it first,
-  read-only** - how often a value repeats, as the live data has it.
-- **prove.15** **A refactor is checked on real data, before and after.** Run
-  every real sidecar through the old code and the new, read-only, and compare
-  every field; then make one deliberate change and see the comparison catch it
-  - a comparison that cannot fail proves nothing. A schema change the same
-  way: HEAD's package beside the tree's, on an in-memory copy of the live
-  tables, the migration's backup pointed at memory (a local script, under the
-  git-ignored `tests/work/r133/`; what it once found:
-  `model_manager/db/AGENTS.md`, "Saying nothing is not a value").
 - **prove.16** **A visual claim is measured, not eyeballed** - the owner's
   screenshot, pixel by pixel.
 - **prove.17** **Old code and new, side by side on the live page, with nothing
@@ -488,17 +439,6 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   Python - the old code until a restart - answers. Near a destructive button,
   route its endpoint to abort as a net, the POST alone: a glob nets more than
   the button.
-- **prove.18** **Two pages side by side share one Forge and one browser.**
-  Each page is brought to the front before it sends - Chromium slows a
-  background tab's timers - the first page alternates, times are compared only
-  between sends in the same place, and a picture is waited for until it
-  changes. Where the old code's clock stopped early, its times are not
-  compared.
-- **prove.19** **A paired check sends from every place the code is reached
-  from** - each gallery, and each extra it adds (an upscaler, a video's
-  frames, img2img for an image-to-video model, a LoRA renamed) - and picks its
-  targets as the tab shows them: the tabs hide what is rated above PG by
-  default, and a batch has no ⋯ menu.
 - **prove.20** **A live check runs in the WebUI the bug was seen in**: for the
   original Forge, its Python 3.10 and detector on 7860, not only Neo's 7880.
 - **prove.21** **Scripted edits anchor on whole top-level lines.** A substring
@@ -518,12 +458,6 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   after the change. A difference against data is checked against what this
   machine has, and a copy of the code's rule, run over the library to count,
   is first checked against what the page showed.
-- **prove.24** **A stress test compares the page with the source data, never
-  with the code's own plan**, with Forge's own paste of the file's infotext as
-  a second witness. A difference the code makes on purpose is listed as an
-  outcome of its own, "on purpose", counted toward the stop rule and never
-  marked "same". A check after the Resources dialog reads the file the dialog
-  offered. Such a test cannot see data that contradicts itself.
 - **prove.25** **A sample drawn through a lookup cannot measure what the
   lookup misses**, nor a sample picked by a failure measure that failure: draw
   it from the whole set.
@@ -538,14 +472,16 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   through `/model-manager/resolve-hashes`, which keeps each answer in
   `resource_hashes`. A live check that must write nothing opens dialogs whose
   hashes are already answered, or says it wrote them.
-- **prove.29** **A generation recorded with its press is replayed, not
-  pasted**: a live check of what Send pastes uses a Civitai image, or a
-  generation Sync images added.
 - **prove.30** **A slowdown in a long session: the same action in a fresh tab
   first**, and the machine's load, before the page is blamed.
 - **prove.31** Writing a check: `tests/AGENTS.md`, "Proving a change". Timing SQL:
   `model_manager/db/AGENTS.md`, "Proving a change". A delay on the page:
-  `javascript/AGENTS.md`, "Proving a change".
+  `javascript/AGENTS.md`, "Proving a change". Rules moved beside their code
+  keep their numbers there: prove.12, prove.13 and prove.15 in
+  `model_manager/AGENTS.md`, "Proving a change"; prove.10 in
+  `javascript/AGENTS.md`'s; prove.14 in `tests/AGENTS.md`'s; and the Send
+  checks - prove.18, prove.19, prove.24, prove.29, prove.33 - in
+  `javascript/shared/AGENTS.md`, "Proving a change".
 
 - **prove.32** **A live Send changes Forge's saved state:** the checkpoint,
   the UI preset, the VAE / Text Encoder selection (`forge_additional_modules`
@@ -570,10 +506,6 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   read from it and put back. The copy holds each key's value, kept in
   git-ignored `tests/work/`: a hash of each shows that a key changed, not
   what to put back.
-- **prove.33** **A whole-tab fingerprint is not stable across a restart**:
-  ADetailer's checkpoint box takes a value per process, and ForgeCanvas names
-  its elements with a uuid per process. Compare control by control, against a
-  second process of the same code.
 
 - **prove.34** **A shortened text is read against its source for meaning, not
   only for survival.** A proof that every word of the source is still

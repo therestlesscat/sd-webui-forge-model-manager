@@ -443,6 +443,8 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   plan put the runner's checks of tasks of several checkpoints in
   `queue_several_runs_test` - #406's preview window, with no stand-in for
   Forge's Generate. They went into `queue_runner_test` (2026-12-06).
+- **prove.14** **Synthetic data takes the real data's shape: read it first,
+  read-only** - how often a value repeats, as the live data has it.
 
 ### The code
 

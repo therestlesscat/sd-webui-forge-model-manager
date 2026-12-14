@@ -1,11 +1,12 @@
 # Where the root AGENTS.md's rules come from
 
 Each entry is under the number of the rule line it backs in the root
-`AGENTS.md`. Entries made by 2026-11-26 are that file's bullets as they
+`AGENTS.md`, or in the folder's `AGENTS.md` a rule moved into with its
+number (2026-12-13). Entries made by 2026-11-26 are that file's bullets as they
 stood, word for word but for a reference renamed since; later ones are the
 case a new rule line was learned from. "This file" in one of the first is
 that file, and a section named in quotes with no file is one of its
-sections. Until 2026-12-09 this file also held the root `WORKFLOW.md`'s
+sections, as it stood then. Until 2026-12-09 this file also held the root `WORKFLOW.md`'s
 backgrounds; the loop's backgrounds are now in
 `.reverse-ponytail/core/WORKFLOW-BACKGROUND.md` and
 `.reverse-ponytail/WORKFLOW-BACKGROUND.md`. Nothing loads this file: a

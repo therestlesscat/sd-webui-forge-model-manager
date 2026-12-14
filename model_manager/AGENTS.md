@@ -498,6 +498,38 @@ read verbatim instead, and only then.
   said so of most of 40 base models from the extension's table alone; Neo had
   had `qwen21` since 7 October and `moss` since 21 October 2026. Both are here
   since 0.84.2 (#441).
+- **two.2** **SQLite 3.37.2 in the original Forge**, 3.50.4 in Neo's venv. An SQL
+  feature is checked against the older: `WITH ... AS MATERIALIZED` needs 3.35,
+  and 3.37.2 ignores the hint on a CTE it can flatten
+  (`model_manager/db/AGENTS.md`);
+  `json_each` and `json_extract` run there (#218, checked with that install's
+  Python) - but `json_extract` refuses JSON holding `NaN`, which Python's
+  `json.dumps` writes for a float NaN and a ComfyUI workflow can hand the
+  sync: "malformed JSON" (`OperationalError`) under 3.37.2, read under 3.50.4,
+  as NULL.
+  An error in a release note's condition empties the tab's whole notes
+  answer, so #232's condition matches the stored text with `instr`
+  (2026-11-19).
+  `julianday` is not exact in 3.37.2: it read 327 of 16,000 three-digit
+  fractions of a second off (`…01.001Z` as `.000`), and past 3 digits 3.50.4
+  rounds where 3.37.2 cuts (`.0009`): a moment compared to the millisecond
+  is read to the whole second, the milliseconds added as a whole number
+  (`newer_versions._order_key_sql`). And 3.37.2's parser runs out of stack
+  ("parser stack overflow") on a deeply nested expression 3.50.4 parses:
+  each step a subquery of its own.
+- **two.3** **PIL 9.5.0 in the original Forge**, 12.3.0 in Neo's venv. Under 9.5, a
+  value set in `Image.Exif().get_ifd(0x8769)` is not written out by
+  `tobytes()`: `image_sync_test`'s JPEG fixture comes out with no text there
+  (#370). Forge's own `piexif` way reads back under both.
+- **two.4** **Python's limit on long integers.** Neo's 3.13 refuses to turn
+  more than 4,300 digits into an int (`ValueError`); the original Forge's
+  3.10.6 has no limit, so one file can read two ways. Text from a file is
+  parsed with `parse_int` left unconverted where the number is not wanted.
+- **two.5** **Python's limit on nesting.** JSON nested 1,000 deep raises
+  `RecursionError` in the original Forge's 3.10.6 and loads in Neo's 3.13 -
+  1,500 too; 3,000 fails in both: a record Neo stored that deep fails its
+  reader there. #232's Fill passes such a record over (`fill_stored`); the
+  restamp's `json.loads` does not.
 
 **A shared library holds the other WebUI's files.** Its sync files them in
 the same `files`; this WebUI may not have been given their folders and
@@ -532,6 +564,25 @@ LoRAs from); anything that shows one says whose it is (a whole path).
   every row at each scan (`scanned_at`); the walk stamps nothing.
 
 ## Learned the hard way
+
+### Proving a change
+
+- **prove.12** **A disk cost is measured cold.** Warm, Windows holds the
+  folder listings. Sysinternals RAMMap empties the cache without a restart,
+  from an admin prompt: `-Ew`, `-Es`, `-Et`. A second run straight after shows
+  whether the first was cold.
+- **prove.13** **A prototype times the whole answer**, not the query that
+  picks a part: what is built on top of it can be most of the time.
+  `tools/measure_generations.py` times the Generations tab's requests at
+  scale.
+- **prove.15** **A refactor is checked on real data, before and after.** Run
+  every real sidecar through the old code and the new, read-only, and compare
+  every field; then make one deliberate change and see the comparison catch it
+  - a comparison that cannot fail proves nothing. A schema change the same
+  way: HEAD's package beside the tree's, on an in-memory copy of the live
+  tables, the migration's backup pointed at memory (a local script, under the
+  git-ignored `tests/work/r133/`; what it once found:
+  `model_manager/db/AGENTS.md`, "Saying nothing is not a value").
 
 ### The data
 

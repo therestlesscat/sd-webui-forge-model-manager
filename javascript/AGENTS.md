@@ -399,6 +399,9 @@ does not yet look at `gen-` rules.
   `.json` added (`save.json`). `saveFile` ignores a second press of the
   same address within 2 s: a check saving one image from two places waits
   past it (2026-12-06).
+- **prove.10** **An empty grid: read what it asked the server.** The Model
+  Manager's grid draws nothing until Load Models, and its filters are kept in
+  the browser; the NSFW maximum "Unknown" hides nothing.
 
 ## Kept elsewhere, and true here too
 

@@ -354,6 +354,35 @@ showed:
   (#493). "Forge did not take the VAE / Text Encoder change" is not Forge
   being busy.
 
+## Learned the hard way
+
+### Proving a change
+
+- **prove.18** **Two pages side by side share one Forge and one browser.**
+  Each page is brought to the front before it sends - Chromium slows a
+  background tab's timers - the first page alternates, times are compared only
+  between sends in the same place, and a picture is waited for until it
+  changes. Where the old code's clock stopped early, its times are not
+  compared.
+- **prove.19** **A paired check sends from every place the code is reached
+  from** - each gallery, and each extra it adds (an upscaler, a video's
+  frames, img2img for an image-to-video model, a LoRA renamed) - and picks its
+  targets as the tab shows them: the tabs hide what is rated above PG by
+  default, and a batch has no ⋯ menu.
+- **prove.24** **A stress test compares the page with the source data, never
+  with the code's own plan**, with Forge's own paste of the file's infotext as
+  a second witness. A difference the code makes on purpose is listed as an
+  outcome of its own, "on purpose", counted toward the stop rule and never
+  marked "same". A check after the Resources dialog reads the file the dialog
+  offered. Such a test cannot see data that contradicts itself.
+- **prove.29** **A generation recorded with its press is replayed, not
+  pasted**: a live check of what Send pastes uses a Civitai image, or a
+  generation Sync images added.
+- **prove.33** **A whole-tab fingerprint is not stable across a restart**:
+  ADetailer's checkpoint box takes a value per process, and ForgeCanvas names
+  its elements with a uuid per process. Compare control by control, against a
+  second process of the same code.
+
 ## Kept elsewhere, and true here too
 
 Rules whose main code is in another folder, which this folder's code must
