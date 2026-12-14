@@ -189,11 +189,15 @@ nothing (probed on Claude Code 2.1.296).
 **Before planning work in a folder, read its AGENTS.md, and its parents'
 files.** A plan drafted from greps alone would miss them.
 
-A rule lives in the folder that holds most of the code it governs. Another
-folder it governs gets a line in its own file, under "Kept elsewhere, and
-true here too". A rule for the whole repository, or for files at its top,
-stays here; a rule of the loop goes to the local workflow, never to memory
-(rule.loopchange).
+A rule lives in the folder that holds most of the code it governs. A rule
+needed in work that reads no file of that folder - a live check, a restart,
+a read of the database, a test run, an edit of a file at the top such as
+`style.css` - stays here, as that work loads no folder's file; or here keeps
+a line saying when to read it, as webui.5 does for the stylesheet's rules.
+Another folder it governs gets a line in its own file, under "Kept
+elsewhere, and true here too". A rule for the whole repository, or for
+files at its top, stays here; a rule of the loop goes to the local
+workflow, never to memory (rule.loopchange).
 
 | File | What it holds | Sections from here |
 | --- | --- | --- |
