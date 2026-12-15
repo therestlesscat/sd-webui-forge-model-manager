@@ -62,11 +62,13 @@ async function search() {
 }
 
 // ---------------------------------------------------------------- the markup
-const row = $('cb_min_size').closest('.filter-row');
-const groups = Array.from(row.querySelectorAll(':scope > .filter-group'));
-const at = (id) => groups.findIndex((g) => g.querySelector(`#${id}`));
+// Advanced filters' one row since #497: each control's box in it, found
+// first (>= 0), then in order.
+const row = $('cb_min_size')?.closest('.filter-advanced');
+const boxes = Array.from(row?.children || []);
+const at = (id) => boxes.findIndex((box) => box.querySelector(`#${id}`));
 check('the size boxes sit under Advanced filters, between Checkpoint Type and Tag',
-      [row.closest('details')?.id, at('cb_checkpoint_type') >= 0 && at('cb_checkpoint_type') < at('cb_min_size'),
+      [row?.closest('details')?.id, at('cb_checkpoint_type') >= 0 && at('cb_checkpoint_type') < at('cb_min_size'),
        at('cb_min_size') < at('cb_tag_input')], ['cb_advanced', true, true]);
 // Search starts the toolbar since #497, taking the room the rest leave
 // (.filter-search, css_test.py).
@@ -74,11 +76,11 @@ const searchBox = $('cb_search')?.closest('.filter-search');
 check('and Search starts the toolbar, taking the room the rest leave',
       [!!searchBox && document.querySelector('.cb-filters > .filter-toolbar')?.firstElementChild === searchBox,
        searchBox?.getAttribute('style') ?? null], [true, null]);
-check('a group that keeps to its content rather than sharing the row',
-      groups[at('cb_min_size')]?.classList.contains('filter-group-compact'), true);
-check('both in one group, under one caption',
-      [at('cb_min_size') === at('cb_max_size'),
-       groups[at('cb_min_size')]?.querySelector('label')?.textContent], [true, 'File Size (GB)']);
+check('a box that keeps to its content rather than sharing the row',
+      boxes[at('cb_min_size')]?.classList.contains('filter-captioned'), true);
+check('both in one box, which starts with its name',
+      [at('cb_min_size') >= 0 && at('cb_min_size') === at('cb_max_size'),
+       boxes[at('cb_min_size')]?.querySelector('.filter-caption')?.textContent], [true, 'File size (GB)']);
 
 // ------------------------------------------------------ no size, no stream
 streamLines = [];

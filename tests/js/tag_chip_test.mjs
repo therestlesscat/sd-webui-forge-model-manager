@@ -53,9 +53,11 @@ async function search() {
 }
 
 check('nothing chosen: the box, and no chip', [inputShown(), chipShown()], [true, false]);
-check('the caption says Civitai takes only one tag',
-      input.closest('.filter-group').querySelector('label').textContent,
-      'Tag (only a single tag is allowed by the Civitai API)');
+// Its name inside its box since #497, and the one-tag rule its tooltip.
+check('the box is named Tag, and says Civitai takes only one tag',
+      [input.closest('.filter-captioned')?.querySelector('.filter-caption')?.textContent,
+       input.closest('.filter-captioned')?.getAttribute('title')],
+      ['Tag', 'Civitai\'s search takes one tag at a time.']);
 
 // ------------------------------------------------------- no wait, no stale list
 // Suggestions are asked for on every keystroke, with no pause first...

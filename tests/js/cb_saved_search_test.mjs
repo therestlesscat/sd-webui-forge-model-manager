@@ -120,6 +120,10 @@ check('497. the toolbar\'s buttons say it: Base model, Sort with its period, Opt
       [choiceOf('cb_base_model_btn'), choiceOf('cb_sort_menu_btn'), choiceOf('cb_options_btn'),
        $('cb_options_btn')?.getAttribute('title')],
       ['Brand New Base 2', 'Newest, Month', '(none)', 'Options (none)\nTicked: Include NSFW models']);
+// LORA alone: Checkpoint Type does not apply, and its menu button says so.
+check('497.     the search saved with LORA alone: Checkpoint Type\'s button disabled, its box greyed',
+      [$('cb_checkpoint_type_btn')?.disabled, $('cb_checkpoint_type_group')?.classList.contains('filter-disabled')],
+      [true, true]);
 clickTab();
 await new Promise((resolve) => setTimeout(resolve, 50));
 check('and not again when the tab is shown again', searches.length, 1);

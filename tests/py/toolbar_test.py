@@ -280,7 +280,7 @@ check('Checkpoint Type between Has Civitai Data and Bookmarked',
                          ADVANCED.index('id="mm_is_bookmarked"')) == 2)
 check('the Civitai Browser: Checkpoint Type first under Advanced, before File Size',
       ids_in_order(CB_ADVANCED, 'cb_checkpoint_type', 'cb_min_size')
-      and CB_ADVANCED.count('class="filter-group', 0, CB_ADVANCED.index('id="cb_checkpoint_type"')) == 1)
+      and CB_ADVANCED.count('class="filter-pick', 0, CB_ADVANCED.find('id="cb_checkpoint_type"')) == 1)
 
 # One row of controls, the search box first, taking the room the rest leave
 # (#497): no caption on a line of its own, no row of buttons under it.
@@ -298,15 +298,22 @@ check('the search box takes the room the rest leave, 200 px at least',
 # Controls of three different element types sit side by side in that row, so
 # the height is stated once rather than derived from padding - which is how
 # the two multi-selects ended up taller than the selects beside them.
-control_css = CSS[CSS.index('.filter-group input:not([type="checkbox"]),'):]
-control_css = control_css[:control_css.index('}')]
-check('the shared control rule covers the multi-selects, in both tabs (#341)',
-      '.mm-multiselect-display' in control_css and '.cb-multiselect-display' in control_css)
-check('and the checkbox label beside them',
-      '.mm-checkbox-label' in control_css)
-check('and the toolbar\'s search box', '.filter-search input[type="text"]' in control_css)
+# Since #497 the multi-selects are menu buttons, whose rule states the same
+# height, and the checkboxes among the buttons have one of their own.
+control_at = CSS.find('.filter-search input[type="text"],')
+control_css = CSS[control_at:CSS.index('}', control_at)] if control_at >= 0 else ''
+check('the shared control rule covers the toolbar\'s search box', '.filter-search input[type="text"]' in control_css)
 check('it states a height', 'height: 36px' in control_css)
 check('and measures it from the border', 'box-sizing: border-box' in control_css)
+def css_rule(selector):
+    at = CSS.find(selector + ' {')
+    return CSS[at:CSS.index('}', at)] if at >= 0 else ''
+check('the menu buttons, the multi-selects\' boxes in both tabs among them (#341), state the same height',
+      ('height: 36px' in css_rule('.filter-menu-button'),
+       'filter-menu-button mm-multiselect-display' in UI,
+       'filter-menu-button cb-multiselect-display' in io.open(os.path.join(ROOT, 'model_manager/ui/tab_civitai_browser.py'),
+                                                              encoding='utf-8').read()), (True, True, True))
+check('and the checkbox labels among the buttons', 'height: 36px' in css_rule('.filter-tool-buttons .mm-checkbox-label'))
 MULTISELECT = chr(10) + '.mm-multiselect-display,' + chr(10) + '.cb-multiselect-display {'
 check('the multi-select no longer sets its own box',
       'padding' in CSS[CSS.index(MULTISELECT):CSS.index('}', CSS.index(MULTISELECT))], False)
@@ -339,10 +346,8 @@ check('the preview toggle and the SFW box are in the Options list, the preview f
 check('and Sort By and Order are hidden under one Sort menu',
       ('id="mm_sort_btn"' in BASIC, '<select id="mm_sort_by" hidden>' in BASIC, '<select id="mm_sort_order" hidden>' in BASIC,
        "{ id: 'mm_sort_by', head: 'Sort by' }, { id: 'mm_sort_order', head: 'Order' }" in JS), (True, True, True, True))
-check('CSS narrows the compact one',
-      '.filter-group.filter-group-compact {' in CSS)
-check('and the wide rule outspecifies the box it sits in',
-      '.filter-group-bordered .filter-group.filter-group-wide {' in CSS)
+check('no rule left for the old groups and their kinds',
+      [n for n in ('.filter-group', '.filter-row', '.filter-checkboxes', '.filter-range') if n in CSS], [])
 
 # A <details> with no `open`: collapsed, with nothing for JavaScript to keep
 # in step. Adding `open` here would quietly undo the point of the split.
@@ -410,10 +415,11 @@ check('the options in one list, a section each: Include NSFW models, the three c
 # used to say just "Checkpoint", which reads like the Type filter beside it.
 # Searched, not indexed: a filter missing from where it is looked for
 # fails this check rather than raising and hiding every other FAIL line.
-caption = re.search(r'<label>([^<]*)</label>\s*<select id="[a-z]+_checkpoint_type"', CB_UI_EARLY)
-check('the Civitai Browser captions its checkpoint filter "Checkpoint Type"',
+# Each is a menu button since #497, its name inside it.
+caption = re.search(r'id="cb_checkpoint_type_btn"[^>]*>\s*<span class="gen-group-text"><span class="filter-menu-name">([^<]*)</span>',
+                    CB_UI_EARLY)
+check('the Civitai Browser names its checkpoint filter "Checkpoint Type" on its menu button',
       caption and caption.group(1), 'Checkpoint Type')
-# The Model Manager's is a menu button since #497, its name inside it.
 caption = re.search(r'id="mm_checkpoint_type_btn"[^>]*>\s*<span class="gen-group-text"><span class="filter-menu-name">([^<]*)</span>',
                     ADVANCED)
 check('the Model Manager names its checkpoint filter "Checkpoint Type" on its menu button',
@@ -549,6 +555,15 @@ CB_SCRIPT = io.open(os.path.join(ROOT, 'javascript/tabs/civitai_browser.mjs'), e
 walks = [m.group(0) for m in re.finditer(
     r"(cb_lucky_label|cb_lucky|cb_start_over_btn|cb_select_label|cb_select|cb_select_bar)['\"]\)?\??\.(parentElement|parentNode|closest|previousElementSibling|nextElementSibling)", CB_SCRIPT)]
 check('the script never walks the row from the sets\' controls', walks, [])
+
+# A note at the top of each tab says where the checkboxes went (#497).
+import json
+NOTES = json.load(io.open(os.path.join(ROOT, 'model_manager/data/release_notes.json'), encoding='utf-8'))
+for tab in ('model_manager', 'civitai_browser'):
+    said = [n for n in NOTES if n.get('version') == '0.104.6' and tab in n.get('tabs', [])]
+    check('497. %s: a note for everyone says the filters are one toolbar, the checkboxes in Options' % tab,
+          [(n.get('audience'), 'toolbar' in n.get('title', ''), 'Options' in n.get('text', '')) for n in said],
+          [('everyone', True, True)])
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

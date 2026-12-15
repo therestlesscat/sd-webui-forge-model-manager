@@ -218,25 +218,28 @@ def create_civitai_browser_ui():
                     </div>
                     <details class="mm-advanced" id="cb_advanced">
                         <summary class="mm-advanced-summary">Advanced filters</summary>
-                        <div class="filter-row">
-                            <div class="filter-group">
-                                <label>Checkpoint Type</label>
-                                <select id="cb_checkpoint_type" title="Only applies when Type includes Checkpoint">
+                        <!-- One row of menu buttons and boxes that start with their names (#497) -->
+                        <div class="filter-advanced">
+                            <div class="filter-pick" id="cb_checkpoint_type_group">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="cb_checkpoint_type_btn" class="gen-group-button filter-menu-button"
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Checkpoint Type</span> <span class="filter-menu-choice">All</span></span></button>
+                                    <div id="cb_checkpoint_type_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="cb_checkpoint_type" title="Only applies when Type includes Checkpoint" hidden>
                                     <option value="">All</option>
                                     <option value="Trained">Trained</option>
                                     <option value="Merge">Merge</option>
                                 </select>
                             </div>
-                            <div class="filter-group filter-group-compact" title="Size of the latest version's primary file. Civitai cannot filter on this, so results are checked here - a narrow range can take a few searches to fill a page.">
-                                <label>File Size (GB)</label>
-                                <div class="filter-range">
-                                    <input type="number" id="cb_min_size" min="0" step="0.1" placeholder="Min">
-                                    <span>-</span>
-                                    <input type="number" id="cb_max_size" min="0" step="0.1" placeholder="Max">
-                                </div>
+                            <div class="filter-captioned" title="Size of the latest version's primary file. Civitai cannot filter on this, so results are checked here - a narrow range can take a few searches to fill a page.">
+                                <span class="filter-caption">File size (GB)</span>
+                                <input type="number" id="cb_min_size" min="0" step="0.1" placeholder="Min">
+                                <span>-</span>
+                                <input type="number" id="cb_max_size" min="0" step="0.1" placeholder="Max">
                             </div>
-                            <div class="filter-group filter-group-half">
-                                <label>Tag (only a single tag is allowed by the Civitai API)</label>
+                            <div class="filter-captioned filter-captioned-tag" title="Civitai's search takes one tag at a time.">
+                                <span class="filter-caption">Tag</span>
                                 <div class="cb-tag-container">
                                     <!-- The chosen tag, as a chip; the box comes back when it is removed. -->
                                     <div class="cb-tag-selected" id="cb_tag_selected" style="display: none;">

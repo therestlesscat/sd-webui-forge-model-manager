@@ -43,8 +43,6 @@ body.mm-modal-open {
     border-radius: 50%;
 }
 
-
-
 /* Header: the tab's name, and the settings gear at the far right. */
 .model-manager-header,
 .cb-header,
@@ -187,48 +185,17 @@ body.mm-modal-open {
     margin-bottom: 0;
 }
 
-.filter-row {
-    display: flex;
-    gap: 15px;
-    margin-bottom: 10px;
-    flex-wrap: wrap;
-}
-
-.filter-row:last-child {
-    margin-bottom: 0;
-}
-
-.filter-group {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 120px;
-    flex: 1;
-}
-
-.filter-group label {
-    font-size: 0.85em;
-    color: var(--body-text-color-subdued, #9ca3af);
-}
-
-/* Every control in a filter group is one height. A <select>, an <input> and
-   the <div> behind a multi-select each compute a different line box from the
-   same padding, which is why the NSFW Levels and Commercial Use dropdowns sat
-   taller than the selects beside them. State the height rather than deriving
-   it - 36px, the same as the buttons below. Checkboxes are excluded: they
-   live inside these groups but are not controls of this shape. The
-   Generations tab's toolbar has a dropdown of the same kind. */
-.filter-group input:not([type="checkbox"]),
+/* Every control on a toolbar is one height. A <select>, an <input> and a
+   <div> each compute a different line box from the same padding, which is
+   why boxes once sat taller than the selects beside them. State the height
+   rather than deriving it - 36px, the same as the buttons: the filter
+   toolbar's search box (#497), the Generations and Civitai Images tabs'
+   dropdowns and search, and the paid switch in the Civitai Browser's
+   Options list. */
 .filter-search input[type="text"],
-.filter-group select,
 .gen-toolbar select,
 .gen-toolbar input[type="search"],
-.filter-group .mm-multiselect-display,
-.filter-group .cb-multiselect-display,
-.filter-group .mm-checkbox-label,
-.filter-group .cb-checkbox-label,
-.filter-seg > .mm-settings-seg,
-.filter-group .cb-tag-selected {
+.filter-seg > .mm-settings-seg {
     box-sizing: border-box;
     height: 36px;
     min-height: 36px;
@@ -243,9 +210,6 @@ body.mm-modal-open {
 /* The theme's input colours, and the dark ones only in dark mode: this
    theme leaves --input-background-fill white even under .dark, so the dark
    was set outright - and the boxes were black in light mode too. */
-.filter-group input[type="text"],
-.filter-group input[type="number"],
-.filter-group input[type="search"],
 .filter-search input[type="text"],
 .gen-toolbar input[type="search"],
 .gen-toolbar input[type="number"] {
@@ -253,9 +217,6 @@ body.mm-modal-open {
     color: var(--body-text-color, #111827) !important;
 }
 
-.dark .filter-group input[type="text"],
-.dark .filter-group input[type="number"],
-.dark .filter-group input[type="search"],
 .dark .filter-search input[type="text"],
 .dark .gen-toolbar input[type="search"],
 .dark .gen-toolbar input[type="number"] {
@@ -266,70 +227,25 @@ body.mm-modal-open {
 /* Gradio paints placeholders in the same colour as typed text, so a hint
    reads as content someone already entered. Dim it back. The colour is a
    literal because the rule above sets the text colour to one too. */
-.filter-group input::placeholder,
 .filter-search input::placeholder,
+.filter-captioned input::placeholder,
 .gen-toolbar input::placeholder {
     color: #9ca3af !important;
     /* Firefox dims placeholders with opacity on top of the colour. */
     opacity: 1;
 }
 
-.filter-group input:focus,
 .filter-search input:focus,
-.filter-group select:focus,
 .gen-toolbar select:focus,
 .gen-toolbar input:focus {
     outline: none;
     border-color: var(--primary-500, #3b82f6);
 }
 
-/* Bordered group for Sort By + Order (Model Manager) */
-.filter-group-bordered {
-    display: flex;
-    gap: 10px;
-    padding: 8px 12px;
-    border: 1px solid var(--border-color-primary, #374151);
-    border-radius: 6px;
-    background: var(--input-background-fill, #111827);
-}
-
-.filter-group-bordered .filter-group {
-    min-width: 100px;
-    flex: 0;
-}
-
-/* Two exceptions to the equal share every .filter-group gets, both used by
-   either tab. Compact is for a group holding one checkbox, which needs no
-   more than its own label. Wide is for a sort control: "Download Count" and
-   "Most Downloaded" are the longest strings in their rows, and the box they
-   sit in pins everything to 100px, so without this they read "Most
-   Download..." and the control says nothing. */
-.filter-group.filter-group-compact {
-    flex: 0 0 auto;
-    min-width: 0;
-}
-
-/* A group that takes half a row at least: it joins the line before it when
-   that line has half the row free, filling the rest, and otherwise takes a
-   line of its own - Search beside Period and Sort in the Civitai Browser
-   (#217), beside Sort By and Order in the Model Manager (#288). Centred, it lines up with a bordered box beside it: the box's
-   padding and border are the same above and below, so captions and
-   controls meet at the same heights. */
-.filter-group.filter-group-fill {
-    flex: 1 1 50%;
-    align-self: center;
-}
-
-/* Specific enough to beat .filter-group-bordered .filter-group, which pins
-   every control in that box to 100px. */
-.filter-group-bordered .filter-group.filter-group-wide {
-    min-width: 165px;
-    flex: 1;
-}
-
 /* Advanced filters: a <details>, so it collapses with no JavaScript and no
-   state to keep in step with the markup. The controls inside are ordinary
-   .filter-row / .filter-group, exactly as when they were always visible. */
+   state to keep in step with the markup. The controls inside are one row of
+   menu buttons and boxes that start with their names (.filter-advanced,
+   #497), exactly as when they were always visible. */
 .mm-advanced {
     margin-top: 10px;
     border-top: 1px solid var(--border-color-primary, #374151);
@@ -367,11 +283,6 @@ body.mm-modal-open {
 
 .mm-advanced-summary:hover {
     color: var(--body-text-color, #fff);
-}
-
-/* The rows inside need the gap the summary already spent. */
-.mm-advanced > .filter-row:first-of-type {
-    margin-top: 8px;
 }
 
 /* The Civitai Browser's status line, under the toolbar (#497): the status
@@ -517,14 +428,6 @@ body.mm-modal-open {
     min-width: 0;
 }
 
-/* A filter group may shrink to 120px, the box it holds not below 140px: on
-   a Model Manager tab 980-1050px wide the Type and NSFW Levels boxes ran up
-   to 15px into the gap after them, touching the next box. The group keeps
-   its box's width, and the row wraps first. */
-.filter-group:has(> .mm-multiselect, > .cb-multiselect) {
-    min-width: 140px;
-}
-
 .mm-multiselect-display,
 .cb-multiselect-display {
     display: flex;
@@ -635,7 +538,6 @@ body.mm-modal-open {
 .dark .cb-multiselect-item.tick-list-picked {
     background: rgba(59, 130, 246, 0.25);
 }
-
 
 /* ------------------------------------------------------------------ Buttons
 
@@ -794,28 +696,8 @@ body.mm-modal-open {
     background: rgba(255, 255, 255, 0.9);
 }
 
-/* Checkboxes side by side inside one filter group, rather than stacked. */
-.filter-checkboxes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
-}
-
-/* A min and a max side by side, in one group under one caption. */
-.filter-range {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.filter-range input {
-    width: 80px;
-}
-
 /* An inline checkbox, in either tab. */
-.mm-checkbox-label,
-.cb-checkbox-label {
+.mm-checkbox-label {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -825,8 +707,7 @@ body.mm-modal-open {
     padding: 0 8px;
 }
 
-.mm-checkbox-label input[type="checkbox"],
-.cb-checkbox-label input[type="checkbox"] {
+.mm-checkbox-label input[type="checkbox"] {
     cursor: pointer;
 }
 
@@ -2199,14 +2080,6 @@ body.mm-modal-open {
 }
 
 @media (max-width: 600px) {
-    .filter-row {
-        flex-direction: column;
-    }
-
-    .filter-group {
-        min-width: 100%;
-    }
-
     /* Stack image cards vertically on mobile */
     .mm-image-card {
         flex-direction: column;
@@ -3329,35 +3202,24 @@ body.mm-modal-open {
     --mm-card-height: 280px;
 }
 
-
-/* The filter bar itself is the shared one - .filter-row, .filter-group and
-   the controls inside them are defined once, near the top. Only the
-   half-width group is the browser's own, and only because nothing in the
-   other tab needs it yet. */
-.filter-group-half {
-    min-width: 200px;
-    max-width: 50%;
-}
-
 /* Tag container (single tag) */
 .cb-tag-container {
     position: relative;
 }
 
-/* The wrapper is what the suggestions drop out of; the input itself takes the
-   shared control box, the same as the search box beside it.
+/* The wrapper is what the suggestions drop out of, inside the Tag box that
+   starts with its name (#497); the input fills it.
 
-   `display: block` is load-bearing. The search box is a flex item of its
-   .filter-group and is blockified; this one sits in a plain block wrapper, so
-   it stays inline-block and leaves four pixels of descender space under it -
-   which made the wrapper four pixels taller than the box it holds, and sat
-   the tag box four pixels above the search box on a bottom-aligned row. */
+   `display: block` is load-bearing. The input sits in a plain block
+   wrapper, so it would stay inline-block and leave four pixels of descender
+   space under it - which made the wrapper four pixels taller than the box
+   it holds. */
 .cb-tag-container input {
     display: block;
     width: 100%;
 }
 
-/* The chosen tag stands in the box's place: the same control box, holding a
+/* The chosen tag stands in the input's place, inside the Tag box (#497): a
    chip that says the tag is in force and an x to take it out. Shown and
    hidden by civitai_browser.mjs, which sets display to flex or none. */
 .cb-tag-selected {
@@ -5568,7 +5430,6 @@ textarea.mm-settings-input {
     display: none;
 }
 
-
 .mm-settings-chips {
     display: flex;
     flex-wrap: wrap;
@@ -5891,7 +5752,6 @@ textarea.mm-settings-input {
     from { transform: translateX(-100%); }
     to { transform: translateX(340%); }
 }
-
 
 /* ==================== Generations tab ==================== */
 /* Every image you have generated: a tile per generation, or per image, in a
@@ -7008,10 +6868,11 @@ textarea.mm-settings-input {
     margin-top: 8px;
 }
 
-/* A box that starts with its name (#497) - Min versions, File size - so the
-   name needs no line of its own: one box, as tall as the menu buttons beside
-   it, its numbers inside without boxes of their own. Gradio sizes and spaces
-   every input itself, at a weight one class cannot beat (theme.10, theme.11). */
+/* A box that starts with its name (#497) - Min versions, File size, Tag - so
+   the name needs no line of its own: one box, as tall as the menu buttons
+   beside it, its fields inside without boxes of their own, the box itself
+   marked while one of them has the focus. Gradio sizes and spaces every
+   input itself, at a weight one class cannot beat (theme.10, theme.11). */
 .filter-captioned {
     display: inline-flex;
     align-items: center;
@@ -7032,6 +6893,42 @@ textarea.mm-settings-input {
 
 .filter-captioned input[type="number"] {
     width: 56px !important;
+}
+
+/* The Tag box (#497): the tag typed, or its chip, after the box's name; the
+   suggestions drop out of its wrapper. The chip stands where the input was,
+   as tall as the input. */
+.filter-captioned-tag .cb-tag-container {
+    width: 220px;
+}
+
+.filter-captioned-tag .cb-tag-selected {
+    height: 32px;
+}
+
+/* Its suggestions, as wide as they need from the box's width up to 320 px,
+   each wrapping: the box keeps its words on one line, which they would
+   take from it. */
+.filter-captioned-tag .cb-tag-dropdown {
+    right: auto;
+    width: max-content;
+    min-width: 100%;
+    max-width: 320px;
+    white-space: normal;
+}
+
+/* The field with the focus marks its box, as the search box's border is
+   marked: the field's own ring would sit inside the box. */
+.filter-captioned:focus-within {
+    border-color: var(--primary-500, #3b82f6);
+}
+
+.filter-captioned input:focus {
+    outline: none !important;
+}
+
+.filter-captioned input[type="number"],
+.filter-captioned input[type="text"] {
     height: 32px !important;
     min-height: 0 !important;
     margin: 0 !important;

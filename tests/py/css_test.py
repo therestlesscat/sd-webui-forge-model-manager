@@ -84,16 +84,14 @@ def without_media(css):
 TOP = [' '.join(m.group(1).split())
        for m in re.finditer(r'([^{}]+)\{([^{}]*)\}', without_media(BARE))]
 
-for shared in ('.filter-row', '.filter-group', '.filter-group label',
-               '.filter-group-bordered', '.filter-group-half'):
-    check('%s is defined once' % shared,
-          [s for s in TOP if s == shared], [shared])
-
-# The browser must not scope a copy of any of them to itself, which is how it
-# came to outrank the shared rules: same specificity, later in the file.
-for scoped in ('.cb-filters .filter-row', '.cb-filters .filter-group',
-               '.cb-filters .filter-group-bordered', '.cb-filters .filter-group-half'):
-    check('%s does not exist' % scoped, scoped in BARE, False)
+# The captioned rows the filter bars were built of are gone (#497): both tabs'
+# filters are one toolbar and one row of Advanced filters, and no rule is
+# left for the old rows, their groups and their boxes - nor for a tab's copy
+# of them, which once outranked the shared rules: same specificity, later in
+# the file.
+OLD_ROWS = r'(?<![\w-])filter-row\b|\.filter-group|\.filter-checkboxes|\.filter-range|\.cb-checkbox-label'
+check('497. no rule left for the old rows, their groups, their checkboxes or their ranges',
+      [s for s, _ in RULES if re.search(OLD_ROWS, s)], [])
 
 # ------------------------------------------------- the button box is one box
 buttons = [s for s, _ in RULES if re.match(r'^\.(mm|cb|action)-btn[,{ ]', s + ' ')]
@@ -103,12 +101,16 @@ check('which names all of them',
       all(name in base[0] for name in ('.mm-btn', '.cb-btn', '.action-btn')), True)
 
 # ------------------------------------------- controls are one height, stated
+# The one rule that lists the toolbars' controls: the search box's other
+# rules - its colours, its width - name it alone.
 control = [body for selector, body in RULES
-           if selector.startswith('.filter-group input:not')]
+           if selector.startswith('.filter-search input[type="text"]') and '.gen-toolbar select' in selector]
 check('the control box is defined once', len(control), 1)
+# Found, not indexed: a rule missing fails these lines rather than raising.
+control_body = control[0] if control else []
 check('it states a height',
-      any(d.startswith('height:') for d in control[0]), True)
-check('and measures it from the border', 'box-sizing: border-box' in control[0], True)
+      any(d.startswith('height:') for d in control_body), True)
+check('and measures it from the border', 'box-sizing: border-box' in control_body, True)
 
 # ------------------------------------------------------ a modal's text (#139)
 # The modals - an image's metadata, Resources, a queued task - are added to
@@ -291,8 +293,6 @@ check('497. Advanced filters are one row that wraps, its controls centred',
 row_at, licence_at = MM_UI.find('<div class="filter-advanced">'), MM_UI.find('id="mm_allow_different_license"')
 check('497.     the licence filters on it with the rest',
       ['mm-licence-row' in MM_UI, MM_UI.count('<div class="filter-advanced">'), 0 <= row_at < licence_at], [False, 1, True])
-check('444.     and no filter group\'s controls pushed to its bottom', [r.get('justify-content') for r in rule_of('.filter-group')
-                                                if 'justify-content' in r], [])
 check('497.     nor a rule for the licence row left behind', rule_of('.mm-licence-row > .filter-group'), [])
 
 # One filter toolbar (#497), defined once for both tabs: Search taking the room
@@ -320,6 +320,22 @@ check('497. Save Search\'s tick and cross hidden at rest, each shown in the disk
        [r.get('display') for r in rule_of('.filter-icon-btn.filter-saved .filter-save-tick')],
        [r.get('display') for r in rule_of('.filter-icon-btn.filter-cleared .filter-save-cross')]),
       (['none'], ['none'], ['block'], ['block']))
+# A box that starts with its name (#497): its placeholders the readable grey,
+# as Gradio paints them like typed text; its text field, the Tag box's,
+# without a box of its own inside the box.
+check('497. a box that starts with its name greys its placeholders, as the search box does',
+      [sorted(selectors(sel)) for sel, body in RULES if '.filter-captioned input::placeholder' in selectors(sel)],
+      [['.filter-captioned input::placeholder', '.filter-search input::placeholder', '.gen-toolbar input::placeholder']])
+check('497.     and its text field, as its numbers, has no border or background of its own',
+      [(r.get('border'), r.get('background')) for r in rule_of('.filter-captioned input[type="text"]')],
+      [('0 !important', 'transparent !important')])
+check('497.     the Tag box\'s suggestions wrap, as wide as they need up to 320 px',
+      [(r.get('white-space'), r.get('min-width'), r.get('max-width')) for r in rule_of('.filter-captioned-tag .cb-tag-dropdown')],
+      [('normal', '100%', '320px')])
+check('497.     the box marked while a field in it has the focus, the field\'s own ring off',
+      ([r.get('border-color') for r in rule_of('.filter-captioned:focus-within')],
+       [r.get('outline') for r in rule_of('.filter-captioned input:focus')]),
+      (['var(--primary-500, #3b82f6)'], ['none !important']))
 check('497. a tick list behind a menu button is as wide as its button, not the box\'s 140 px',
       [r.get('min-width') for r in rule_of('.mm-multiselect.filter-pick')], ['0'])
 # The Civitai Browser's status line under the toolbar (#497): the text takes

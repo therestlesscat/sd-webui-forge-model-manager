@@ -210,8 +210,8 @@ check('497. Model Manager, a saved search put back: each menu button says its dr
       [choice('mm_civitai'), choice('mm_newer_version'), $('mm_civitai').value], ['Yes', 'Available', 'Yes']);
 check('497.     Base model says the saved base model, and Options counts Only Show Models with SFW images, marked',
       [choice('mm_base_model'), $('mm_base_model').value, ...optionsText()], ['Pony', 'Pony', '(1)', true]);
-check('497. each of the ten pick menus listens for clicks and keys on the document\'s way down',
-      [pickClicks, pickKeys], [Array(10).fill(true), Array(10).fill(true)]);
+check('497. each of the eleven pick menus listens for clicks and keys on the document\'s way down',
+      [pickClicks, pickKeys], [Array(11).fill(true), Array(11).fill(true)]);
 check('497.     and the dropdowns are in the page, hidden', ['mm_civitai', 'mm_checkpoint_type', 'mm_is_bookmarked',
       'mm_newer_version', 'mm_allow_derivatives', 'mm_allow_different_license'].map((id) => $(id)?.hidden), Array(6).fill(true));
 
@@ -322,16 +322,50 @@ checkpointRow.checked = true;
 checkpointRow.dispatchEvent(new window.Event('change', { bubbles: true }));
 check('497.     Checkpoint again: not greyed', [$('mm_checkpoint_type_group')?.classList.contains('filter-disabled'),
       $('mm_checkpoint_type_btn')?.disabled], [false, false]);
-// The Civitai Browser's Checkpoint Type, still a captioned dropdown: greyed the same way.
+// The Civitai Browser's Checkpoint Type, a menu since 0.104.6: greyed and
+// disabled the same way, saying why, and pressable again with Checkpoint.
 const cbLora = document.querySelector('#cb_type_panel input[value="LORA"]');
 cbLora.checked = true;
 cbLora.dispatchEvent(new window.Event('change', { bubbles: true }));
-check('497. Civitai Browser, Type on LORA alone: Checkpoint Type\'s group greyed, its dropdown disabled',
-      [$('cb_checkpoint_type')?.closest('.filter-group')?.classList.contains('filter-disabled'), $('cb_checkpoint_type')?.disabled],
-      [true, true]);
+check('497. Civitai Browser, Type on LORA alone: Checkpoint Type\'s box greyed, its button disabled, saying why',
+      [$('cb_checkpoint_type_group')?.classList.contains('filter-disabled'), $('cb_checkpoint_type_btn')?.disabled,
+       $('cb_checkpoint_type_btn')?.getAttribute('title')?.split('\n')[1]],
+      [true, true, 'Only applies when Type includes Checkpoint']);
 const cbCheckpoint = document.querySelector('#cb_type_panel input[value="Checkpoint"]');
 cbCheckpoint.checked = true;
 cbCheckpoint.dispatchEvent(new window.Event('change', { bubbles: true }));
+check('497.     Checkpoint again: not greyed, the button pressable', [$('cb_checkpoint_type_group')?.classList.contains('filter-disabled'),
+      $('cb_checkpoint_type_btn')?.disabled], [false, false]);
+// Its menu: a pick sets the dropdown and fires its change.
+let cbCheckpointChanges = 0;
+$('cb_checkpoint_type')?.addEventListener('change', () => { cbCheckpointChanges += 1; });
+pressMenu('cb_checkpoint_type');
+choose('cb_checkpoint_type', 'Merge');
+check('497.     its menu: picking Merge sets the hidden dropdown, fires its change once, the button says it',
+      [$('cb_checkpoint_type')?.value, $('cb_checkpoint_type')?.hidden, cbCheckpointChanges, choice('cb_checkpoint_type')],
+      ['Merge', true, 1, 'Merge']);
+pressMenu('cb_checkpoint_type');
+choose('cb_checkpoint_type', '');
+// Advanced filters, one row in today's order: Checkpoint Type, File size, Tag -
+// each name inside its box, the rest of a caption its tooltip.
+{
+    const rows = document.querySelectorAll('#cb_advanced .filter-advanced');
+    const html = rows[0]?.innerHTML || '';
+    const at = ['cb_checkpoint_type_btn', 'cb_min_size', 'cb_max_size', 'cb_tag_input'].map((id) => html.indexOf(`id="${id}"`));
+    const box = (id) => $(id)?.closest('.filter-captioned');
+    check('497. Civitai Browser, Advanced filters: one row, Checkpoint Type, File size, Tag in today\'s order',
+          [rows.length, at.every((place) => place >= 0), at.join() === [...at].sort((x, y) => x - y).join()], [1, true, true]);
+    check('497.     File size: its name inside the one box holding both ends, its tooltip on the box',
+          [box('cb_min_size')?.querySelector('.filter-caption')?.textContent, !!box('cb_min_size') && box('cb_min_size') === box('cb_max_size'),
+           box('cb_min_size')?.getAttribute('title')?.startsWith('Size of the latest version\'s primary file.')],
+          ['File size (GB)', true, true]);
+    check('497.     Tag: its name inside its box, the rest of its caption the box\'s tooltip, the chip inside it too',
+          [box('cb_tag_input')?.querySelector('.filter-caption')?.textContent, box('cb_tag_input')?.getAttribute('title'),
+           box('cb_tag_input')?.contains($('cb_tag_selected'))],
+          ['Tag', 'Civitai\'s search takes one tag at a time.', true]);
+    check('497.     no caption on a line of its own left in Advanced filters',
+          document.querySelectorAll('#cb_advanced label').length, 0);
+}
 
 // ------------------------------------------- the Model Manager's Advanced filters
 // One row, in today's order: the menus, Min versions, File size, Commercial

@@ -106,7 +106,7 @@ check('what a draw cannot use is disabled', setAside.map((id) => $(id).disabled)
 const greyed = (el) => el?.classList.contains('filter-disabled') ?? false;
 check('and greyed out: the text, the sort, the size, both post-processing options',
       [greyed($('cb_search').closest('.filter-search')), greyed($('cb_sort')),
-       greyed($('cb_min_size').closest('.filter-group')), greyed($('cb_require_prompt').closest('label')),
+       greyed($('cb_min_size').closest('.filter-captioned')), greyed($('cb_require_prompt').closest('label')),
        greyed($('cb_sfw_only_label'))], [true, true, true, true, true]);
 check('saying why', $('cb_sort').title.startsWith("Not used while I'm feeling lucky"), true);
 // The Sort menu (#497): its Sort section's choices disabled, saying why; its

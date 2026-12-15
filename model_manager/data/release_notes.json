@@ -1,5 +1,17 @@
 [
     {
+        "id": "filter-toolbar-0-104-6",
+        "version": "0.104.6",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "model_manager",
+            "civitai_browser"
+        ],
+        "title": "The filters are one toolbar",
+        "text": "The filters are on one row now: Search, then Type, Base model, Options and Sort - and NSFW in the Model Manager - each a button that says what is chosen and opens its list, with the tab's buttons at the row's end. The checkboxes are in Options, whose button counts those that narrow the results: in the Model Manager, Show NSFW Images In Model Preview and Only Show Models with SFW images; in the Civitai Browser, Include NSFW models, the three checks made after a search and the Paid and Early Access switch. In the Civitai Browser the status line has a row of its own under the toolbar, with Select's bar at its end. Save Search is the disk icon in both tabs; a right-click on it still clears the saved search. Advanced filters hold the same filters as before, each name inside its box."
+    },
+    {
         "id": "checkpoint-pick-0-100-3",
         "version": "0.100.3",
         "kind": "feature",

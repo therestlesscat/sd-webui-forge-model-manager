@@ -112,12 +112,22 @@ let tabScope = null;        // this tab's, from start()
 let typeList = null;
 let optionsList = null;
 // The dropdowns drawn as menus (shared/pick_menu.mjs, #497), once bound: Base
-// model, and Sort with its period, one menu of two sections.
+// model, Sort with its period - one menu of two sections - and Advanced
+// filters' Checkpoint Type.
 const PICK_MENUS = [{ id: 'cb_base_model' },
-    { id: 'cb_sort_menu', sections: [{ id: 'cb_sort', head: 'Sort' }, { id: 'cb_period', head: 'Period' }] }];
+    { id: 'cb_sort_menu', sections: [{ id: 'cb_sort', head: 'Sort' }, { id: 'cb_period', head: 'Period' }] },
+    { id: 'cb_checkpoint_type' }];
 let pickMenus = [];
 /** Each menu's button drawn again from its dropdowns, set by code that fires no change. */
 const drawPickMenus = () => pickMenus.forEach((menu) => menu.draw());
+/**
+ * Checkpoint Type follows Type (syncCheckpointType), and its menu button
+ * follows its dropdown, disabled with it, which fires no change (#497).
+ */
+function syncCheckpoint() {
+    syncCheckpointType('cb', typeValues());
+    drawPickMenus();
+}
 
 // The download controls' ids, and the window functions they call
 // (renderDownloadControls in shared/downloads.mjs).
@@ -471,12 +481,11 @@ function setAside(holder, controls, aside, why = NOT_IN_A_DRAW) {
 function syncLucky() {
     const lucky = feelingLucky();
     const byId = (id) => document.getElementById(id);
-    const group = (id) => byId(id)?.closest('.filter-group');
     setAside(byId('cb_search')?.closest('.filter-search'), [byId('cb_search')], lucky);
     // The Sort section of the Sort menu (#497): its dropdown carries the look
     // and the tooltip, which its choices show; Period's stay as they are.
     setAside(byId('cb_sort'), [byId('cb_sort')], lucky);
-    setAside(group('cb_min_size'), [byId('cb_min_size'), byId('cb_max_size')], lucky);
+    setAside(byId('cb_min_size')?.closest('.filter-captioned'), [byId('cb_min_size'), byId('cb_max_size')], lucky);
     setAside(byId('cb_require_prompt')?.closest('label'), [byId('cb_require_prompt')], lucky);
     setAside(byId('cb_hide_owned_label'), [byId('cb_hide_owned')], lucky,
              'A draw always leaves out the models in your library.');
@@ -2316,7 +2325,7 @@ function fillTypeRows(values) {
     }
     showLoraKinds(combineLoraKinds().on);
     typeList.set(before);
-    syncCheckpointType('cb', typeValues());
+    syncCheckpoint();
     return true;
 }
 
@@ -2327,7 +2336,7 @@ function showLoraKinds(combined) {
     const one = [...panel.querySelectorAll('[data-lora-row]')];
     const each = [...panel.querySelectorAll('[data-lora-kind]')];
     typeList.replaceRows(combined ? one : each, combined ? each : one);
-    syncCheckpointType('cb', typeValues());
+    syncCheckpoint();
 }
 
 // Civitai's raw enum names, where they are not what the UI should say.
@@ -2479,12 +2488,12 @@ function init() {
             display: document.getElementById('cb_type_display'),
             several: document.getElementById('cb_type_several'),
             text: typeBoxText,
-            changed: () => syncCheckpointType('cb', typeValues()),
+            changed: () => syncCheckpoint(),
             tab: 'civitai_browser_app',
         }, tabScope);
         uiOptions().then(() => showLoraKinds(combineLoraKinds().on));
     }
-    syncCheckpointType('cb', typeValues());
+    syncCheckpoint();
     pickMenus = PICK_MENUS.map((menu) => pickMenu({ ...menu, tab: 'civitai_browser_app' }, tabScope));
     // Options (#497): the tick list only opens and closes it - its boxes carry
     // no value and the paid switch is radios, so it leaves their state alone.
@@ -2623,9 +2632,8 @@ function applySearch(filters) {
     set('cb_min_size', 'min_size');
     set('cb_max_size', 'max_size');
     if (Object.prototype.hasOwnProperty.call(filters, 'tag')) selectTag(filters.tag || '');
-    syncCheckpointType('cb', typeValues());
+    syncCheckpoint();
     syncSfwOnlyEnabled();
-    drawPickMenus();
     drawOptions();
 }
 

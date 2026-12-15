@@ -117,8 +117,7 @@ export function syncCheckpointType(prefix, types) {
     checkpointType.title = applies
         ? 'Show only trained checkpoints, or only merges'
         : 'Only applies when Type includes Checkpoint';
-    // Its box greyed: the menu's holder since #497, the captioned group before.
-    // Drawn as a menu, its button copies the dropdown's disabled state and
-    // tooltip each time it is drawn (pick_menu.mjs).
-    checkpointType.closest('.filter-pick, .filter-group')?.classList.toggle('filter-disabled', !applies);
+    // Its menu's holder greyed (#497); its button copies the dropdown's
+    // disabled state and tooltip each time it is drawn (pick_menu.mjs).
+    checkpointType.closest('.filter-pick')?.classList.toggle('filter-disabled', !applies);
 }
