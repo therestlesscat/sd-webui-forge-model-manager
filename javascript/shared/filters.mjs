@@ -1,6 +1,6 @@
 /**
  * What both tabs' filter bars share: base models in order, the file size
- * boxes, and a saved search.
+ * boxes, a saved search and its button, and the Options button.
  */
 
 /**
@@ -50,12 +50,59 @@ export async function saveSearch(tab, filters) {
     }
 }
 
-/** Say on a tab's Save Search button what happened, for a moment. */
+// Each icon button's flash under way, so a second press starts it again.
+const saveFlashes = new Map();
+
+/**
+ * Say on a tab's Save Search button what happened, for a moment. An icon
+ * button (#497) shows a tick, or a cross for "Cleared", in its disk's place,
+ * and says the words to a screen reader (`<id>_said`); a button of words
+ * shows them in place of its own.
+ */
 export function flashSaveSearch(buttonId, text) {
     const btn = document.getElementById(buttonId);
     if (!btn) return;
-    btn.textContent = text;
-    setTimeout(() => { btn.textContent = 'Save Search'; }, 1500);
+    if (!btn.querySelector('.filter-save-disk')) {
+        btn.textContent = text;
+        setTimeout(() => { btn.textContent = 'Save Search'; }, 1500);
+        return;
+    }
+    const words = text.replace(/^[^A-Za-z]+/, '');
+    const cleared = words === 'Cleared';
+    const said = document.getElementById(`${buttonId}_said`);
+    if (said) said.textContent = words;
+    btn.classList.toggle('filter-saved', !cleared);
+    btn.classList.toggle('filter-cleared', cleared);
+    clearTimeout(saveFlashes.get(buttonId));
+    // The words go with the mark, so the next press's words are news to a screen reader.
+    saveFlashes.set(buttonId, setTimeout(() => {
+        document.getElementById(buttonId)?.classList.remove('filter-saved', 'filter-cleared');
+        const status = document.getElementById(`${buttonId}_said`);
+        if (status) status.textContent = '';
+    }, 1500));
+}
+
+/**
+ * A tab's Options button (#497): how many of its choices narrow the results
+ * and are in force - "(none)", "(1)" - marked while any is; its tooltip names
+ * every ticked choice, counted or not. Each choice is a box, named by its
+ * label, or a name and whether it is on; `counts` says whether it narrows
+ * the results now. Written only where it differs: it is drawn after every
+ * update of the page too.
+ */
+export function drawOptionsButton(buttonId, choices) {
+    const btn = document.getElementById(buttonId);
+    if (!btn) return;
+    const on = (choice) => choice.on ?? Boolean(choice.box?.checked);
+    const count = choices.filter((choice) => on(choice) && choice.counts).length;
+    const ticked = choices.filter(on)
+        .map((choice) => choice.name ?? choice.box?.closest('label')?.textContent.trim() ?? '');
+    const text = count ? `(${count})` : '(none)';
+    const shown = btn.querySelector('.filter-menu-choice');
+    if (shown && shown.textContent !== text) shown.textContent = text;
+    const title = `Options ${text}\n${ticked.length ? `Ticked: ${ticked.join('; ')}` : 'Nothing ticked'}`;
+    if (btn.title !== title) btn.title = title;
+    if (btn.classList.contains('gen-filters-on') !== count > 0) btn.classList.toggle('gen-filters-on', count > 0);
 }
 
 /**

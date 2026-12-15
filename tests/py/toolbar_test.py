@@ -1,4 +1,4 @@
-"""The Model Manager toolbar: two right-aligned rows, two boxed action groups."""
+"""The Model Manager's filter toolbar (#497): one row, the buttons at its end."""
 
 import os
 import sys
@@ -45,22 +45,42 @@ def block(html, start_marker, nth=0):
     raise AssertionError('unbalanced: ' + start_marker)
 
 
-# One row: Sync and its Cancel on the left, loose - a group around one button
-# is a box for nothing (0.48.3) - and the search buttons where they were on
-# the right.
-check('there is exactly one button row', UI.count('<div class="filter-buttons-row">'), 1)
-row = block(UI, '<div class="filter-buttons-row">')
+# One toolbar (#497): Search, the filters, Sort, then the buttons in a group
+# of their own at the row's end - Sync, Log's place, Save Search, Load Models.
+# Every place is found first: a missing one is -1, before everything.
+check('there is exactly one toolbar', UI.count('<div class="filter-toolbar">'), 1)
+# Each block found, not indexed: a missing one fails the lines after it,
+# rather than stopping the suite.
+def found(html, marker):
+    return block(html, marker) if marker in html else ''
 
-check('it has Load Models', 'id="mm_load_btn"' in row)
-check('and Save Search', 'id="mm_save_search_btn"' in row)
+
+row = found(UI, '<div class="filter-toolbar">')
+TOOLBAR_ORDER = ('mm_search', 'mm_type_dropdown', 'mm_base_model', 'mm_nsfw_dropdown', 'mm_options_dropdown',
+                 'mm_sort_btn', 'mm_sync_btn', 'mm_sync_log_btn', 'mm_save_search_btn', 'mm_load_btn')
+places = [row.find('id="%s"' % i) for i in TOOLBAR_ORDER]
+check('it holds Search, Type, Base model, NSFW, Options, Sort, then Sync, Log, Save Search and Load Models, in that order',
+      (min(places) >= 0, places == sorted(places)), (True, True))
+buttons = row[row.find('<span class="filter-tool-group filter-tool-buttons">'):] if 'filter-tool-buttons' in row else ''
+check('the buttons are a group of their own', bool(buttons) and all('id="%s"' % i in buttons for i in TOOLBAR_ORDER[6:]))
+check('and no filter is in it', any('id="%s"' % i in buttons for i in TOOLBAR_ORDER[:6]), False)
 check('and no box around the sync', 'mm-button-group' in UI + CSS, False)
-check('Sync and its Cancel come first, so they sit on the left',
-      row.index('mm_sync_btn') < row.index('mm_sync_cancel_btn') < row.index('mm_save_search_btn'))
 check('the button says Sync, and only that', '>Sync</button>' in row)
 check('Sync keeps its strength while disabled - only while a sync runs - and no other button does',
       ('class="mm-btn secondary mm-sync-btn"' in row, '.mm-btn.mm-sync-btn:disabled {\n    opacity: 1;\n}' in CSS,
        CSS.count('mm-sync-btn')), (True, True, 1))
-check('Save Search starts the row\'s end', 'id="mm_save_search_btn" class="mm-btn secondary mm-row-end"' in row)
+check('Save Search is an icon, its words in its tooltip and its label',
+      ('class="mm-btn secondary filter-icon-btn"' in row, 'class="filter-save-disk"' in row,
+       'title="Save Search: save these filters' in row, 'aria-label="Save Search: save these filters' in row,
+       '>Save Search</button>' in row), (True, True, True, True, False))
+check('and what a press did is said to a screen reader', 'id="mm_save_search_btn_said" class="filter-said" role="status"' in row)
+# A running sync's Cancel is at the right end of its progress line (#497).
+progress = found(UI, '<div id="mm_sync_progress"')
+check('Cancel is on the sync\'s progress line, after its bar and text, not on the toolbar',
+      ('id="mm_sync_cancel_btn"' in progress, 'mm_sync_cancel_btn' in row,
+       0 <= progress.find('id="mm_sync_text"') < progress.find('id="mm_sync_cancel_btn"')), (True, False, True))
+check('inside a line of its own, as the panel\'s display is the script\'s',
+      '<div class="sync-progress-line">' in progress and 'id="mm_sync_progress" class="model-manager-sync-progress" style="display: none;"' in UI)
 # Every sync walks the library (0.48): Scan Disk, once Refresh DB, is gone.
 check('there is no Scan Disk button, nor its dialog',
       ('mm_refresh_btn' in UI, 'mm_scan_' in UI, 'Scan Disk' in UI, 'Refresh DB' in UI), (False, False, False, False))
@@ -70,7 +90,7 @@ for gone in ('mm_sync_meta_btn', 'mm_sync_meta_images_btn'):
 check('Force is no longer in the toolbar row', 'mm_sync_force' in row, False)
 
 # --- every control survived the move, exactly once --------------------------
-CONTROLS = ['mm_load_btn', 'mm_save_search_btn', 'mm_sync_btn', 'mm_sync_cancel_btn']
+CONTROLS = ['mm_load_btn', 'mm_save_search_btn', 'mm_sync_btn', 'mm_sync_cancel_btn', 'mm_sync_log_btn']
 for control in CONTROLS:
     check('%s appears exactly once in the markup' % control, UI.count('id="%s"' % control), 1)
 
@@ -79,10 +99,14 @@ row_css = CSS[CSS.index('.filter-buttons-row {'):]
 row_css = row_css[:row_css.index('}')]
 check('the row is right-aligned', 'justify-content: flex-end' in row_css, True)
 check('and still wraps', 'flex-wrap: wrap' in row_css, True)
-end_at = CSS.find('.filter-buttons-row .mm-row-end {')
+bar_at = CSS.find('.filter-toolbar {')
+bar_css = CSS[bar_at:CSS.index('}', bar_at)] if bar_at >= 0 else ''
+check('the toolbar is one row that wraps', ('display: flex' in bar_css, 'flex-wrap: wrap' in bar_css), (True, True))
+end_at = CSS.find('.filter-tool-buttons {')
 end_css = CSS[end_at:CSS.index('}', end_at)] if end_at >= 0 else ''
-check('the row\'s end claims the slack, leaving the sync on the left - past the shared rule\'s margin: 0 !important',
-      'margin-left: auto !important' in end_css)
+check('its buttons claim the slack, pushed to the row\'s end - the group, past the shared button rule\'s margin',
+      'margin-left: auto' in end_css)
+check('nor a rule for the old row\'s end left behind', '.mm-row-end' in CSS + UI, False)
 # Shown while a sync runs: its display left to .mm-btn, as Sync's is.
 # 'inline-block' was a box of its own beside it.
 check('Cancel is shown with the buttons\' own display', "cancelBtn.style.display = syncing ? '' : 'none'" in JS)
@@ -186,15 +210,16 @@ check('the script decides when to show it',
       "showApiKeyBanner('mm_api_key_warning')" in JS)
 check('CSS styles it', '.mm-banner {' in CSS)
 
-# The row reads left to right up to the action it exists for: Sync on the
-# left, then Save Search, then Load Models last. The scroll
-# restore button is built by script and lands immediately before Load Models,
-# so that one stays rightmost whether or not the button is there.
-ROW = UI[UI.index('<div class="filter-buttons-row">'):]
-ROW = ROW[:ROW.index('</div>' + chr(10) + ' ' * 16 + '</div>')]
-check('the sync comes first', ROW.index('mm_sync_btn') < ROW.index('mm_save_search_btn'))
+# The buttons read left to right up to the action they exist for: Sync,
+# Save Search, then Load Models last. The scroll restore button is built by
+# script and lands immediately before Load Models, so that one stays rightmost
+# whether or not the button is there.
+ROW = buttons
+check('the sync comes first', 0 <= ROW.find('mm_sync_btn') < ROW.find('mm_save_search_btn'))
 check('and Load Models is the last thing on the row',
-      ROW.index('mm_save_search_btn') < ROW.index('mm_load_btn'))
+      0 <= ROW.find('mm_save_search_btn') < ROW.find('mm_load_btn'))
+check('the restore button goes into the toolbar\'s button group, found within the tab',
+      "row: '#model_manager_app .filter-tool-buttons', before: 'mm_load_btn'" in JS)
 # The button is the shared module's since #250: the tab names what it goes
 # before; previous_position_test.mjs places it so on a page.
 PLACE = io.open(os.path.join(ROOT, 'javascript/shared/previous_position.mjs'), encoding='utf-8').read()
@@ -235,9 +260,11 @@ def ids_in_order(markup, *ids):
 # Each moved group's place in its row, by its neighbours on either side: a
 # group's opening comes before its control's id, so between two neighbours'
 # ids lie the moved group's opening and the second neighbour's.
+# Each a menu held in a .filter-pick since #497: between Type's and NSFW's
+# ids lie Base model's holder and NSFW's own.
 check('the Model Manager: Base Model between Type and NSFW Levels',
       ids_in_order(BASIC, 'mm_type_dropdown', 'mm_base_model', 'mm_nsfw_dropdown')
-      and BASIC.count('class="filter-group', BASIC.index('id="mm_type_dropdown"'),
+      and BASIC.count('filter-pick"', BASIC.index('id="mm_type_dropdown"'),
                       BASIC.index('id="mm_nsfw_dropdown"')) == 2)
 # Advanced filters' menus are held each in a .filter-pick since #497.
 check('Checkpoint Type between Has Civitai Data and Bookmarked',
@@ -248,13 +275,18 @@ check('the Civitai Browser: Checkpoint Type first under Advanced, before File Si
       ids_in_order(CB_ADVANCED, 'cb_checkpoint_type', 'cb_min_size')
       and CB_ADVANCED.count('class="filter-group', 0, CB_ADVANCED.index('id="cb_checkpoint_type"')) == 1)
 
-# One row of controls, the search box last: beside Sort By and Order when
-# their line has half the bar free, else on a line of its own (#288).
-check('the visible controls share a single row', BASIC.count('<div class="filter-row">'), 1)
-check('and the search box ends it, after Sort By and Order',
-      BASIC.index('mm_search') > BASIC.index('filter-group-bordered')
-      and 'class="filter-group filter-group-fill"' in BASIC)
-check('with no width of its own to beat the rule', 'style="flex: 1;"' in BASIC, False)
+# One row of controls, the search box first, taking the room the rest leave
+# (#497): no caption on a line of its own, no row of buttons under it.
+check('the visible controls share a single row', (BASIC.count('<div class="filter-toolbar">'),
+      'filter-row' in BASIC, 'filter-buttons-row' in UI), (1, False, False))
+check('and the search box starts it', 0 <= BASIC.find('<div class="filter-search">') < BASIC.find('id="mm_search"')
+      < BASIC.find('id="mm_type_dropdown"'))
+check('with no width of its own to beat the rule', ('style="flex: 1;"' in BASIC, 'class="filter-group' in BASIC),
+      (False, False))
+search_at = CSS.find('.filter-search {')
+search_css = CSS[search_at:CSS.index('}', search_at)] if search_at >= 0 else ''
+check('the search box takes the room the rest leave, 200 px at least',
+      ('flex: 1 1 240px' in search_css, 'min-width: 200px' in search_css), (True, True))
 
 # Controls of three different element types sit side by side in that row, so
 # the height is stated once rather than derived from padding - which is how
@@ -265,6 +297,7 @@ check('the shared control rule covers the multi-selects, in both tabs (#341)',
       '.mm-multiselect-display' in control_css and '.cb-multiselect-display' in control_css)
 check('and the checkbox label beside them',
       '.mm-checkbox-label' in control_css)
+check('and the toolbar\'s search box', '.filter-search input[type="text"]' in control_css)
 check('it states a height', 'height: 36px' in control_css)
 check('and measures it from the border', 'box-sizing: border-box' in control_css)
 MULTISELECT = chr(10) + '.mm-multiselect-display,' + chr(10) + '.cb-multiselect-display {'
@@ -290,12 +323,15 @@ for helper in ('previewLeastNsfwFromCheckbox', 'setPreviewCheckboxFrom'):
 check('and the box is set as the inverse of the value',
       'if (checkbox) checkbox.checked = !previewLeastNsfw;' in JS)
 
-# The row is not an equal split: the preview toggle is one checkbox, Sort By
-# carries the longest options. Both are tagged in the markup rather than
-# selected by position, so reordering the row cannot silently reassign them.
-check('the preview toggle is tagged compact',
-      'filter-group filter-group-compact' in BASIC)
-check('and Sort By tagged wide', 'filter-group filter-group-wide' in BASIC)
+# The two checkboxes are in one Options list (#497), and Sort By and its
+# order are one menu, a section each, over their dropdowns, kept hidden.
+options = found(UI, '<div class="mm-multiselect-panel" id="mm_options_panel">')
+check('the preview toggle and the SFW box are in the Options list, the preview first',
+      ('id="mm_preview_show_nsfw"' in options, 'id="mm_sfw_only"' in options,
+       0 <= options.find('mm_preview_show_nsfw') < options.find('mm_sfw_only')), (True, True, True))
+check('and Sort By and Order are hidden under one Sort menu',
+      ('id="mm_sort_btn"' in BASIC, '<select id="mm_sort_by" hidden>' in BASIC, '<select id="mm_sort_order" hidden>' in BASIC,
+       "{ id: 'mm_sort_by', head: 'Sort by' }, { id: 'mm_sort_order', head: 'Order' }" in JS), (True, True, True, True))
 check('CSS narrows the compact one',
       '.filter-group.filter-group-compact {' in CSS)
 check('and the wide rule outspecifies the box it sits in',
@@ -306,9 +342,8 @@ check('and the wide rule outspecifies the box it sits in',
 check('advanced starts collapsed', '<details class="mm-advanced" id="mm_advanced">' in UI)
 check('really collapsed', 'mm-advanced" id="mm_advanced" open' in UI, False)
 check('it is a disclosure, not a scripted panel', 'mm_advanced' in JS, False)
-check('it sits below the search box and above the buttons',
-      UI.index('mm_search') < UI.index('<details class="mm-advanced"') <
-      UI.index('filter-buttons-row'))
+check('it sits below the toolbar, the buttons included',
+      UI.index('mm_search') < UI.index('id="mm_load_btn"') < UI.index('<details class="mm-advanced"'))
 check('CSS styles the summary', '.mm-advanced-summary {' in CSS)
 
 # The Civitai Browser used to carry a parallel copy of the whole filter bar -

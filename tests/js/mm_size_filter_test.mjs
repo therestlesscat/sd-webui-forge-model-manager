@@ -38,12 +38,12 @@ const load = async () => {
     return listed.at(-1);
 };
 
-// Search ends the first filter row, half its width at least: beside Sort By
-// and Order when their line has that free, else a line of its own (#288).
-const searchGroup = $('mm_search')?.closest('.filter-group');
-check('Search ends the first filter row, taking half of it at least, with no width of its own',
-      [document.querySelector('.filter-row')?.lastElementChild === searchGroup,
-       searchGroup?.classList.contains('filter-group-fill'), searchGroup?.getAttribute('style')], [true, true, null]);
+// Search starts the toolbar since #497, taking the room the rest leave
+// (.filter-search, css_test.py), with no width of its own.
+const searchBox = $('mm_search')?.closest('.filter-search');
+check('Search starts the toolbar, taking the room the rest leave, with no width of its own',
+      [!!searchBox && document.querySelector('#model_manager_app .filter-toolbar')?.firstElementChild === searchBox,
+       searchBox?.getAttribute('style') ?? null, $('mm_search')?.getAttribute('style') ?? null], [true, null, null]);
 // One box that starts with its name since #497, holding both ends.
 const sizeBox = $('mm_min_size')?.closest('.filter-captioned');
 check('in Advanced filters, a range: min and max, in one box named File size (GB)', [!!$('mm_min_size')?.closest('#mm_advanced'),

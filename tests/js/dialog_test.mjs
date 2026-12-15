@@ -704,6 +704,17 @@ check('an error in red, a warning in amber, the rest as they are',
       logRows().map((row) => row.className),
       ['mm-sync-log-line', 'mm-sync-log-line', 'mm-sync-log-line mm-sync-log-error', 'mm-sync-log-line mm-sync-log-warn']);
 
+// While it runs, Cancel is at the right end of the sync's progress line, shown
+// with it (#497): the line's display is the script's, Cancel's its own.
+const shownUp = (el) => {
+    for (let at = el; at && at.id !== 'model_manager_app'; at = at.parentElement) {
+        if (at.hidden || at.style?.display === 'none') return false;
+    }
+    return Boolean(el);
+};
+check('497. a sync running: Cancel on its progress line, it and the line shown',
+      [Boolean($('mm_sync_cancel_btn').closest('#mm_sync_progress')), shownUp($('mm_sync_cancel_btn'))], [true, true]);
+
 // Cancel: said on the button, the status line and the bar, until it is done.
 // The button changes, and the request goes, before Cancel awaits anything.
 click('mm_sync_cancel_btn');
@@ -730,6 +741,11 @@ click('mm_sync_log_hide');
 check('Hide brings the grid back, and a Log button to return to it',
       [$('mm_sync_log').hidden, $('model_manager_app').classList.contains('mm-log-open'), $('mm_sync_log_btn').style.display],
       [true, false, '']);
+// Beside Sync, on the toolbar (#497): Log and every element around it shown,
+// once the sync has ended and its progress line is hidden.
+check('497.     Log beside Sync, it and every element around it shown after the sync',
+      [$('mm_sync_log_btn').previousElementSibling?.id, shownUp($('mm_sync_log_btn')), $('mm_sync_progress').style.display],
+      ['mm_sync_btn', true, 'none']);
 click('mm_sync_log_btn');
 check('Log shows it again', [$('mm_sync_log').hidden, $('mm_sync_log_btn').style.display], [false, 'none']);
 

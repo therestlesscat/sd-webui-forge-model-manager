@@ -46,9 +46,9 @@ const {
 const { NSFW_LEVELS } = await shared('nsfw.mjs');
 const { showNotes } = await shared('notes.mjs');
 const {
-    savedSearch, saveSearch, sortBaseModels, sizeBound, flashSaveSearch, syncCheckpointType,
+    savedSearch, saveSearch, sortBaseModels, sizeBound, flashSaveSearch, syncCheckpointType, drawOptionsButton,
 } = await shared('filters.mjs');
-const { tickList } = await shared('tick_list.mjs');
+const { tickList, titleMenuButton } = await shared('tick_list.mjs');
 const { pickMenu } = await shared('pick_menu.mjs');
 const {
     showGalleryLoading, dimGalleryWhileLoading, sayGalleryLoading, statusSayer, pageSeparator, pageNoteHtml,
@@ -102,7 +102,8 @@ await shared('settings.mjs');
 const { previousPosition } = await shared('previous_position.mjs');
 const { ask, showProgress } = await shared('dialog.mjs');
 const previousPlace = previousPosition({ id: 'mm_scroll_restore_btn', action: 'modelManager.restoreScrollPosition',
-                                         row: '.filter-buttons-row', before: 'mm_load_btn', storageKey: 'mm_scroll' });
+                                         row: '#model_manager_app .filter-tool-buttons', before: 'mm_load_btn',
+                                         storageKey: 'mm_scroll' });
 
 // What this tab uses that has work of its own - a listener, a request: the
 // loading module starts each once for the page, before this tab (#182, #183).
@@ -119,9 +120,14 @@ let tabScope = null;        // this tab's, from start()
 let typeList = null;
 let nsfwList = null;
 let commercialList = null;
-// Advanced filters' dropdowns drawn as menus (shared/pick_menu.mjs, #497), once bound.
-const PICK_MENUS = ['mm_civitai', 'mm_checkpoint_type', 'mm_is_bookmarked', 'mm_newer_version',
-    'mm_allow_derivatives', 'mm_allow_different_license'];
+let optionsList = null;
+// The dropdowns drawn as menus (shared/pick_menu.mjs, #497), once bound: Base
+// model on the toolbar, Advanced filters' six, and Sort with its order, one
+// menu of two sections.
+const PICK_MENUS = [{ id: 'mm_base_model' }, { id: 'mm_civitai' }, { id: 'mm_checkpoint_type' },
+    { id: 'mm_is_bookmarked' }, { id: 'mm_newer_version' }, { id: 'mm_allow_derivatives' },
+    { id: 'mm_allow_different_license' },
+    { id: 'mm_sort', sections: [{ id: 'mm_sort_by', head: 'Sort by' }, { id: 'mm_sort_order', head: 'Order' }] }];
 let pickMenus = [];
 /** Each menu's button drawn again from its dropdown, set by code that fires no change. */
 const drawPickMenus = () => pickMenus.forEach((menu) => menu.draw());
@@ -261,8 +267,26 @@ function previewLeastNsfwFromCheckbox() {
 function setPreviewCheckboxFrom(previewLeastNsfw) {
     const checkbox = document.getElementById('mm_preview_show_nsfw');
     if (checkbox) checkbox.checked = !previewLeastNsfw;
+    drawOptions();
     return Boolean(checkbox);
 }
+
+/**
+ * The Options button (#497): it counts Only Show Models with SFW images, which
+ * narrows the results; the preview box changes only the pictures. Drawn on a
+ * tick, wherever code sets a box - a saved search, a jump from another tab,
+ * the preview setting - and after every update of the page, as a net.
+ */
+function drawOptions() {
+    drawOptionsButton('mm_options_btn', [
+        { box: document.getElementById('mm_preview_show_nsfw'), counts: false },
+        { box: document.getElementById('mm_sfw_only'), counts: true },
+    ]);
+}
+work.listen(document, 'change', (event) => {
+    if (event.target?.closest?.('#mm_options_panel')) drawOptions();
+});
+work.afterUpdate(drawOptions);
 
 // After the settings window saved: redo what this tab drew from the settings.
 // The grid's page size, card size and thumbnails come with the grid, so it is
@@ -450,6 +474,8 @@ function updateNsfwDisplay() {
     } else {
         display.textContent = selected.length > 0 ? selected.join(', ') : 'None';
     }
+    // Its menu button's whole text, on hover (#497).
+    titleMenuButton(display.closest('button'));
 }
 
 // Update Commercial Use display text
@@ -470,10 +496,7 @@ function updateCommercialDisplay() {
         display.textContent = `${selected.length} of ${checkboxes.length}`;
     }
     // Its menu button's whole text, on hover (#497).
-    const button = display.closest('button');
-    if (button && button.title !== `Commercial Use ${display.textContent}`) {
-        button.title = `Commercial Use ${display.textContent}`;
-    }
+    titleMenuButton(display.closest('button'));
 }
 
 // Setup Commercial Use controls
@@ -550,6 +573,18 @@ function setupNsfwControls() {
         panel: document.getElementById('mm_nsfw_panel'),
         tab: 'model_manager_app',
     }, tabScope);
+    updateNsfwDisplay();
+}
+
+// Options (#497): today's checkboxes in one list. The tick list only opens
+// and closes it: its boxes carry no value, so it leaves their ticks alone.
+function setupOptionsControls() {
+    optionsList = tickList({
+        dropdown: document.getElementById('mm_options_dropdown'),
+        panel: document.getElementById('mm_options_panel'),
+        tab: 'model_manager_app',
+    }, tabScope);
+    drawOptions();
 }
 
 // Set status message
@@ -3217,6 +3252,7 @@ async function showModel(query) {
     const sfwOnly = document.getElementById('mm_sfw_only');
     if (sfwOnly) sfwOnly.checked = false;
     syncSfwOnlyBanner();
+    drawOptions();
 
     setValue('mm_checkpoint_type', '');
     setValue('mm_allow_derivatives', '');
@@ -3534,6 +3570,7 @@ function applySearchFilters(filters) {
             sfwOnly.checked = Boolean(filters.sfw_only);
             syncSfwOnlyBanner();
         }
+        drawOptions();
 
         // Set NSFW checkboxes
         const useMaxCb = document.getElementById('mm_nsfw_use_max');
@@ -3618,7 +3655,8 @@ function bindElements() {
     // Trained/Merge only applies to checkpoints, so it follows the Type
     // control rather than sitting there looking usable.
     setupTypeControls();
-    pickMenus = PICK_MENUS.map((id) => pickMenu({ id, tab: 'model_manager_app' }, tabScope));
+    pickMenus = PICK_MENUS.map((menu) => pickMenu({ ...menu, tab: 'model_manager_app' }, tabScope));
+    setupOptionsControls();
 
     // Sync: its buttons and dialog (shared/jobs.mjs).
     bindJobControls();
@@ -3716,6 +3754,7 @@ function setupScrollToTop() {
 work.provide('modelManager.toggleNsfwDropdown', () => nsfwList?.toggle());
 work.provide('modelManager.toggleCommercialDropdown', () => commercialList?.toggle());
 work.provide('modelManager.toggleTypeDropdown', () => typeList?.toggle());
+work.provide('modelManager.toggleOptions', () => optionsList?.toggle());
 work.provide('modelManager.selectModel', ({ index }) => selectModel(Number(index)));
 work.provide('modelManager.goToPage', ({ page }) => goToPage(Number(page)));
 work.provide('modelManager.prevPage', () => prevPage());

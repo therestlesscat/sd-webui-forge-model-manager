@@ -295,6 +295,36 @@ check('444.     and no filter group\'s controls pushed to its bottom', [r.get('j
                                                 if 'justify-content' in r], [])
 check('497.     nor a rule for the licence row left behind', rule_of('.mm-licence-row > .filter-group'), [])
 
+# One filter toolbar (#497), defined once for both tabs: Search taking the room
+# the rest leave, each group wrapping as one, the buttons at the row's end.
+check('497. the filter toolbar\'s rules are defined once, and no tab scopes a copy',
+      ([s for s in TOP if s in ('.filter-toolbar', '.filter-search', '.filter-tool-group', '.filter-tool-buttons')],
+       [s for s in TOP if re.search(r'(#\w+|\.model-manager-filters|\.cb-filters) \.filter-(toolbar|tool-|search)', s)]),
+      (['.filter-toolbar', '.filter-search', '.filter-tool-group', '.filter-tool-buttons'], []))
+check('497.     the toolbar is one row that wraps, its controls centred',
+      [(r.get('display'), r.get('flex-wrap'), r.get('align-items')) for r in rule_of('.filter-toolbar')],
+      [('flex', 'wrap', 'center')])
+check('497.     Search takes the room the rest leave, 200 px at least',
+      [(r.get('flex'), r.get('min-width')) for r in rule_of('.filter-search')], [('1 1 240px', '200px')])
+check('497.     a group wraps as one, and inside itself only where it is wider than the tab',
+      [(r.get('display'), r.get('flex-wrap'), r.get('max-width')) for r in rule_of('.filter-tool-group')],
+      [('inline-flex', 'wrap', '100%')])
+check('497.     the buttons pushed to the row\'s end', [r.get('margin-left') for r in rule_of('.filter-tool-buttons')], ['auto'])
+check('497. a menu\'s section heading is the readable grey on white, the subdued one under .dark',
+      ([r.get('color') for r in rule_of('.filter-pick-head') if 'color' in r],
+       [r.get('color') for r in rule_of('.dark .filter-pick-head') if 'color' in r]),
+      (['var(--neutral-500, #6b7280) !important'], ['var(--body-text-color-subdued, #9ca3af) !important']))
+check('497. Save Search\'s tick and cross hidden at rest, each shown in the disk\'s place for its moment',
+      ([r.get('display') for r in rule_of('.filter-icon-btn .filter-save-tick')],
+       [r.get('display') for r in rule_of('.filter-icon-btn.filter-saved .filter-save-disk')],
+       [r.get('display') for r in rule_of('.filter-icon-btn.filter-saved .filter-save-tick')],
+       [r.get('display') for r in rule_of('.filter-icon-btn.filter-cleared .filter-save-cross')]),
+      (['none'], ['none'], ['block'], ['block']))
+check('497. a tick list behind a menu button is as wide as its button, not the box\'s 140 px',
+      [r.get('min-width') for r in rule_of('.mm-multiselect.filter-pick')], ['0'])
+check('497. the sync\'s progress line lays out its bar beside Cancel',
+      [(r.get('display'), r.get('align-items')) for r in rule_of('.sync-progress-line')], [('flex', 'center')])
+
 # The toolbar's menu buttons - Group by, Order, Filters: one width whatever is
 # chosen, the words cut with an ellipsis where longer, the whole on hover (#444).
 # The width at rest is the toolbar's variable since #486.

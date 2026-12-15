@@ -12,15 +12,20 @@
 // hidden. A pick sets its value and fires its change; a value set by code -
 // a saved search, a jump from another tab - shows on its button; each list
 // is placed inside its tab as it opens.
+//
+// The toolbar: Search, the filters, Sort, then the buttons, on one row. The
+// checkboxes are in one Options list, whose button counts those that narrow
+// the results and are in force; Save Search is an icon, a tick or a cross in
+// its place for a moment after a press.
 import { act, checker, escape as escapeDialog, mountTab, startTab, tabEntries, tabMarkup } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
 document.body.insertAdjacentHTML('beforeend', tabMarkup('model_manager/ui/tab_civitai_browser.py'));
 const { check, waitFor, done } = checker();
 
-// The Model Manager's saved search: two of Advanced filters' dropdowns,
-// held until the first draw is read.
-const SAVED = { civitai: 'Yes', newer_version: 'available' };
+// The Model Manager's saved search: two of Advanced filters' dropdowns, a base
+// model and Only Show Models with SFW images, held until the first draw is read.
+const SAVED = { civitai: 'Yes', newer_version: 'available', base_model: 'Pony', sfw_only: true };
 let releaseSaved;
 const savedHeld = new Promise((resolve) => { releaseSaved = resolve; });
 globalThis.fetch = async (url, init = {}) => {
@@ -29,6 +34,9 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/saved-search') && (init.method || 'GET') === 'GET') {
         await savedHeld;
         return { ok: true, json: async () => ({ success: true, filters: SAVED }) };
+    }
+    if (href.includes('/model-manager/filters')) {
+        return { ok: true, json: async () => ({ success: true, base_models: ['SDXL 1.0', 'Pony'] }) };
     }
     if (href.includes('/model-manager/civitai/tags')) {
         const q = params.get('query');
@@ -66,6 +74,12 @@ document.addEventListener = (type, listener, options) => {
 const afterUpdates = [];
 globalThis.onAfterUiUpdate = (hook) => afterUpdates.push(hook);
 
+// NSFW's and Options' tooltips taken out of the markup, so a check after the
+// start sees what the tab draws as each list is made.
+for (const button of [document.querySelector('#mm_nsfw_dropdown button'), document.getElementById('mm_options_btn')]) {
+    button?.removeAttribute('title');
+}
+
 await startTab('modelManager');
 await startTab('civitaiBrowser');
 document.dispatchEvent(new window.Event('DOMContentLoaded'));
@@ -73,7 +87,8 @@ document.dispatchEvent(new window.Event('DOMContentLoaded'));
 await new Promise((resolve) => setTimeout(resolve, 0));
 
 const $ = (id) => document.getElementById(id);
-const isOpen = (panel) => $(panel).classList.contains('open');
+// False where the list is not there, so the code before fails a check rather than the suite.
+const isOpen = (panel) => $(panel)?.classList.contains('open') ?? false;
 
 // A stand-in for the WebUI's own Esc (script.js), which presses Interrupt
 // while a generation runs. A browser runs the page's listeners on the way
@@ -91,13 +106,13 @@ const press = (name) => {
 };
 const escape = () => press('Escape');
 
-check('497. each of the four lists listens for keys on the document\'s way down', listKeys,
-      [true, true, true, true]);
+check('497. each of the five lists listens for keys on the document\'s way down', listKeys,
+      [true, true, true, true, true]);
 // Sync and Load Models stop their click: heard on the way down, it closes an
 // open list all the same. linkedom runs no way down, so the phase is read here
 // and the close is seen in a browser (the commit's probe).
 check('497. and for clicks on the way down, so one Sync or Load Models stops still closes it', listClicks,
-      [true, true, true, true]);
+      [true, true, true, true, true]);
 const outside = () => document.body.dispatchEvent(new window.Event('click', { bubbles: true }));
 
 // ----------------------------------------------------- the Model Manager
@@ -171,12 +186,23 @@ check('497.     Commercial Use\'s button says its whole text on hover as the pag
       $('mm_commercial_display')?.closest('button')?.getAttribute('title'), 'Commercial Use All');
 check('497. Model Manager, before any saved search: each menu button drawn as it is made',
       [$('mm_newer_version_btn')?.getAttribute('title')?.split('\n')[0], choice('mm_is_bookmarked')], ['Newer Version Any', 'All']);
+const optionsText = () => [choice('mm_options'), $('mm_options_btn')?.classList.contains('gen-filters-on')];
+check('497. Model Manager toolbar, before any saved search: Base model All, Sort as the markup has it, Options (none)',
+      [choice('mm_base_model'), choice('mm_sort'), ...optionsText()], ['All', 'Downloaded At, Descending', '(none)', false]);
+// Drawn as each list is made, a saved search or not: their markup's tooltips
+// were taken out before the start, so the draw is what wrote them.
+check('497.     NSFW\'s and Options\' buttons drawn as they are made, their tooltips as the lists say',
+      [$('mm_nsfw_dropdown')?.querySelector('button')?.getAttribute('title'), $('mm_options_btn')?.getAttribute('title')],
+      ['NSFW Max: Unknown\nHow explicit each model is: the highest of Civitai\'s ratings for the model and the version, and of its most explicit stored image',
+       'Options (none)\nNothing ticked']);
 releaseSaved();
 await waitFor('the saved search on the buttons', () => choice('mm_civitai') === 'Yes');
 check('497. Model Manager, a saved search put back: each menu button says its dropdown\'s value',
       [choice('mm_civitai'), choice('mm_newer_version'), $('mm_civitai').value], ['Yes', 'Available', 'Yes']);
-check('497. each of the six pick menus listens for clicks and keys on the document\'s way down',
-      [pickClicks, pickKeys], [Array(6).fill(true), Array(6).fill(true)]);
+check('497.     Base model says the saved base model, and Options counts Only Show Models with SFW images, marked',
+      [choice('mm_base_model'), $('mm_base_model').value, ...optionsText()], ['Pony', 'Pony', '(1)', true]);
+check('497. each of the eight pick menus listens for clicks and keys on the document\'s way down',
+      [pickClicks, pickKeys], [Array(8).fill(true), Array(8).fill(true)]);
 check('497.     and the dropdowns are in the page, hidden', ['mm_civitai', 'mm_checkpoint_type', 'mm_is_bookmarked',
       'mm_newer_version', 'mm_allow_derivatives', 'mm_allow_different_license'].map((id) => $(id)?.hidden), Array(6).fill(true));
 
@@ -260,6 +286,8 @@ await (await tabEntries('model_manager.mjs')).showModel('model:1');
 check('497. Checkpoint Type\'s list open as a jump disables it: closed', [wasOpen, listOpen('mm_checkpoint_type')], [true, false]);
 check('497. a jump from another tab (showModel): each button says its dropdown\'s value, every filter relaxed',
       ['mm_civitai', 'mm_checkpoint_type', 'mm_newer_version'].map(choice), ['All', 'Any', 'Any']);
+check('497.     Base model All, and Options (none), not marked: the SFW box unticked with no change event',
+      [choice('mm_base_model'), $('mm_sfw_only').checked, ...optionsText()], ['All', false, '(none)', false]);
 
 // Checkpoint Type applies only while Type includes Checkpoint: its dropdown
 // is disabled otherwise (syncCheckpointType), and so is its button.
@@ -397,6 +425,138 @@ if ($('mm_civitai_btn')) {
 afterUpdates.forEach((hook) => hook());
 check('497. after an update, a button whose words and title went is drawn again from its dropdown',
       [choice('mm_civitai'), $('mm_civitai_btn')?.getAttribute('title')], ['All', 'Has Civitai Data All']);
+
+// ------------------------------------------------------ the Model Manager's toolbar
+// One row: Search, Type, Base model, NSFW, Options, Sort, then the buttons.
+{
+    const bar = document.querySelectorAll('#model_manager_app .filter-toolbar');
+    const markup = bar[0]?.innerHTML || '';
+    const ids = ['mm_search', 'mm_type_dropdown', 'mm_base_model_btn', 'mm_nsfw_dropdown', 'mm_options_btn', 'mm_sort_btn',
+        'mm_sync_btn', 'mm_sync_log_btn', 'mm_save_search_btn', 'mm_load_btn'];
+    const at = ids.map((id) => markup.indexOf(`id="${id}"`));
+    check('497. Model Manager: one toolbar, Search, the filters, Sort, then the buttons, in that order',
+          [bar.length, at.every((place) => place >= 0), at.join() === [...at].sort((x, y) => x - y).join()],
+          [1, true, true]);
+    check('497.     the buttons in a group of their own at the row\'s end, Advanced filters after the toolbar',
+          [$('mm_load_btn')?.parentElement?.classList.contains('filter-tool-buttons'),
+           !!(bar[0] && $('mm_advanced') && (bar[0].compareDocumentPosition($('mm_advanced')) & 4))], [true, true]);
+}
+
+// Options: the two boxes in one list, opened and closed as a tick list. Its
+// button pressed, a no-op where there is none, so the code before fails here.
+$('mm_options_btn')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+check('497. Options: its button opens a list holding both boxes, the preview box first',
+      [isOpen('mm_options_panel'), [...document.querySelectorAll('#mm_options_panel input[type="checkbox"]')].map((b) => b.id),
+       $('mm_options_btn')?.getAttribute('aria-expanded')],
+      [true, ['mm_preview_show_nsfw', 'mm_sfw_only'], 'true']);
+const tickBox = (id, on) => {
+    $(id).checked = on;
+    $(id).dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+tickBox('mm_sfw_only', true);
+check('497.     ticking Only Show Models with SFW images: Options (1), marked, the list still open',
+      [...optionsText(), isOpen('mm_options_panel')], ['(1)', true, true]);
+tickBox('mm_sfw_only', false);
+tickBox('mm_preview_show_nsfw', true);
+check('497.     ticking Show NSFW Images In Model Preview alone counts none: it changes the pictures, not the results',
+      optionsText(), ['(none)', false]);
+check('497.     its tooltip names every ticked choice, counted or not',
+      $('mm_options_btn')?.getAttribute('title'), 'Options (none)\nTicked: Show NSFW Images In Model Preview');
+tickBox('mm_preview_show_nsfw', false);
+outside();
+check('497.     a click outside closes it', isOpen('mm_options_panel'), false);
+// The settings window's save sets the preview box with no change event.
+window.dispatchEvent(new window.CustomEvent('mm-settings-saved', { detail: {
+    changed: ['model_manager_preview_least_nsfw'], settings: { model_manager_preview_least_nsfw: { value: false } } } }));
+check('497.     the preview setting saved in the settings window: the box ticked, and the tooltip says so',
+      [$('mm_preview_show_nsfw').checked, $('mm_options_btn')?.getAttribute('title')],
+      [true, 'Options (none)\nTicked: Show NSFW Images In Model Preview']);
+tickBox('mm_preview_show_nsfw', false);
+// The net: Gradio redraws the tab, the button comes back as the markup has it;
+// the next after-update draws it again from the boxes.
+tickBox('mm_sfw_only', true);
+if ($('mm_options_btn')) {
+    $('mm_options_btn').querySelector('.filter-menu-choice').textContent = '(none)';
+    $('mm_options_btn').classList.remove('gen-filters-on');
+}
+afterUpdates.forEach((hook) => hook());
+check('497.     after an update, the Options button drawn again from its boxes', optionsText(), ['(1)', true]);
+tickBox('mm_sfw_only', false);
+
+// Type and NSFW: their buttons' whole text on hover, what each filter does
+// after it - drawn again as the choice changes, not only as the markup has it.
+const typeButton = $('mm_type_dropdown')?.querySelector('button');
+const nsfwButton = $('mm_nsfw_dropdown')?.querySelector('button');
+const typeRow = (value) => document.querySelector(`#mm_type_panel input[value="${value}"]`);
+typeRow('VAE').checked = true;
+typeRow('VAE').dispatchEvent(new window.Event('change', { bubbles: true }));
+check('497. Type\'s and NSFW\'s menu buttons say their whole text on hover, Type\'s after a pick',
+      [typeButton?.getAttribute('title'), nsfwButton?.getAttribute('title')],
+      ['Type VAE\nWhat the file is, read from the file itself',
+       'NSFW Max: Unknown\nHow explicit each model is: the highest of Civitai\'s ratings for the model and the version, and of its most explicit stored image']);
+typeRow('Checkpoint').checked = true;
+typeRow('Checkpoint').dispatchEvent(new window.Event('change', { bubbles: true }));
+
+// Base model: a menu over the dropdown, its choices the library's.
+let baseChanges = 0;
+$('mm_base_model').addEventListener('change', () => { baseChanges += 1; });
+pressMenu('mm_base_model');
+check('497. Base model: its button opens a list of the library\'s base models, the chosen one marked',
+      [listOpen('mm_base_model'), [...($('mm_base_model_list')?.querySelectorAll('button') || [])].map((b) => b.textContent),
+       $('mm_base_model_list')?.querySelector('[aria-checked="true"]')?.textContent],
+      [true, ['All', 'Pony', 'SDXL 1.0'], 'All']);
+choose('mm_base_model', 'SDXL 1.0');
+check('497.     picking SDXL 1.0 sets the hidden dropdown, fires its change once, and the button says it',
+      [$('mm_base_model').value, $('mm_base_model').hidden, baseChanges, listOpen('mm_base_model'), choice('mm_base_model')],
+      ['SDXL 1.0', true, 1, false, 'SDXL 1.0']);
+pressMenu('mm_base_model');
+act('modelManager.toggleTypeDropdown');
+check('497.     opening Type\'s list closes Base model\'s', [listOpen('mm_base_model'), isOpen('mm_type_panel')], [false, true]);
+pressMenu('mm_base_model');
+check('497.     and opening Base model\'s closes Type\'s', [isOpen('mm_type_panel'), listOpen('mm_base_model')], [false, true]);
+outside();
+
+// Sort and its order: one menu, a section each.
+pressMenu('mm_sort');
+check('497. Sort: one list, a section for Sort by and one for Order, each choice marked in its own',
+      [listOpen('mm_sort'), [...($('mm_sort_list')?.querySelectorAll('.filter-pick-head') || [])].map((h) => h.textContent),
+       [...($('mm_sort_list')?.querySelectorAll('[aria-checked="true"]') || [])].map((b) => b.textContent)],
+      [true, ['Sort by', 'Order'], ['Downloaded At', 'Descending']]);
+$('mm_sort_list')?.querySelector('button[data-select="mm_sort_by"][data-value="name"]')
+    ?.dispatchEvent(new window.Event('click', { bubbles: true }));
+check('497.     picking Name sets Sort By alone, and the button says both',
+      [$('mm_sort_by').value, $('mm_sort_order').value, choice('mm_sort')], ['name', 'desc', 'Name, Descending']);
+pressMenu('mm_sort');
+$('mm_sort_list')?.querySelector('button[data-select="mm_sort_order"][data-value="asc"]')
+    ?.dispatchEvent(new window.Event('click', { bubbles: true }));
+check('497.     picking Ascending sets the order', [$('mm_sort_order').value, choice('mm_sort'), listOpen('mm_sort')],
+      ['asc', 'Name, Ascending', false]);
+check('497.     its whole text on hover', $('mm_sort_btn')?.getAttribute('title'), 'Sort Name, Ascending');
+
+// Save Search: an icon, a tick in its place for a moment, said to a screen reader.
+const save = $('mm_save_search_btn');
+const disk = () => !!save?.querySelector('.filter-save-disk');
+save?.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true }));
+await waitFor('the save\'s tick', () => save?.classList.contains('filter-saved'));
+check('497. Save Search: pressed, its icon stays, a tick shows, "Saved" said to a screen reader, its words not written',
+      [disk(), save?.classList.contains('filter-saved'), $('mm_save_search_btn_said')?.textContent, save?.textContent.trim()],
+      [true, true, 'Saved', '']);
+await waitFor('the tick to go', () => !save?.classList.contains('filter-saved'));
+check('497.     after the moment, the disk alone again, nothing left said', [disk(), save?.classList.contains('filter-saved'),
+      $('mm_save_search_btn_said')?.textContent], [true, false, '']);
+// Pressed again within the moment: the tick stays its whole moment from the second press.
+save?.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true }));
+await waitFor('the save\'s tick again', () => save?.classList.contains('filter-saved'));
+await new Promise((resolve) => setTimeout(resolve, 1000));
+save?.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true }));
+await new Promise((resolve) => setTimeout(resolve, 800));
+check('497.     pressed twice within the moment, the tick stays past the first press\'s moment',
+      save?.classList.contains('filter-saved'), true);
+await waitFor('the second tick to go', () => !save?.classList.contains('filter-saved'));
+save?.dispatchEvent(new window.Event('contextmenu', { bubbles: true, cancelable: true }));
+await waitFor('the clear\'s cross', () => save?.classList.contains('filter-cleared'));
+check('497.     a right-click: a cross, "Cleared" said', [disk(), save?.classList.contains('filter-cleared'),
+      $('mm_save_search_btn_said')?.textContent], [true, true, 'Cleared']);
 
 // ------------------------------------------------------ the Civitai Browser
 const detailsShown = () => $('cb_details').style.display !== 'none';

@@ -219,6 +219,7 @@ body.mm-modal-open {
    live inside these groups but are not controls of this shape. The
    Generations tab's toolbar has a dropdown of the same kind. */
 .filter-group input:not([type="checkbox"]),
+.filter-search input[type="text"],
 .filter-group select,
 .gen-toolbar select,
 .gen-toolbar input[type="search"],
@@ -245,6 +246,7 @@ body.mm-modal-open {
 .filter-group input[type="text"],
 .filter-group input[type="number"],
 .filter-group input[type="search"],
+.filter-search input[type="text"],
 .gen-toolbar input[type="search"],
 .gen-toolbar input[type="number"] {
     background: var(--input-background-fill, #fff) !important;
@@ -254,6 +256,7 @@ body.mm-modal-open {
 .dark .filter-group input[type="text"],
 .dark .filter-group input[type="number"],
 .dark .filter-group input[type="search"],
+.dark .filter-search input[type="text"],
 .dark .gen-toolbar input[type="search"],
 .dark .gen-toolbar input[type="number"] {
     background: #111827 !important;
@@ -264,6 +267,7 @@ body.mm-modal-open {
    reads as content someone already entered. Dim it back. The colour is a
    literal because the rule above sets the text colour to one too. */
 .filter-group input::placeholder,
+.filter-search input::placeholder,
 .gen-toolbar input::placeholder {
     color: #9ca3af !important;
     /* Firefox dims placeholders with opacity on top of the colour. */
@@ -271,6 +275,7 @@ body.mm-modal-open {
 }
 
 .filter-group input:focus,
+.filter-search input:focus,
 .filter-group select:focus,
 .gen-toolbar select:focus,
 .gen-toolbar input:focus {
@@ -378,15 +383,6 @@ body.mm-modal-open {
     margin-top: 10px;
     align-items: center;
     justify-content: flex-end;
-}
-
-/* The Model Manager's Sync, and its Cancel, sit at the far left of the row,
-   leaving Save Search and Load Models where they were on the right: the first
-   of those claims the slack. `auto` rather than a second justify-content, so
-   the row keeps one alignment rule. !important, and the row's class, to beat
-   the shared button rule's `margin: 0 !important`. */
-.filter-buttons-row .mm-row-end {
-    margin-left: auto !important;
 }
 
 /* The sync's log: every line the extension writes to the console while a
@@ -503,6 +499,15 @@ body.mm-modal-open {
 .cb-multiselect {
     position: relative;
     min-width: 140px;
+}
+
+/* A tick list behind a menu button (#497) is as wide as its button: the box's
+   140px is for a box that says its choice in a fixed width, and on the
+   Model Manager's toolbar it pushed Log, beside Sync, onto a second row at
+   1400 px of tab width. */
+.mm-multiselect.filter-pick,
+.cb-multiselect.filter-pick {
+    min-width: 0;
 }
 
 /* A filter group may shrink to 120px, the box it holds not below 140px: on
@@ -839,6 +844,19 @@ body.mm-modal-open {
     border-radius: 4px;
     transition: width 0.3s ease;
     width: 0%;
+}
+
+/* The bar and its text, with a running sync's Cancel at the right end (#497).
+   A line of its own inside the panel, whose display the script writes. */
+.sync-progress-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.sync-progress-main {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .sync-progress-text {
@@ -7037,22 +7055,103 @@ textarea.mm-settings-input {
 }
 
 /* A filter's name, grey, before what is chosen - on a menu button, in a box
-   that starts with its name, and that box's "-" between two ends: weighed on
-   white in light mode, the subdued grey in dark (theme.6). */
+   that starts with its name, and that box's "-" between two ends - and a
+   menu section's heading: weighed on white in light mode, the subdued grey in
+   dark (theme.6). */
 .filter-menu-name,
 .filter-caption,
-.filter-captioned > span:not(.filter-caption) {
+.filter-captioned > span:not(.filter-caption),
+.filter-pick-head {
     color: var(--neutral-500, #6b7280) !important;
 }
 
 .dark .filter-menu-name,
 .dark .filter-caption,
-.dark .filter-captioned > span:not(.filter-caption) {
+.dark .filter-captioned > span:not(.filter-caption),
+.dark .filter-pick-head {
     color: var(--body-text-color-subdued, #9ca3af) !important;
 }
 
 .filter-pick > select[hidden] {
     display: none !important;
+}
+
+/* One toolbar (#497): Search, taking the room the rest leave, then each
+   group, which wraps as one; the buttons pushed to the row's end. */
+.filter-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+}
+
+.filter-search {
+    display: flex;
+    flex: 1 1 240px;
+    min-width: 200px;
+}
+
+.filter-search input[type="text"] {
+    width: 100%;
+    margin: 0 !important;
+}
+
+.filter-tool-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+}
+
+.filter-tool-buttons {
+    margin-left: auto;
+}
+
+/* Save Search as an icon (#497): a disk, a tick or a cross in its place for
+   a moment after a press (filters.mjs's flashSaveSearch). A button's own
+   display would otherwise outweigh the icons' none; the icon takes the
+   button's colour (theme.7). */
+.filter-icon-btn {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    padding: 0 !important;
+}
+
+.filter-icon-btn svg,
+.filter-icon-btn svg * {
+    display: block;
+    color: inherit !important;
+}
+
+.filter-icon-btn .filter-save-tick,
+.filter-icon-btn .filter-save-cross,
+.filter-icon-btn.filter-saved .filter-save-disk,
+.filter-icon-btn.filter-cleared .filter-save-disk {
+    display: none;
+}
+
+.filter-icon-btn.filter-saved .filter-save-tick,
+.filter-icon-btn.filter-cleared .filter-save-cross {
+    display: block;
+}
+
+/* What the save says, for a screen reader alone: the icon says it on screen. */
+.filter-said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* A section's heading in a menu over two dropdowns: Sort, and its order. */
+.filter-pick-head {
+    padding: 6px 12px 2px;
+    font-size: 0.8em;
 }
 
 /* Its list: as wide as its choices need, from its button's width up to 320 px. */

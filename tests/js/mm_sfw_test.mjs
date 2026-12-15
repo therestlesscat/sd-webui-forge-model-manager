@@ -35,10 +35,11 @@ const load = async () => {
     return listed[listed.length - 1];
 };
 
+// In the toolbar's Options list since #497, its button named Options.
 check('the box is with the other options',
-      $('mm_sfw_only')?.closest('.filter-group')?.querySelector('label')?.textContent, 'Options');
+      $('mm_sfw_only')?.closest('.mm-multiselect')?.querySelector('.filter-menu-name')?.textContent, 'Options');
 check('beside the preview box',
-      $('mm_sfw_only')?.closest('.filter-group')?.contains($('mm_preview_show_nsfw')), true);
+      $('mm_sfw_only')?.closest('#mm_options_panel')?.contains($('mm_preview_show_nsfw')), true);
 check('named as in the Civitai Browser',
       $('mm_sfw_only')?.closest('label')?.textContent.trim(), 'Only Show Models with SFW images');
 check('with a tooltip saying what it looks at',

@@ -29,6 +29,20 @@ const { viewerIsOpen } = await shared('viewer.mjs');
 const { placeToolbarMenu } = await shared('menu.mjs');
 
 /**
+ * A menu button's whole text on hover (#497): its name and what it says is
+ * chosen, then what the filter does (`data-hint`). Written only where it
+ * differs. Nothing for a box that is not a menu button.
+ */
+export function titleMenuButton(button) {
+    const name = button?.querySelector?.('.filter-menu-name')?.textContent.trim();
+    if (!name) return;
+    const choice = button.querySelector('.filter-menu-choice')?.textContent.trim() || '';
+    const hint = button.dataset.hint || '';
+    const title = hint ? `${name} ${choice}\n${hint}` : `${name} ${choice}`;
+    if (button.title !== title) button.title = title;
+}
+
+/**
  * @param {object} parts
  * @param {Element} parts.dropdown - what holds the box and the list; a click outside it closes the list
  * @param {Element} parts.panel - the list, shown while it has the class `open`
@@ -120,6 +134,7 @@ export function tickList({ dropdown, panel, display = null, several = null, text
             if (display && text) {
                 const said = text(list);
                 if (display.textContent !== said) display.textContent = said;
+                titleMenuButton(box());
             }
         },
     };

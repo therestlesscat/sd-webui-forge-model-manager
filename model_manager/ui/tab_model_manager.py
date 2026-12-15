@@ -39,18 +39,21 @@ def create_ui():
                 <!-- Notes to the user per release: filled by shared/notes.mjs -->
                 <div id="mm_notes" class="mm-notes"></div>
 
-                <!-- Filter bar. The controls most searches use are on
-                     one row; the rest are behind Advanced, collapsed,
-                     so the grid starts higher up the page. -->
+                <!-- Filter bar: one toolbar (#497) - Search, the filters, Sort, then the
+                     buttons, each group wrapping as one in a narrow tab; the rest behind
+                     Advanced, collapsed, so the grid starts higher up the page. Every
+                     filter is a menu button over the control a search reads, by id. -->
                 <div class="model-manager-filters">
-                    <div class="filter-row">
-                        <div class="filter-group">
-                            <label>Type</label>
-                            <div class="mm-multiselect" id="mm_type_dropdown" title="What the file is, read from the file itself">
-                                <div class="mm-multiselect-display" data-action="modelManager.toggleTypeDropdown">
-                                    <span id="mm_type_display">Checkpoint</span>
-                                    <span class="mm-multiselect-arrow">▼</span>
-                                </div>
+                    <div class="filter-toolbar">
+                        <div class="filter-search">
+                            <input type="text" id="mm_search" placeholder="Search name or trigger words, or model: / version: / hash: / file:" title="Prefixed searches match exactly: model:&lt;id&gt;, version:&lt;id&gt; and hash:&lt;hash&gt; each take one value or a comma-separated list, such as version:101,102, and file:&lt;filename&gt; takes one.">
+                        </div>
+                        <span class="filter-tool-group">
+                            <div class="mm-multiselect filter-pick" id="mm_type_dropdown">
+                                <button type="button" class="gen-group-button filter-menu-button mm-multiselect-display"
+                                        data-action="modelManager.toggleTypeDropdown" data-hint="What the file is, read from the file itself"
+                                        title="Type Checkpoint&#10;What the file is, read from the file itself"
+                                        aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Type</span> <span id="mm_type_display" class="filter-menu-choice">Checkpoint</span></span></button>
                                 <!-- One row is picked unless Select several is ticked (#341);
                                      the rows are file_identity.FILE_TYPES, in its order, and the
                                      LoRA row its LORA_FAMILY, shown in their place when the
@@ -76,20 +79,21 @@ def create_ui():
                                     <label class="mm-multiselect-item"><input type="checkbox" id="mm_type_several"> Select several</label>
                                 </div>
                             </div>
-                        </div>
-                        <div class="filter-group">
-                            <label>Base Model</label>
-                            <select id="mm_base_model">
-                                <option value="">All</option>
-                            </select>
-                        </div>
-                        <div class="filter-group">
-                            <label>NSFW Levels</label>
-                            <div class="mm-multiselect" id="mm_nsfw_dropdown">
-                                <div class="mm-multiselect-display" data-action="modelManager.toggleNsfwDropdown">
-                                    <span id="mm_nsfw_display">Max: Unknown</span>
-                                    <span class="mm-multiselect-arrow">▼</span>
-                                </div>
+                            <div class="filter-pick">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="mm_base_model_btn" class="gen-group-button filter-menu-button"
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Base model</span> <span class="filter-menu-choice">All</span></span></button>
+                                    <div id="mm_base_model_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="mm_base_model" hidden>
+                                    <option value="">All</option>
+                                </select>
+                            </div>
+                            <div class="mm-multiselect filter-pick" id="mm_nsfw_dropdown">
+                                <button type="button" class="gen-group-button filter-menu-button mm-multiselect-display"
+                                        data-action="modelManager.toggleNsfwDropdown" data-hint="How explicit each model is: the highest of Civitai&#39;s ratings for the model and the version, and of its most explicit stored image"
+                                        title="NSFW Max: Unknown&#10;How explicit each model is: the highest of Civitai&#39;s ratings for the model and the version, and of its most explicit stored image"
+                                        aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">NSFW</span> <span id="mm_nsfw_display" class="filter-menu-choice">Max: Unknown</span></span></button>
                                 <div class="mm-multiselect-panel" id="mm_nsfw_panel">
                                     <label class="mm-multiselect-item"><input type="checkbox" value="PG" checked> PG</label>
                                     <label class="mm-multiselect-item"><input type="checkbox" value="PG-13" checked> PG-13</label>
@@ -102,22 +106,31 @@ def create_ui():
                                     <label class="mm-multiselect-item"><input type="checkbox" id="mm_nsfw_use_max" checked> Use max level</label>
                                 </div>
                             </div>
-                        </div>
-                        <div class="filter-group filter-group-compact">
-                            <label>Options</label>
-                            <div class="filter-checkboxes">
-                                <label class="mm-checkbox-label">
-                                    <input type="checkbox" id="mm_preview_show_nsfw"> Show NSFW Images In Model Preview
-                                </label>
-                                <label class="mm-checkbox-label" title="Leaves out models whose first 20 example images - of the version the card shows, in gallery order - include anything rated above PG-13, or not rated at all. The same check the Civitai Browser makes, on the images already synced. A model with none is left out too: nothing shows it is safe.">
-                                    <input type="checkbox" id="mm_sfw_only"> Only Show Models with SFW images
-                                </label>
+                            <!-- Today's checkboxes, in one list (#497): the button counts those
+                                 that narrow the results - Only Show Models with SFW images. -->
+                            <div class="mm-multiselect filter-pick" id="mm_options_dropdown">
+                                <button type="button" id="mm_options_btn" class="gen-group-button filter-menu-button mm-multiselect-display"
+                                        data-action="modelManager.toggleOptions" title="Options (none)&#10;Nothing ticked"
+                                        aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Options</span> <span id="mm_options_display" class="filter-menu-choice">(none)</span></span></button>
+                                <div class="mm-multiselect-panel" id="mm_options_panel">
+                                    <label class="mm-multiselect-item">
+                                        <input type="checkbox" id="mm_preview_show_nsfw"> Show NSFW Images In Model Preview
+                                    </label>
+                                    <label class="mm-multiselect-item" title="Leaves out models whose first 20 example images - of the version the card shows, in gallery order - include anything rated above PG-13, or not rated at all. The same check the Civitai Browser makes, on the images already synced. A model with none is left out too: nothing shows it is safe.">
+                                        <input type="checkbox" id="mm_sfw_only"> Only Show Models with SFW images
+                                    </label>
+                                </div>
                             </div>
-                        </div>
-                        <div class="filter-group-bordered">
-                            <div class="filter-group filter-group-wide">
-                                <label>Sort By</label>
-                                <select id="mm_sort_by">
+                        </span>
+                        <span class="filter-tool-group">
+                            <!-- Sort and its order: one menu, a section each (#497) -->
+                            <div class="filter-pick">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="mm_sort_btn" class="gen-group-button filter-menu-button"
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Sort</span> <span class="filter-menu-choice">Downloaded At, Descending</span></span></button>
+                                    <div id="mm_sort_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="mm_sort_by" hidden>
                                     <option value="name">Name</option>
                                     <option value="file_size">File Size</option>
                                     <option value="file_modified">File Modified</option>
@@ -129,22 +142,32 @@ def create_ui():
                                     <option value="download_count">Download Count</option>
                                     <option value="image_count">Image Count</option>
                                 </select>
-                            </div>
-                            <div class="filter-group">
-                                <label>Order</label>
-                                <select id="mm_sort_order">
+                                <select id="mm_sort_order" hidden>
                                     <option value="asc">Ascending</option>
                                     <option value="desc" selected>Descending</option>
                                 </select>
                             </div>
-                        </div>
-                        <!-- Search ends the row, half its width at least: beside Sort By and
-                             Order when their line has that free, else on a line of its own
-                             (#288). -->
-                        <div class="filter-group filter-group-fill">
-                            <label>Search</label>
-                            <input type="text" id="mm_search" placeholder="Search name or trigger words, or model: / version: / hash: / file:" title="Prefixed searches match exactly: model:&lt;id&gt;, version:&lt;id&gt; and hash:&lt;hash&gt; each take one value or a comma-separated list, such as version:101,102, and file:&lt;filename&gt; takes one.">
-                        </div>
+                        </span>
+                        <!-- The buttons, at the row's end. A running sync's Cancel is on its
+                             progress line; Log shows here while the log is hidden and holds
+                             lines (shared/jobs.mjs). Previous Position goes before Load Models. -->
+                        <span class="filter-tool-group filter-tool-buttons">
+                            <button id="mm_sync_btn" class="mm-btn secondary mm-sync-btn" title="Read your model folders, then choose which models to refresh with Civitai, and how much of each">Sync</button>
+                            <button id="mm_sync_log_btn" class="mm-btn secondary" style="display:none;" title="Show what the sync is doing, line by line">Log</button>
+                            <button type="button" id="mm_save_search_btn" class="mm-btn secondary filter-icon-btn"
+                                    title="Save Search: save these filters as the search this tab opens with. Right-click to clear it."
+                                    aria-label="Save Search: save these filters as the search this tab opens with. Right-click to clear it.">
+                                <svg class="filter-save-disk" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                                     stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5h11l3.5 3.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z"/>
+                                    <path d="M7.5 3.5v5h8v-5"/><rect x="7" y="13" width="10" height="7.5" rx="1"/></svg>
+                                <svg class="filter-save-tick" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                                     stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                                <svg class="filter-save-cross" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                                     stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+                            </button>
+                            <span id="mm_save_search_btn_said" class="filter-said" role="status"></span>
+                            <button id="mm_load_btn" class="mm-btn primary">Load Models</button>
+                        </span>
                     </div>
                     <details class="mm-advanced" id="mm_advanced">
                         <summary class="mm-advanced-summary">Advanced filters</summary>
@@ -247,13 +270,6 @@ def create_ui():
                             </div>
                         </div>
                     </details>
-                    <div class="filter-buttons-row">
-                        <button id="mm_sync_btn" class="mm-btn secondary mm-sync-btn" title="Read your model folders, then choose which models to refresh with Civitai, and how much of each">Sync</button>
-                        <button id="mm_sync_cancel_btn" class="mm-btn danger" style="display:none;">Cancel</button>
-                        <button id="mm_sync_log_btn" class="mm-btn secondary" style="display:none;" title="Show what the sync is doing, line by line">Log</button>
-                        <button id="mm_save_search_btn" class="mm-btn secondary mm-row-end" title="Save current filters. Right-click to clear saved filters.">Save Search</button>
-                        <button id="mm_load_btn" class="mm-btn primary">Load Models</button>
-                    </div>
                 </div>
 
                 <!-- Sync dialog: what to refresh, and what that will cost -->
@@ -352,11 +368,18 @@ def create_ui():
                 </dialog>
 
                 <!-- Sync Progress -->
+                <!-- Its display is the script's (jobs.mjs): the line inside lays out
+                     the bar and its text beside Cancel, at the right end (#497). -->
                 <div id="mm_sync_progress" class="model-manager-sync-progress" style="display: none;">
-                    <div class="sync-progress-bar">
-                        <div class="sync-progress-fill" id="mm_sync_fill"></div>
+                    <div class="sync-progress-line">
+                        <div class="sync-progress-main">
+                            <div class="sync-progress-bar">
+                                <div class="sync-progress-fill" id="mm_sync_fill"></div>
+                            </div>
+                            <div class="sync-progress-text" id="mm_sync_text">Preparing...</div>
+                        </div>
+                        <button id="mm_sync_cancel_btn" class="mm-btn danger" style="display:none;">Cancel</button>
                     </div>
-                    <div class="sync-progress-text" id="mm_sync_text">Preparing...</div>
                 </div>
 
                 <!-- The sync's log: every line the extension writes to the console
