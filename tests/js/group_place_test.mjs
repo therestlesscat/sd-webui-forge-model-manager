@@ -233,12 +233,12 @@ for (const [name, buttonId, menuId] of [['Filters', 'gal_filters', 'gal_filters_
         check(`${name}: its button and its menu are in the toolbar`, [!!button, !!menu], [true, true]);
         continue;
     }
-    const open = (frame, at, height = 900, frameLeft = 0) => {
+    const open = (frame, at, height = 900, frameLeft = 0, windowWidth = frameLeft + frame + 400) => {
         if (!menu.hidden) click(button);
         layout.frame = frame;
         layout.frameLeft = frameLeft;
         layout.button = at;
-        window.innerWidth = frameLeft + frame + 400;
+        window.innerWidth = windowWidth;
         window.innerHeight = height;
         click(button);
     };
@@ -260,6 +260,17 @@ for (const [name, buttonId, menuId] of [['Filters', 'gal_filters', 'gal_filters_
     open(600, { left: 560, top: 100 }, 900, 200);
     check(`444. ${name}:     in a tab away from the window's edge, near its right edge: the right edge on the button's, inside the tab`,
           [rect(menu).right, inside(menu)], [760, true]);
+    // The tab cut to the window (frameOf), and a menu wider than its tab
+    // (placeFromLeft's capped width): kept to the window's and the tab's edges
+    // (#497, a guard of the rule moved to menu.mjs).
+    open(1400, { left: 700, top: 100 }, 900, 0, 800);
+    check(`444. ${name}:     in a tab wider than the window, near the window's right edge: inside the window`,
+          rect(menu).right, 792);
+    open(1400, { left: -50, top: 100 }, 900, -200, 1200);
+    check(`444. ${name}:     in a tab that starts left of the window, its button cut by the edge: inside the window`,
+          rect(menu).left, 8);
+    open(200, { left: 0, top: 100 }, 900, 0, 600);
+    check(`444. ${name}:     wider than its tab: moved in from the tab's left edge`, rect(menu).left, 8);
     click(button);
     check(`444. ${name}:     and closes as before`, menu.hidden, true);
 }

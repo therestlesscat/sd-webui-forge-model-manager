@@ -23,6 +23,12 @@
  * An opening button that says it has a menu (aria-haspopup) shows it open
  * (aria-expanded) until it closes, whichever way.
  *
+ * A list of a tab's own toolbar - the Civitai Images tab's Order and Filters
+ * menus, Group by's list - is placed by the same rule read from the left,
+ * inside the tab rather than the window (placeToolbarMenu, placeFromLeft,
+ * frameOf), here since #497 so a tab can place one without the tile tabs'
+ * grouping module.
+ *
  * It does nothing as it is imported.
  */
 
@@ -85,6 +91,54 @@ export function placeMenu(size, button, view) {
     return { top: Math.round(top), left: Math.round(left),
              maxHeight: size.height > room.height ? Math.round(room.height) : null,
              maxWidth: size.width > room.width ? Math.round(room.width) : null };
+}
+
+/**
+ * Where a list of `size` goes beside `button` (its box), inside `frame` - the
+ * tab, cut to the window - in the window's pixels: placeMenu's rule, read from
+ * the left. Below the button, its left edge on the button's, as Group by's
+ * list always opened; its right edge on the button's where the tab has no room
+ * to the right; above where below has no room, and moved in from the tab's
+ * edge where neither side has room (#444). With it, the height placeMenu caps
+ * it at in a window too short for it, if any. The ⋯ menus read the same rule
+ * from the right.
+ */
+export function placeFromLeft(size, button, frame) {
+    const view = { width: frame.right - frame.left, height: frame.height };
+    const mirrored = { top: button.top, bottom: button.bottom,
+                       left: frame.right - button.right, right: frame.right - button.left };
+    const at = placeMenu(size, mirrored, view);
+    const width = at.maxWidth ?? size.width;
+    return { top: at.top, left: frame.right - at.left - width, maxHeight: at.maxHeight };
+}
+
+/** The tab's box, cut to the window: what a list opened in it stays inside. */
+export function frameOf(element) {
+    const box = element?.getBoundingClientRect();
+    const left = Math.max(0, box?.left ?? 0);
+    const right = Math.min(window.innerWidth, box ? box.right : window.innerWidth);
+    return { left, right, height: window.innerHeight };
+}
+
+/**
+ * A menu of the toolbar's own - the Civitai Images tab's Order and Filters
+ * (#444) - placed in its tab as Group by's list is (placeFromLeft): below its
+ * button, its left edge on the button's, else its right edge on it; above
+ * where below has no room; moved in from the tab's edge; capped, with a scroll
+ * of its own, in a window too short for it. Absolute in its anchor, as Group
+ * by's list, so it moves with the toolbar.
+ */
+export function placeToolbarMenu(menu, button, tab) {
+    if (!menu || !button) return;
+    menu.style.left = '';
+    menu.style.top = '';
+    menu.style.maxHeight = '';
+    const size = menu.getBoundingClientRect();
+    const at = placeFromLeft({ width: size.width, height: size.height }, button.getBoundingClientRect(), frameOf(tab));
+    const anchor = menu.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    menu.style.left = `${at.left - anchor.left}px`;
+    menu.style.top = `${at.top - anchor.top}px`;
+    if (at.maxHeight != null) menu.style.maxHeight = `${at.maxHeight}px`;
 }
 
 /** An item that opens another tab: greyed, saying why, while that tab is not available (#184). */
