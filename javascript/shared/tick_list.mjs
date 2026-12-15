@@ -1,7 +1,7 @@
 /**
  * A list of checkboxes behind a box, as the filter bars draw NSFW Levels,
  * Commercial Use and Type (#341): the box opens and closes it, a click
- * outside closes it, and the box says what is ticked.
+ * outside or Esc closes it (#497), and the box says what is ticked.
  *
  * The checkboxes are the state; this keeps none of its own. The caller lays
  * out the parts and hands them in. A row's checkbox carries its value; one
@@ -12,6 +12,21 @@
  * unless that box is ticked.
  */
 
+// One ask a page for each module: WebKit before Safari 27 resolves a second
+// import() of a module still at its top-level awaits before it has finished,
+// and its exports are read before they exist (#465). A failed ask is dropped,
+// so the next one goes to the browser again, as before.
+const shared = (name) => {
+    const url = new URL(`./${name}${new URL(import.meta.url).search}`, import.meta.url).href;
+    const asked = (globalThis.__mmModules ||= new Map());
+    if (!asked.has(url)) {
+        asked.set(url, import(url).catch((error) => { asked.delete(url); throw error; }));
+    }
+    return asked.get(url);
+};
+const { dialogShowing } = await shared('dialog.mjs');
+const { viewerIsOpen } = await shared('viewer.mjs');
+
 /**
  * @param {object} parts
  * @param {Element} parts.dropdown - what holds the box and the list; a click outside it closes the list
@@ -20,7 +35,7 @@
  * @param {HTMLInputElement} [parts.several] - the Select several box: the list picks one row unless it is ticked
  * @param {(list) => string} [parts.text] - the box's text; without it, the text is left to the caller
  * @param {(list) => void} [parts.changed] - after the ticks change by a click
- * @param {object} scope - the tab's scope: the outside click is listened to through it
+ * @param {object} scope - the tab's scope: the outside click and Esc are listened to through it
  */
 export function tickList({ dropdown, panel, display = null, several = null, text = null, changed = null }, scope) {
     const rowBoxes = () => [...panel.querySelectorAll('input[type="checkbox"][value]')]
@@ -113,9 +128,27 @@ export function tickList({ dropdown, panel, display = null, several = null, text
         changed?.(list);
     });
 
+    // A click outside closes it, heard on the document's way down (#497):
+    // Sync and Load Models stop their click before it bubbles, and the list
+    // stayed open behind the Sync window and over the grid.
     scope.listen(document, 'click', (event) => {
         if (!dropdown.contains(event.target)) list.close();
-    });
+    }, true);
+
+    // Esc closes the open list, and only while one is open and showing
+    // (#497). Heard on the document's way down, and added as the list is
+    // made: before the Civitai Browser's own Esc, added later as the tab
+    // starts, which closes the open model; and stopped there, so neither that
+    // one nor the WebUI's own Esc handler hears it. A list left open in a tab
+    // not showing lets the key go on, and so does one under a dialog or the
+    // viewer, whose Esc it is.
+    scope.listen(document, 'keydown', (event) => {
+        if (event.key !== 'Escape' || !list.open() || panel.offsetParent === null) return;
+        if (dialogShowing() || viewerIsOpen()) return;
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        list.close();
+    }, true);
 
     list.update();
     return list;

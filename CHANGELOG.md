@@ -12,6 +12,7 @@ structure keeps its version and moves the build on, and is not listed here.
 
 The Model Manager's and the Civitai Browser's filters sit on one toolbar row: each filter is a button that says what it is set to and opens its list, the checkboxes are in one Options menu, and the buttons are at the row's end. Advanced filters take the same look under their toggle, so the grid starts higher and a new filter costs no room.
 
+- **0.104.1** (build 996) - The Model Manager and the Civitai Browser: Esc closes an open Type, NSFW Levels or Commercial Use list, and goes no further: a model open in the Civitai Browser, or its tag suggestions, stay open. With no list open, or with a window such as Sync's open, Esc does what it did before. Load Models and Sync close an open list too: it stayed open over the grid and behind the Sync window (#497).
 - **0.104.0** (build 995) - The rule that keeps a toolbar's menu inside its tab now sits with the page's other menus, so the Model Manager and the Civitai Browser can place their filter menus by it. Nothing changes on the page yet (#497).
 
 ## 0.103 - The image viewer's details panel, field by field
