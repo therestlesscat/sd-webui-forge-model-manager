@@ -45,6 +45,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   `run_next_order`, which lists only pending tasks, so it passed on code
   that never cleared the place. Read from the column, it failed on its
   break (2026-12-06).
+  And a check that something is drawn at start reads it before the suite
+  delivers the saved search, with the markup's own text taken off first. With
+  both of #497's startup draws in the Model Manager removed, 13 suites
+  passed, as the saved search drew the buttons right after (a build review's
+  break, 2026-12-15).
 - **A check of a race holds the step before the lock it races for.** #168's
   check of two Run next writes landing out of order first held the first
   write inside its write lock. The second press then waited on the lock,
@@ -179,7 +184,9 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   an `undefined` third argument as its default. #378's check that an unticked
   Send's source has no `usual`, written `check(label, source.usual,
   undefined)`, demanded `true`; it is `check(label, 'usual' in source,
-  false)`.
+  false)`. And `a?.closest(x) !== null` passes when `a` is missing, as
+  `undefined !== null`: compare `Boolean(...)`. `cb_send_test`'s check of
+  Previous Position's place passed that way until #497 (2026-12-15).
 - **A Python suite's `check` compares with `!=`, and `0 == False`.** A
   value the page reads with `=== true` / `=== false` passes as a 0 or a 1:
   #490's `licence_test` passed a break that handed the stored 0 or 1 on as

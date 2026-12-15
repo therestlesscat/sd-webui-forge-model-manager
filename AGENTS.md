@@ -370,7 +370,9 @@ Then, in the same commit:
    alone. A note that concerns some installs only names a condition
    (`"when"`, one of `CONDITIONS` - `custom_database` for two WebUIs sharing
    one database), so everyone else is not told it. What everyone should read
-   is `"important": true` - first in the pile, headed [Important]. A note
+   is `"important": true` - first in the pile, headed [Important]. One change
+   gets one note, its `tabs` naming every tab it concerns, not a note for each
+   tab (#497). A note
    asking again for what an earlier one asked - another sync like it - names
    it in `"replaces"`, so it is asked once. A button, if one helps,
    names an action the page knows (`NOTE_ACTIONS` in

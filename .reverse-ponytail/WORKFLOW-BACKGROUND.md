@@ -94,6 +94,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.13.foldissue](WORKFLOW.md#localrule.13.foldissue): a fold of an older bug still gets its own issue.** A Civitai mode bug was found after #480's commit, older than it (0.92.9): an image Civitai has no generation data for, asked by its id, was drawn with its Send enabled. The owner: "no fold it as new commit, this is simple 2 line change is it not?". Its plan was then drafted as a second comment on #480, as this rule's "unless the owner folds it in" read. Asked to post it there: "dont post it on 480, create new issue and post it there". It became #488, its plan posted on it and its commit saying "Fixes #488".
 
+*Learned on #497, 2026-12-14:*
+
+- **[localrule.27.artifacturls](WORKFLOW.md#localrule.27.artifacturls): no artifact links in public text.** #497's Final, written in its tab and waiting for the yes to post it, linked the plan's mock-up. The owner: "do not include artifact urls in any issue, as comment, as final doc, etc." The link was taken out before the Final was posted. Commit messages and changelog lines are the agent's reading of the "etc.", put to the owner in the learnings round. Proposed for core: reverse-ponytail#62.
+
 <a id="background.preparecommit"></a>
 
 ## 6. Prepare the commit

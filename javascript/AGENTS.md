@@ -163,9 +163,15 @@ the latest press is dropped and asked again (`presses` in
   outside the map's ask, whole - a map of a file's own, a `has()` on
   another, a failure kept for good each failed it in the build review. Desktop browsers made a second ask wait already; Node
   does too, so no suite can show WebKit's early hand-over.
-- Gradio re-renders a `gr.HTML` block wholesale, and inline styles set on
-  anything inside it do not survive. Anything set from script has to be
-  reasserted from `onAfterUiUpdate`.
+- **Gradio writes a `gr.HTML` block's markup when it mounts, and again only
+  when its `value` changes** (4.40.0, `Index-DNGLAMyK.js`, the same compiled
+  file in both WebUIs; read, not tested live). Nothing changes our tabs'
+  value: no event has a tab as its output. Until 2026-12-15 this line said
+  Gradio re-renders the block wholesale, from a banner whose style was lost
+  at startup (52babfa), which a script running before the markup is there
+  explains as well; #498 was filed on it and closed. What is drawn at load is
+  still drawn again from `onAfterUiUpdate`, as the markup can come later.
+  This says nothing of Forge's own controls.
 - **A tab is found by its id, never its label or place.** Gradio 4 gives a
   tab's panel the id it registers with (`tab_<id>`: `tab_txt2img`,
   `tab_model_manager_tab`) and its button that id and `-button`, the same in
@@ -324,6 +330,11 @@ does not yet look at `gen-` rules.
   container it is drawn in: `getComputedStyle` reports it whole where a
   parent's `overflow` cuts it off. The probe's markup is the change's own,
   as staged, never a mock-up's, which may hold a later commit's controls.
+  A field moved out of a group loses what the group's rules drew in its other
+  states: search `style.css` for every rule of the class it leaves,
+  `::placeholder`, `:focus`, `:hover` and disabled included. #497's Min
+  versions and File size lost their grey placeholders and their focus look in
+  0.104.3, and it was found three versions later.
 
 ## Learned the hard way
 
