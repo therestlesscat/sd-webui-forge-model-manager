@@ -239,9 +239,10 @@ check('the Model Manager: Base Model between Type and NSFW Levels',
       ids_in_order(BASIC, 'mm_type_dropdown', 'mm_base_model', 'mm_nsfw_dropdown')
       and BASIC.count('class="filter-group', BASIC.index('id="mm_type_dropdown"'),
                       BASIC.index('id="mm_nsfw_dropdown"')) == 2)
+# Advanced filters' menus are held each in a .filter-pick since #497.
 check('Checkpoint Type between Has Civitai Data and Bookmarked',
       ids_in_order(ADVANCED, 'mm_civitai', 'mm_checkpoint_type', 'mm_is_bookmarked')
-      and ADVANCED.count('class="filter-group', ADVANCED.index('id="mm_civitai"'),
+      and ADVANCED.count('class="filter-pick', ADVANCED.index('id="mm_civitai"'),
                          ADVANCED.index('id="mm_is_bookmarked"')) == 2)
 check('the Civitai Browser: Checkpoint Type first under Advanced, before File Size',
       ids_in_order(CB_ADVANCED, 'cb_checkpoint_type', 'cb_min_size')

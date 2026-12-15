@@ -148,8 +148,9 @@ def create_ui():
                     </div>
                     <details class="mm-advanced" id="mm_advanced">
                         <summary class="mm-advanced-summary">Advanced filters</summary>
-                        <div class="filter-row">
-                            <div class="filter-group filter-pick">
+                        <!-- One row of menu buttons and boxes that start with their names, wrapping (#497) -->
+                        <div class="filter-advanced">
+                            <div class="filter-pick">
                                 <span class="gen-group-anchor">
                                     <button type="button" id="mm_civitai_btn" class="gen-group-button filter-menu-button"
                                             aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Has Civitai Data</span> <span class="filter-menu-choice">All</span></span></button>
@@ -161,7 +162,7 @@ def create_ui():
                                     <option value="No">No</option>
                                 </select>
                             </div>
-                            <div class="filter-group filter-pick" id="mm_checkpoint_type_group">
+                            <div class="filter-pick" id="mm_checkpoint_type_group">
                                 <span class="gen-group-anchor">
                                     <button type="button" id="mm_checkpoint_type_btn" class="gen-group-button filter-menu-button"
                                             aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Checkpoint Type</span> <span class="filter-menu-choice">Any</span></span></button>
@@ -174,7 +175,7 @@ def create_ui():
                                     <option value="unknown">Unknown</option>
                                 </select>
                             </div>
-                            <div class="filter-group filter-pick">
+                            <div class="filter-pick">
                                 <span class="gen-group-anchor">
                                     <button type="button" id="mm_is_bookmarked_btn" class="gen-group-button filter-menu-button"
                                             aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Bookmarked</span> <span class="filter-menu-choice">All</span></span></button>
@@ -185,7 +186,7 @@ def create_ui():
                                     <option value="true">Yes</option>
                                 </select>
                             </div>
-                            <div class="filter-group filter-pick">
+                            <div class="filter-pick">
                                 <span class="gen-group-anchor">
                                     <button type="button" id="mm_newer_version_btn" class="gen-group-button filter-menu-button"
                                             data-hint="Models Civitai lists a version of that is newer than any you have, as of each model&#39;s last sync. With a Base Model picked, only versions for that base model count, against the versions you have for it."
@@ -197,38 +198,28 @@ def create_ui():
                                     <option value="available">Available</option>
                                 </select>
                             </div>
-                            <div class="filter-group">
-                                <label>Min Versions</label>
-                                <input type="number" id="mm_min_versions" min="1" placeholder="Any" style="width: 70px;">
+                            <!-- A box that starts with its name (#497) -->
+                            <label class="filter-captioned"><span class="filter-caption">Min versions</span><input type="number" id="mm_min_versions" min="1" placeholder="Any"></label>
+                            <div class="filter-captioned" title="The model file's size. A model shows if any of its local files is in range, with the newest that is. Either end can be left empty.">
+                                <span class="filter-caption">File size (GB)</span>
+                                <input type="number" id="mm_min_size" min="0" step="0.1" placeholder="Min">
+                                <span>-</span>
+                                <input type="number" id="mm_max_size" min="0" step="0.1" placeholder="Max">
                             </div>
-                            <div class="filter-group filter-group-compact" title="The model file's size. A model shows if any of its local files is in range, with the newest that is. Either end can be left empty.">
-                                <label>File Size (GB)</label>
-                                <div class="filter-range">
-                                    <input type="number" id="mm_min_size" min="0" step="0.1" placeholder="Min">
-                                    <span>-</span>
-                                    <input type="number" id="mm_max_size" min="0" step="0.1" placeholder="Max">
+                            <div class="mm-multiselect filter-pick" id="mm_commercial_dropdown">
+                                <button type="button" class="gen-group-button filter-menu-button mm-multiselect-display"
+                                        data-action="modelManager.toggleCommercialDropdown" title="Commercial Use All"
+                                        aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Commercial Use</span> <span id="mm_commercial_display" class="filter-menu-choice">All</span></span></button>
+                                <div class="mm-multiselect-panel" id="mm_commercial_panel">
+                                    <label class="mm-multiselect-item"><input type="checkbox" value="None" checked> No commercial use permitted</label>
+                                    <label class="mm-multiselect-item"><input type="checkbox" value="Image" checked> Sell generated images</label>
+                                    <label class="mm-multiselect-item"><input type="checkbox" value="RentCivit" checked> Use in paid generation services on Civitai</label>
+                                    <label class="mm-multiselect-item"><input type="checkbox" value="Rent" checked> Use in paid generation services outside Civitai</label>
+                                    <label class="mm-multiselect-item"><input type="checkbox" value="Sell" checked> Sell the original model</label>
+                                    <label class="mm-multiselect-item"><input type="checkbox" value="SellMerge" checked> Sell merged models</label>
                                 </div>
                             </div>
-                        </div>
-                        <div class="filter-row mm-licence-row">
-                            <div class="filter-group">
-                                <label>Commercial Use</label>
-                                <div class="mm-multiselect" id="mm_commercial_dropdown">
-                                    <div class="mm-multiselect-display" data-action="modelManager.toggleCommercialDropdown">
-                                        <span id="mm_commercial_display">All</span>
-                                        <span class="mm-multiselect-arrow">▼</span>
-                                    </div>
-                                    <div class="mm-multiselect-panel" id="mm_commercial_panel">
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="None" checked> No commercial use permitted</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="Image" checked> Sell generated images</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="RentCivit" checked> Use in paid generation services on Civitai</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="Rent" checked> Use in paid generation services outside Civitai</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="Sell" checked> Sell the original model</label>
-                                        <label class="mm-multiselect-item"><input type="checkbox" value="SellMerge" checked> Sell merged models</label>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="filter-group filter-pick">
+                            <div class="filter-pick">
                                 <span class="gen-group-anchor">
                                     <button type="button" id="mm_allow_derivatives_btn" class="gen-group-button filter-menu-button"
                                             aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Share merges or derivative models</span> <span class="filter-menu-choice">Any</span></span></button>
@@ -241,7 +232,7 @@ def create_ui():
                                     <option value="unknown">Unknown</option>
                                 </select>
                             </div>
-                            <div class="filter-group filter-pick">
+                            <div class="filter-pick">
                                 <span class="gen-group-anchor">
                                     <button type="button" id="mm_allow_different_license_btn" class="gen-group-button filter-menu-button"
                                             aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Apply a different license to derivative models</span> <span class="filter-menu-choice">Any</span></span></button>

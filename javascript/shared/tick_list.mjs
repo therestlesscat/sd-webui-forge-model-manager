@@ -45,18 +45,27 @@ export function tickList({ dropdown, panel, display = null, several = null, text
     const allBox = () => rowBoxes().find((box) => box.value === '') || null;
     const kindBoxes = () => rowBoxes().filter((box) => box.value !== '');
     const one = () => Boolean(several) && !several.checked;
+    const box = () => dropdown.querySelector('.mm-multiselect-display, .cb-multiselect-display') || dropdown;
+    // A box that is a menu button says whether its list is open (#497).
+    const markOpen = () => {
+        const shown = box();
+        if (!shown.hasAttribute('aria-haspopup')) return;
+        const open = String(panel.classList.contains('open'));
+        if (shown.getAttribute('aria-expanded') !== open) shown.setAttribute('aria-expanded', open);
+    };
 
     const list = {
         open: () => panel.classList.contains('open'),
         toggle() {
             panel.classList.toggle('open');
+            markOpen();
             // Kept inside the tab as it opens, as the toolbar's menus are (#497).
-            if (list.open()) {
-                const box = dropdown.querySelector('.mm-multiselect-display, .cb-multiselect-display') || dropdown;
-                placeToolbarMenu(panel, box, tab ? document.getElementById(tab) : null);
-            }
+            if (list.open()) placeToolbarMenu(panel, box(), tab ? document.getElementById(tab) : null);
         },
-        close() { panel.classList.remove('open'); },
+        close() {
+            panel.classList.remove('open');
+            markOpen();
+        },
         /** The ticked rows' values, in the list's order, a row of several spelled out. */
         values() {
             return kindBoxes().filter((box) => box.checked)

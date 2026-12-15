@@ -44,8 +44,11 @@ const searchGroup = $('mm_search')?.closest('.filter-group');
 check('Search ends the first filter row, taking half of it at least, with no width of its own',
       [document.querySelector('.filter-row')?.lastElementChild === searchGroup,
        searchGroup?.classList.contains('filter-group-fill'), searchGroup?.getAttribute('style')], [true, true, null]);
-check('in Advanced filters, a range: min and max', [!!$('mm_min_size')?.closest('#mm_advanced'),
-      $('mm_min_size')?.closest('.filter-range') === $('mm_max_size')?.closest('.filter-range')], [true, true]);
+// One box that starts with its name since #497, holding both ends.
+const sizeBox = $('mm_min_size')?.closest('.filter-captioned');
+check('in Advanced filters, a range: min and max, in one box named File size (GB)', [!!$('mm_min_size')?.closest('#mm_advanced'),
+      !!sizeBox && sizeBox === $('mm_max_size')?.closest('.filter-captioned'),
+      sizeBox?.querySelector('.filter-caption')?.textContent], [true, true, 'File size (GB)']);
 await waitFor('the saved search', () => $('mm_min_size').value === '1.5');
 check('a saved search restores the range', [$('mm_min_size').value, $('mm_max_size').value], ['1.5', '8']);
 // Saved before Newer Version (#218), it has no value for it: Any.

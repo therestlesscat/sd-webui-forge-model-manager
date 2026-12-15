@@ -198,12 +198,6 @@ body.mm-modal-open {
     margin-bottom: 0;
 }
 
-/* The Model Manager's licence filters, each named in full: a label
-   on two lines in a narrow bar keeps its control level with its neighbours'. */
-.mm-licence-row > .filter-group {
-    justify-content: flex-end;
-}
-
 .filter-group {
     display: flex;
     flex-direction: column;
@@ -528,8 +522,9 @@ body.mm-modal-open {
     user-select: none;
 }
 
-.mm-multiselect-display:hover,
-.cb-multiselect-display:hover {
+/* Not a menu button's (#497): its neighbours show no border on hover. */
+.mm-multiselect-display:not(.filter-menu-button):hover,
+.cb-multiselect-display:not(.filter-menu-button):hover {
     border-color: var(--primary-500, #3b82f6);
 }
 
@@ -6975,8 +6970,54 @@ textarea.mm-settings-input {
    300 px, 360 in Advanced filters, where "Apply a different license to
    derivative models Unknown" is 358 px (headless Edge, the WebUI's font). It is as tall as the boxes beside it. */
 .filter-pick {
+    display: flex;
     flex: 0 0 auto;
     align-items: flex-start;
+}
+
+/* Advanced filters (#497): one row of menu buttons and boxes that start with
+   their names, wrapping where the tab is narrow. */
+.filter-advanced {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+/* A box that starts with its name (#497) - Min versions, File size - so the
+   name needs no line of its own: one box, as tall as the menu buttons beside
+   it, its numbers inside without boxes of their own. Gradio sizes and spaces
+   every input itself, at a weight one class cannot beat (theme.10, theme.11). */
+.filter-captioned {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 36px;
+    box-sizing: border-box;
+    padding: 0 4px 0 10px;
+    margin: 0 !important;
+    border: 1px solid var(--border-color-primary, #374151);
+    border-radius: 6px;
+    background: var(--background-fill-primary, #1f2937);
+    white-space: nowrap;
+}
+
+.filter-caption {
+    margin-right: 4px;
+}
+
+.filter-captioned input[type="number"] {
+    width: 56px !important;
+    height: 32px !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 4px !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: var(--body-text-color, #111827) !important;
+    font: inherit !important;
 }
 
 .filter-menu-button {
@@ -6995,13 +7036,18 @@ textarea.mm-settings-input {
     cursor: not-allowed;
 }
 
-/* The filter's name, grey, before what is chosen: weighed on white in light
-   mode, the subdued grey in dark (theme.6). */
-.filter-menu-name {
+/* A filter's name, grey, before what is chosen - on a menu button, in a box
+   that starts with its name, and that box's "-" between two ends: weighed on
+   white in light mode, the subdued grey in dark (theme.6). */
+.filter-menu-name,
+.filter-caption,
+.filter-captioned > span:not(.filter-caption) {
     color: var(--neutral-500, #6b7280) !important;
 }
 
-.dark .filter-menu-name {
+.dark .filter-menu-name,
+.dark .filter-caption,
+.dark .filter-captioned > span:not(.filter-caption) {
     color: var(--body-text-color-subdued, #9ca3af) !important;
 }
 

@@ -167,6 +167,8 @@ const pressMenu = (id) => $(`${id}_btn`)?.dispatchEvent(new window.Event('click'
 
 // Drawn as it is made, before any saved search: Newer Version's tooltip on its button.
 await waitFor('the pick menus', () => $('mm_newer_version_btn')?.getAttribute('title'));
+check('497.     Commercial Use\'s button says its whole text on hover as the page loads',
+      $('mm_commercial_display')?.closest('button')?.getAttribute('title'), 'Commercial Use All');
 check('497. Model Manager, before any saved search: each menu button drawn as it is made',
       [$('mm_newer_version_btn')?.getAttribute('title')?.split('\n')[0], choice('mm_is_bookmarked')], ['Newer Version Any', 'All']);
 releaseSaved();
@@ -270,6 +272,70 @@ const checkpointRow = document.querySelector('#mm_type_panel input[value="Checkp
 checkpointRow.checked = true;
 checkpointRow.dispatchEvent(new window.Event('change', { bubbles: true }));
 check('497.     Checkpoint ticked in Type, the button can be pressed again', $('mm_checkpoint_type_btn')?.disabled, false);
+const loraRow = document.querySelector('#mm_type_panel input[value="LORA"]');
+if (loraRow) {
+    loraRow.checked = true;
+    loraRow.dispatchEvent(new window.Event('change', { bubbles: true }));
+}
+check('497. Type on LORA alone: Checkpoint Type\'s box greyed, its button disabled, saying why',
+      [$('mm_checkpoint_type_group')?.classList.contains('filter-disabled'), $('mm_checkpoint_type_btn')?.disabled,
+       $('mm_checkpoint_type_btn')?.getAttribute('title')?.split('\n')[1]],
+      [true, true, 'Only applies when Type includes Checkpoint']);
+checkpointRow.checked = true;
+checkpointRow.dispatchEvent(new window.Event('change', { bubbles: true }));
+check('497.     Checkpoint again: not greyed', [$('mm_checkpoint_type_group')?.classList.contains('filter-disabled'),
+      $('mm_checkpoint_type_btn')?.disabled], [false, false]);
+// The Civitai Browser's Checkpoint Type, still a captioned dropdown: greyed the same way.
+const cbLora = document.querySelector('#cb_type_panel input[value="LORA"]');
+cbLora.checked = true;
+cbLora.dispatchEvent(new window.Event('change', { bubbles: true }));
+check('497. Civitai Browser, Type on LORA alone: Checkpoint Type\'s group greyed, its dropdown disabled',
+      [$('cb_checkpoint_type')?.closest('.filter-group')?.classList.contains('filter-disabled'), $('cb_checkpoint_type')?.disabled],
+      [true, true]);
+const cbCheckpoint = document.querySelector('#cb_type_panel input[value="Checkpoint"]');
+cbCheckpoint.checked = true;
+cbCheckpoint.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+// ------------------------------------------- the Model Manager's Advanced filters
+// One row, in today's order: the menus, Min versions, File size, Commercial
+// Use, the two licence filters.
+const advanced = document.querySelectorAll('#mm_advanced .filter-advanced');
+const order = ['mm_civitai_btn', 'mm_checkpoint_type_btn', 'mm_is_bookmarked_btn', 'mm_newer_version_btn',
+    'mm_min_versions', 'mm_min_size', 'mm_max_size', 'mm_commercial_dropdown', 'mm_allow_derivatives_btn',
+    'mm_allow_different_license_btn'];
+const html = advanced[0]?.innerHTML || '';
+const places = order.map((id) => html.indexOf(`id="${id}"`));
+check('497. Advanced filters: one row, every control on it in today\'s order',
+      [advanced.length, places.every((at) => at >= 0), places.join() === [...places].sort((x, y) => x - y).join()],
+      [1, true, true]);
+// Each name inside its box: no caption on a line of its own.
+const captioned = (id) => $(id)?.closest('.filter-captioned');
+check('497.     Min versions: its name inside its box, Any while empty',
+      [captioned('mm_min_versions')?.querySelector('.filter-caption')?.textContent, $('mm_min_versions')?.placeholder],
+      ['Min versions', 'Any']);
+check('497.     File size: its name inside the one box holding both ends, its tooltip on the box',
+      [captioned('mm_min_size')?.querySelector('.filter-caption')?.textContent,
+       !!captioned('mm_min_size') && captioned('mm_min_size') === captioned('mm_max_size'),
+       captioned('mm_min_size')?.getAttribute('title')],
+      ['File size (GB)', true, 'The model file\'s size. A model shows if any of its local files is in range, with the newest that is. Either end can be left empty.']);
+check('497.     no caption on a line of its own left in Advanced filters', document.querySelectorAll('#mm_advanced label:not(.filter-captioned):not(.mm-multiselect-item)').length, 0);
+// Commercial Use: a menu button over the same list, saying its count.
+const commercialButton = $('mm_commercial_display')?.closest('button');
+check('497.     Commercial Use: a menu button, its name and its count inside it',
+      [commercialButton?.querySelector('.filter-menu-name')?.textContent, $('mm_commercial_display')?.textContent,
+       commercialButton?.getAttribute('title')], ['Commercial Use', 'All', 'Commercial Use All']);
+const sellMerge = document.querySelector('#mm_commercial_panel input[value="SellMerge"]');
+sellMerge.checked = false;
+sellMerge.dispatchEvent(new window.Event('change', { bubbles: true }));
+check('497.     one use unticked: "5 of 6", on hover too', [$('mm_commercial_display')?.textContent,
+      commercialButton?.getAttribute('title')], ['5 of 6', 'Commercial Use 5 of 6']);
+sellMerge.checked = true;
+sellMerge.dispatchEvent(new window.Event('change', { bubbles: true }));
+act('modelManager.toggleCommercialDropdown');
+const expandedOpen = commercialButton?.getAttribute('aria-expanded');
+outside();
+check('497.     its button says whether its list is open', [expandedOpen, commercialButton?.getAttribute('aria-expanded')],
+      ['true', 'false']);
 
 // Placed inside its tab as it opens: the tab 600 px wide, 200 px from the
 // window's left; the button near its right edge; the list 250 px, wider than

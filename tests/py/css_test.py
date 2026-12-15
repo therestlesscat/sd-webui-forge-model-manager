@@ -280,15 +280,20 @@ check('444. a line in the panel is the readable grey on white, the subdued one u
       ([r.get('color') for r in rule_of('.gen-filter-none')], [r.get('color') for r in rule_of('.dark .gen-filter-none')]),
       (['var(--neutral-500, #6b7280) !important'], ['var(--body-text-color-subdued, #9ca3af) !important']))
 
-# The Model Manager's licence filters, in Civitai's long words: a label on two
-# lines in a narrow bar keeps its control level with its neighbours' - that
-# row alone, as other rows' groups hold more than a label and a control.
-check('444. the licence row\'s controls sit at its bottom',
-      [r.get('justify-content') for r in rule_of('.mm-licence-row > .filter-group')], ['flex-end'])
-check('444.     and no other filter row\'s', [r.get('justify-content') for r in rule_of('.filter-group')
+# The Model Manager's licence filters, in Civitai's long words, named inside
+# their menu buttons since #497: on Advanced filters' one row with the rest,
+# which wraps, every control on it centred - the row of their own, its
+# controls sat at its bottom under two-line labels, is gone.
+MM_UI = io.open(os.path.join(ROOT, 'model_manager', 'ui', 'tab_model_manager.py'), encoding='utf-8').read()
+check('497. Advanced filters are one row that wraps, its controls centred',
+      [(r.get('flex-wrap'), r.get('align-items')) for r in rule_of('.filter-advanced')], [('wrap', 'center')])
+# Found, not indexed: a row missing fails this line rather than raising.
+row_at, licence_at = MM_UI.find('<div class="filter-advanced">'), MM_UI.find('id="mm_allow_different_license"')
+check('497.     the licence filters on it with the rest',
+      ['mm-licence-row' in MM_UI, MM_UI.count('<div class="filter-advanced">'), 0 <= row_at < licence_at], [False, 1, True])
+check('444.     and no filter group\'s controls pushed to its bottom', [r.get('justify-content') for r in rule_of('.filter-group')
                                                 if 'justify-content' in r], [])
-check('444.     the row is the licence filters\'', '<div class="filter-row mm-licence-row">' in
-      io.open(os.path.join(ROOT, 'model_manager', 'ui', 'tab_model_manager.py'), encoding='utf-8').read(), True)
+check('497.     nor a rule for the licence row left behind', rule_of('.mm-licence-row > .filter-group'), [])
 
 # The toolbar's menu buttons - Group by, Order, Filters: one width whatever is
 # chosen, the words cut with an ellipsis where longer, the whole on hover (#444).

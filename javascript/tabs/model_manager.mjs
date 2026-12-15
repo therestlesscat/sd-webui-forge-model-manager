@@ -469,6 +469,11 @@ function updateCommercialDisplay() {
     } else {
         display.textContent = `${selected.length} of ${checkboxes.length}`;
     }
+    // Its menu button's whole text, on hover (#497).
+    const button = display.closest('button');
+    if (button && button.title !== `Commercial Use ${display.textContent}`) {
+        button.title = `Commercial Use ${display.textContent}`;
+    }
 }
 
 // Setup Commercial Use controls
