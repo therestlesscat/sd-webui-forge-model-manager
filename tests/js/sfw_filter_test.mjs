@@ -56,24 +56,32 @@ check('Include NSFW says it is about models', labelText('cb_nsfw'), 'Include NSF
 check('the new box is beside it', labelText('cb_sfw_only'), 'Only Show Models with SFW images');
 // Split by who acts on them: Civitai, in the search, or this extension,
 // checking what the search returned.
-const caption = (id) => $(id).closest('.filter-group').querySelector(':scope > label').textContent;
-check('Include NSFW models is an API option',
-      caption('cb_nsfw'), 'API Options');
-check('the two checked here are post-processing options',
+// In the toolbar's Options list since #497, each under the heading of its section.
+const caption = (id) => {
+    let at = $(id)?.closest('label')?.previousElementSibling;
+    while (at && !at.classList.contains('filter-pick-head')) at = at.previousElementSibling;
+    return at?.textContent;
+};
+check('Include NSFW models is asked of Civitai',
+      caption('cb_nsfw'), 'Asked of Civitai');
+check('the two checked here are checked after the search',
       [caption('cb_sfw_only'), caption('cb_require_prompt')],
-      ['Post-processing Options', 'Post-processing Options']);
-check('in two groups, not one',
-      $('cb_nsfw').closest('.filter-group') !== $('cb_sfw_only').closest('.filter-group'), true);
-check('each keeping to the width its checkboxes need, rather than sharing out the row',
-      [$('cb_nsfw').closest('.filter-group').classList.contains('filter-group-compact'),
-       $('cb_sfw_only').closest('.filter-group').classList.contains('filter-group-compact')],
+      ['Checked here, after the search', 'Checked here, after the search']);
+check('in two sections of one list, not one',
+      [caption('cb_nsfw') !== caption('cb_sfw_only'),
+       $('cb_nsfw').closest('#cb_options_panel') === $('cb_sfw_only').closest('#cb_options_panel')
+           && Boolean($('cb_nsfw').closest('#cb_options_panel'))], [true, true]);
+check('each a row of the list, its sentence whole',
+      [$('cb_nsfw').closest('label')?.classList.contains('cb-multiselect-item'),
+       $('cb_sfw_only_label')?.classList.contains('cb-multiselect-item')],
       [true, true]);
-// The first row: what to search for, how, and in what order - Search last,
-// beside Period and Sort when their line has room (#217).
-const firstRow = Array.from($('cb_type_dropdown').closest('.filter-row').querySelectorAll(':scope > *'))
-    .map((g) => (g.querySelector('label')?.textContent || '').trim());
-check('on the first row, between Base Model and Sort',
-      firstRow, ['Type', 'Base Model', 'API Options', 'Post-processing Options', 'Period', 'Search']);
+// The toolbar: what to search for, then the filters - Options between Base
+// Model and Sort.
+const bar = $('cb_type_dropdown')?.closest('.filter-toolbar')?.innerHTML || '';
+const places = ['cb_search', 'cb_type_dropdown', 'cb_base_model', 'cb_options_dropdown', 'cb_sort_menu_btn']
+    .map((id) => bar.indexOf(`id="${id}"`));
+check('on the toolbar, between Base Model and Sort',
+      [places.every((at) => at >= 0), places.join() === [...places].sort((x, y) => x - y).join()], [true, true]);
 const nsfwTip = $('cb_nsfw').closest('label').title;
 const sfwTip = $('cb_sfw_only_label').title;
 check('Include NSFW models explains that Civitai decides, and what it still lets through',

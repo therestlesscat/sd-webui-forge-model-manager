@@ -322,6 +322,18 @@ check('497. Save Search\'s tick and cross hidden at rest, each shown in the disk
       (['none'], ['none'], ['block'], ['block']))
 check('497. a tick list behind a menu button is as wide as its button, not the box\'s 140 px',
       [r.get('min-width') for r in rule_of('.mm-multiselect.filter-pick')], ['0'])
+# The Civitai Browser's status line under the toolbar (#497): the text takes
+# the room Select's bar leaves and wraps, every word shown, where it is long;
+# the line keeps the buttons' height.
+check('497. the status line wraps beside Select\'s bar, held at the buttons\' height',
+      ([(r.get('display'), r.get('flex-wrap'), r.get('min-height')) for r in rule_of('.filter-status-row')],
+       [(r.get('flex'), r.get('min-width'), r.get('white-space')) for r in rule_of('.filter-status-row .cb-status')]),
+      ([('flex', 'wrap', '36px')], [('1 1 16em', '0', None)]))
+check('497. the lucky set, ticked, marked by an outline outside it - no border or padding to add height',
+      [(r.get('outline-offset'), r.get('border'), r.get('padding'))
+       for r in rule_of('.filter-buttons-set:has(input[type="checkbox"]:checked)')], [('3px', None, None)])
+check('497. the paid switch in the Options list: its name heading it, the switch under it',
+      [(r.get('flex-direction'), r.get('align-items')) for r in rule_of('.filter-seg')], [('column', 'flex-start')])
 check('497. the sync\'s progress line lays out its bar beside Cancel',
       [(r.get('display'), r.get('align-items')) for r in rule_of('.sync-progress-line')], [('flex', 'center')])
 

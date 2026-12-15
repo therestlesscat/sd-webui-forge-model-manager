@@ -113,6 +113,13 @@ check('a search saved before the library box leaves it unticked, and hides nothi
 // Nor for Hide paid and Early Access models (#385), the paid switch since #437.
 check('nor the paid switch: Show, nothing hidden',
       [$('cb_paid_show')?.checked, first?.get('paid') || '', first?.has('hide_paid')], [true, '', false]);
+// The toolbar's buttons say the saved search (#497): Base model, Sort with its
+// period, and Options naming the box it does not count.
+const choiceOf = (id) => $(id)?.querySelector('.filter-menu-choice')?.textContent;
+check('497. the toolbar\'s buttons say it: Base model, Sort with its period, Options naming Include NSFW models',
+      [choiceOf('cb_base_model_btn'), choiceOf('cb_sort_menu_btn'), choiceOf('cb_options_btn'),
+       $('cb_options_btn')?.getAttribute('title')],
+      ['Brand New Base 2', 'Newest, Month', '(none)', 'Options (none)\nTicked: Include NSFW models']);
 clickTab();
 await new Promise((resolve) => setTimeout(resolve, 50));
 check('and not again when the tab is shown again', searches.length, 1);

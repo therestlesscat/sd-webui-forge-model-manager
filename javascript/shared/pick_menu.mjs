@@ -108,7 +108,11 @@ export function pickMenu({ id, sections = null, tab = null }, scope) {
             const choice = dropdowns.map(chosenText).join(', ');
             const shown = btn.querySelector('.filter-menu-choice');
             if (shown) setText(shown, choice);
-            const hint = dropdowns.find((dropdown) => dropdown.title)?.title || btn.dataset.hint || '';
+            // A menu of sections says whose note it is: Sort's, set aside by
+            // I'm feeling lucky, is not Period's (#497).
+            const notes = dropdowns.map((dropdown, at) => (dropdown.title && sections
+                ? `${parts[at].head}: ${dropdown.title}` : dropdown.title)).filter(Boolean);
+            const hint = notes.join('\n') || btn.dataset.hint || '';
             setTitle(btn, hint ? `${name} ${choice}\n${hint}` : `${name} ${choice}`);
             const off = dropdowns.every((dropdown) => dropdown.disabled);
             if (btn.disabled !== off) btn.disabled = off;

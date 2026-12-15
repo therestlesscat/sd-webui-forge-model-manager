@@ -30,9 +30,9 @@ document.body.insertAdjacentHTML('afterbegin', `
     <div id="txt2img_tools"><button id="paste"></button></div>
     <div id="img2img_prompt"><textarea></textarea></div>
     <div id="img2img_tools"><button id="paste"></button></div>
-    <div class="filter-buttons-row" id="decoy_row"></div>`);
-// The decoy stands in for the Model Manager's button row, earlier in the page:
-// Previous Position's button goes in this tab's row (24).
+    <span class="filter-tool-buttons" id="decoy_row"></span>`);
+// The decoy stands in for the Model Manager's toolbar buttons, earlier in the
+// page (#497): Previous Position's button goes in this tab's (24).
 
 // ---------------------------------------------------------- the loader
 const GONE = 'Civitai no longer has this image, so it cannot be sent.';
@@ -505,7 +505,8 @@ Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
 await waitFor('the Send pasted', () => loaderAsked.length > loadsBeforePlace);
 check('24. Send notes the image sent and the height before the press, and the button shows in this tab\'s row, just before Search',
       [localStorage.getItem('cb_scroll_target'), localStorage.getItem('cb_scroll_position'), showing(),
-       restoreButton()?.closest('.filter-buttons-row')?.closest('#civitai_browser_app') !== null,
+       // A boolean: a missing group read as undefined, and undefined !== null passed (#497).
+       Boolean(restoreButton()?.closest('.filter-tool-buttons')?.closest('#civitai_browser_app')),
        restoreButton()?.nextElementSibling?.id],
       [CARD_0, '1700', true, true, 'cb_search_btn']);
 check('    a place kept from before a reload: the button shown as the tab started', keptAtStart, 'inline-flex');

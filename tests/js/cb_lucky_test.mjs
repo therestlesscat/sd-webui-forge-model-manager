@@ -59,13 +59,19 @@ const pageStrip = () => document.querySelectorAll('#cb_grid .mm-page-num').lengt
 // ------------------------------------------------------------------ the box
 const row = $('cb_save_search_btn').parentElement;
 const kids = (el) => Array.from(el?.children || []).map((c) => c.id);
-// Each checkbox and what it shows, as one set (#281); the status line leads
-// the row, at its left (#217).
-check('the row holds the status line, the lucky set, the Select set, then Save Search and Search',
-      kids(row), ['cb_status', 'cb_lucky_set', 'cb_select_set', 'cb_save_search_btn', 'cb_search_btn']);
-check('the lucky set holds the box and Start over; the Select set, Select and its bar',
-      [kids($('cb_lucky_set')), kids($('cb_select_set'))],
-      [['cb_lucky_label', 'cb_start_over_btn'], ['cb_select_label', 'cb_select_bar']]);
+// The toolbar's buttons since #497: the lucky set (#281), Select alone - its
+// bar on the status line under the toolbar - then Save Search, what it says
+// to a screen reader, and Search.
+check('the toolbar\'s buttons: the lucky set, Select, then Save Search and Search',
+      [row?.classList.contains('filter-tool-buttons'), kids(row)],
+      [true, ['cb_lucky_set', 'cb_select_label', 'cb_save_search_btn', 'cb_save_search_btn_said', 'cb_search_btn']]);
+check('the lucky set holds the box and Start over; Select stands alone, in no set',
+      [kids($('cb_lucky_set')), $('cb_select_set'), $('cb_select_label')?.closest('.filter-buttons-set')],
+      [['cb_lucky_label', 'cb_start_over_btn'], null, null]);
+check('the status line is a row of its own under the toolbar, Select\'s bar at its end',
+      [$('cb_status')?.parentElement?.classList.contains('filter-status-row'), kids($('cb_status')?.parentElement),
+       $('cb_status')?.parentElement?.previousElementSibling?.classList.contains('filter-toolbar')],
+      [true, ['cb_status', 'cb_select_bar'], true]);
 check('saying what it is', $('cb_lucky_label').textContent.replace(/\s+/g, ' ').trim(), "I'm feeling lucky");
 check('unticked at first, Search a search', [$('cb_lucky').checked, $('cb_search_btn').textContent], [false, 'Search']);
 const startOver = () => $('cb_start_over_btn');
@@ -96,17 +102,30 @@ check('Start over shows beside it, disabled while nothing has been drawn, saying
       ['', true, 'Nothing drawn yet: there is nothing to start over from.']);
 const setAside = ['cb_search', 'cb_sort', 'cb_min_size', 'cb_max_size', 'cb_require_prompt', 'cb_sfw_only'];
 check('what a draw cannot use is disabled', setAside.map((id) => $(id).disabled), setAside.map(() => true));
-const greyed = (el) => el.classList.contains('filter-disabled');
+// False where the holder is not there, so the code before fails a check rather than the suite.
+const greyed = (el) => el?.classList.contains('filter-disabled') ?? false;
 check('and greyed out: the text, the sort, the size, both post-processing options',
-      [greyed($('cb_search').closest('.filter-group')), greyed($('cb_sort').closest('.filter-group')),
+      [greyed($('cb_search').closest('.filter-search')), greyed($('cb_sort')),
        greyed($('cb_min_size').closest('.filter-group')), greyed($('cb_require_prompt').closest('label')),
        greyed($('cb_sfw_only_label'))], [true, true, true, true, true]);
-check('saying why', $('cb_sort').closest('.filter-group').title.startsWith("Not used while I'm feeling lucky"), true);
+check('saying why', $('cb_sort').title.startsWith("Not used while I'm feeling lucky"), true);
+// The Sort menu (#497): its Sort section's choices disabled, saying why; its
+// Period section's not; the button, still pressable, names both.
+$('cb_sort_menu_btn')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+const sortChoices = (select) => [...document.querySelectorAll(`#cb_sort_menu_list button[data-select="${select}"]`)];
+check('the Sort menu: the Sort section\'s choices disabled, saying why, Period\'s not, the button pressable',
+      [sortChoices('cb_sort').length > 0 && sortChoices('cb_sort').every((b) => b.disabled
+           && b.title.startsWith("Not used while I'm feeling lucky")),
+       sortChoices('cb_period').length > 0 && sortChoices('cb_period').every((b) => !b.disabled),
+       $('cb_sort_menu_btn')?.disabled, $('cb_sort_menu_btn')?.querySelector('.filter-menu-choice')?.textContent,
+       $('cb_sort_menu_btn')?.title],
+      [true, true, false, 'Newest, Week', "Sort Newest, Week\nSort: Not used while I'm feeling lucky is ticked."]);
+document.body.dispatchEvent(new window.Event('click', { bubbles: true }));
 check('keeping what they hold', [$('cb_search').value, $('cb_require_prompt').checked, $('cb_min_size').value],
       ['cats', true, '2']);
 const used = ['cb_type_several', 'cb_base_model', 'cb_nsfw', 'cb_period', 'cb_tag_input'];
 check('what Civitai filters on itself stays usable', used.map((id) => $(id).disabled), used.map(() => false));
-check('Period, beside Sort, is not greyed with it', greyed($('cb_period').closest('.filter-group')), false);
+check('Period, beside Sort, is not greyed with it', greyed($('cb_period')), false);
 check('the SFW banner goes: nothing it describes is in force', $('cb_sfw_only_banner').style.display, 'none');
 // A draw picks its page from every match: Hide paid and Early Access models
 // is set aside like the size range, not applied after (#385).
@@ -200,7 +219,7 @@ check('and Start over goes', startOver()?.style.display, 'none');
 check('the text, the sort and the size come back',
       ['cb_search', 'cb_sort', 'cb_min_size', 'cb_max_size', 'cb_require_prompt'].map((id) => $(id).disabled),
       [false, false, false, false, false]);
-check('with their tooltips as they were', $('cb_search').closest('.filter-group').title, '');
+check('with their tooltips as they were', [$('cb_search').closest('.filter-search')?.title, $('cb_sort').title], ['', '']);
 check('the paid switch comes back as it was, Only still pressed, each tooltip its own again',
       [parts.map((part) => $(`cb_paid_${part}`)?.disabled), $('cb_paid_switch') && greyed($('cb_paid_switch')),
        $('cb_paid_only')?.checked, parts.map((part) => $(`cb_paid_${part}_label`)?.title.startsWith('Not used'))],

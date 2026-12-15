@@ -68,12 +68,12 @@ const at = (id) => groups.findIndex((g) => g.querySelector(`#${id}`));
 check('the size boxes sit under Advanced filters, between Checkpoint Type and Tag',
       [row.closest('details')?.id, at('cb_checkpoint_type') >= 0 && at('cb_checkpoint_type') < at('cb_min_size'),
        at('cb_min_size') < at('cb_tag_input')], ['cb_advanced', true, true]);
-// Search ends the first row, at least half its width: on Period and Sort's
-// line when that has half the row free, else on a line of its own (#217).
-const first = document.querySelector('.cb-filters > .filter-row');
-check('and Search ends the first filter row, taking half of it at least',
-      [first?.lastElementChild === $('cb_search').closest('.filter-group'),
-       $('cb_search').closest('.filter-group')?.classList.contains('filter-group-fill')], [true, true]);
+// Search starts the toolbar since #497, taking the room the rest leave
+// (.filter-search, css_test.py).
+const searchBox = $('cb_search')?.closest('.filter-search');
+check('and Search starts the toolbar, taking the room the rest leave',
+      [!!searchBox && document.querySelector('.cb-filters > .filter-toolbar')?.firstElementChild === searchBox,
+       searchBox?.getAttribute('style') ?? null], [true, null]);
 check('a group that keeps to its content rather than sharing the row',
       groups[at('cb_min_size')]?.classList.contains('filter-group-compact'), true);
 check('both in one group, under one caption',

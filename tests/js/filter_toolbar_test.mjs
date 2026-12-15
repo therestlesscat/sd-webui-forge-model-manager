@@ -17,7 +17,7 @@
 // checkboxes are in one Options list, whose button counts those that narrow
 // the results and are in force; Save Search is an icon, a tick or a cross in
 // its place for a moment after a press.
-import { act, checker, escape as escapeDialog, mountTab, startTab, tabEntries, tabMarkup } from './harness.mjs';
+import { act, checker, escape as escapeDialog, mountTab, startTab, tabEntries, tabMarkup, tick } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
 document.body.insertAdjacentHTML('beforeend', tabMarkup('model_manager/ui/tab_civitai_browser.py'));
@@ -28,12 +28,21 @@ const { check, waitFor, done } = checker();
 const SAVED = { civitai: 'Yes', newer_version: 'available', base_model: 'Pony', sfw_only: true };
 let releaseSaved;
 const savedHeld = new Promise((resolve) => { releaseSaved = resolve; });
+// The Civitai Browser's lists from Civitai, held until a base model is picked
+// that they no longer offer.
+let releaseEnums;
+const enumsHeld = new Promise((resolve) => { releaseEnums = resolve; });
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const params = new URL(href, 'http://webui').searchParams;
     if (href.includes('/model-manager/saved-search') && (init.method || 'GET') === 'GET') {
         await savedHeld;
         return { ok: true, json: async () => ({ success: true, filters: SAVED }) };
+    }
+    if (href.includes('/model-manager/civitai/enums')) {
+        await enumsHeld;
+        return { ok: true, json: async () => ({ success: true, model_types: ['Checkpoint', 'LORA'],
+                                                base_models: ['SDXL 1.0'] }) };
     }
     if (href.includes('/model-manager/filters')) {
         return { ok: true, json: async () => ({ success: true, base_models: ['SDXL 1.0', 'Pony'] }) };
@@ -106,13 +115,13 @@ const press = (name) => {
 };
 const escape = () => press('Escape');
 
-check('497. each of the five lists listens for keys on the document\'s way down', listKeys,
-      [true, true, true, true, true]);
+check('497. each of the six lists listens for keys on the document\'s way down', listKeys,
+      [true, true, true, true, true, true]);
 // Sync and Load Models stop their click: heard on the way down, it closes an
 // open list all the same. linkedom runs no way down, so the phase is read here
 // and the close is seen in a browser (the commit's probe).
 check('497. and for clicks on the way down, so one Sync or Load Models stops still closes it', listClicks,
-      [true, true, true, true, true]);
+      [true, true, true, true, true, true]);
 const outside = () => document.body.dispatchEvent(new window.Event('click', { bubbles: true }));
 
 // ----------------------------------------------------- the Model Manager
@@ -201,8 +210,8 @@ check('497. Model Manager, a saved search put back: each menu button says its dr
       [choice('mm_civitai'), choice('mm_newer_version'), $('mm_civitai').value], ['Yes', 'Available', 'Yes']);
 check('497.     Base model says the saved base model, and Options counts Only Show Models with SFW images, marked',
       [choice('mm_base_model'), $('mm_base_model').value, ...optionsText()], ['Pony', 'Pony', '(1)', true]);
-check('497. each of the eight pick menus listens for clicks and keys on the document\'s way down',
-      [pickClicks, pickKeys], [Array(8).fill(true), Array(8).fill(true)]);
+check('497. each of the ten pick menus listens for clicks and keys on the document\'s way down',
+      [pickClicks, pickKeys], [Array(10).fill(true), Array(10).fill(true)]);
 check('497.     and the dropdowns are in the page, hidden', ['mm_civitai', 'mm_checkpoint_type', 'mm_is_bookmarked',
       'mm_newer_version', 'mm_allow_derivatives', 'mm_allow_different_license'].map((id) => $(id)?.hidden), Array(6).fill(true));
 
@@ -390,26 +399,31 @@ check('497.     its button says whether its list is open', [expandedOpen, commer
           [list.style.left !== '', at.left >= 208, at.right <= 792], [true, true, true]);
     outside();
     // The tick lists the same: each, its box near the tab's right edge.
-    for (const [name, action, dropdown, panelId] of [
-        ['Type', 'modelManager.toggleTypeDropdown', 'mm_type_dropdown', 'mm_type_panel'],
-        ['NSFW Levels', 'modelManager.toggleNsfwDropdown', 'mm_nsfw_dropdown', 'mm_nsfw_panel'],
-        ['Commercial Use', 'modelManager.toggleCommercialDropdown', 'mm_commercial_dropdown', 'mm_commercial_panel'],
+    // Each pressed by its own box - a no-op where the list is not there, so the
+    // code before fails these checks one by one - in its own tab.
+    for (const [name, dropdown, panelId, app] of [
+        ['Type', 'mm_type_dropdown', 'mm_type_panel', 'model_manager_app'],
+        ['NSFW Levels', 'mm_nsfw_dropdown', 'mm_nsfw_panel', 'model_manager_app'],
+        ['Commercial Use', 'mm_commercial_dropdown', 'mm_commercial_panel', 'model_manager_app'],
+        ['Options', 'mm_options_dropdown', 'mm_options_panel', 'model_manager_app'],
+        ['Civitai Browser, Type', 'cb_type_dropdown', 'cb_type_panel', 'civitai_browser_app'],
+        ['Civitai Browser, Options', 'cb_options_dropdown', 'cb_options_panel', 'civitai_browser_app'],
     ]) {
         const panel = $(panelId);
-        const shown = $(dropdown).querySelector('.mm-multiselect-display');
+        const shown = $(dropdown)?.querySelector('.mm-multiselect-display, .cb-multiselect-display');
         proto.getBoundingClientRect = function getBoundingClientRect() {
-            if (this.id === 'model_manager_app') return box(200, 0, 600, 2000);
-            if (this === shown || this === panel.parentElement) return box(620, 100, 150, 36);
-            if (this === panel) return box(620 + px(panel.style.left), 100 + (panel.style.top ? px(panel.style.top) : 40), 280, 200);
+            if (this.id === app) return box(200, 0, 600, 2000);
+            if (this === shown || (panel && this === panel.parentElement)) return box(620, 100, 150, 36);
+            if (panel && this === panel) return box(620 + px(panel.style.left), 100 + (panel.style.top ? px(panel.style.top) : 40), 280, 200);
             return real.call(this);
         };
-        Object.defineProperty(panel, 'offsetParent', { configurable: true, get: () => panel.parentElement });
-        act(action);
-        const tickAt = panel.getBoundingClientRect();
-        check(`497. ${name}'s tick list opened near its tab's right edge is placed inside the tab`,
-              [isOpen(panelId), panel.style.left !== '', tickAt.left >= 208, tickAt.right <= 792],
+        if (panel) Object.defineProperty(panel, 'offsetParent', { configurable: true, get: () => panel.parentElement });
+        shown?.dispatchEvent(new window.Event('click', { bubbles: true }));
+        const tickAt = panel?.getBoundingClientRect() || {};
+        check(`497. ${name}: its tick list, opened near its tab's right edge, is placed inside the tab`,
+              [isOpen(panelId), panel?.style.left !== '' && Boolean(panel), tickAt.left >= 208, tickAt.right <= 792],
               [true, true, true, true]);
-        delete panel.offsetParent;
+        if (panel) delete panel.offsetParent;
         outside();
     }
     proto.getBoundingClientRect = real;
@@ -580,6 +594,22 @@ escape();
 check('497.     the next Esc goes on to the tab\'s own, which closes the model',
       detailsShown(), false);
 
+// So with the Options list and the Sort menu, made before the tab's own Esc
+// (#497): with a model open, Esc closes the list and the model stays open.
+for (const [name, open, isListOpen] of [
+    ['Options', () => $('cb_options_btn')?.dispatchEvent(new window.Event('click', { bubbles: true })),
+     () => isOpen('cb_options_panel')],
+    ['Sort', () => pressMenu('cb_sort_menu'), () => listOpen('cb_sort_menu')],
+]) {
+    $('cb_details').style.display = 'block';
+    open();
+    const wasOpen = isListOpen();
+    escape();
+    check(`497. Civitai Browser, a model open and the ${name} list open: Esc closes the list, the model stays open`,
+          [wasOpen, isListOpen(), detailsShown()], [true, false, true]);
+    $('cb_details').style.display = 'none';
+}
+
 // The tag suggestions showing: the same. The list is opened first - a click
 // on its box, like any click outside them, closes the suggestions - then a
 // tag typed.
@@ -597,5 +627,93 @@ check('497. Civitai Browser, the tag suggestions showing and Type\'s list open: 
 escape();
 check('497.     the next Esc closes the suggestions, the model still open', [suggestionsShown(), detailsShown()],
       [false, true]);
+
+
+// ------------------------------------------------------ the Civitai Browser's toolbar
+// Options: Include NSFW models never counted; Only Show Models with SFW images
+// while Include NSFW models is unticked; the two checks made here; the paid
+// switch on Hide or Only - none of them while I'm feeling lucky sets them aside.
+const cbOptions = () => [$('cb_options_btn')?.querySelector('.filter-menu-choice')?.textContent,
+    $('cb_options_btn')?.classList.contains('gen-filters-on')];
+const cbTick = (id, on) => {
+    if (!$(id)) return;
+    $(id).checked = on;
+    $(id).dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+check('497. Civitai Browser, Type: its button says its whole text and what it filters on hover',
+      $('cb_type_dropdown')?.querySelector('button')?.getAttribute('title')?.split('\n')[1],
+      'The model\'s type, as Civitai lists it');
+$('cb_options_btn')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+check('497. Civitai Browser, Options: its button opens a list of three sections, Include NSFW models first',
+      [isOpen('cb_options_panel'), [...document.querySelectorAll('#cb_options_panel .filter-pick-head')].map((h) => h.textContent),
+       [...document.querySelectorAll('#cb_options_panel input[type="checkbox"]')].map((b) => b.id)],
+      [true, ['Asked of Civitai', 'Checked here, after the search', 'Paid and Early Access'],
+       ['cb_nsfw', 'cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned']]);
+cbTick('cb_sfw_only', true);
+check('497.     Only Show Models with SFW images ticked: Options (1), marked', cbOptions(), ['(1)', true]);
+cbTick('cb_nsfw', true);
+check('497.     Include NSFW models ticked too: none, the SFW box set aside, both named',
+      [...cbOptions(), $('cb_options_btn')?.getAttribute('title')],
+      ['(none)', false, 'Options (none)\nTicked: Include NSFW models; Only Show Models with SFW images']);
+cbTick('cb_nsfw', false);
+cbTick('cb_sfw_only', false);
+cbTick('cb_paid_hide', true);
+cbTick('cb_require_prompt', true);
+cbTick('cb_hide_owned', true);
+check('497.     the paid switch on Hide, usable prompts and Hide models in my library ticked: Options (3), the switch named',
+      [...cbOptions(), $('cb_options_btn')?.getAttribute('title')],
+      ['(3)', true, 'Options (3)\nTicked: Only with usable prompts; Hide models in my library; Paid and Early Access: Hide']);
+cbTick('cb_paid_only', true);
+check('497.     on Only, the switch named so', $('cb_options_btn')?.getAttribute('title')?.split('; ').at(-1),
+      'Paid and Early Access: Only');
+cbTick('cb_paid_hide', true);
+document.body.dispatchEvent(new window.Event('click', { bubbles: true }));
+tick('civitaiBrowser.feelingLucky', true);
+check('497.     I\'m feeling lucky ticked: none counted, every choice set aside, the button still pressable',
+      [...cbOptions(), $('cb_options_btn')?.disabled], ['(none)', false, false]);
+tick('civitaiBrowser.feelingLucky', false);
+check('497.     unticked: counted again', cbOptions(), ['(3)', true]);
+cbTick('cb_hide_owned', false);
+// A jump from another tab ticks Include NSFW models and unticks usable prompts, with no change event.
+await (await tabEntries('civitai_browser.mjs')).showModel('model:7');
+check('497. Civitai Browser, a jump from another tab: Options says what it left, the switch still on Hide',
+      [...cbOptions(), $('cb_options_btn')?.getAttribute('title')],
+      ['(1)', true, 'Options (1)\nTicked: Include NSFW models; Paid and Early Access: Hide']);
+cbTick('cb_paid_show', true);
+cbTick('cb_nsfw', false);
+
+// Base model: a menu over its dropdown.
+let cbBaseChanges = 0;
+$('cb_base_model')?.addEventListener('change', () => { cbBaseChanges += 1; });
+pressMenu('cb_base_model');
+choose('cb_base_model', 'Pony');
+check('497. Civitai Browser, Base model: a pick sets the hidden dropdown, fires its change once, and the button says it',
+      [$('cb_base_model')?.value, $('cb_base_model')?.hidden, cbBaseChanges, listOpen('cb_base_model'), choice('cb_base_model')],
+      ['Pony', true, 1, false, 'Pony']);
+// Civitai's list comes, without Pony: the dropdown falls back to All, with no change event.
+releaseEnums();
+await waitFor('Civitai\'s base models in the list', () => $('cb_base_model')?.options.length === 2);
+check('497.     Civitai\'s list comes without the base model picked: All, on the button too',
+      [$('cb_base_model')?.value, choice('cb_base_model')], ['', 'All']);
+pressMenu('cb_sort_menu');
+check('497.     Sort: one list, a section for Sort and one for Period',
+      [...($('cb_sort_menu_list')?.querySelectorAll('.filter-pick-head') || [])].map((h) => h.textContent), ['Sort', 'Period']);
+document.body.dispatchEvent(new window.Event('click', { bubbles: true }));
+
+// Select: its bar on the status line, under the toolbar.
+tick('civitaiBrowser.selecting', true);
+check('497. Civitai Browser, Select ticked: its bar shows on the status line, at its end, Select alone',
+      [$('cb_select_bar')?.hidden, $('cb_select_bar')?.parentElement?.classList.contains('filter-status-row'),
+       $('cb_select_bar')?.previousElementSibling?.id, $('cb_select_label')?.closest('.filter-buttons-set')],
+      [false, true, 'cb_status', null]);
+tick('civitaiBrowser.selecting', false);
+
+// Save Search: the same icon as the Model Manager's.
+const cbSave = $('cb_save_search_btn');
+cbSave?.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true }));
+await waitFor('the browser save\'s tick', () => cbSave?.classList.contains('filter-saved'));
+check('497. Civitai Browser, Save Search: pressed, its icon stays, a tick shows, "Saved" said',
+      [!!cbSave?.querySelector('.filter-save-disk'), $('cb_save_search_btn_said')?.textContent, cbSave?.textContent.trim()],
+      [true, 'Saved', '']);
 
 done();

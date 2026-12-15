@@ -95,10 +95,17 @@ for control in CONTROLS:
     check('%s appears exactly once in the markup' % control, UI.count('id="%s"' % control), 1)
 
 # --- CSS --------------------------------------------------------------------
-row_css = CSS[CSS.index('.filter-buttons-row {'):]
-row_css = row_css[:row_css.index('}')]
-check('the row is right-aligned', 'justify-content: flex-end' in row_css, True)
-check('and still wraps', 'flex-wrap: wrap' in row_css, True)
+# The row of buttons under the filters is gone from both tabs (#497): the
+# buttons are on the toolbar, the Civitai Browser's status line on a row of
+# its own, which wraps and keeps the buttons' height.
+check('no row of buttons left, in either tab\'s markup, their scripts or the stylesheet',
+      'filter-buttons-row' in UI + JS + CSS + io.open(os.path.join(ROOT, 'model_manager/ui/tab_civitai_browser.py'),
+          encoding='utf-8').read() + io.open(os.path.join(ROOT, 'javascript/tabs/civitai_browser.mjs'),
+          encoding='utf-8').read(), False)
+status_at = CSS.find('.filter-status-row {')
+status_css = CSS[status_at:CSS.index('}', status_at)] if status_at >= 0 else ''
+check('the status line\'s row wraps, held at the buttons\' height',
+      ('flex-wrap: wrap' in status_css, 'min-height: 36px' in status_css), (True, True))
 bar_at = CSS.find('.filter-toolbar {')
 bar_css = CSS[bar_at:CSS.index('}', bar_at)] if bar_at >= 0 else ''
 check('the toolbar is one row that wraps', ('display: flex' in bar_css, 'flex-wrap: wrap' in bar_css), (True, True))
@@ -368,19 +375,37 @@ check('nor does the tag box', 'padding' in tag_input_css, False)
 check('and the tag box is blockified by hand',
       'display: block' in tag_input_css)
 
-# The browser's own row: two search boxes and the options beside them, with
-# the actions on a row of their own below - the shape the other tab has.
+# The browser's toolbar (#497), as the Model Manager's: Search, the filters,
+# Sort, then the buttons - the lucky set, Select alone, Save Search, Search -
+# then the status line, Select's bar at its end, then Advanced filters.
 CB_UI_EARLY = io.open(os.path.join(ROOT, 'model_manager/ui/tab_civitai_browser.py'),
                       encoding='utf-8').read()
-check('the options are laid out across, not stacked',
-      '<div class="filter-checkboxes">' in CB_UI_EARLY)
-check('both checkboxes are inside it',
-      CB_UI_EARLY.index('cb_nsfw') > CB_UI_EARLY.index('filter-checkboxes') and
-      CB_UI_EARLY.index('cb_require_prompt') > CB_UI_EARLY.index('filter-checkboxes'))
-check('the actions sit below the whole row',
-      CB_UI_EARLY.index('cb_search"') < CB_UI_EARLY.index('filter-buttons-row') <
-      CB_UI_EARLY.index('cb_search_btn'))
-check('on the row both tabs use', 'class="filter-buttons-row"' in CB_UI_EARLY)
+cb_row = found(CB_UI_EARLY, '<div class="filter-toolbar">')
+CB_ORDER = ('cb_search', 'cb_type_dropdown', 'cb_base_model', 'cb_options_dropdown', 'cb_sort_menu_btn',
+            'cb_lucky_set', 'cb_select_label', 'cb_save_search_btn', 'cb_search_btn')
+cb_places = [cb_row.find('id="%s"' % i) for i in CB_ORDER]
+check('the browser: one toolbar, Search, Type, Base model, Options, Sort, the lucky set, Select, Save Search, Search',
+      (CB_UI_EARLY.count('<div class="filter-toolbar">'), min(cb_places) >= 0, cb_places == sorted(cb_places)),
+      (1, True, True))
+cb_buttons = cb_row[cb_row.find('filter-tool-buttons'):] if 'filter-tool-buttons' in cb_row else ''
+check('the buttons a group of their own at its end',
+      [all('id="%s"' % i in cb_buttons for i in CB_ORDER[5:]), any('id="%s"' % i in cb_buttons for i in CB_ORDER[:5])],
+      [True, False])
+lucky_at = CB_UI_EARLY.find('id="cb_lucky_set"')
+lucky_end = CB_UI_EARLY.find('id="cb_select_label"')
+check('Start over in the lucky set; Select alone, in no set; Save Search an icon',
+      (0 <= lucky_at < CB_UI_EARLY.find('id="cb_start_over_btn"') < lucky_end, 'cb_select_set' in CB_UI_EARLY,
+       'id="cb_save_search_btn" class="mm-btn secondary filter-icon-btn"' in cb_row), (True, False, True))
+cb_status = found(CB_UI_EARLY, '<div class="filter-status-row">')
+check('the status line a row of its own after the toolbar, Select\'s bar at its end, Advanced filters after it',
+      ('id="cb_status"' in cb_status, 0 <= cb_status.find('id="cb_status"') < cb_status.find('id="cb_select_bar"'),
+       0 <= CB_UI_EARLY.find('id="cb_search_btn"') < CB_UI_EARLY.find('<div class="filter-status-row">')
+       < CB_UI_EARLY.find('<details class="mm-advanced"')), (True, True, True))
+cb_options = found(CB_UI_EARLY, '<div class="cb-multiselect-panel" id="cb_options_panel">')
+check('the options in one list, a section each: Include NSFW models, the three checked here, the paid switch',
+      [cb_options.find('id="%s"' % i) >= 0 for i in ('cb_nsfw', 'cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned',
+                                                     'cb_paid_switch')]
+      + [cb_options.count('class="filter-pick-head"')], [True] * 5 + [2])
 # Both tabs caption the trained/merged filter the same way; the browser's
 # used to say just "Checkpoint", which reads like the Type filter beside it.
 # Searched, not indexed: a filter missing from where it is looked for
@@ -393,9 +418,10 @@ caption = re.search(r'id="mm_checkpoint_type_btn"[^>]*>\s*<span class="gen-group
                     ADVANCED)
 check('the Model Manager names its checkpoint filter "Checkpoint Type" on its menu button',
       caption and caption.group(1), 'Checkpoint Type')
-check('and CSS lays the checkboxes out', '.filter-checkboxes {' in CSS)
-check('the browser sort box gets the width its options need',
-      'class="filter-group filter-group-wide"' in CB_UI_EARLY)
+check('the browser\'s Sort and Period under one Sort menu, over their dropdowns, hidden',
+      ('<select id="cb_sort" hidden>' in cb_row, '<select id="cb_period" hidden>' in cb_row,
+       "sections: [{ id: 'cb_sort', head: 'Sort' }, { id: 'cb_period', head: 'Period' }]" in io.open(
+           os.path.join(ROOT, 'javascript/tabs/civitai_browser.mjs'), encoding='utf-8').read()), (True, True, True))
 check('and the modifier is not named after one tab',
       'mm-filter-wide' in CSS or 'mm-filter-compact' in CSS, False)
 
@@ -506,16 +532,19 @@ check('the select keeps its chevron under .dark',
 # layer (#292). No dialog sets a stacking number of its own.
 check('no dialog stacks by number', re.search(r'\.mm-(?:layer|window|question)[^{]*\{[^}]*z-index', CSS), None)
 
-# The Civitai Browser's row in two sets (#281): each checkbox with what it
-# shows, boxed while it is ticked. A set sits inside the shared row - not a
-# row of its own, which .filter-buttons-group was - and the script still
-# finds each control by its id, never by walking the row.
+# The Civitai Browser's lucky set (#281): the checkbox with Start over,
+# marked while it is ticked - an outline outside it since #497, adding no
+# height. A set sits among the toolbar's buttons - not a row of its own,
+# which .filter-buttons-group was - and the script still finds each control
+# by its id, never by walking the row.
 set_at = CSS.find('.filter-buttons-set {')
 check('the set is one shared rule, not a cb- copy',
       (set_at >= 0, '.cb-filter-buttons-set' in CSS, '.filter-buttons-group' in CSS), (True, False, False))
 boxed_at = CSS.find('.filter-buttons-set:has(input[type="checkbox"]:checked) {')
-check('boxed only while its checkbox is ticked, in the theme\'s border colour',
-      boxed_at >= 0 and 'border: 1px solid var(--border-color-primary' in CSS[boxed_at:CSS.index('}', boxed_at)])
+boxed_css = CSS[boxed_at:CSS.index('}', boxed_at)] if boxed_at >= 0 else ''
+check('marked only while its checkbox is ticked, an outline in the theme\'s border colour, with no border or padding',
+      ('outline: 1px solid var(--border-color-primary' in boxed_css, 'border:' in boxed_css, 'padding' in boxed_css),
+      (True, False, False))
 CB_SCRIPT = io.open(os.path.join(ROOT, 'javascript/tabs/civitai_browser.mjs'), encoding='utf-8').read()
 walks = [m.group(0) for m in re.finditer(
     r"(cb_lucky_label|cb_lucky|cb_start_over_btn|cb_select_label|cb_select|cb_select_bar)['\"]\)?\??\.(parentElement|parentNode|closest|previousElementSibling|nextElementSibling)", CB_SCRIPT)]

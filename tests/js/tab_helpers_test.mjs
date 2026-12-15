@@ -18,7 +18,9 @@ check('a card size is applied, when it changes, in one place', writing(/\w+ !== 
       ['shared/grid.mjs']);
 check('the checkpoint-type filter is greyed in one place', writing(/'Only applies when Type includes Checkpoint'/),
       ['shared/filters.mjs']);
-check('Save Search says what it did in one place', writing(/textContent = 'Save Search'/), ['shared/filters.mjs']);
+// An icon since #497: a tick or a cross in its place, the words said to a screen reader.
+check('Save Search says what it did in one place', writing(/classList\.toggle\('filter-saved'/), ['shared/filters.mjs']);
+check('    and no button has its words written back over it', writing(/textContent = 'Save Search'/), []);
 check('a gallery is scrolled to its top in one place', writing(/window\.scrollTo\(\{ top: targetY, behavior: 'smooth' \}\)/),
       ['shared/gallery.mjs']);
 

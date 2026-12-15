@@ -64,11 +64,14 @@ check('a saved search brings the box back ticked, and searches with it',
 await waitFor('the saved search to finish', () => status().startsWith('Showing'));
 
 // ---------------------------------------------------------------- the markup
-const group = $('cb_require_prompt').closest('.filter-group');
-check('the box sits under Post-processing Options, after the other two, the paid switch after it (#385, #437)',
-      [group?.querySelector('label')?.textContent, Array.from(group?.querySelectorAll('input[type="checkbox"]') || [])
-          .map((box) => box.id), $('cb_hide_owned_label')?.nextElementSibling?.id],
-      ['Post-processing Options', ['cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned'], 'cb_paid_switch']);
+// In the toolbar's Options list since #497, under the heading of what is
+// checked here, after the search.
+const optionsPanel = $('cb_require_prompt')?.closest('#cb_options_panel');
+check('the box sits under Checked here, after the search, after the other two, the paid switch after it (#385, #437)',
+      [$('cb_sfw_only_label')?.previousElementSibling?.textContent,
+       Array.from(optionsPanel?.querySelectorAll('input[type="checkbox"]') || []).map((box) => box.id).slice(1),
+       $('cb_hide_owned_label')?.nextElementSibling?.id],
+      ['Checked here, after the search', ['cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned'], 'cb_paid_switch']);
 check('saying what it does', $('cb_hide_owned_label')?.textContent.replace(/\s+/g, ' ').trim(),
       'Hide models in my library');
 check('and, held over, that owned means the library here', $('cb_hide_owned_label')?.title.includes('not a paid version'),
@@ -83,13 +86,13 @@ check('that one with a newer version stays, and how a Base Model narrows it',
            + 'newer than the versions you have for that base model, or, where you have none for it, '
            + 'newer than every version you have.')],
       [true, true, true]);
-// The status line, which the library's count makes longer, sits at the left
-// of the row with Search, taking the room the buttons leave and wrapping
-// beside them as they grow.
-check('the status line is the first thing in the row with Search',
-      [$('cb_status')?.parentElement?.classList.contains('filter-buttons-row'),
+// The status line, which the library's count makes longer, is a line of its
+// own under the toolbar since #497, at its left, wrapping where it is long.
+check('the status line leads a line of its own, under the toolbar Search is on',
+      [$('cb_status')?.parentElement?.classList.contains('filter-status-row'),
        $('cb_status')?.parentElement?.firstElementChild?.id,
-       $('cb_status')?.parentElement === $('cb_search_btn')?.parentElement], [true, 'cb_status', true]);
+       $('cb_status')?.parentElement?.previousElementSibling === $('cb_search_btn')?.closest('.filter-toolbar')],
+      [true, 'cb_status', true]);
 // A page without the box has failed the checks above; the rest would only crash on it.
 if (!$('cb_hide_owned')) done();
 

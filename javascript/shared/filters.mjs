@@ -54,19 +54,13 @@ export async function saveSearch(tab, filters) {
 const saveFlashes = new Map();
 
 /**
- * Say on a tab's Save Search button what happened, for a moment. An icon
- * button (#497) shows a tick, or a cross for "Cleared", in its disk's place,
- * and says the words to a screen reader (`<id>_said`); a button of words
- * shows them in place of its own.
+ * Say on a tab's Save Search button what happened, for a moment (#497): a
+ * tick, or a cross for "Cleared", in its disk's place, and the words said to
+ * a screen reader (`<id>_said`).
  */
 export function flashSaveSearch(buttonId, text) {
     const btn = document.getElementById(buttonId);
     if (!btn) return;
-    if (!btn.querySelector('.filter-save-disk')) {
-        btn.textContent = text;
-        setTimeout(() => { btn.textContent = 'Save Search'; }, 1500);
-        return;
-    }
     const words = text.replace(/^[^A-Za-z]+/, '');
     const cleared = words === 'Cleared';
     const said = document.getElementById(`${buttonId}_said`);

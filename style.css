@@ -227,7 +227,7 @@ body.mm-modal-open {
 .filter-group .cb-multiselect-display,
 .filter-group .mm-checkbox-label,
 .filter-group .cb-checkbox-label,
-.filter-group .filter-seg > .mm-settings-seg,
+.filter-seg > .mm-settings-seg,
 .filter-group .cb-tag-selected {
     box-sizing: border-box;
     height: 36px;
@@ -374,15 +374,19 @@ body.mm-modal-open {
     margin-top: 8px;
 }
 
-/* Filter buttons row. Right-aligned: the search buttons sit on the first row
-   with no box around them, the boxed action groups on the second. */
-.filter-buttons-row {
+/* The Civitai Browser's status line, under the toolbar (#497): the status
+   text takes the room Select's bar leaves, wrapping where it is long, and the
+   bar sits at the right end while Select is ticked. Held at the buttons'
+   height either way, so a tick moves nothing; it grows only for a text that
+   needs more. */
+.filter-status-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 10px;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
+    gap: 6px 12px;
+    margin-top: 8px;
+    min-height: 36px;
 }
 
 /* The sync's log: every line the extension writes to the console while a
@@ -454,12 +458,14 @@ body.mm-modal-open {
     display: none !important;
 }
 
-/* A checkbox in the row and what it shows, as one set (#281): I'm feeling
-   lucky with Start over, Select with its bar. Boxed only while the checkbox
-   is ticked - while it holds more than the checkbox: a box around one control
-   is a box for nothing (0.48.3). The theme's border colour suits both modes;
-   no background, as the theme's input fill stays white in dark mode. Inside
-   the shared row: not a row of its own, as the Browser's old group was. */
+/* A checkbox in the toolbar and what it shows, as one set (#281): I'm
+   feeling lucky with Start over. Marked only while the checkbox is ticked -
+   while it holds more than the checkbox: a box around one control is a box
+   for nothing (0.48.3), which is why Select, its bar on the status line,
+   stands alone (#497). An outline outside the set, so a tick adds no height
+   to the row (#497): a border and padding made it 8 px taller. The theme's
+   border colour suits both modes; no background, as the theme's input fill
+   stays white in dark mode. */
 .filter-buttons-set {
     display: inline-flex;
     align-items: center;
@@ -467,13 +473,14 @@ body.mm-modal-open {
 }
 
 .filter-buttons-set:has(input[type="checkbox"]:checked) {
-    padding: 3px;
-    border: 1px solid var(--border-color-primary, #374151);
+    outline: 1px solid var(--border-color-primary, #374151);
+    outline-offset: 3px;
     border-radius: 8px;
 }
 
-/* The checkbox sitting among the buttons has to match their box by hand. */
-.filter-buttons-row .mm-checkbox-label {
+/* A checkbox among the toolbar's buttons has to match their box by hand -
+   there alone: the Options lists' rows keep their sentences (#497). */
+.filter-tool-buttons .mm-checkbox-label {
     height: 36px;
     min-height: 36px;
     white-space: nowrap;
@@ -489,7 +496,7 @@ body.mm-modal-open {
     gap: 6px;
 }
 
-.filter-buttons-row .mm-checkbox-label:hover {
+.filter-tool-buttons .mm-checkbox-label:hover {
     border-color: var(--primary-500, #3b82f6);
 }
 
@@ -3658,11 +3665,11 @@ body.mm-modal-open {
     font-size: 0.9em;
 }
 
-/* In the row with Search (#217): it takes the room the buttons leave, at the
-   left, and wraps to more lines as they grow - Start over, Select's bar. Too
-   narrow for both, the row wraps and it has a line of its own. No padding of
-   its own, to line up with the buttons. */
-.filter-buttons-row .cb-status {
+/* On the status line (#497): it takes the room Select's bar leaves, at the
+   left, and wraps to more lines where it is long. Too narrow for both, the
+   line wraps and the bar has a line of its own. No padding of its own, to
+   line up with the toolbar. */
+.filter-status-row .cb-status {
     flex: 1 1 16em;
     min-width: 0;
     padding: 0;
@@ -3835,22 +3842,20 @@ body.mm-modal-open {
     cursor: not-allowed;
 }
 
-/* A segmented switch in a filter group, its name beside it - the Civitai
-   Browser's paid switch (#437). The switch takes the shared 36px box of a
-   filter group's controls above, and its parts fill that box: the box's
-   padding would sit inside the switch, beside its first and last part. */
+/* A segmented switch among the filters, its name heading it - the Civitai
+   Browser's paid switch (#437), in its Options list since #497. The switch
+   takes the shared 36px box of the filters' controls above, and its parts
+   fill that box: the box's padding would sit inside the switch, beside its
+   first and last part. */
 .filter-seg {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding-bottom: 4px;
 }
 
-.filter-group .filter-seg-name {
-    font-size: 0.9em;
-    color: var(--body-text-color, #fff);
-}
-
-.filter-group .filter-seg > .mm-settings-seg {
+.filter-seg > .mm-settings-seg {
     display: inline-flex;
     padding: 0;
 }
@@ -7152,6 +7157,12 @@ textarea.mm-settings-input {
 .filter-pick-head {
     padding: 6px 12px 2px;
     font-size: 0.8em;
+}
+
+/* And in an Options list (#497), lined up with its rows. */
+.mm-multiselect-panel .filter-pick-head,
+.cb-multiselect-panel .filter-pick-head {
+    padding: 6px 4px 2px;
 }
 
 /* Its list: as wide as its choices need, from its button's width up to 320 px. */

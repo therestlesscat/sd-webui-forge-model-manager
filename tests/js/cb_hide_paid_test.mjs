@@ -97,12 +97,12 @@ check('a search saved with the Hide box opens on Hide, and searches with it',
 await waitFor('the saved search to finish', () => status().startsWith('Showing'));
 
 // ---------------------------------------------------------------- the markup
-const group = $('cb_require_prompt').closest('.filter-group');
+// In the toolbar's Options list since #497, its last section.
 const switchEl = $('cb_paid_switch');
-check('the switch sits last under Post-processing Options, after the Hide box',
-      [group?.querySelector('label')?.textContent, switchEl?.closest('.filter-group') === group,
+check('the switch sits last in the Options list, after the Hide box',
+      [Boolean(switchEl?.closest('#cb_options_panel')), switchEl?.parentElement?.lastElementChild === switchEl,
        switchEl?.previousElementSibling?.id],
-      ['Post-processing Options', true, 'cb_hide_owned_label']);
+      [true, true, 'cb_hide_owned_label']);
 check('named, with its three parts in a radio group',
       [switchEl?.querySelector('.filter-seg-name')?.textContent, switchEl?.querySelector('[role="radiogroup"]')
           ?.getAttribute('aria-label'), Array.from(switchEl?.querySelectorAll('input[type="radio"]') || [])

@@ -29,7 +29,7 @@ const shared = (name) => {
 const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_options.mjs', 'notes.mjs',
     'filters.mjs', 'gallery.mjs', 'grid.mjs', 'media.mjs', 'nsfw.mjs', 'chips.mjs', 'downloads.mjs',
     'image_card.mjs', 'resources.mjs', 'send.mjs', 'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs',
-    'notices.mjs', 'dialog.mjs', 'tick_list.mjs', 'previous_position.mjs', 'image_info.mjs'];
+    'notices.mjs', 'dialog.mjs', 'tick_list.mjs', 'pick_menu.mjs', 'previous_position.mjs', 'image_info.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const {
@@ -45,9 +45,10 @@ const {
 } = await shared('ui_options.mjs');
 const { showNotes } = await shared('notes.mjs');
 const {
-    savedSearch, saveSearch, sortBaseModels, sizeBound, flashSaveSearch, syncCheckpointType,
+    savedSearch, saveSearch, sortBaseModels, sizeBound, flashSaveSearch, syncCheckpointType, drawOptionsButton,
 } = await shared('filters.mjs');
 const { tickList } = await shared('tick_list.mjs');
+const { pickMenu } = await shared('pick_menu.mjs');
 const {
     showGalleryLoading, dimGalleryWhileLoading, sayGalleryLoading, statusSayer, renderFilterBanner, nsfwSwitch,
     createPagedGallery, scrollToImagesTop,
@@ -94,7 +95,7 @@ await shared('settings.mjs');
 // tab's root: the Model Manager's comes first in the page.
 const { previousPosition } = await shared('previous_position.mjs');
 const previousPlace = previousPosition({ id: 'cb_scroll_restore_btn', action: 'civitaiBrowser.restoreScrollPosition',
-                                         row: '#civitai_browser_app .filter-buttons-row', before: 'cb_search_btn',
+                                         row: '#civitai_browser_app .filter-tool-buttons', before: 'cb_search_btn',
                                          storageKey: 'cb_scroll', label: 'CivitaiBrowser' });
 
 // What this tab uses that has work of its own - a listener, a request: the
@@ -109,6 +110,14 @@ const work = tabWork();
 let tabScope = null;        // this tab's, from start()
 // Type's list of checkboxes (shared/tick_list.mjs), once bound (#341).
 let typeList = null;
+let optionsList = null;
+// The dropdowns drawn as menus (shared/pick_menu.mjs, #497), once bound: Base
+// model, and Sort with its period, one menu of two sections.
+const PICK_MENUS = [{ id: 'cb_base_model' },
+    { id: 'cb_sort_menu', sections: [{ id: 'cb_sort', head: 'Sort' }, { id: 'cb_period', head: 'Period' }] }];
+let pickMenus = [];
+/** Each menu's button drawn again from its dropdowns, set by code that fires no change. */
+const drawPickMenus = () => pickMenus.forEach((menu) => menu.draw());
 
 // The download controls' ids, and the window functions they call
 // (renderDownloadControls in shared/downloads.mjs).
@@ -398,6 +407,31 @@ function paidMode() {
 // it, not a part pressed while the page fills.
 let searchPaid = '';
 
+/**
+ * The Options button (#497): it counts what narrows the results and is in
+ * force - Only Show Models with SFW images while Include NSFW models is
+ * unticked, the two checks made here, and the paid switch on Hide or Only -
+ * none of them while I'm feeling lucky sets them aside, and never Include
+ * NSFW models, which widens the search. Drawn on a tick or a press, wherever
+ * code sets a box - a saved search, a jump, lucky (syncLucky) - and after
+ * every update with syncLucky.
+ */
+function drawOptions() {
+    const lucky = feelingLucky();
+    const paid = pressedPaid();
+    const box = (id) => document.getElementById(id);
+    drawOptionsButton('cb_options_btn', [
+        { box: box('cb_nsfw'), counts: false },
+        { box: box('cb_sfw_only'), counts: sfwOnlyEnabled() },
+        { box: box('cb_require_prompt'), counts: !lucky },
+        { box: box('cb_hide_owned'), counts: !lucky },
+        { name: `Paid and Early Access: ${paid === 'only' ? 'Only' : 'Hide'}`, on: paid !== 'show', counts: !lucky },
+    ]);
+}
+work.listen(document, 'change', (event) => {
+    if (event.target?.closest?.('#cb_options_panel')) drawOptions();
+});
+
 /** What the paid switch passed over, as the status line says it: paid models under Hide, free ones under Only. */
 function paidPassedOver(count) {
     return searchPaid === 'only' ? `${count} free model${count === 1 ? '' : 's'}` : `${count} paid or Early Access`;
@@ -438,8 +472,10 @@ function syncLucky() {
     const lucky = feelingLucky();
     const byId = (id) => document.getElementById(id);
     const group = (id) => byId(id)?.closest('.filter-group');
-    setAside(group('cb_search'), [byId('cb_search')], lucky);
-    setAside(group('cb_sort'), [byId('cb_sort')], lucky);
+    setAside(byId('cb_search')?.closest('.filter-search'), [byId('cb_search')], lucky);
+    // The Sort section of the Sort menu (#497): its dropdown carries the look
+    // and the tooltip, which its choices show; Period's stay as they are.
+    setAside(byId('cb_sort'), [byId('cb_sort')], lucky);
     setAside(group('cb_min_size'), [byId('cb_min_size'), byId('cb_max_size')], lucky);
     setAside(byId('cb_require_prompt')?.closest('label'), [byId('cb_require_prompt')], lucky);
     setAside(byId('cb_hide_owned_label'), [byId('cb_hide_owned')], lucky,
@@ -451,6 +487,8 @@ function syncLucky() {
         setAside(byId(`cb_paid_${part}_label`), [byId(`cb_paid_${part}`)], lucky);
     }
     syncSfwOnlyEnabled();
+    drawPickMenus();
+    drawOptions();
     const button = byId('cb_search_btn');
     setText(button, lucky ? 'Draw' : 'Search');
     setTitle(button, lucky ? 'Draw a page of models at random from those the filters allow' : '');
@@ -2325,6 +2363,8 @@ async function loadEnums() {
     // Both selects have to exist - Gradio builds the tab lazily.
     const typesFilled = fillTypeRows(result.model_types || []);
     const baseFilled = fillSelect('cb_base_model', sortBaseModels(result.base_models || []));
+    // A base model Civitai no longer offers falls back to All: its button says so.
+    drawPickMenus();
     if (!typesFilled || !baseFilled) return false;
 
     enumsLoaded = true;
@@ -2440,10 +2480,19 @@ function init() {
             several: document.getElementById('cb_type_several'),
             text: typeBoxText,
             changed: () => syncCheckpointType('cb', typeValues()),
+            tab: 'civitai_browser_app',
         }, tabScope);
         uiOptions().then(() => showLoraKinds(combineLoraKinds().on));
     }
     syncCheckpointType('cb', typeValues());
+    pickMenus = PICK_MENUS.map((menu) => pickMenu({ ...menu, tab: 'civitai_browser_app' }, tabScope));
+    // Options (#497): the tick list only opens and closes it - its boxes carry
+    // no value and the paid switch is radios, so it leaves their state alone.
+    optionsList = tickList({
+        dropdown: document.getElementById('cb_options_dropdown'),
+        panel: document.getElementById('cb_options_panel'),
+        tab: 'civitai_browser_app',
+    }, tabScope);
 
     syncSfwOnlyEnabled();
     loadNsfwDetection().then(syncSfwOnlyEnabled);
@@ -2576,6 +2625,8 @@ function applySearch(filters) {
     if (Object.prototype.hasOwnProperty.call(filters, 'tag')) selectTag(filters.tag || '');
     syncCheckpointType('cb', typeValues());
     syncSfwOnlyEnabled();
+    drawPickMenus();
+    drawOptions();
 }
 
 async function saveCbSearch() {
@@ -2729,6 +2780,7 @@ function showInModelManager(modelId) {
 // in data-action, and carries what it needs in data-* (shared/calls.mjs, #95).
 work.provide('civitaiBrowser.search', () => search());
 work.provide('civitaiBrowser.toggleTypeDropdown', () => typeList?.toggle());
+work.provide('civitaiBrowser.toggleOptions', () => optionsList?.toggle());
 work.provide('civitaiBrowser.feelingLucky', () => syncLucky());
 work.provide('civitaiBrowser.startOver', () => startOver());
 // Selecting, a click on a card ticks it instead (the listener beside Select).
