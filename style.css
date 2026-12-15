@@ -543,10 +543,14 @@ body.mm-modal-open {
 .cb-multiselect-panel {
     display: none;
     position: absolute;
-    top: 100%;
+    /* Under its box, and placed in the tab as it opens (tick_list.mjs, #497):
+       as wide as its rows need, from its box's width up to 320 px. */
+    top: calc(100% + 4px);
     left: 0;
-    right: 0;
-    margin-top: 4px;
+    width: max-content;
+    min-width: 100%;
+    max-width: 320px;
+    box-sizing: border-box;
     padding: 8px;
     background-color: var(--background-fill-primary, #fff) !important;
     border: 1px solid var(--border-color-primary, #374151);
@@ -6963,6 +6967,54 @@ textarea.mm-settings-input {
 /* What is chosen: its grouping, and in its list what it is then by. */
 .gen-menu-panel button.gen-group-chosen::before {
     content: "● ";
+}
+
+/* The filter bars' menus (#497): a dropdown drawn as a menu button - the
+   toolbar menu button above, .gen-group-button - over the dropdown, kept in
+   the page as what is read. The button is as wide as its words, up to a cap:
+   300 px, 360 in Advanced filters, where "Apply a different license to
+   derivative models Unknown" is 358 px (headless Edge, the WebUI's font). It is as tall as the boxes beside it. */
+.filter-pick {
+    flex: 0 0 auto;
+    align-items: flex-start;
+}
+
+.filter-menu-button {
+    width: auto;
+    max-width: var(--filter-menu-cap, 300px);
+    height: 36px;
+    box-sizing: border-box;
+    padding: 0 10px !important;
+}
+
+.mm-advanced {
+    --filter-menu-cap: 360px;
+}
+
+.filter-menu-button:disabled {
+    cursor: not-allowed;
+}
+
+/* The filter's name, grey, before what is chosen: weighed on white in light
+   mode, the subdued grey in dark (theme.6). */
+.filter-menu-name {
+    color: var(--neutral-500, #6b7280) !important;
+}
+
+.dark .filter-menu-name {
+    color: var(--body-text-color-subdued, #9ca3af) !important;
+}
+
+.filter-pick > select[hidden] {
+    display: none !important;
+}
+
+/* Its list: as wide as its choices need, from its button's width up to 320 px. */
+.filter-pick-list {
+    width: max-content;
+    min-width: 100%;
+    max-width: 320px;
+    box-sizing: border-box;
 }
 
 .gen-group-item.gen-group-open > button {

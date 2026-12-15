@@ -347,12 +347,16 @@ check('the actions sit below the whole row',
 check('on the row both tabs use', 'class="filter-buttons-row"' in CB_UI_EARLY)
 # Both tabs caption the trained/merged filter the same way; the browser's
 # used to say just "Checkpoint", which reads like the Type filter beside it.
-for label, source in (('Civitai Browser', CB_UI_EARLY), ('Model Manager', ADVANCED)):
-    # Searched, not indexed: a filter missing from where it is looked for
-    # fails this check rather than raising and hiding every other FAIL line.
-    caption = re.search(r'<label>([^<]*)</label>\s*<select id="[a-z]+_checkpoint_type"', source)
-    check('the %s captions its checkpoint filter "Checkpoint Type"' % label,
-          caption and caption.group(1), 'Checkpoint Type')
+# Searched, not indexed: a filter missing from where it is looked for
+# fails this check rather than raising and hiding every other FAIL line.
+caption = re.search(r'<label>([^<]*)</label>\s*<select id="[a-z]+_checkpoint_type"', CB_UI_EARLY)
+check('the Civitai Browser captions its checkpoint filter "Checkpoint Type"',
+      caption and caption.group(1), 'Checkpoint Type')
+# The Model Manager's is a menu button since #497, its name inside it.
+caption = re.search(r'id="mm_checkpoint_type_btn"[^>]*>\s*<span class="gen-group-text"><span class="filter-menu-name">([^<]*)</span>',
+                    ADVANCED)
+check('the Model Manager names its checkpoint filter "Checkpoint Type" on its menu button',
+      caption and caption.group(1), 'Checkpoint Type')
 check('and CSS lays the checkboxes out', '.filter-checkboxes {' in CSS)
 check('the browser sort box gets the width its options need',
       'class="filter-group filter-group-wide"' in CB_UI_EARLY)

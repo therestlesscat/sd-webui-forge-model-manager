@@ -93,8 +93,9 @@ check('387. a base model picked, a version held on it: newer than the versions h
 check('387. a base model picked, none held on it: newer than every version held, none of them for it',
       firstLine(6), 'Newer on Civitai than every version you have, none of them for Krea 2: v1 Krea (Krea 2)');
 check('387. no base model named: today\'s line', firstLine(3), 'Newer on Civitai than any version you have: v9 (SDXL 1.0)');
+// Its tooltip is on its menu button since #497, under the button's own words.
 check('387. Newer Version\'s tooltip says what a picked base model does',
-      select.closest('.filter-group')?.getAttribute('title'),
+      $('mm_newer_version_btn')?.getAttribute('title')?.split('\n').slice(1).join('\n'),
       'Models Civitai lists a version of that is newer than any you have, as of each model\'s last sync. '
       + 'With a Base Model picked, only versions for that base model count, against the versions you have for it.');
 

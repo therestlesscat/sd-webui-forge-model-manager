@@ -149,33 +149,50 @@ def create_ui():
                     <details class="mm-advanced" id="mm_advanced">
                         <summary class="mm-advanced-summary">Advanced filters</summary>
                         <div class="filter-row">
-                            <div class="filter-group">
-                                <label>Has Civitai Data</label>
-                                <select id="mm_civitai">
+                            <div class="filter-group filter-pick">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="mm_civitai_btn" class="gen-group-button filter-menu-button"
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Has Civitai Data</span> <span class="filter-menu-choice">All</span></span></button>
+                                    <div id="mm_civitai_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="mm_civitai" hidden>
                                     <option value="">All</option>
                                     <option value="Yes">Yes</option>
                                     <option value="No">No</option>
                                 </select>
                             </div>
-                            <div class="filter-group" id="mm_checkpoint_type_group">
-                                <label>Checkpoint Type</label>
-                                <select id="mm_checkpoint_type" title="Only applies when Type includes Checkpoint">
+                            <div class="filter-group filter-pick" id="mm_checkpoint_type_group">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="mm_checkpoint_type_btn" class="gen-group-button filter-menu-button"
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Checkpoint Type</span> <span class="filter-menu-choice">Any</span></span></button>
+                                    <div id="mm_checkpoint_type_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="mm_checkpoint_type" title="Only applies when Type includes Checkpoint" hidden>
                                     <option value="">Any</option>
                                     <option value="Trained">Trained</option>
                                     <option value="Merge">Merge</option>
                                     <option value="unknown">Unknown</option>
                                 </select>
                             </div>
-                            <div class="filter-group">
-                                <label>Bookmarked</label>
-                                <select id="mm_is_bookmarked">
+                            <div class="filter-group filter-pick">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="mm_is_bookmarked_btn" class="gen-group-button filter-menu-button"
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Bookmarked</span> <span class="filter-menu-choice">All</span></span></button>
+                                    <div id="mm_is_bookmarked_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="mm_is_bookmarked" hidden>
                                     <option value="">All</option>
                                     <option value="true">Yes</option>
                                 </select>
                             </div>
-                            <div class="filter-group" title="Models Civitai lists a version of that is newer than any you have, as of each model's last sync. With a Base Model picked, only versions for that base model count, against the versions you have for it.">
-                                <label>Newer Version</label>
-                                <select id="mm_newer_version">
+                            <div class="filter-group filter-pick">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="mm_newer_version_btn" class="gen-group-button filter-menu-button"
+                                            data-hint="Models Civitai lists a version of that is newer than any you have, as of each model&#39;s last sync. With a Base Model picked, only versions for that base model count, against the versions you have for it."
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Newer Version</span> <span class="filter-menu-choice">Any</span></span></button>
+                                    <div id="mm_newer_version_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="mm_newer_version" hidden>
                                     <option value="">Any</option>
                                     <option value="available">Available</option>
                                 </select>
@@ -211,18 +228,26 @@ def create_ui():
                                     </div>
                                 </div>
                             </div>
-                            <div class="filter-group">
-                                <label>Share merges or derivative models</label>
-                                <select id="mm_allow_derivatives" title="Unknown covers models with no Civitai data, which have no licence to read">
+                            <div class="filter-group filter-pick">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="mm_allow_derivatives_btn" class="gen-group-button filter-menu-button"
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Share merges or derivative models</span> <span class="filter-menu-choice">Any</span></span></button>
+                                    <div id="mm_allow_derivatives_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="mm_allow_derivatives" title="Unknown covers models with no Civitai data, which have no licence to read" hidden>
                                     <option value="" selected>Any</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
                                     <option value="unknown">Unknown</option>
                                 </select>
                             </div>
-                            <div class="filter-group">
-                                <label>Apply a different license to derivative models</label>
-                                <select id="mm_allow_different_license" title="Unknown covers models with no Civitai data, which have no licence to read">
+                            <div class="filter-group filter-pick">
+                                <span class="gen-group-anchor">
+                                    <button type="button" id="mm_allow_different_license_btn" class="gen-group-button filter-menu-button"
+                                            aria-haspopup="true" aria-expanded="false"><span class="gen-group-text"><span class="filter-menu-name">Apply a different license to derivative models</span> <span class="filter-menu-choice">Any</span></span></button>
+                                    <div id="mm_allow_different_license_list" class="gen-order-list gen-menu-panel filter-pick-list" hidden></div>
+                                </span>
+                                <select id="mm_allow_different_license" title="Unknown covers models with no Civitai data, which have no licence to read" hidden>
                                     <option value="" selected>Any</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>

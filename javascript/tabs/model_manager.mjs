@@ -29,7 +29,7 @@ const SHARED_MODULES = ['core.mjs', 'loading.mjs', 'calls.mjs', 'tabs.mjs', 'ui_
     'filters.mjs', 'gallery.mjs', 'grid.mjs', 'media.mjs', 'nsfw.mjs', 'chips.mjs', 'wan.mjs',
     'generations.mjs', 'downloads.mjs', 'image_card.mjs', 'resources.mjs', 'send.mjs',
     'update_notice.mjs', 'feedback.mjs', 'viewer.mjs', 'settings.mjs', 'notices.mjs', 'previous_position.mjs', 'dialog.mjs', 'forge.mjs',
-    'tick_list.mjs', 'image_info.mjs'];
+    'tick_list.mjs', 'pick_menu.mjs', 'image_info.mjs'];
 SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 
 const {
@@ -49,6 +49,7 @@ const {
     savedSearch, saveSearch, sortBaseModels, sizeBound, flashSaveSearch, syncCheckpointType,
 } = await shared('filters.mjs');
 const { tickList } = await shared('tick_list.mjs');
+const { pickMenu } = await shared('pick_menu.mjs');
 const {
     showGalleryLoading, dimGalleryWhileLoading, sayGalleryLoading, statusSayer, pageSeparator, pageNoteHtml,
     renderFilterBanner, nsfwSwitch, createPagedGallery, scrollToImagesTop,
@@ -118,6 +119,12 @@ let tabScope = null;        // this tab's, from start()
 let typeList = null;
 let nsfwList = null;
 let commercialList = null;
+// Advanced filters' dropdowns drawn as menus (shared/pick_menu.mjs, #497), once bound.
+const PICK_MENUS = ['mm_civitai', 'mm_checkpoint_type', 'mm_is_bookmarked', 'mm_newer_version',
+    'mm_allow_derivatives', 'mm_allow_different_license'];
+let pickMenus = [];
+/** Each menu's button drawn again from its dropdown, set by code that fires no change. */
+const drawPickMenus = () => pickMenus.forEach((menu) => menu.draw());
 
 // The download controls' ids, and the window functions they call
 // (renderDownloadControls in shared/downloads.mjs).
@@ -475,6 +482,7 @@ function setupCommercialControls() {
     commercialList = tickList({
         dropdown: document.getElementById('mm_commercial_dropdown'),
         panel: document.getElementById('mm_commercial_panel'),
+        tab: 'model_manager_app',
     }, tabScope);
 }
 
@@ -488,7 +496,11 @@ function setupTypeControls() {
         display: document.getElementById('mm_type_display'),
         several: document.getElementById('mm_type_several'),
         text: typeBoxText,
-        changed: () => syncCheckpointType('mm', typeValues()),
+        changed: () => {
+            syncCheckpointType('mm', typeValues());
+            drawPickMenus();
+        },
+        tab: 'model_manager_app',
     }, tabScope);
     syncCheckpointType('mm', typeValues());
     uiOptions().then(() => showLoraKinds(combineLoraKinds().on));
@@ -531,6 +543,7 @@ function setupNsfwControls() {
     nsfwList = tickList({
         dropdown: document.getElementById('mm_nsfw_dropdown'),
         panel: document.getElementById('mm_nsfw_panel'),
+        tab: 'model_manager_app',
     }, tabScope);
 }
 
@@ -3203,6 +3216,7 @@ async function showModel(query) {
     setValue('mm_checkpoint_type', '');
     setValue('mm_allow_derivatives', '');
     setValue('mm_allow_different_license', '');
+    drawPickMenus();
 
     setValue('mm_search', query);
 
@@ -3508,6 +3522,7 @@ function applySearchFilters(filters) {
         if (Object.prototype.hasOwnProperty.call(filters, 'sort_order')) document.getElementById('mm_sort_order').value = filters.sort_order;
         if (Object.prototype.hasOwnProperty.call(filters, 'allow_derivatives')) document.getElementById('mm_allow_derivatives').value = filters.allow_derivatives;
         if (Object.prototype.hasOwnProperty.call(filters, 'allow_different_license')) document.getElementById('mm_allow_different_license').value = filters.allow_different_license;
+        drawPickMenus();
 
         const sfwOnly = document.getElementById('mm_sfw_only');
         if (sfwOnly && Object.prototype.hasOwnProperty.call(filters, 'sfw_only')) {
@@ -3598,6 +3613,7 @@ function bindElements() {
     // Trained/Merge only applies to checkpoints, so it follows the Type
     // control rather than sitting there looking usable.
     setupTypeControls();
+    pickMenus = PICK_MENUS.map((id) => pickMenu({ id, tab: 'model_manager_app' }, tabScope));
 
     // Sync: its buttons and dialog (shared/jobs.mjs).
     bindJobControls();

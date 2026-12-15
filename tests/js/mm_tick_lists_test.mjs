@@ -92,8 +92,9 @@ clickBox(use('SellMerge'));
 const byValue = (pairs) => Object.fromEntries([...pairs].sort(([a], [b]) => a.localeCompare(b)));
 check('444. each box named in full', byValue([...document.querySelectorAll('#mm_commercial_panel input[value]')]
       .map((b) => [b.value, b.parentElement.textContent.trim()])), byValue(Object.entries({ None: 'No commercial use permitted', Image: 'Sell generated images', RentCivit: 'Use in paid generation services on Civitai', Rent: 'Use in paid generation services outside Civitai', Sell: 'Sell the original model', SellMerge: 'Sell merged models' })));
+// Named inside their menu buttons since #497.
 check('444. the two derivatives filters named in full', ['mm_allow_derivatives', 'mm_allow_different_license']
-      .map((id) => $(id).closest('.filter-group').querySelector('label').textContent.trim()),
+      .map((id) => $(`${id}_btn`)?.querySelector('.filter-menu-name')?.textContent.trim()),
       ['Share merges or derivative models', 'Apply a different license to derivative models']);
 clickBox(use('Rent'));
 clickBox(use('Sell'));

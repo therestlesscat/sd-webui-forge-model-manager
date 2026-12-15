@@ -26,6 +26,7 @@ const shared = (name) => {
 };
 const { dialogShowing } = await shared('dialog.mjs');
 const { viewerIsOpen } = await shared('viewer.mjs');
+const { placeToolbarMenu } = await shared('menu.mjs');
 
 /**
  * @param {object} parts
@@ -33,11 +34,12 @@ const { viewerIsOpen } = await shared('viewer.mjs');
  * @param {Element} parts.panel - the list, shown while it has the class `open`
  * @param {Element} [parts.display] - where the box's text goes
  * @param {HTMLInputElement} [parts.several] - the Select several box: the list picks one row unless it is ticked
+ * @param {string} [parts.tab] - the id of the tab the list is kept inside as it opens (#497); the window without
  * @param {(list) => string} [parts.text] - the box's text; without it, the text is left to the caller
  * @param {(list) => void} [parts.changed] - after the ticks change by a click
  * @param {object} scope - the tab's scope: the outside click and Esc are listened to through it
  */
-export function tickList({ dropdown, panel, display = null, several = null, text = null, changed = null }, scope) {
+export function tickList({ dropdown, panel, display = null, several = null, text = null, changed = null, tab = null }, scope) {
     const rowBoxes = () => [...panel.querySelectorAll('input[type="checkbox"][value]')]
         .filter((box) => !box.closest('[hidden]'));
     const allBox = () => rowBoxes().find((box) => box.value === '') || null;
@@ -46,7 +48,14 @@ export function tickList({ dropdown, panel, display = null, several = null, text
 
     const list = {
         open: () => panel.classList.contains('open'),
-        toggle() { panel.classList.toggle('open'); },
+        toggle() {
+            panel.classList.toggle('open');
+            // Kept inside the tab as it opens, as the toolbar's menus are (#497).
+            if (list.open()) {
+                const box = dropdown.querySelector('.mm-multiselect-display, .cb-multiselect-display') || dropdown;
+                placeToolbarMenu(panel, box, tab ? document.getElementById(tab) : null);
+            }
+        },
         close() { panel.classList.remove('open'); },
         /** The ticked rows' values, in the list's order, a row of several spelled out. */
         values() {
