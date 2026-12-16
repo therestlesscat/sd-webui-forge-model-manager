@@ -42,6 +42,9 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 - <a id="localrule.20.splitcheck"></a>**localrule.20.splitcheck:** Adds to [rule.plancontents](core/WORKFLOW.md#rule.plancontents) and [rule.commitsize](core/WORKFLOW.md#rule.commitsize): a check whose halves land in different commits fails first only in the commit that ships the code it reads; in a later commit it is a guard, and the plan's commit table says which. Proposed for core: reverse-ponytail#54. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
 - <a id="localrule.21.movesearch"></a>**localrule.21.movesearch:** Adds to [rule.removesearch](core/WORKFLOW.md#rule.removesearch): a plan that moves something - a control, a function, a setting, a file - to another place searches the suites for it by every name a check can use - its id, its label, its path - and reads each check that finds it, listing it among the plan's changed checks or its guards. Proposed for core: reverse-ponytail#55. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
 - <a id="localrule.24.questionblock"></a>**localrule.24.questionblock:** Adds to [rule.questions](core/WORKFLOW.md#rule.questions), [localrule.17.letteredoptions](#localrule.17.letteredoptions) and [rule.forandagainst](core/WORKFLOW.md#rule.forandagainst): a plan doc's question is one block, in this order: a `###` heading with its number and its subject; a paragraph giving its terms, why they matter, the concrete case and the counts behind it; the options as bullets, each opening with its letter in bold, the recommended one `**A (recommended):**`; the for and against table, a label column (For, Against, How complex) and at most two option columns, a third option in a second table with the same rows; a fact the choice turns on, in a paragraph under the table; and last a paragraph of its own, `Answer: `, for the owner to type after. Each later write carries the typed answer over on that line, and the Final's Decided list takes the place of the block. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
+- <a id="localrule.28.outsidecalls"></a>**localrule.28.outsidecalls:** Adds to [rule.plainwords](core/WORKFLOW.md#rule.plainwords): a plan that changes how often, or in what way, something outside the project is asked says so in the change's own part and in its "In short" line, with the number before and after, never only among its costs. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
+- <a id="localrule.29.othertools"></a>**localrule.29.othertools:** Adds to [rule.plancontents](core/WORKFLOW.md#rule.plancontents): a plan that picks a size, a count or a method that well-known tools had to pick too says what they use, read from their source or docs, with the ones that do otherwise. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
+- <a id="localrule.30.oldway"></a>**localrule.30.oldway:** Adds to [rule.plancontents](core/WORKFLOW.md#rule.plancontents): a plan that replaces something that works says what happens when the new way keeps failing, and asks whether the old one stays as the way out before it plans its removal. Background: [step 2](WORKFLOW-BACKGROUND.md#background.writeplan).
 
 ## 3. Plan review
 
@@ -67,6 +70,8 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 
 ## 7. Build review
 
+- <a id="localrule.31.latecode"></a>**localrule.31.latecode:** Adds to [rule.onebuildreview](core/WORKFLOW.md#rule.onebuildreview): code the owner asks for after a commit's build review, which is not a fix of what it found, is offered a review of its own, with its cost, before the owner's review. Background: [step 7](WORKFLOW-BACKGROUND.md#background.buildreview).
+
 ## 8. The owner's review
 
 ## 9. After the last commit
@@ -77,5 +82,5 @@ The values a tool reads are in `settings.json` beside this file, and this machin
 
 ## A. Agents in the loop
 
-- <a id="localrule.10.agenttimes"></a>**localrule.10.agenttimes:** One agent's time ([rule.splitagents](core/WORKFLOW.md#rule.splitagents)): a plan or commit review takes 4 to 14 minutes. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).
+- <a id="localrule.10.agenttimes"></a>**localrule.10.agenttimes:** One agent's time ([rule.splitagents](core/WORKFLOW.md#rule.splitagents)): a plan or commit review takes 4 to 23 minutes. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).
 - <a id="localrule.19.agentcopy"></a>**localrule.19.agentcopy:** Adds to [rule.ownfolder](core/WORKFLOW.md#rule.ownfolder) and [rule.offlinecopy](core/WORKFLOW.md#rule.offlinecopy): an agent's copy that runs suites is made under `tests/work/<its own folder>/`, not the scratchpad, as Windows' Python and `node.exe` cannot run a suite from WSL's `/tmp` (`tests/AGENTS.md`); the brief says so. Background: [step A](WORKFLOW-BACKGROUND.md#background.agents).

@@ -1158,6 +1158,16 @@ was asked to reselect them; the owner chose to leave them.
   downloading it again: its SHA-256 matched the one the live library stored,
   and no database was written.
 
+**env.20**
+
+- **7880's downloads went to the original Forge's folder** (#492,
+  2026-12-16). The ask for the live check said that 7870 and its library
+  would not be touched, and the owner said yes. Read before the first press,
+  7880's Model folders sent checkpoints to the original Forge's
+  `Stable-diffusion`, which 7870 loads too: the 11.22 GB test file would have
+  stood in the live checkpoint list. The owner gave 7880 folders of its own on
+  another drive, and the check ran there.
+
 ## Branches
 
 **branch.3**

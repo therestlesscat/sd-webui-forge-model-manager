@@ -650,6 +650,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   files by path, never with Delete; a download for a check is picked by
   version, after reading every file row of that version in 7880's database
   and in the live one (`mode=ro`), not by one file id.
+- **env.20** **A live check that downloads reads where the file will go
+  first**: Model folders' `targets`, in `/model-manager/settings`. 7880 also
+  loads folders other WebUIs use.
 
 ## Branches
 

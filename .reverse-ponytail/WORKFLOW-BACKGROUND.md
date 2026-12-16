@@ -66,6 +66,12 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.24.questionblock](WORKFLOW.md#localrule.24.questionblock): one shape for a question, an Answer line last.** #495's first round asked eight questions, each a heading, a paragraph with the case and its counts, lettered options with the recommendation marked, and a for and against table. The owner (2026-12-13): "i like this document question format, save it for future, but with minor fix, end of a question, add "Answer: " to my put my answer, otherwise i have to make space for it." Their answers had gone in as words typed onto the end of a question's last paragraph (" ar", " A") or as a new paragraph made for them.
 
+- **[localrule.28.outsidecalls](WORKFLOW.md#localrule.28.outsidecalls): 4 requests became 1,500, said in a table of costs.** #492 had a large file asked for in pieces of 16 MB, where each connection had asked for one long part. The plan said it in one row of its costs - "A 24 GB checkpoint takes about 1,500 requests where it took 4" - and commit 2's message in half a sentence. The owner approved both, and learned it from a side note once the commit was built (2026-12-15): "wait what? i didnt realize we ask for pieces separately, i thought its still 4 pieces, but downloaded in memoery that way."
+
+- **[localrule.29.othertools](WORKFLOW.md#localrule.29.othertools): is this industry standard.** Told why #492 asks for 16 MB pieces, with the project's own measurements, the owner (2026-12-15): "i need better evidence for this, is this industry standard, what other libs use this, if so, whats their config." Read from their source in one turn: boto3 8 MB, `hf_transfer` 10, Google Cloud Storage 32, s5cmd 50, rclone 64, pget 125, and aria2 the other way, with long ranges. The comparison also showed what the plan had missed: those tools wait longer on a refusal, and #492 then did.
+
+- **[localrule.30.oldway](WORKFLOW.md#localrule.30.oldway): the old way was the way out.** #492's plan removed the code that fetched a file in parts in its fourth commit, and never asked. The owner, with the second commit built (2026-12-15): "we need to fallback to old download method if it keeps failing. we need a way to download file. old one downloaded files even with delay. we need that as fallback for sure." The fourth commit was dropped.
+
 <a id="background.planreview"></a>
 
 ## 3. Plan review
@@ -120,6 +126,14 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.23.breaklist](WORKFLOW.md#localrule.23.breaklist): two breaks taken as one.** #493's second round named, among its breaks, "no dispatched blur" and "`closeDropdown` always calling `blur()`". The first was run; the second was taken as the same, and the message to the owner said every planned break was caught but one that could not be. The build review ran the second on its own: it failed no check, as linkedom's own `blur()` fired the blur event whatever had the focus, so a `blur()` call and a handed blur looked alike to every suite. The harness's `blur()` was made a browser's, and the break then failed its check.
 
+<a id="background.buildreview"></a>
+
+## 7. Build review
+
+### Where these come from
+
+- **[localrule.31.latecode](WORKFLOW.md#localrule.31.latecode): a fallback no agent had read.** #492's second commit had its build review, and then got the owner's fallback and a longer wait for a busy server: 1,179 lines added where 937 were. The ask said that no agent had read them, and the commit was made. The third commit's review (2026-12-16; 218,458 tokens, 8 min 38 s) was asked to read the fallback too and found that a line down for a minute left its empty part files behind, so every later resume went the old way; that a stray part file was read as one of its parts; and that a Cancel pressed while it tried was lost. It also found a wrong file marked Complete, in code the second commit's own review had read.
+
 <a id="background.afterlastcommit"></a>
 
 ## 9. After the last commit
@@ -146,5 +160,5 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 ### Where these come from
 
-- **[localrule.10.agenttimes](WORKFLOW.md#localrule.10.agenttimes): times of past runs.** model-manager's rule A.1 gave its own runs' times for judging one agent's time. The core judges it from past runs of the kind, and its backgrounds hold the measurements. #495's four reviews (2026-12-13), one agent each, ran past the 8 minutes the rule then said: its plan review 13 min 53 s (279,150 tokens, 84 tool calls), round 3's plan review 7 min 1 s (268,303, 50), commit 1's build review 9 min 52 s (235,774, 38), and commit 2's 10 min 24 s (214,713, 33); the rule became 4 to 14 minutes.
+- **[localrule.10.agenttimes](WORKFLOW.md#localrule.10.agenttimes): times of past runs.** model-manager's rule A.1 gave its own runs' times for judging one agent's time. The core judges it from past runs of the kind, and its backgrounds hold the measurements. #495's four reviews (2026-12-13), one agent each, ran past the 8 minutes the rule then said: its plan review 13 min 53 s (279,150 tokens, 84 tool calls), round 3's plan review 7 min 1 s (268,303, 50), commit 1's build review 9 min 52 s (235,774, 38), and commit 2's 10 min 24 s (214,713, 33); the rule became 4 to 14 minutes. #492's four (2026-12-15 and 16), one agent each: its plan review took 23 min (about 235,000 tokens), and its build reviews 9 min (185,000), 17 min (223,000) and 8 min 38 s (218,458); the rule became 4 to 23.
 - **[localrule.19.agentcopy](WORKFLOW.md#localrule.19.agentcopy): a copy that runs suites lives under `tests/work/`.** A build review on 2026-12-12 was briefed, as [rule.ownfolder](core/WORKFLOW.md#rule.ownfolder) says, to make its copy under the session's scratchpad in WSL's `/tmp`. Windows' `node.exe` started there, from `\\wsl.localhost\...`, and the suite threw `ERR_INVALID_FILE_URL_PATH` at its first `fileURLToPath(import.meta.url)`; the reviewer timed the suites with WSL's own node instead, whose times are not comparable with the runner's. Windows' Python was already known to fail the same way (`tests/AGENTS.md`).

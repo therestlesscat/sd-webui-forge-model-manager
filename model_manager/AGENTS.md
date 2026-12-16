@@ -346,7 +346,10 @@ on from their files. A gap between two numbers starts the download over. One con
 for the rest; after three, a download with bytes kept pauses, saying why,
 and a 416 starts it over (#291). Civitai's storage holds
 each connection to 55-69 MB/s (four runs), and its signed link lasts 24
-hours (`X-Amz-Expires=86400`). What is not over - running,
+hours (`X-Amz-Expires=86400`). Other tools fetch in pieces too: 8 MB in
+boto3, 10 in `hf_transfer`, 32 in Google's, 64 in rclone. Civitai's storage was
+Cloudflare R2 for the six public checkpoints asked on 2026-12-15; its limits
+page names no cap on reads a second. What is not over - running,
 paused or waiting - is kept in the `downloads` table, one row per file in the
 list's order, keyed `(install, file_id)` since v47, under this install's key
 (`INSTALL_KEY`) - a row with no file there goes by a stand-in, its version id
