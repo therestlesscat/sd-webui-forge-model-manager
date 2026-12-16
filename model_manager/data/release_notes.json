@@ -8,7 +8,7 @@
             "model_manager"
         ],
         "title": "Sync opens on the files you just added",
-        "text": "Sync with Civitai now opens on Never synced: the files Civitai has not been asked about yet, such as ones you copied into a model folder. It reads those and refreshes no other model. To refresh your whole library as before, pick All models on the left. If you have not synced All models since 0.73.1, do it once: it puts right files that were recorded under another file's Civitai id, and marks the versions Civitai allows only on its site. The choices for reading headers again, moving files and forgetting missing drives are under More options. Downloaded in is gone.",
+        "text": "Sync with Civitai now opens on Never synced: the files Civitai has not been asked about yet, such as ones you copied into a model folder. It reads those and refreshes no other model. To refresh your whole library as before, pick All models on the left. Models you already have show a New version badge for a later version only once they are refreshed, with All models or Not synced in. If you have not synced All models since 0.73.1, do it once: it puts right files that were recorded under another file's Civitai id, and marks the versions Civitai allows only on its site. The choices for reading headers again, moving files and forgetting missing drives are under More options. Downloaded in is gone.",
         "replaces": [
             "twin-files-0-73-1",
             "on-site-only-sync"
