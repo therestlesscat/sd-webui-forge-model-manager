@@ -63,6 +63,8 @@ const K = {
     queueInputs: 'model_manager_queue_inputs_dir',
     startImages: 'model_manager_generations_inputs_dir',
     modelFolders: 'model_manager_model_folders',
+    downloadsAtOnce: 'model_manager_downloads_at_once',
+    connections: 'model_manager_connections_per_file',
 };
 const MODULES_PREFIX = 'model_manager_modules_';
 // Send's presets, after its other settings under a name of their own, drawn
@@ -1123,6 +1125,46 @@ function createSettings() {
     // ------------------------------------------------ what depends on values
     let folderAsked = 0;
 
+    /**
+     * The most memory downloads can hold at once, as the window's numbers stand (#492): a file in parts holds
+     * a stretch for each connection and a few more. Each folder by its numbers as the server reads them
+     * (folder_with_number, folder_parts): one inside another takes the outer one's At once and Connections where
+     * it has none, never its In parts. Folders under one At once - or under the setting's - share its downloads,
+     * taken to go where most connections are. Downloads pressed with Start now come on top.
+     */
+    function downloadMemory() {
+        const { stretch, ahead } = meta.download_memory || {};
+        if (!stretch) return '';
+        const number = (key) => {
+            const s = meta.settings[key];
+            return Math.max(s.minimum, Math.min(s.maximum, Math.round(Number(draft[key])) || s.default));
+        };
+        const { folders } = readModelFolders(draft[K.modelFolders]);
+        const roots = [...new Set((meta.model_folders || []).flatMap((k) => k.roots.map((r) => r.path.toLowerCase())))];
+        const numbersOf = (root) => folders[Object.keys(folders).find((p) => samePath(p, root))] || {};
+        // The innermost folder holding this one, itself included, with a number of this name.
+        const giving = (root, name) => roots.filter((r) => (root === r || root.startsWith(`${r.replace(/[\\/]+$/, '')}\\`))
+            && numbersOf(r)[name] !== undefined && !outOfRange(name, numbersOf(r)[name]))
+            .sort((a, b) => b.length - a.length)[0];
+        const groups = {};
+        for (const root of roots.length ? roots : ['']) {
+            const limit = giving(root, 'at_once') ?? '';
+            const wide = giving(root, 'connections');
+            const connections = folderInParts(numbersOf(root))
+                ? (wide === undefined ? number(K.connections) : numbersOf(wide).connections) : 0;
+            groups[limit] ||= { downloads: limit ? numbersOf(limit).at_once : number(K.downloadsAtOnce), connections: 0 };
+            groups[limit].connections = Math.max(groups[limit].connections, connections);
+        }
+        const holding = Object.values(groups).filter((g) => g.connections);
+        if (!holding.length) return 'Memory at worst: a few MB a download, as no file downloads in parts.';
+        const most = holding.reduce((sum, g) => sum + g.downloads * (g.connections + ahead) * stretch, 0);
+        const count = holding.reduce((sum, g) => sum + g.downloads, 0);
+        const alike = holding.every((g) => g.connections === holding[0].connections);
+        return `Memory at worst: ${Math.round(most / 1048576).toLocaleString('en')} MB, for ${count} download${
+            count === 1 ? '' : 's'} at once, ${alike ? `${holding[0].connections} connections each`
+            : "with the folders' own numbers"}.`;
+    }
+
     function refreshExtras() {
         previewOpen.forEach((key) => schedulePreview(key));
 
@@ -1131,6 +1173,11 @@ function createSettings() {
             const bundled = meta.bundled_nsfw_words;
             words.textContent = (bundled ? `These add to the ${bundled} words that come with the extension. ` : '')
                 + 'They apply with either detection, the trained model included.';
+        }
+
+        for (const key of [K.downloadsAtOnce, K.connections]) {
+            const memory = root.querySelector(`[data-extra="${key}"]`);
+            if (memory) setText(memory, downloadMemory());
         }
 
         const db = root.querySelector(`[data-extra="${K.database}"]`);

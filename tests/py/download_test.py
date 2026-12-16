@@ -2031,8 +2031,9 @@ check('resumed: the first request asks from where it got to, at Civitai\'s addre
       [PartsSession.asked[0] if PartsSession.asked else None, sorted(PartsSession.asked[1:])],
       [(PARTS_URL, 'bytes=%d-%d' % (got_to, got_to + 74)),
        [(STORAGE, 'bytes=%d-%d' % (at, min(at + 74, 299))) for at in range(got_to + 75, 300, 75)]])
-check('and the file is whole, its SHA-256 Civitai\'s', [on_again.status, on_again.sha256, part_files(704)],
-      ['complete', BIG_SHA, []])
+check('and the file itself is whole, what was kept in it, its SHA-256 Civitai\'s',
+      [on_again.status, bytes_of(on_again.file_path) == BIG, on_again.sha256, part_files(704)],
+      ['complete', True, BIG_SHA, []])
 
 # A resumed large download that Civitai refuses with a 401 or 403 starts
 # over, as before #474: what it kept removed. (One connection's: "a resumed
@@ -2146,7 +2147,8 @@ for version_id, since, connections in ((7511, 75, 4), (7512, 150, 4), (7513, 150
     long_ones = ranges[ranges.index('bytes=%d-' % since):] if 'bytes=%d-' % since in ranges else []
     check('stretches refused from byte %d on, %d connections: the rest in %d long requests, the file whole, no part left'
           % (since, connections, connections),
-          [status, error, sha, len(long_ones), part_files(version_id)],
+          [status, error, sha if bytes_of(service.get_progress(F(version_id)).file_path) == BIG else None,
+           len(long_ones), part_files(version_id)],
           ['complete', None, BIG_SHA, connections, []])
 check('and what was kept is not read again for it', reads, [])
 service._read_kept = real_read
@@ -2184,8 +2186,8 @@ went_on = again_.download_version(7516, CHECKPOINT, in_parts(7516, BIG), resume=
 starts = sorted(int(r[6:].split('-')[0]) for _, r in PartsSession.asked)
 check('paused in long parts, then a restart: back as far as it got, every part kept',
       [status, sorted(left_then), shown == sum(left_then.values()) > 150], ['paused', [1, 5, 6, 7], True])
-check('resumed: each part from where it got to, and the file whole',
-      [starts, went_on.status, went_on.sha256, part_files(7516)],
+check('resumed: each part from where it got to, and the file itself whole',
+      [starts, went_on.status, went_on.sha256 if bytes_of(went_on.file_path) == BIG else None, part_files(7516)],
       [[at + left_then.get(n, 0) if n > 1 else left_then.get(1) for n, at in ((1, 0), (5, 171), (6, 214), (7, 257))],
        'complete', BIG_SHA, []])
 
@@ -2239,6 +2241,75 @@ for version_id, lengths, at, left_there in ((7520, (150,), 0, [150, None, None, 
     check('resumed from %s, the storage refusing it: paused, all of it kept' % (lengths,),
           [turned_away.status, 'HTTP 403' in (turned_away.error or ''), sizes(version_id)],
           ['paused', True, left_there])
+
+# A failed request's words end with the address it asked - the storage's is
+# signed, and opens the file for whoever has it. Neither the row nor the
+# console says it, whichever way the file was fetched.
+SIGNED = '/file?X-Amz-Expires=86400&X-Amz-Signature=0a1b2c'
+
+
+def busy_and_signed(url, start, end, nth):
+    error = http_error(503)
+    error.args = ('503 Server Error: Slow Down for url: https://storage.invalid' + SIGNED,)
+    return error
+
+
+def unreached_and_signed(url, start, end, nth):
+    return real_requests.exceptions.ConnectionError(
+        "HTTPSConnectionPool(host='storage.invalid', port=443): Max retries exceeded with url: " + SIGNED
+        + " (Caused by ConnectTimeoutError('timed out'))")
+
+
+patience, ds.LINE_DOWN_FOR = getattr(ds, 'LINE_DOWN_FOR', None), 0.3
+version_id = 7530
+for what, lengths, since, in_parts_on in (('over one connection', (150,), 0, False),
+                                          ('in order, its first request', (150,), 0, True),
+                                          ('in order, a later one, and the long parts after', (75,), 150, True),
+                                          ('in parts, its first request', (40, 20, 20, 20), 0, True),
+                                          ('in parts, a later one', (75, 20, 75, 75), 80, True)):
+    for failing_so, reason in ((busy_and_signed, 'Slow Down'), (unreached_and_signed, 'timed out')):
+        version_id += 1
+        io.open(lay_parts(version_id, *lengths), 'wb').write(BIG[:lengths[0]])
+        opts.model_manager_download_in_parts = in_parts_on
+        storage_says(BIG, script=lambda url, start, end, nth, since=since, failing_so=failing_so: (
+            failing_so(url, start, end, nth) if start >= since else None))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            signed_row = service.download_version(version_id, CHECKPOINT, in_parts(version_id, BIG), resume=True)
+        said = (signed_row.error or '', printed.getvalue())
+        check('resumed %s, failing (%s): the row and the console say why, and no address' % (what, reason),
+              [signed_row.status, [(reason in text or 'HTTP 503' in text, 'X-Amz' in text) for text in said]],
+              ['paused', [(True, False), (True, False)]])
+opts.model_manager_download_in_parts = True
+ds.LINE_DOWN_FOR = patience
+
+# Nor the API key, which requests quotes when a line break in it keeps it from being sent.
+key_said = getattr(ds, '_said', str)(real_requests.exceptions.InvalidHeader(
+    "Invalid leading whitespace, reserved character(s), or return character(s) in header value: 'Bearer abc\\ndef'"))
+check('an API key that cannot be sent is not quoted', ['header value' in key_said, 'abc' in key_said, 'def' in key_said],
+      [True, False, False])
+
+# Cancel or Pause pressed while the line is down, as the first request is
+# tried: heard at once, not after the three tries, and Cancel is not a pause.
+version_id = 7545
+for what, lengths, in_parts_on in (('over one connection', (150,), False), ('in order', (150,), True),
+                                   ('in parts', (40, 20, 20, 20), True)):
+    for flags, then in (('_cancel_flags', 'cancelled'), ('_pause_flags', 'paused')):
+        version_id += 1
+        io.open(lay_parts(version_id, *lengths), 'wb').write(BIG[:lengths[0]])
+        opts.model_manager_download_in_parts = in_parts_on
+
+        def pressed(url, start, end, nth, version_id=version_id, flags=flags):
+            getattr(service, flags)[F(version_id)] = True
+            return real_requests.exceptions.ConnectionError('the line is down')
+
+        storage_says(BIG, script=pressed)
+        stopped_row = service.download_version(version_id, CHECKPOINT, in_parts(version_id, BIG), resume=True)
+        check('%s, its first request failing, then pressed: %s, nothing asked after' % (what, then),
+              [stopped_row.status, len(PartsSession.asked), bool(part_files(version_id)), stopped_row.error],
+              [then, 1, then == 'paused', None if then == 'paused' else 'Download cancelled'])
+        getattr(service, flags).pop(F(version_id), None)
+opts.model_manager_download_in_parts = True
 
 # One file from start to end: never a second beside it, as the parts were.
 seen_files = []
@@ -2323,6 +2394,15 @@ status, error, so_far, _ = in_a_thread(725)
 check('the line down for good: paused, saying why, what came before kept',
       [status, 'line is down' in (error or ''), so_far], ['paused', True, 150])
 ds.LINE_DOWN_FOR = real_patience
+# The long parts tried meanwhile brought nothing: no split is left to keep to.
+left_after = all_parts(725)
+opts.model_manager_connections_per_file = 2
+storage_says(BIG, wait=0.005)
+back_on = service.download_version(725, CHECKPOINT, in_parts(725, BIG), resume=True)
+check('the line back, resumed: in order again, by the connections as they are now, and whole',
+      [left_after, sorted(r for _, r in PartsSession.asked), PartsSession.most_open <= 2, back_on.sha256],
+      [{1: 150}, ['bytes=150-224', 'bytes=225-299'], True, BIG_SHA])
+opts.model_manager_connections_per_file = 4
 
 # The time is since the last byte, not since the stretch began: one that came
 # slowly, then fails a few times, is not given up on.
@@ -2634,7 +2714,7 @@ class FullDisk:
 
 
 real_open = open
-ds.open = lambda path, mode='r', *more, **named: (FullDisk if mode == 'ab' else (lambda handle: handle))(
+ds.open = lambda path, mode='r', *more, **named: (FullDisk if mode in ('ab', 'wb') else (lambda handle: handle))(
     real_open(path, mode, *more, **named))
 storage_says(BIG, wait=0.005)
 try:
@@ -3330,6 +3410,26 @@ def join_holding(*which, reading=False, keep=False):
                 let_go()
     return join
 
+
+# A .partial left behind that Windows would not remove as the download began:
+# written over, not added to - its SHA-256, of what came, said the file was right.
+hold(lay_parts(7560, 40))
+storage_says(BIG, script=lambda url, start, end, nth: let_go() if start >= 225 else None)
+over_old = service.download_version(7560, CHECKPOINT, in_parts(7560, BIG))
+let_go()
+check('begun over a leftover Windows would not remove: complete, and the file itself is right',
+      [over_old.status, bytes_of(over_old.file_path) == BIG if over_old.file_path else None], ['complete', True])
+
+# A part left behind the same way, the stretches failing: the rest over one
+# connection, the stray never read as a part.
+lay_parts(7561, None, 33)
+hold(os.path.join(CKPT_DIR, 'parts_7561.safetensors.partial.2'))
+storage_says(BIG, script=short_refused(150, lambda url, start, end, nth: let_go() if start == 150 else None))
+past_stray = service.download_version(7561, CHECKPOINT, in_parts(7561, BIG))
+let_go()
+check('a stray part Windows will not remove, the stretches failing: one long request, and the file right',
+      [past_stray.status, past_stray.sha256, PartsSession.asked[-1][1], part_files(7561)],
+      ['complete', BIG_SHA, 'bytes=150-', []])
 
 lay_parts(1205, 75, 75, 75, 75)
 storage_says(BIG)

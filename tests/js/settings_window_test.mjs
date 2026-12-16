@@ -26,7 +26,8 @@ SETTINGS.model_manager_nsfw_detection.value = 'words';
 SETTINGS.model_manager_modules_flux.value = 'old_t5.safetensors';
 SETTINGS.model_manager_modules_lumina.value = 'ae_fp8.safetensors';
 const ORDER = [...ANSWER.order];
-const PLACING = { groups: ANSWER.groups, tag_labels: ANSWER.tag_labels, badge_labels: ANSWER.badge_labels };
+const PLACING = { groups: ANSWER.groups, tag_labels: ANSWER.tag_labels, badge_labels: ANSWER.badge_labels,
+                  download_memory: ANSWER.download_memory };
 // Where the server says each folder setting, left empty, puts its files (#345).
 const DEFAULT_FOLDERS = { model_manager_thumbnails_folder: 'C:\\library\\thumbnails',
                           model_manager_queue_inputs_dir: 'C:\\webui\\queue-inputs',
@@ -1492,6 +1493,86 @@ SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { at_once: '"><i id="mm_
 await reopen({ section: 'downloads' });
 check('22. a value saved by hand is escaped: drawn as the box\'s text, no markup made',
       [boxOf(hdd, 'at_once')?.getAttribute('value'), Boolean($('#mm_injected'))], ['"><i id="mm_injected">', false]);
+
+// The most memory downloads can hold (#492), under both sliders: it follows them, the switch and the folders' own
+// numbers as they change, before any save.
+const memory = () => [...new Set([DOWNLOADS, CONNECTIONS].map((key) => $(`[data-extra="${key}"]`)?.textContent))];
+const slide = (key, value) => type(field(key).querySelector('input[type="range"]'), String(value));
+const memoryWith = async (folders, { inParts = true, downloads = 2, connections = 4 } = {}) => {
+    SETTINGS.model_manager_download_in_parts.value = inParts;
+    SETTINGS[DOWNLOADS].value = downloads;
+    SETTINGS[CONNECTIONS].value = connections;
+    SETTINGS[MF].value = folders ? JSON.stringify({ folders }) : '';
+    await reopen({ section: 'downloads' });
+    return memory();
+};
+const wasSaved = [IN_PARTS, DOWNLOADS, CONNECTIONS, MF].map((key) => [key, SETTINGS[key].value]);
+check('memory at worst, at the defaults: the same line under both sliders', await memoryWith(null),
+      ['Memory at worst: 192 MB, for 2 downloads at once, 4 connections each.']);
+slide(DOWNLOADS, 10);
+check('it follows How many downloads in parallel', memory(),
+      ['Memory at worst: 960 MB, for 10 downloads at once, 4 connections each.']);
+slide(CONNECTIONS, 16);
+check('and Connections per file', memory(),
+      ['Memory at worst: 2,880 MB, for 10 downloads at once, 16 connections each.']);
+slide(DOWNLOADS, 1);
+check('one download is one', memory(), ['Memory at worst: 288 MB, for 1 download at once, 16 connections each.']);
+tickTab(IN_PARTS, false);
+check('and the switch: off, no file holds more than a few MB', memory(),
+      ['Memory at worst: a few MB a download, as no file downloads in parts.']);
+check('a folder with its own At once: its downloads on top', await memoryWith({ [hdd]: { at_once: 3, connections: 16 } },
+                                                                              { downloads: 4 }),
+      ["Memory at worst: 1,248 MB, for 7 downloads at once, with the folders' own numbers."]);
+if (boxOf(hdd, 'connections')) type(boxOf(hdd, 'connections'), '4');
+check('its number typed: followed too, and the same number is each one\'s', memory(),
+      ['Memory at worst: 672 MB, for 7 downloads at once, 4 connections each.']);
+check('a folder with Connections of its own alone: the setting\'s downloads, all counted there',
+      await memoryWith({ [hdd]: { connections: 8 } }),
+      ['Memory at worst: 320 MB, for 2 downloads at once, 8 connections each.']);
+check('a folder with fewer: the others\' number', await memoryWith({ [hdd]: { connections: 2 } }),
+      ['Memory at worst: 192 MB, for 2 downloads at once, 4 connections each.']);
+check('the switch off, a folder ticked In parts: counted at the setting\'s connections',
+      await memoryWith({ [hdd]: { parts: true } }, { inParts: false }),
+      ['Memory at worst: 192 MB, for 2 downloads at once, 4 connections each.']);
+check('the switch on, a folder with its own At once unticked: not counted',
+      await memoryWith({ [hdd]: { at_once: 3, parts: false } }),
+      ['Memory at worst: 192 MB, for 2 downloads at once, 4 connections each.']);
+check('a folder no longer loaded, and numbers out of range: not counted',
+      await memoryWith({ 'C:\\old\\gone': { at_once: 5 }, [hdd]: { at_once: 40, connections: 99 } }),
+      ['Memory at worst: 192 MB, for 2 downloads at once, 4 connections each.']);
+check('every folder with its own At once: the setting\'s downloads go nowhere, and are not counted',
+      await memoryWith(Object.fromEntries(listedRoots.map((path) => [path.toUpperCase(), { at_once: 1 }]))),
+      [`Memory at worst: ${listedRoots.length * 96} MB, for ${listedRoots.length} downloads at once, 4 connections each.`]);
+check('a number saved out of range: the nearest the setting takes', await memoryWith(null, { downloads: 40, connections: 0 }),
+      ['Memory at worst: 960 MB, for 10 downloads at once, 4 connections each.']);
+// A folder inside another takes its At once and Connections where it has none, as a download does - never its In parts.
+const [outer, inner] = ['D:\\models', 'D:\\models\\Stable-diffusion'];
+MODEL_FOLDERS.push({ kind: 'Other', label: 'Other', roots: [{ path: outer, source: '' }, { path: hdd.toLowerCase(), source: '' }] });
+check('a folder inside one with its own At once: they share it, counted at the most connections of the two',
+      await memoryWith({ [outer]: { at_once: 3 }, [inner]: { connections: 16 } }),
+      ["Memory at worst: 1,056 MB, for 5 downloads at once, with the folders' own numbers."]);
+check('the outer one\'s Connections, its files in one piece, the inner one\'s in parts: counted with them',
+      await memoryWith({ [outer]: { connections: 16, parts: false }, [inner]: { parts: true } }),
+      ['Memory at worst: 576 MB, for 2 downloads at once, 16 connections each.']);
+check('the inner one\'s own numbers before the outer one\'s',
+      await memoryWith({ [outer]: { at_once: 3, connections: 16, parts: false }, [inner]: { at_once: 1, connections: 8 } }),
+      ["Memory at worst: 352 MB, for 3 downloads at once, with the folders' own numbers."]);
+check('a folder two types name in different letter case: counted once', await memoryWith({ [hdd]: { at_once: 3 } }),
+      ['Memory at worst: 480 MB, for 5 downloads at once, 4 connections each.']);
+MODEL_FOLDERS.pop();
+const asHanded = PLACING.download_memory;
+PLACING.download_memory = { stretch: 32 * 1024 * 1024, ahead: 4 };
+check('counted by what the server says a download holds', await memoryWith(null),
+      ['Memory at worst: 512 MB, for 2 downloads at once, 4 connections each.']);
+PLACING.download_memory = undefined;
+check('and no line where it does not say', await memoryWith(null), ['']);
+PLACING.download_memory = asHanded;
+const roots = MODEL_FOLDERS.splice(0);
+check('the folders not listed: counted by the setting alone', await memoryWith(null),
+      ['Memory at worst: 192 MB, for 2 downloads at once, 4 connections each.']);
+MODEL_FOLDERS.push(...roots);
+wasSaved.forEach(([key, value]) => { SETTINGS[key].value = value; });
+
 // Reset: the folders' numbers back to none, unsaved.
 SETTINGS[MF].value = JSON.stringify({ folders: { [hdd]: { at_once: 1 } } });
 await reopen({ section: 'downloads' });

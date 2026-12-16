@@ -96,6 +96,7 @@ def described() -> Dict[str, Any]:
     words for its tags and badges: what the window is told, but the files in
     use. The suites' stand-in answer is made from it (tools/settings_answer.py).
     """
+    from ..download_service import AHEAD, STRETCH
     from ..forge_host import setting
     from ..settings_registry import BADGES, GROUPS, TAG_LABELS, by_key
     registry = by_key()
@@ -116,7 +117,10 @@ def described() -> Dict[str, Any]:
         settings[key] = entry
     return {"settings": settings, "order": list(settings),
             "groups": [{"id": g.id, "label": g.label} for g in GROUPS],
-            "tag_labels": TAG_LABELS, "badge_labels": BADGES}
+            "tag_labels": TAG_LABELS, "badge_labels": BADGES,
+            # What a download over several connections may hold (#492): the
+            # window says how much that is, as its sliders move.
+            "download_memory": {"stretch": STRETCH, "ahead": AHEAD}}
 
 
 def _describe() -> Dict[str, Any]:

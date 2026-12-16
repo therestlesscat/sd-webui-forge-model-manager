@@ -203,6 +203,16 @@ def _wait_asked(response) -> int:
     return int(given) if given.isascii() and given.isdigit() else 0
 
 
+def _said(error: Exception) -> str:
+    """
+    A failed request's own words, without the address they end with: the
+    storage's is signed, and opens the file for whoever reads it, for a day.
+    It stood in a paused row and in the console, which people post. Nor the
+    API key, which requests quotes when it cannot be sent: a line break in it.
+    """
+    return re.sub(r",? (?:for|with) url: \S+|Bearer .*", "", str(error), flags=re.DOTALL)
+
+
 def _storage_refused(response, url: str) -> bool:
     """Whether a refusal is the storage's that Civitai's address redirected to - most likely a link expired - not Civitai's own."""
     return getattr(response, "url", None) not in (None, url)
@@ -1517,7 +1527,7 @@ class DownloadService:
                     except Exception:
                         pass
 
-                    say(f"HTTP error {status_code}: {e}")
+                    say(f"HTTP error {status_code}: {_said(e)}")
                     if response_body:
                         say(f"Response body: {response_body}")
 
@@ -1537,11 +1547,11 @@ class DownloadService:
                         if os.path.exists(target_path):
                             os.remove(target_path)
                         progress.started_over = True
-                    failure = f"Download failed (HTTP {status_code}): {e}"
+                    failure = f"Download failed (HTTP {status_code}): {_said(e)}"
 
                 except requests.exceptions.RequestException as e:
-                    say(f"Download attempt {attempt + 1} failed: {e}")
-                    failure = f"Download failed after {max_retries} attempts: {e}"
+                    say(f"Download attempt {attempt + 1} failed: {_said(e)}")
+                    failure = f"Download failed after {max_retries} attempts: {_said(e)}"
 
                 except Exception as e:
                     progress.status = "error"
@@ -1550,6 +1560,9 @@ class DownloadService:
                         os.remove(target_path)
                     return False
 
+                # Pressed while the line is down, Cancel ended as Paused.
+                if self._stopped(progress, target_path):
+                    return False
                 # What the attempt got is kept for the next, which asks for
                 # the rest (#291): a drop no longer costs the whole file.
                 kept = os.path.getsize(target_path) if os.path.exists(target_path) else 0
@@ -1661,8 +1674,8 @@ class DownloadService:
                     progress.error = (_refused_401(_civitai_message(body), bool(api_key_from_settings()))
                                       if status == 401 else _refused_403(_civitai_message(body)))
                     return None, 0
-                say(f"HTTP error {status}: {e}")
-                failure = f"Download failed (HTTP {status}): {e}"
+                say(f"HTTP error {status}: {_said(e)}")
+                failure = f"Download failed (HTTP {status}): {_said(e)}"
                 if status == 416 and resumed:
                     # Kept, every Resume would be refused alike: started over,
                     # as over one connection (#291).
@@ -1672,8 +1685,8 @@ class DownloadService:
                     have, resumed = 0, False
                     continue
             except requests.exceptions.RequestException as e:
-                say(f"Download attempt {attempt + 1} failed: {e}")
-                failure = f"Download failed after {PART_TRIES} attempts: {e}"
+                say(f"Download attempt {attempt + 1} failed: {_said(e)}")
+                failure = f"Download failed after {PART_TRIES} attempts: {_said(e)}"
             else:
                 # Civitai's storage now and then ignores a range; a fresh
                 # redirect is answered (RANGE_TRIES). Ignored every time, the
@@ -1683,6 +1696,9 @@ class DownloadService:
                 say(f"The server sent the whole of {progress.file_name}, not the rest: asking again")
                 first.close()
                 continue
+            # Pressed while the line is down, Cancel ended as Paused.
+            if self._stopped(progress, partial_path):
+                return None, 0
             if attempt < PART_TRIES - 1:
                 time.sleep(3)
         if resumed:
@@ -1786,7 +1802,10 @@ class DownloadService:
                             position=self._allocate_tqdm_position(key), leave=True)
             except ImportError:
                 pass
-            with open(partial_path, "ab") as out:
+            # From nothing, nothing is added to: a leftover Windows would not
+            # remove stood before the new bytes, and the SHA-256, of what came
+            # alone, called the file right.
+            with open(partial_path, "ab" if have else "wb") as out:
                 for n in range(min(connections, len(stretches))):
                     threads.append(threading.Thread(target=work, daemon=True, name=f"model-manager-part-{key}-{n}"))
                     threads[-1].start()
@@ -1909,7 +1928,7 @@ class DownloadService:
                     failure = f"HTTP {status}"
                     refused += 1
             except requests.exceptions.RequestException as e:
-                failure = f"{e}"
+                failure = _said(e)
                 failed += 1
             finally:
                 if response is not None:
@@ -1948,9 +1967,18 @@ class DownloadService:
             parts += 1
         say(f"Download of {progress.file_name}: {why}, again and again. Fetching the rest in {at_once} "
             f"long part{'s' if at_once != 1 else ''} instead")
+        if _part_numbers(partial_path):
+            # A stray part Windows will not remove would be read as the split:
+            # the rest over one connection, which looks at no part.
+            return self._download_file(url, partial_path, headers, progress, have)
         for i in range(_part_at(have, total, parts) + 1, parts):
             open(_part_path(partial_path, i), "wb").close()
-        return self._download_parts(url, partial_path, headers, progress, parts, resumed=True, hasher=hasher)
+        done = self._download_parts(url, partial_path, headers, progress, parts, resumed=True, hasher=hasher)
+        if not done and not any(os.path.getsize(f"{partial_path}.{n}") for n in _part_numbers(partial_path)):
+            # Nothing came in them - the line is down, say: the next resume
+            # goes in order again, by the settings as they are then.
+            _remove_parts(partial_path)
+        return done
 
     def _part_request(self, url: str, headers: Dict[str, str], start: int, end: Optional[int] = None):
         """One request for the bytes from `start` - to `end`, or to the file's end."""
@@ -2013,11 +2041,11 @@ class DownloadService:
                     progress.error = (_refused_401(_civitai_message(body), bool(api_key_from_settings()))
                                       if status == 401 else _refused_403(_civitai_message(body)))
                     return False
-                say(f"HTTP error {status}: {e}")
-                failure = f"Download failed (HTTP {status}): {e}"
+                say(f"HTTP error {status}: {_said(e)}")
+                failure = f"Download failed (HTTP {status}): {_said(e)}"
             except requests.exceptions.RequestException as e:
-                say(f"Download attempt {attempt + 1} failed: {e}")
-                failure = f"Download failed after {PART_TRIES} attempts: {e}"
+                say(f"Download attempt {attempt + 1} failed: {_said(e)}")
+                failure = f"Download failed after {PART_TRIES} attempts: {_said(e)}"
             if first is not None:
                 if getattr(first, "status_code", 200) == 206 or not resumed:
                     break
@@ -2028,6 +2056,9 @@ class DownloadService:
                 first.close()
                 first = None
                 continue
+            # Pressed while the line is down, Cancel ended as Paused.
+            if self._stopped(progress, partial_path):
+                return False
             if attempt < PART_TRIES - 1:
                 time.sleep(3)
         if first is None:
@@ -2239,7 +2270,7 @@ class DownloadService:
                 # From the storage, a 403 is most likely its signed link expired.
                 failure = f"{name}: HTTP {status}"
             except requests.exceptions.RequestException as e:
-                failure = f"{name}: {e}"
+                failure = f"{name}: {_said(e)}"
             finally:
                 if response is not None:
                     response.close()

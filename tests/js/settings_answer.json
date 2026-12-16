@@ -241,7 +241,7 @@
   },
   "model_manager_connections_per_file": {
    "label": "Connections per file, for files downloaded in parts",
-   "info": "How many connections a large file is downloaded over. A file gets one connection for every 32 MB of it, up to this number. It is used for files downloaded in parts - by Download large files in parts, or by a folder's own In parts choice in the settings window's Model folders - unless the folder has a number of its own. A change applies to the next download, and to a paused one when it resumes.",
+   "info": "How many connections a large file is downloaded over. A file gets one connection for every 32 MB of it, up to this number. It is used for files downloaded in parts - by Download large files in parts, or by a folder's own In parts choice in the settings window's Model folders - unless the folder has a number of its own. What arrives before its turn to be written waits in memory: up to 16 MB for each connection, and 32 MB more, for each download, one started with Start now included. A change applies to the next download, and to a paused one when it resumes.",
    "kind": "number",
    "default": 4,
    "minimum": 2,
@@ -2206,5 +2206,9 @@
   "alpha": "Alpha",
   "not_recommended": "Not recommended",
   "restart": "Needs restart"
+ },
+ "download_memory": {
+  "stretch": 16777216,
+  "ahead": 2
  }
 }

@@ -199,7 +199,9 @@ SETTINGS: Tuple[Setting, ...] = (
             "How many connections a large file is downloaded over. A file gets one connection for every 32 MB of "
             "it, up to this number. It is used for files downloaded in parts - by Download large files in parts, or "
             "by a folder's own In parts choice in the settings window's Model folders - unless the folder has a "
-            "number of its own. A change applies to the next download, and to a paused one when it resumes.",
+            "number of its own. What arrives before its turn to be written waits in memory: up to 16 MB for each "
+            "connection, and 32 MB more, for each download, one started with Start now included. A change applies to the next download, and to a paused "
+            "one when it resumes.",
             (MM, CB, SEND),
             args={"minimum": 2, "maximum": 16, "step": 1}, needs=()),
     Setting("model_manager_civitai_folder_template", "downloads", "textbox", "Download folder",

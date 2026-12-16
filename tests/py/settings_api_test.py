@@ -241,6 +241,9 @@ check('and how many words ship with the extension', isinstance(answer.get('bundl
 from model_manager import generation_inputs, thumbnails                     # noqa: E402
 from model_manager.scheduler import capture                                  # noqa: E402
 from model_manager.api import settings as settings_api                       # noqa: E402
+from model_manager import download_service as downloads_                     # noqa: E402
+check('what a download may hold in memory, as the download counts it (#492)', answer.get('download_memory'),
+      {'stretch': downloads_.STRETCH, 'ahead': downloads_.AHEAD})
 folders = answer.get('default_folders') or {}
 check('the queued tasks\' folder is empty here, so it is the default', str(opts.data.get(capture.INPUTS_SETTING) or ''), '')
 check('each folder setting\'s default folder, in full (#345)',
