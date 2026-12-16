@@ -2,6 +2,13 @@
 
 From 0.2.0 on, a version's section has one line for each rule, setting or adapter it touches: `Added`, `Changed`, `Retired` or `Background` first, then the key as the line's first link, then what changed and the issue it came from, as `reverse-ponytail#N`. A session's start reads the `Added`, `Changed` and `Retired` lines newer than a project's local workflow, and lists the local rules that name their keys ([rule.coreupdate](WORKFLOW.md#rule.coreupdate)). `Background` is for a change to a rule's background, to its closing pointer, or to text no rule holds, such as this opening: it lists nothing. A change to a rule's own words, even one that asks nothing new, is a `Changed` line with the rule as its first key, so that the update check lists the local rules that name it. A `Background` line may name every rule of one step, when a change touches them all alike, as a move of a step's backgrounds does.
 
+## 0.22.0.121
+
+What belongs in the core is a rule of its own, checked before a rule is proposed for it, reverse-ponytail#65.
+
+- Added [rule.corefit](WORKFLOW.md#rule.corefit): what belongs in the core and what is a project's own. From reverse-ponytail#65.
+- Changed [rule.proposecore](WORKFLOW.md#rule.proposecore): a rule can be proposed whenever the owner asks, not only in the learnings proposal; it is checked against `rule.corefit` first, and offered as a local rule alone where it fails; the issue says why it passes and what it costs, and is shown before it is filed, mid-task too. From reverse-ponytail#65.
+
 ## 0.21.0.120
 
 The rule on breaks is cut to what is broken and when a break is caught, and a number in a rule is a default, reverse-ponytail#63.
