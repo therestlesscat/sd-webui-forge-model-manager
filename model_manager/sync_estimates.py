@@ -36,7 +36,6 @@ def window_cutoff(days: int) -> str:
 
 def estimate_metadata_sync(model_paths: Optional[List[str]] = None,
                            synced_before: Optional[str] = None,
-                           downloaded_after: Optional[str] = None,
                            include_images: bool = False,
                            keep_image_count: bool = False) -> Dict[str, Any]:
     """
@@ -62,7 +61,6 @@ def estimate_metadata_sync(model_paths: Optional[List[str]] = None,
     Args:
         model_paths: Restrict to these files, or None for everything.
         synced_before: Only models last refreshed before this ISO timestamp.
-        downloaded_after: Only versions downloaded since this ISO timestamp.
         include_images: Whether galleries would be refetched.
         keep_image_count: Whether they would come back as many as each has
             stored, rather than a first page - the dialog's choice (#103).
@@ -72,8 +70,7 @@ def estimate_metadata_sync(model_paths: Optional[List[str]] = None,
         How much is in scope, and how many requests each part would take.
     """
     db = get_models_db()
-    versions = db.get_linked_versions(synced_before=synced_before,
-                                      downloaded_after=downloaded_after)
+    versions = db.get_linked_versions(synced_before=synced_before)
 
     if model_paths is not None:
         wanted = set(model_paths)
@@ -149,32 +146,14 @@ def gallery_refresh_options(db, version_ids: List[int]) -> Dict[str, Any]:
     return options
 
 
-def sync_window_counts(model_paths: Optional[List[str]] = None,
-                       basis: str = "synced") -> List[Dict[str, Any]]:
+def sync_window_counts() -> List[Dict[str, Any]]:
     """
-    How many versions each window would select.
+    How many versions not refreshed within each window there are.
 
     The dialog shows these beside the windows, so "not synced in 7 days" is
     never a guess about what it will do.
-
-    Args:
-        model_paths: Restrict to these files, or None for everything.
-        basis: "synced" counts models not refreshed within the window;
-            "downloaded" counts versions that arrived inside it. The two run
-            in opposite directions - one is looking for the neglected, the
-            other for the new - which is why they are separate scopes rather
-            than one control with a sign.
     """
     db = get_models_db()
-    out = []
-    for label, days in SYNC_WINDOWS:
-        if basis == "downloaded":
-            versions = db.get_linked_versions(downloaded_after=window_cutoff(days))
-        else:
-            versions = db.get_linked_versions(synced_before=window_cutoff(days))
-        if model_paths is not None:
-            wanted = set(model_paths)
-            versions = [v for v in versions if v["file_path"] in wanted]
-        out.append({"label": label, "days": days, "versions": len(versions)})
-    return out
-
+    return [{"label": label, "days": days,
+             "versions": len(db.get_linked_versions(synced_before=window_cutoff(days)))}
+            for label, days in SYNC_WINDOWS]

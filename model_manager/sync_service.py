@@ -1389,7 +1389,6 @@ class SyncService:
         model_paths: Optional[List[str]] = None,
         include_images: bool = False,
         synced_before: Optional[str] = None,
-        downloaded_after: Optional[str] = None,
         callback: Optional[Callable[[SyncProgress], None]] = None,
         max_workers: Optional[int] = None,
         keep_image_count: bool = False,
@@ -1424,8 +1423,6 @@ class SyncService:
                 rows for a version are replaced.
             synced_before: Only refresh models last refreshed before this ISO
                 timestamp, for "everything I have not touched in a week".
-            downloaded_after: Only refresh versions downloaded since this ISO
-                timestamp, for "whatever I added this week".
             callback: Called after each version with progress.
             max_workers: Threads used for the per-version work. None derives
                 it from the configured request rate, which is what actually
@@ -1454,8 +1451,7 @@ class SyncService:
         db = get_models_db()
         new_files, changed = files_to_identify(found)
 
-        versions = db.get_linked_versions(synced_before=synced_before,
-                                          downloaded_after=downloaded_after)
+        versions = db.get_linked_versions(synced_before=synced_before)
 
         if model_paths is not None:
             wanted = {self._moved.get(os.path.normcase(p), p) for p in model_paths}

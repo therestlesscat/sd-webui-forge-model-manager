@@ -849,9 +849,7 @@ class ModelsOps:
         """The grid's page and how many cards match. See query.py."""
         return query_models_grouped(self._cursor, grid, counts)
 
-    def get_linked_versions(self,
-                            synced_before: Optional[str] = None,
-                            downloaded_after: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_linked_versions(self, synced_before: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         Every local version that already resolves to a Civitai model.
 
@@ -864,17 +862,10 @@ class ModelsOps:
                 last refreshed before it, so a caller can ask for "everything
                 I have not touched in a week" without fetching the rest. A
                 model that has never been refreshed always qualifies.
-            downloaded_after: ISO timestamp. Keep only versions downloaded
-                since then - the opposite direction, because what is wanted
-                there is the recent arrivals rather than the neglected ones.
-                A version with no recorded download date never qualifies: it
-                predates the column, and guessing would drop the whole library
-                into every window.
 
         Returns:
             One dict per file, each with its version id, its stored hashes,
-            its Civitai file id (#375),
-            when it was downloaded, when its model was last refreshed
+            its Civitai file id (#375), when its model was last refreshed
             (None if never), and when Civitai answered 404 for the model
             (None if it has not). A version with two files is in it twice.
         """
@@ -884,14 +875,10 @@ class ModelsOps:
             where += " AND (m.civitai_synced_at IS NULL OR m.civitai_synced_at < ?)"
             params.append(synced_before)
 
-        if downloaded_after:
-            where += " AND v.downloaded_at IS NOT NULL AND v.downloaded_at >= ?"
-            params.append(downloaded_after)
-
         with self._cursor() as cursor:
             cursor.execute(f"""
                 SELECT v.id, v.model_id, v.file_path, v.file_hashes, v.civitai_file_id,
-                       v.downloaded_at, v.hashes_checked, v.civitai_lookup_failed_at,
+                       v.hashes_checked, v.civitai_lookup_failed_at,
                        m.civitai_synced_at AS model_synced_at,
                        m.civitai_gone_at AS model_gone_at
                 FROM {LIBRARY} v
@@ -905,7 +892,6 @@ class ModelsOps:
                     "file_path": row["file_path"],
                     "file_hashes": json.loads(row["file_hashes"]) if row["file_hashes"] else {},
                     "civitai_file_id": row["civitai_file_id"],
-                    "downloaded_at": row["downloaded_at"],
                     # Whether the hashes are the file's own, and whether Civitai
                     # knew none of them: what the metadata sync asks again by (#460).
                     "hashes_checked": row["hashes_checked"],

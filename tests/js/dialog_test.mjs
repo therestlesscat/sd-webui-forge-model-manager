@@ -139,15 +139,6 @@ const ESTIMATE = {
         { label: '3 months', days: 90, versions: 633 },
         { label: '6 months', days: 180, versions: 633 },
     ],
-    // The other direction: what arrived recently, rather than what is stale.
-    download_windows: [
-        { label: '1 day', days: 1, versions: 5 },
-        { label: '2 days', days: 2, versions: 8 },
-        { label: '7 days', days: 7, versions: 8 },
-        { label: '1 month', days: 30, versions: 9 },
-        { label: '3 months', days: 90, versions: 9 },
-        { label: '6 months', days: 180, versions: 12 },
-    ],
     unidentified: {
         total: 1193, identified: 747, unidentified: 446,
         asked_not_found: 5, never_asked: 441,
@@ -447,9 +438,6 @@ check('so the lines on screen add up to the total on screen',
 check('windows carry their counts',
     Array.from($('mm_sync_stale_days').options).map((o) => o.textContent),
     ['1 day (0)', '2 days (0)', '7 days (412)', '1 month (633)', '3 months (633)', '6 months (633)']);
-check('the download windows carry their own, different counts',
-    Array.from($('mm_sync_downloaded_days').options).map((o) => o.textContent),
-    ['1 day (5)', '2 days (8)', '7 days (8)', '1 month (9)', '3 months (9)', '6 months (12)']);
 check('all-models count is shown', $('mm_scope_all').textContent, '(747)');
 
 // Nothing to refresh: the sync still walks, and reads what is new.
@@ -612,20 +600,10 @@ $('mm_sync_images').checked = true;
 change($('mm_sync_images'));
 await estimated('the estimate with images, once more');
 
-// the download scope runs the other way, and the two never both apply
-$('mm_sync_downloaded_days').value = '2';
-change($('mm_sync_downloaded_days'));
-await estimated('the estimate of a download window');
-check('choosing a download window picks that scope',
-    window.document.querySelector('input[name="mm_sync_scope"]:checked').value, 'downloaded');
-check('the download window is sent', lastEstimateQuery.get('downloaded_days'), '2');
-check('and the staleness window is not', lastEstimateQuery.get('stale_days'), '0');
-
 $('mm_sync_stale_days').value = '30';
 change($('mm_sync_stale_days'));
 await estimated('the estimate of a staleness window');
-check('switching back sends staleness again', lastEstimateQuery.get('stale_days'), '30');
-check('and drops the download window', lastEstimateQuery.get('downloaded_days'), '0');
+check('another window is sent as it is picked', lastEstimateQuery.get('stale_days'), '30');
 
 // First page of images chosen, then Never synced: its choice is out of reach,
 // so it is not sent - a changed file's model would lose the images past it.
@@ -645,6 +623,7 @@ closeSyncDialogFromTest();
 click('mm_sync_btn');
 check('466. opened again, no notice of deleted images and no cost is left of the choice before',
     [inSight, notice().hidden, $('mm_cost_metadata').textContent], [false, true, '-']);
+check('466. nor is the window picked before: Not synced in is back at 7 days', $('mm_sync_stale_days').value, '7');
 // Images ticked, then locked by Force sync as the dialog closed: forgotten with the rest.
 choose('all');
 $('mm_sync_images').checked = true;
@@ -719,7 +698,7 @@ check('with images', body.get('include_images'), 'true');
 check('459. and no include_prompts: the images bring their prompts', body.has('include_prompts'), false);
 check('as many images as each has', body.get('keep_image_count'), 'true');
 check('and no window, since the scope is results', body.get('stale_days'), '0');
-check('nor a download window', body.get('downloaded_days'), '0');
+check('466. nor a download window, which is gone', body.has('downloaded_days'), false);
 check('nor anything the walk does besides',
       [body.get('reread_headers'), body.get('move_misplaced'), body.get('forget_unseen')],
       ['false', 'false', 'false']);

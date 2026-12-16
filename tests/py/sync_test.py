@@ -881,12 +881,6 @@ check('each with its label and number',
 check('a longer window selects no more than a shorter one',
       counts[-1]['versions'] <= counts[0]['versions'], True)
 
-downloaded = sync_window_counts(basis='downloaded')
-check('the download windows run the other way, and are counted separately',
-      len(downloaded), len(SYNC_WINDOWS))
-check('narrowing to one path narrows every window',
-      all(w['versions'] <= 1 for w in sync_window_counts([ONE_PATH])), True)
-
 # ------------------------------------------ a file filed by its bytes (#460)
 # A row the metadata sync finds under a version whose list does not hold its
 # bytes, or a version its model no longer lists, is asked about by hash again

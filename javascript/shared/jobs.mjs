@@ -326,9 +326,6 @@ function syncDialogChoice() {
         staleDays: scope === 'stale'
             ? parseInt(document.getElementById('mm_sync_stale_days')?.value || '7', 10)  // its list not filled yet
             : 0,
-        downloadedDays: scope === 'downloaded'
-            ? parseInt(document.getElementById('mm_sync_downloaded_days')?.value || '7', 10)
-            : 0,
         images: document.getElementById('mm_sync_images')?.checked || false,
         // As many images as each model has, unless the first page is chosen (#103).
         // Under Never synced that choice is locked: a changed file's model gets back as many as it has.
@@ -418,7 +415,6 @@ function refreshSyncEstimate() {
                 include_images: choice.images,
                 keep_image_count: choice.keepImageCount,
                 stale_days: choice.staleDays,
-                downloaded_days: choice.downloadedDays,
             };
             if (choice.scope === 'results') Object.assign(params, resultFilters(), { scope: 'results' });
             const data = await apiCall({ endpoint: '/model-manager/sync/estimate', params });
@@ -429,7 +425,6 @@ function refreshSyncEstimate() {
             syncUnidentified = data.unidentified || null;
             updateForceModeLabels();
             fillWindows('mm_sync_stale_days', windows);
-            fillWindows('mm_sync_downloaded_days', data.download_windows);
             const allEl = document.getElementById('mm_scope_all');
             if (allEl && typeof estimate.all_versions === 'number') allEl.textContent = `(${estimate.all_versions})`;
             if (asked !== syncEstimateAsked) return;
@@ -626,7 +621,7 @@ function resetSyncDialog() {
         const box = document.getElementById(id);
         if (box) box.checked = false;
     }
-    for (const [id, value] of [['mm_sync_stale_days', '7'], ['mm_sync_downloaded_days', '7'], ['mm_sync_force_mode', 'unidentified']]) {
+    for (const [id, value] of [['mm_sync_stale_days', '7'], ['mm_sync_force_mode', 'unidentified']]) {
         const select = document.getElementById(id);
         if (select) select.value = value;
     }
@@ -700,7 +695,6 @@ async function startSyncFromDialog() {
         includeImages: choice.images,
         keepImageCount: choice.keepImageCount,
         staleDays: choice.staleDays,
-        downloadedDays: choice.downloadedDays,
         onlyNew: choice.scope === 'new',
         filters: choice.scope === 'results' ? resultFilters() : null,
         ...walk,
@@ -708,7 +702,7 @@ async function startSyncFromDialog() {
 }
 
 async function startMetadataSync({ includeImages = false, keepImageCount = false,
-                                   staleDays = 0, downloadedDays = 0,
+                                   staleDays = 0,
                                    onlyNew = false, filters = null, rereadHeaders = false, moveMisplaced = false,
                                    forgetUnseen = false } = {}) {
     if (isSyncing) return;
@@ -724,7 +718,6 @@ async function startMetadataSync({ includeImages = false, keepImageCount = false
             include_images: String(includeImages),
             keep_image_count: String(keepImageCount),
             stale_days: String(staleDays),
-            downloaded_days: String(downloadedDays),
             reread_headers: String(rereadHeaders),
             move_misplaced: String(moveMisplaced),
             forget_unseen: String(forgetUnseen),
@@ -929,7 +922,6 @@ export function bindJobControls() {
             // do not have to be set in the right order.
             const SCOPE_OF = {
                 mm_sync_stale_days: 'stale',
-                mm_sync_downloaded_days: 'downloaded',
                 mm_sync_force_mode: 'force',
             };
             const scope = SCOPE_OF[e.target.id];

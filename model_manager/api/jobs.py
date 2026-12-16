@@ -100,7 +100,8 @@ def _old_page() -> JSONResponse:
     The answer to a request naming files by path. The page names what was
     picked instead - the grid's filters, a model's id (#355) - and a page
     loaded before that sends paths: ignored, its scoped sync would run over
-    every file.
+    every file. So would "Downloaded in", a scope until 0.106.1 (#466), whose
+    days such a page still sends.
     """
     return JSONResponse({"success": False, "error": "This page is older than the extension: reload it."},
                         status_code=400)
@@ -223,7 +224,7 @@ def register(app: FastAPI):
     async def start_metadata_sync(
         include_images: str = Form(default="false"),
         stale_days: int = Form(default=0),
-        downloaded_days: int = Form(default=0),
+        downloaded_days: int = Form(default=0),  # Refused: see _old_page
         scope: str = Form(default=""),
         grid: GridQuery = Depends(grid_filters),
         paths: str = Form(default=""),  # Refused: see _old_page
@@ -246,14 +247,12 @@ def register(app: FastAPI):
                 0.94.1 also sends include_prompts, which nothing reads (#459).
             stale_days: Only models last refreshed longer ago than this many
                 days. 0 means every model, however recently it was refreshed.
-            downloaded_days: Only versions downloaded within this many days.
-                0 means every version, however long ago it arrived.
             scope: "results" for the files the grid's filters select - the
                 filters in the address, as the grid is asked (`grid_filters`)
                 - read on the sync's own thread; "new" refreshes none, for the
                 walk and what it finds new or changed alone (#466); else
                 every file.
-            paths: Refused (_old_page).
+            paths, downloaded_days: Refused (_old_page).
             keep_image_count: With images, "true" to refetch as many as each
                 gallery has stored, rather than its first page (#103).
             reread_headers, move_misplaced, forget_unseen: the walk's, as
@@ -264,11 +263,10 @@ def register(app: FastAPI):
         Shares the progress and cancel endpoints with the full sync. Returns
         immediately; poll /model-manager/sync/progress.
         """
-        if paths:
+        if paths or downloaded_days > 0:
             return _old_page()
         with_images = str(include_images).lower() in ('true', '1', 'yes')
         synced_before = window_cutoff(stale_days) if stale_days > 0 else None
-        downloaded_after = window_cutoff(downloaded_days) if downloaded_days > 0 else None
         scoped = _scoped(scope)
 
         return _start("sync", SyncService,
@@ -277,7 +275,6 @@ def register(app: FastAPI):
                                                                    if scoped else None),
                                                       include_images=with_images,
                                                       synced_before=synced_before,
-                                                      downloaded_after=downloaded_after,
                                                       keep_image_count=_yes(keep_image_count),
                                                       reread_headers=_yes(reread_headers),
                                                       move_misplaced=_yes(move_misplaced),
@@ -289,7 +286,6 @@ def register(app: FastAPI):
     def get_sync_estimate(
         include_images: str = "false",
         stale_days: int = 0,
-        downloaded_days: int = 0,
         scope: str = "",
         grid: GridQuery = Depends(grid_filters),
         model_id: Optional[int] = None,
@@ -306,7 +302,8 @@ def register(app: FastAPI):
         code that does the batching, so they cannot drift from it.
 
         Returns the estimate for the current selection, plus how many versions
-        each staleness window would take - the numbers shown beside them.
+        each staleness window would take of the whole library, as its scope
+        does - the numbers shown beside them.
         `force_mode` - all, identified, unidentified - costs a force sync's
         galleries instead (`force_images`): its files are counted, not its
         requests, but either way of refetching the images is (#103).
@@ -331,7 +328,6 @@ def register(app: FastAPI):
             estimate = estimate_metadata_sync(
                 model_paths=model_paths,
                 synced_before=window_cutoff(stale_days) if stale_days > 0 else None,
-                downloaded_after=window_cutoff(downloaded_days) if downloaded_days > 0 else None,
                 include_images=with_images,
                 keep_image_count=_yes(keep_image_count),
             )
@@ -350,8 +346,7 @@ def register(app: FastAPI):
             return JSONResponse({
                 "success": True,
                 "estimate": estimate,
-                "windows": sync_window_counts(model_paths),
-                "download_windows": sync_window_counts(model_paths, basis="downloaded"),
+                "windows": sync_window_counts(),
                 # For the hashing option, which is costed in files rather than
                 # in requests. From the database, so the estimate, asked at
                 # every change, does not walk the disk.

@@ -431,10 +431,9 @@ class ModelsDatabase:
         """How many images are cached per version. See db/images_ops.py."""
         return self._images.count_by_version(version_ids)
 
-    def get_linked_versions(self, synced_before: Optional[str] = None,
-                            downloaded_after: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_linked_versions(self, synced_before: Optional[str] = None) -> List[Dict[str, Any]]:
         """Local versions that already resolve to a Civitai model."""
-        return self._models.get_linked_versions(synced_before, downloaded_after)
+        return self._models.get_linked_versions(synced_before)
 
     def insert_missing_versions(self, rows: List[Dict[str, Any]]) -> int:
         """Record files not already in the database. See db/models_ops.py."""

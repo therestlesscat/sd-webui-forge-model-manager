@@ -227,7 +227,6 @@ name, asked = Job.asked[0]
 check('it is the no-hashing sync that runs', name, 'sync_metadata')
 check('images are left out by default', asked['include_images'], False)
 check('with no staleness window', asked['synced_before'], None)
-check('and no download window', asked['downloaded_after'], None)
 check('its walk reading headers only for new or changed files, and moving nothing',
       (asked['reread_headers'], asked['move_misplaced']), (False, False))
 check('and keeping the files it cannot see (#389)', asked.get('forget_unseen'), False)
@@ -251,13 +250,17 @@ check('459. an include_prompts from an older page starts the sync all the same, 
       (status, 'include_prompts' in Job.asked[0][1]), (200, False))
 
 reset()
-post('/model-manager/sync/metadata', stale_days=7, downloaded_days=30)
+post('/model-manager/sync/metadata', stale_days=7)
 finished()
-asked = Job.asked[0][1]
-check('a staleness window becomes a cutoff', bool(asked['synced_before']), True)
-check('and so does a download window', bool(asked['downloaded_after']), True)
-check('the older window is the earlier date',
-      asked['downloaded_after'] < asked['synced_before'], True)
+check('a staleness window becomes a cutoff', bool(Job.asked[0][1]['synced_before']), True)
+
+reset()
+check('466. Downloaded in, sent by a page from before it went, is refused: ignored, it would sync every model',
+      post('/model-manager/sync/metadata', downloaded_days=7), OLD_PAGE)
+check('466.     and nothing runs', Job.asked, [])
+check('466.     while its 0, which that page sends with every other choice, is no refusal',
+      post('/model-manager/sync/metadata', downloaded_days=0)[0], 200)
+finished()
 
 # "These results" (#355): the page sends the grid's filters, in the address
 # as the grid is asked, and the server finds the files - one whose path holds
@@ -336,7 +339,7 @@ check('what all of them would cost is reported whatever the scope',
 check('and no seconds, which would be a guess', 'seconds' in estimate, False)
 
 check('the staleness windows are counted', len(body['windows']) > 0, True)
-check('and the download windows separately', len(body['download_windows']) > 0, True)
+check('466. and no download windows', 'download_windows' in body, False)
 check('with the unidentified files costed in files, not requests',
       body['unidentified']['unidentified'], fixtures.LOCAL_ONLY)
 check('beside the ones that do resolve',
@@ -359,6 +362,19 @@ check('costed against the images that are actually there',
 status, narrow = get('/model-manager/sync/estimate', scope='results', **FILTERS)
 check('these results cost their own version, the comma path\'s',
       (narrow['estimate']['versions'], narrow['estimate']['models']), (1, 1))
+# Every model last refreshed long ago, so each window holds them all - then
+# one model's files two months ago, outside the two longest.
+from datetime import datetime, timedelta                 # noqa: E402
+with sqlite3.connect(facts['db_path']) as raw:
+    raw.execute("UPDATE models SET civitai_synced_at = '2020-01-01T00:00:00'")
+check('466. and the staleness windows stay the whole library\'s, as that choice takes them',
+      {w['versions'] for w in get('/model-manager/sync/estimate', scope='results', **FILTERS)[1]['windows']},
+      {fixtures.LINKED_VERSIONS})
+with sqlite3.connect(facts['db_path']) as raw:
+    raw.execute("UPDATE models SET civitai_synced_at = ? WHERE id = ?",
+                ((datetime.now() - timedelta(days=60)).isoformat(), facts['checkpoint_ids'][0]))
+check('466. each window counts what was last refreshed before it: 1, 2, 7 and 30 days hold a model of 60 days ago, 90 and 180 do not',
+      [w['versions'] - fixtures.LINKED_VERSIONS for w in get('/model-manager/sync/estimate')[1]['windows']], [0, 0, 0, 0, -2, -2])
 
 two_files = facts['checkpoint_ids'][0]
 status, one_model = get('/model-manager/sync/estimate', model_id=two_files)

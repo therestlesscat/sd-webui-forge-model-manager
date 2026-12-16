@@ -299,11 +299,6 @@ def create_ui():
                                 <span>Not synced in</span>
                                 <select id="mm_sync_stale_days" class="mm-dialog-select"></select>
                             </label>
-                            <label class="mm-dialog-option">
-                                <input type="radio" name="mm_sync_scope" value="downloaded">
-                                <span>Downloaded in</span>
-                                <select id="mm_sync_downloaded_days" class="mm-dialog-select"></select>
-                            </label>
                             <label class="mm-dialog-option" title="Read each file in full and ask Civitai what it is, by hash. Also finds model files that are not in the database yet.">
                                 <input type="radio" name="mm_sync_scope" value="force">
                                 <span>Force sync</span>
