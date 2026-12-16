@@ -202,6 +202,8 @@ class SyncService:
         self._forget_asked = False
         self._missing_dirs: List[str] = []
         self._kept: Set[str] = set()
+        # Where the walk moved files (Moves.to): a file chosen before it is found again by this.
+        self._moved: Dict[str, str] = {}
 
     def _first_for_gallery(self, version_id: int) -> bool:
         """Whether this run is still to fetch this version's gallery - and,
@@ -887,6 +889,7 @@ class SyncService:
         # generations. Before the diff, which then finds them where they are.
         if move_misplaced and found and not self._cancel_requested:
             moves = move_misplaced_files(db)
+            self._moved = moves.to
             with self._progress_lock:
                 self._progress.moved = moves.moved
                 self._progress.not_moved = len(moves.not_moved)
@@ -1412,7 +1415,10 @@ class SyncService:
         to a force sync.
 
         Args:
-            model_paths: Restrict to these files, or None for everything.
+            model_paths: Restrict to these files, or None for everything; one
+                the walk moves is still meant. With an empty list nothing is
+                refreshed: the walk, and the files it finds new or changed,
+                are all it does ("Never synced").
             include_images: Also refetch each version's gallery. This is the
                 expensive half: images cannot be batched, and the existing
                 rows for a version are replaced.
@@ -1435,6 +1441,7 @@ class SyncService:
         self._progress_lock = threading.Lock()
         self._progress = SyncProgress(log_from=said())
         self._kept = set()
+        self._moved = {}
 
         self.keep_image_count = keep_image_count
         if max_workers is None:
@@ -1451,7 +1458,7 @@ class SyncService:
                                           downloaded_after=downloaded_after)
 
         if model_paths is not None:
-            wanted = set(model_paths)
+            wanted = {self._moved.get(os.path.normcase(p), p) for p in model_paths}
             versions = [v for v in versions if v["file_path"] in wanted]
 
         # A file the walk kept is not asked again: on a share asleep, each is a wait.

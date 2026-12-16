@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.106 - Sync only what you just added
+
+*16 December 2026*
+
+Sync with Civitai has a new first choice, Never synced: it reads the files you just put in your model folders, looks them up, and refreshes nothing else. The dialog opens on it every time.
+
+- **0.106.0** (build 1010) - The Sync dialog opens on a new choice, Never synced: the sync reads in full and looks up only the files Civitai has not been asked about yet, and those changed since they were read, and refreshes no other model. To refresh the whole library as before, pick All models. Every opening starts the same way, with Images off; the dialog kept the last choices until the page was reloaded. Metadata and Images are ticked and locked for Never synced, as for Force sync, and the line above Start says "Estimating..." until a new choice is costed, where it went on showing the cost of the choice before, and says so when the cost could not be worked out. A note's Open Sync, pressed while a sync runs, says that one is running, where nothing happened. And with These search results, a file that Move files into their type's folder moved was not refreshed: it is now. Not synced in, picked in the moment before its list of periods is filled, took every model; it takes 7 days, as the list opens on (#466).
+
 ## 0.105 - Large downloads written once
 
 *15 December 2026*

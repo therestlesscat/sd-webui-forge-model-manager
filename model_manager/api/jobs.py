@@ -250,7 +250,9 @@ def register(app: FastAPI):
                 0 means every version, however long ago it arrived.
             scope: "results" for the files the grid's filters select - the
                 filters in the address, as the grid is asked (`grid_filters`)
-                - read on the sync's own thread; else every file.
+                - read on the sync's own thread; "new" refreshes none, for the
+                walk and what it finds new or changed alone (#466); else
+                every file.
             paths: Refused (_old_page).
             keep_image_count: With images, "true" to refetch as many as each
                 gallery has stored, rather than its first page (#103).
@@ -270,7 +272,8 @@ def register(app: FastAPI):
         scoped = _scoped(scope)
 
         return _start("sync", SyncService,
-                      lambda sync: sync.sync_metadata(model_paths=(filter_files(get_models_db(), grid)[0]
+                      lambda sync: sync.sync_metadata(model_paths=([] if scope == "new" else
+                                                                   filter_files(get_models_db(), grid)[0]
                                                                    if scoped else None),
                                                       include_images=with_images,
                                                       synced_before=synced_before,

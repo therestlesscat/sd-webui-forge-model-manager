@@ -946,6 +946,8 @@ class Moves(NamedTuple):
     # already in their own folder.
     not_moved: List[str]
     errors: List[str]
+    # Where each moved file went, by the path it was at (normcase).
+    to: Dict[str, str]
 
 
 def move_misplaced_files(db) -> Moves:
@@ -953,7 +955,7 @@ def move_misplaced_files(db) -> Moves:
     Move each of misplaced_files() into its own folder, with its row, pin
     and generations: never over a file. Only ever asked for by its own box.
     """
-    moved, not_moved, errors = 0, [], []
+    moved, not_moved, errors, went = 0, [], [], {}
     for item in misplaced_files(db):
         path, to = item["path"], item["to"]
         relocated = None
@@ -975,6 +977,7 @@ def move_misplaced_files(db) -> Moves:
                 continue
             db.move_version(path, to)
             moved += 1
+            went[os.path.normcase(path)] = to
             say(f"Moved, as a {item['file_type']}: {path} -> {to}")
         except Exception as e:
             problem = str(e)
@@ -988,7 +991,7 @@ def move_misplaced_files(db) -> Moves:
                     problem += f"; left at {', '.join(left)}"
             errors.append(f"{os.path.basename(path)}: could not move it: {problem}")
             say(f"Could not move {path}: {problem}")
-    return Moves(moved, not_moved, errors)
+    return Moves(moved, not_moved, errors, went)
 
 
 def file_modified(path: str) -> Optional[str]:

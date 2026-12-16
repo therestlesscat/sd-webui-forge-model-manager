@@ -279,8 +279,13 @@ def create_ui():
 
                         <div class="mm-dialog-section">
                             <div class="mm-dialog-heading">Models</div>
+                            <label class="mm-dialog-option" title="Files Civitai has not been asked about yet, such as ones you copied into a model folder.">
+                                <input type="radio" name="mm_sync_scope" value="new" checked>
+                                <span>Never synced</span>
+                                <span class="mm-dialog-count">counted at Start</span>
+                            </label>
                             <label class="mm-dialog-option">
-                                <input type="radio" name="mm_sync_scope" value="all" checked>
+                                <input type="radio" name="mm_sync_scope" value="all">
                                 <span>All models</span>
                                 <span class="mm-dialog-count" id="mm_scope_all"></span>
                             </label>
@@ -313,7 +318,7 @@ def create_ui():
                         <div class="mm-dialog-section">
                             <div class="mm-dialog-heading">Include</div>
                             <label class="mm-dialog-option" title="Descriptions, tags, stats, licences, and whether each checkpoint is trained or merged. Always included.">
-                                <input type="checkbox" checked disabled>
+                                <input type="checkbox" id="mm_sync_metadata" checked disabled>
                                 <span>Metadata</span>
                                 <span class="mm-dialog-cost" id="mm_cost_metadata"></span>
                             </label>

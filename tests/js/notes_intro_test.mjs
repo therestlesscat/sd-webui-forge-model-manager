@@ -47,11 +47,11 @@ check('with a button for each step, and Dismiss',
 click(top().querySelector('[data-note-action="sync"]'));
 // Through the loading module, which shows the Model Manager first (#184).
 await waitFor('the sync dialog', () => document.getElementById('mm_sync_dialog')?.open === true);
-check('Open Sync opens it as it is - all models, not re-reading every header',
+check('466. Open Sync of the first install\'s note opens it on Never synced, not re-reading every header',
       [document.getElementById('mm_sync_dialog')?.open,
        document.querySelector('input[name="mm_sync_scope"]:checked')?.value,
        document.getElementById('mm_sync_reread')?.checked],
-      [true, 'all', false]);
+      [true, 'new', false]);
 click(document.getElementById('mm_sync_dialog_cancel'));
 
 click(top().querySelector('[data-note-action="sync_unidentified"]'));

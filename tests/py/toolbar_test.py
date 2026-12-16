@@ -163,10 +163,10 @@ check('and is labelled by its heading', 'aria-labelledby="mm_sync_dialog_title"'
 
 # scope: four mutually exclusive choices, one group
 scopes = re.findall(r'name="mm_sync_scope" value="(\w+)"', dialog)
-check('the five scopes', scopes, ['all', 'results', 'stale', 'downloaded', 'force'])
+check('466. the six scopes, Never synced first', scopes, ['new', 'all', 'results', 'stale', 'downloaded', 'force'])
 # Of the scopes alone: how many images come back is a choice of its own (#103).
-check('exactly one is preselected',
-      len(re.findall(r'name="mm_sync_scope" value="\w+" checked>', dialog)), 1)
+check('466. Never synced is the one preselected',
+      re.findall(r'name="mm_sync_scope" value="(\w+)" checked>', dialog), ['new'])
 check('the staleness windows live in a select', 'id="mm_sync_stale_days"' in dialog)
 check('and the download windows in their own',
       'id="mm_sync_downloaded_days"' in dialog)
@@ -179,7 +179,7 @@ check('all three are the same kind of control',
       dialog.count('class="mm-dialog-select"'), 3)
 
 # depth: metadata is compulsory, the rest are choices
-check('metadata cannot be turned off', '<input type="checkbox" checked disabled>' in dialog)
+check('metadata cannot be turned off', '<input type="checkbox" id="mm_sync_metadata" checked disabled>' in dialog)
 # Include is only about what data to fetch now; which files is a scope.
 check('the dialog offers mm_sync_images', 'id="mm_sync_images"' in dialog)
 check('459. and no Image prompts: a sync with images brings them', 'mm_sync_prompts' in dialog, False)

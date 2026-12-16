@@ -281,6 +281,11 @@ check('over exactly the files the filters select, the comma path whole',
       Job.asked[0][1]['model_paths'], results)
 
 reset()
+post('/model-manager/sync/metadata', params=FILTERS, scope='new')
+finished()
+check('466. Never synced refreshes no model: handed no file, whatever the filters', Job.asked[0][1]['model_paths'], [])
+
+reset()
 post('/model-manager/sync/metadata', params={'search': 'no such model'}, scope='results')
 finished()
 check('results that select nothing sync nothing, not every file',
