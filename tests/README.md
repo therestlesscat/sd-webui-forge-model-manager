@@ -424,7 +424,11 @@ git-ignored: a probe is local, and written again when needed.
   stubbed in a classic script before the import. Stop the server after, by its
   PID from `netstat.exe -ano`, its command line checked first. So did
   `shared/notices.mjs` once it imported both `calls.mjs` and `ui_options.mjs`
-  (#357); with either alone it loaded. Over HTTP, Edge keeps the stylesheet
+  (#357); with either alone it loaded. `shared/jobs.mjs` did too, so the Sync
+  dialog was pressed, measured and pictured with no WebUI, and the README's
+  picture of it is drawn so (#466). `--screenshot` lays the page out at
+  another size than `--dump-dom`: what is cropped is pinned to a corner. Over
+  HTTP, Edge keeps the stylesheet
   in its `--user-data-dir`: a re-measure after a CSS change read the old
   16 px until a fresh profile read 14.4.
 - **A Node probe exits by itself, or never.** One that loads the shared modules

@@ -374,7 +374,10 @@ Then, in the same commit:
    gets one note, its `tabs` naming every tab it concerns, not a note for each
    tab (#497). A note
    asking again for what an earlier one asked - another sync like it - names
-   it in `"replaces"`, so it is asked once. A button, if one helps,
+   it in `"replaces"`, so it is asked once. A note already pushed is never
+   edited, not its text nor its button: a change that makes it stale gets a
+   new note, which names it in `"replaces"` and asks again for what it asked
+   (#466). A button, if one helps,
    names an action the page knows (`NOTE_ACTIONS` in
    `javascript/shared/notes.mjs`). Most releases need none.
 
@@ -593,7 +596,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   the other WebUI's files. Nor does `path_roots` limit the metadata sync: it
   takes every row of 7880's database whose file exists (`sync_metadata`), and
   380 of its 393 rows name the original Forge's files, so a metadata sync
-  there, over everything or a search, rewrites their `.civitai.info`. A live
+  there, over everything or a search, rewrites their `.civitai.info`. Since
+  0.106.0 Never synced (`scope=new`), the dialog's first choice, refreshes no
+  known row; it still identifies any file never asked about. A live
   check's metadata sync uses a search whose rows are read first to be its own
   files alone; the ask names any other row the search catches. No route counts what a sync will read: its log says
   it as it starts. A sync there also forgets every library row whose file is
@@ -641,7 +646,10 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   an upscaler and ADetailer models. What Neo or ADetailer fetches into an
   empty folder at the start lands in that folder too. The start file
   changes to the WebUI's folder first: `webui.bat` runs `launch.py` from
-  there.
+  there. Started also with `--ui-settings-file <file>`, whose
+  `model_manager_database_path` names a database of the check's own, it
+  writes nothing to 7880's settings or database. That file needs
+  `config.json`'s `VERSION_UID`, or Neo stops at "Press Enter to Continue".
 - **env.19** **On 7880, Delete reaches other WebUIs' files.** Its usual
   start file (`webui-user.bat`) loads 7870's `models\Lora` and the original
   Forge's LoRA folder, so its database holds rows for files there, and a

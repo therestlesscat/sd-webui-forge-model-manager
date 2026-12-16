@@ -64,6 +64,8 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.30.oldway](WORKFLOW.md#localrule.30.oldway): the old way was the way out.** #492's plan removed the code that fetched a file in parts in its fourth commit, and never asked. The owner, with the second commit built (2026-12-15): "we need to fallback to old download method if it keeps failing. we need a way to download file. old one downloaded files even with delay. we need that as fallback for sure." The fourth commit was dropped.
 
+- **[localrule.39.textsays](WORKFLOW.md#localrule.39.textsays): the note did not say it.** #466's plan made Never synced the Sync dialog's first choice, and said under its costs that New version badges would no longer update by default: "The new note says so once." The note's text, quoted whole in the same plan, had no word of the badges. The plan review and the third commit's build review both passed it; a side agent told the owner after that commit (2026-12-16), and the fourth commit added the sentence.
+
 <a id="background.planreview"></a>
 
 ## 3. Plan review

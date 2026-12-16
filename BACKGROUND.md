@@ -1144,6 +1144,14 @@ was asked to reselect them; the owner chose to leave them.
   shots folder, and ADetailer fetched 3 face models into its `adetailer`
   folder at the start. `path_roots` then lists only the WebUI's own folder,
   as a folder inside it is named by that root.
+- **#466's live check gave 7880 a settings file and a database too**
+  (2026-12-16): `--model-ref`, `--ui-settings-file` and `--ui-config-file`,
+  all in one git-ignored folder. The first start ended in Neo's
+  `verify_version` (`modules/launch_utils.py`): "You are updating from an old
+  version", then an `EOFError` at its `input()`, as the new settings file had
+  no `VERSION_UID`. With that one value taken from 7880's `config.json` it
+  started, its path roots naming the check's folders, and six files were
+  synced with nothing of 7880's own written but its copy of the extension.
 
 **env.19**
 

@@ -125,7 +125,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   (#232's page breaks).
   A break runner puts each file back in a `finally`: #321's, stopped at its
   time limit, left a break in the copy's `forge.mjs` - `cmp` showed it - and
-  the next run would have taken the break for the fix. From WSL, `timeout`
+  the next run would have taken the break for the fix. A `finally` is not
+  enough: the time limit's signal ends Python before it runs. After a stopped
+  run the copy is restored first; left as it was, six of #466's next
+  results named a wrong check. From WSL, `timeout`
   stops neither a Windows `node.exe` nor a `python.exe`. A break runner
   reads a Windows Python's output as UTF-8 with `errors='replace'`: S3's
   crashed on a byte a suite printed (0xe9), and the break's result was lost
