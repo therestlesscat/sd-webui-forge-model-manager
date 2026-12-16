@@ -21,6 +21,7 @@ stand-in, its version id negated, until its turn names the file (`stand_in`).
 """
 import hashlib
 import os
+import queue
 import re
 import shutil
 import json
@@ -53,14 +54,37 @@ RATE_SAMPLE_EVERY = 0.5
 RATE_FIRST = 1.0
 # How many times a resume asks for the rest before it takes the whole file.
 RANGE_TRIES = 3
-# A part of a file fetched over a connection of its own (#282) is at least
-# this big: a 40 MB LoRA keeps one connection, a 100 MB one gets three.
-# Civitai's storage holds each connection to about 60 MB/s, so a part this
-# size takes half a second, and a new connection's setup is a small share.
+# Each connection of a file fetched over several (#282) has at least this much
+# of it: a 40 MB LoRA keeps one connection, a 100 MB one gets three. Civitai's
+# storage holds each connection to about 60 MB/s, so this much takes half a
+# second, and a new connection's setup is a small share.
 PART_MIN = 32 * 1024 * 1024
-# How many times a part asks again - from its own size - before the download
-# pauses, saying why.
+# How many times the storage may refuse a stretch before the rest is fetched in
+# long parts instead - and a part, before the download pauses, saying why.
 PART_TRIES = 3
+# A large file is fetched in stretches of this size, taken by its connections
+# in the file's order and written in that order (#492): each byte is written
+# once, and the .partial's size is how far the download got. Over 4
+# connections 32 MB was no faster, and holds twice as much in memory.
+STRETCH = 16 * 1024 * 1024
+# How many stretches more than its connections a download may hold, so a
+# connection done early does not stand idle.
+AHEAD = 2
+# How long a connection to the storage may bring nothing before its stretch is
+# asked for again: what comes after it in the file waits for it. A healthy one
+# was never silent for half a second; one bringing 2 KB/s looks silent for 8 s,
+# as an encrypted connection counts whole blocks of 16 KB. A stretch asked for
+# through Civitai's own address - the first, and one asked again after a
+# refusal - has the 60 s that address is given to answer.
+SILENT_AFTER = 10
+# How long the line may be down, or the server busy (a 429 or a 5xx), before a
+# stretch is given up on, from the last whole MB that came; and the first wait between
+# tries meanwhile, each after it twice as long, 8 s at most.
+LINE_DOWN_FOR = 60
+TRY_AGAIN_IN = 1.0
+# How long a wait - for bytes, or for room to hold them - goes on before Pause
+# and Cancel are looked at again.
+HEAR_EVERY = 0.2
 
 # Bound once: what the speed is measured by, whatever later replaces `time`.
 _clock = time.monotonic
@@ -127,16 +151,17 @@ def _part_numbers(partial_path: str) -> List[int]:
 def _part_count(partial_path: str) -> int:
     """
     How many parts a kept download was split into, read from its files: 0
-    with no .partial, 1 for one connection, N for a .partial with parts 2 to
-    N beside it. -1 when the numbers have a gap: a join cut short by a
-    restart, its parts no longer adding up.
+    with no .partial, 1 with nothing beside it, N for a .partial with parts
+    up to N beside it. Their first number says what the .partial holds: every
+    part before it, whether joined already or never made (_in_parts_instead).
+    -1 when the numbers have a gap: parts that do not add up.
     """
     if not os.path.exists(partial_path):
         return 0
     numbers = _part_numbers(partial_path)
     if not numbers:
         return 1
-    return numbers[-1] if numbers == list(range(2, numbers[-1] + 1)) else -1
+    return numbers[-1] if numbers == list(range(numbers[0], numbers[-1] + 1)) else -1
 
 
 def _partial_bytes(partial_path: str) -> int:
@@ -172,6 +197,17 @@ def _remove_parts(partial_path: str) -> None:
             say(f"Could not remove {path}: {e}")
 
 
+def _wait_asked(response) -> int:
+    """The seconds a busy server's Retry-After asks for; 0 when it gives none, or a date."""
+    given = str((getattr(response, "headers", None) or {}).get("Retry-After") or "").strip()
+    return int(given) if given.isascii() and given.isdigit() else 0
+
+
+def _storage_refused(response, url: str) -> bool:
+    """Whether a refusal is the storage's that Civitai's address redirected to - most likely a link expired - not Civitai's own."""
+    return getattr(response, "url", None) not in (None, url)
+
+
 def _range_total(content_range: str) -> int:
     """The file's whole size from a 206's Content-Range ("bytes 0-99/1000"); 0 when it does not say."""
     try:
@@ -183,6 +219,16 @@ def _range_total(content_range: str) -> int:
 def _split(total: int, parts: int) -> List[Tuple[int, int]]:
     """The first and last byte of each part: equal, from the file's exact size alone, so a resume finds the same."""
     return [(i * total // parts, (i + 1) * total // parts - 1) for i in range(parts)]
+
+
+def _part_at(at: int, total: int, parts: int) -> int:
+    """Which part of _split, from 0, holds the byte `at`."""
+    return ((at + 1) * parts - 1) // total
+
+
+def _stretches(have: int, total: int) -> List[Tuple[int, int]]:
+    """What is left of a file from `have` on, in order: the first byte of each stretch, and the one past its last."""
+    return [(at, min(at + STRETCH, total)) for at in range(have, total, STRETCH)]
 
 
 @dataclass
@@ -226,6 +272,10 @@ class DownloadProgress:
     # when the bytes last grew. Measured here, where every chunk is seen: the
     # page sees only its polls, a second or more apart.
     _samples: deque = field(default_factory=deque, repr=False)
+    # Bytes here and not yet written: a large file's stretches that came before
+    # their turn (#492). The row counts them, and so does the speed: what is
+    # written waits for its turn, then comes all at once.
+    _waiting: int = field(default=0, repr=False)
     _last_growth: Optional[float] = field(default=None, repr=False)
     # A file in parts records from every part's thread (#282), and the page's
     # poll reads the samples meanwhile.
@@ -236,21 +286,38 @@ class DownloadProgress:
         with self._lock:
             now = _clock() if now is None else now
             samples = self._samples
-            if samples and self.downloaded_bytes > samples[-1][1]:
+            if samples and self.arrived > samples[-1][1]:
                 self._last_growth = now
             elif not samples:
                 self._last_growth = now
             if not samples or now - samples[-1][0] >= RATE_SAMPLE_EVERY:
-                samples.append((now, self.downloaded_bytes))
+                samples.append((now, self.arrived))
             # One sample at or before the window's start is kept, as its baseline.
             while len(samples) > 1 and samples[1][0] <= now - RATE_WINDOW:
                 samples.popleft()
 
+    @property
+    def arrived(self) -> int:
+        """What has come: written, or waiting for its turn to be."""
+        return self.downloaded_bytes + self._waiting
+
+    def arrive(self, count: int) -> None:
+        """Bytes a connection brought, not yet written (#492)."""
+        with self._lock:
+            self._waiting += count
+            self.record()
+
     def add(self, count: int) -> None:
-        """Bytes one part brought (#282): added and recorded as one step."""
+        """Bytes written: added and recorded as one step. Those of an older version's part (#282) never waited."""
         with self._lock:
             self.downloaded_bytes += count
+            self._waiting = max(0, self._waiting - count)
             self.record()
+
+    def let_go(self) -> None:
+        """What was waiting is dropped, as a download over several connections ends: the row counts what is kept."""
+        with self._lock:
+            self._waiting = 0
 
     def restart_rate(self) -> None:
         """A new attempt starts from nothing: the speed is measured afresh."""
@@ -276,20 +343,20 @@ class DownloadProgress:
                 else:
                     break
             elapsed = now - base_time
-            downloaded = self.downloaded_bytes
+            downloaded = self.arrived
         if elapsed < RATE_FIRST:
             return None, None, False
         speed = (downloaded - base_bytes) / elapsed
         if speed <= 0:
             return None, None, False
-        left = (self.total_bytes - self.downloaded_bytes) / speed if self.total_bytes else None
+        left = (self.total_bytes - downloaded) / speed if self.total_bytes else None
         return speed, (max(0.0, left) if left is not None else None), False
 
     @property
     def percent(self) -> float:
         if self.total_bytes == 0:
             return 0
-        return (self.downloaded_bytes / self.total_bytes) * 100
+        return (self.arrived / self.total_bytes) * 100
 
     @property
     def is_complete(self) -> bool:
@@ -312,7 +379,7 @@ class DownloadProgress:
             "file_id": self.file_id,
             "file_name": self.file_name,
             "total_bytes": self.total_bytes,
-            "downloaded_bytes": self.downloaded_bytes,
+            "downloaded_bytes": self.arrived,
             "percent": round(self.percent, 1),
             "status": self.status,
             "error": self.error,
@@ -1548,16 +1615,342 @@ class DownloadService:
             return True
         return False
 
-    # ------------------------------------------------------- a file in parts
+    # ------------------------------------ a large file, written in order
     def _parts_for(self, size: int, path: Optional[str] = None) -> int:
         """
-        How many parts a new download is split into (#282): 1 with the switch
-        off or no size from Civitai, else the connections setting, with no
-        part under PART_MIN - so a file under two of them keeps one connection.
+        How many connections a download is fetched over (#282): 1 with the
+        switch off or no size from Civitai, else the connections setting, with
+        no less than PART_MIN of the file for each - so a file under two of
+        them keeps one connection. Read at each start and resume.
         """
         if size <= 0 or not parts_enabled(path):
             return 1
         return max(1, min(configured_connections_per_file(path), size // PART_MIN))
+
+    @staticmethod
+    def _stretch_request(session, url: str, headers: Dict[str, str], start: int, end: int, silent: int = 60):
+        """One request for the bytes from `start` up to, not with, `end`; `silent`: how long it may bring nothing."""
+        response = session.get(url, headers=dict(headers, Range=f"bytes={start}-{end - 1}"), stream=True,
+                               timeout=(60, silent))
+        response.raise_for_status()
+        return response
+
+    def _first_stretch(self, session, url: str, headers: Dict[str, str], have: int, resumed: bool,
+                       progress: DownloadProgress, partial_path: str):
+        """
+        The first request, at Civitai's address, from what the download has:
+        its answer gives the file's exact size and, by its redirect, the
+        storage's address. (The answer, the byte it begins at) - 0 when the
+        rest cannot be sent and the download starts over - or (None, 0) when
+        it was refused: the progress says what became of the download.
+        """
+        failure = ""
+        for attempt in range(PART_TRIES):
+            try:
+                first = self._stretch_request(session, url, headers, have, have + STRETCH)
+            except requests.exceptions.HTTPError as e:
+                status = e.response.status_code if e.response is not None else None
+                body = ""
+                try:
+                    body = e.response.text if e.response is not None else ""
+                except Exception:
+                    pass
+                if status in (401, 403) and not (resumed and _storage_refused(e.response, url)):
+                    _remove_partial(partial_path)
+                    progress.status = "error"
+                    progress.error = (_refused_401(_civitai_message(body), bool(api_key_from_settings()))
+                                      if status == 401 else _refused_403(_civitai_message(body)))
+                    return None, 0
+                say(f"HTTP error {status}: {e}")
+                failure = f"Download failed (HTTP {status}): {e}"
+                if status == 416 and resumed:
+                    # Kept, every Resume would be refused alike: started over,
+                    # as over one connection (#291).
+                    say(f"The server cannot send the rest of {progress.file_name}: starting it over")
+                    _remove_partial(partial_path)
+                    progress.started_over = True
+                    have, resumed = 0, False
+                    continue
+            except requests.exceptions.RequestException as e:
+                say(f"Download attempt {attempt + 1} failed: {e}")
+                failure = f"Download failed after {PART_TRIES} attempts: {e}"
+            else:
+                # Civitai's storage now and then ignores a range; a fresh
+                # redirect is answered (RANGE_TRIES). Ignored every time, the
+                # whole file is taken over one connection.
+                if getattr(first, "status_code", 200) == 206 or not resumed or attempt == PART_TRIES - 1:
+                    return first, have
+                say(f"The server sent the whole of {progress.file_name}, not the rest: asking again")
+                first.close()
+                continue
+            if attempt < PART_TRIES - 1:
+                time.sleep(3)
+        if resumed:
+            # What it has is kept: a stop needs a way back.
+            self._pause_saying(progress, f"{failure}. Resume to try again.")
+        else:
+            progress.status = "error"
+            progress.error = failure
+        return None, 0
+
+    def _download_in_order(self, url: str, partial_path: str, headers: Dict[str, str], progress: DownloadProgress,
+                           connections: int, resumed: bool = False) -> bool:
+        """
+        A large file over several connections (#282), written in order (#492).
+        It is cut into stretches; each connection takes the next one nobody
+        has, and what arrives ahead of its turn is held in memory. This thread
+        alone writes: the stretches one after another, each chunk hashed as it
+        is written. So a byte is written once, nothing is joined at the end,
+        and the .partial's size is how far the download got, as over one
+        connection. Returns as _download_file does.
+        """
+        key = progress.file_id
+        hasher = hashlib.sha256()
+        have = 0
+        if not resumed:
+            _remove_partial(partial_path)
+        else:
+            if not self._read_kept(partial_path, hasher, progress):
+                return False
+            have = os.path.getsize(partial_path)
+        session = requests.Session()
+        first, begins = self._first_stretch(session, url, headers, have, resumed, progress, partial_path)
+        if first is None:
+            return False
+        if begins != have:
+            have, hasher = begins, hashlib.sha256()
+        total = (_range_total(first.headers.get("content-range", "") or first.headers.get("Content-Range", ""))
+                 if getattr(first, "status_code", 200) == 206 else 0)
+        if total <= 0:
+            # The whole file for a range, or no size to cut up: one connection.
+            first.close()
+            return self._download_file(url, partial_path, headers, progress, have)
+        # Made only now that Civitai sends the file (#436), and before any
+        # other connection opens.
+        try:
+            os.makedirs(os.path.dirname(partial_path), exist_ok=True)
+        except OSError:
+            first.close()
+            raise
+        # Where the redirect went: the storage address every later stretch is asked of.
+        storage = {"url": getattr(first, "url", None) or url}
+        progress.total_bytes = total
+        progress.downloaded_bytes = have
+        progress.restart_rate()
+        progress.record()
+
+        stretches = _stretches(have, total)
+        arrived = [queue.SimpleQueue() for _ in stretches]      # each its chunks, then how it ended
+        room = threading.Semaphore(connections + AHEAD)
+        stop = threading.Event()
+        lock = threading.Lock()
+        todo = iter(range(len(stretches)))
+        opened = [(session, first)]
+
+        def hand_on(i: int, chunk: bytes) -> bool:
+            if stop.is_set():
+                return False
+            progress.arrive(len(chunk))
+            arrived[i].put(chunk)
+            return True
+
+        def work() -> None:
+            own = None
+            while not stop.is_set():
+                if not room.acquire(timeout=HEAR_EVERY):
+                    continue
+                response = None
+                with lock:
+                    i = next(todo, None)
+                    if i == 0:
+                        own, response = opened.pop()
+                if i is None:
+                    return
+                try:
+                    own = own or requests.Session()
+                    ended = self._fetch_stretch(own, stretches[i], url, headers, storage, progress, response,
+                                                lambda chunk, i=i: hand_on(i, chunk), stop)
+                except Exception as e:
+                    # Out of memory, say. What is written is sound: kept.
+                    ended = ("pause", f"Download error: {e!r}. Resume to try again.")
+                arrived[i].put(ended)
+
+        threads: List[threading.Thread] = []
+        pbar = None
+        why: Any = None
+        try:
+            try:
+                from tqdm import tqdm
+                pbar = tqdm(total=total, initial=have, unit='B', unit_scale=True, unit_divisor=1024,
+                            desc=progress.file_name[:30], ncols=80,
+                            position=self._allocate_tqdm_position(key), leave=True)
+            except ImportError:
+                pass
+            with open(partial_path, "ab") as out:
+                for n in range(min(connections, len(stretches))):
+                    threads.append(threading.Thread(target=work, daemon=True, name=f"model-manager-part-{key}-{n}"))
+                    threads[-1].start()
+                for waiting in arrived:
+                    item: Any = b""
+                    while item is not None and why is None:
+                        if self._is_cancelled(key) or self._is_paused(key):
+                            why = ("stopped", "")
+                            break
+                        try:
+                            item = waiting.get(timeout=HEAR_EVERY)
+                        except queue.Empty:
+                            continue
+                        if isinstance(item, tuple):
+                            why = item
+                        elif item:
+                            out.write(item)
+                            hasher.update(item)
+                            progress.add(len(item))
+                            if pbar is not None:
+                                pbar.update(len(item))
+                    if why is not None:
+                        break
+                    room.release()
+        finally:
+            # A connection ends at its next chunk. One nothing arrives on is
+            # not waited for: it holds nothing but its own memory.
+            stop.set()
+            until = _clock() + 1
+            for thread in threads:
+                thread.join(timeout=max(0.0, until - _clock()))
+            for _, response in opened:                  # no connection took it
+                response.close()
+            progress.let_go()
+            if pbar is not None:
+                pbar.close()
+            self._release_tqdm_position(key)
+
+        if self._stopped(progress, partial_path):
+            return False
+        if why is not None:
+            kind, message = why
+            if kind == "parts":
+                return self._in_parts_instead(url, partial_path, headers, progress, total, hasher, message)
+            if kind == "pause":
+                return self._pause_saying(progress, message)
+            _remove_partial(partial_path)
+            progress.status = "error"
+            progress.error = message
+            return False
+        progress.sha256 = hasher.hexdigest().upper()
+        return True
+
+    def _fetch_stretch(self, session, stretch: Tuple[int, int], url: str, headers: Dict[str, str],
+                       storage: Dict[str, str], progress: DownloadProgress, response, hand_on,
+                       stop: threading.Event) -> Any:
+        """
+        One stretch, handed on chunk by chunk: None once whole, or why the
+        stretches stop there - ("parts", why) when it keeps failing, or
+        ("error", why) for a refusal by Civitai. It asks the storage's address, and again from where it got
+        to; after a refusal, or two failures in a row, Civitai's, for a fresh
+        one - a signed link expires, and a storage that ignored a range
+        answers a fresh redirect. Refused PART_TRIES times, it gives up; a
+        line that is down, or a server too busy to answer, is waited out,
+        LINE_DOWN_FOR since the last byte.
+        """
+        at, end = stretch
+        failure = ""
+        refused, failed, busy, heard = 0, 0, 0, _clock()
+        while not stop.is_set():
+            asked = None                  # the wait a busy server asks for
+            fresh = refused > 0 or failed > 1 or storage["url"] == url
+            try:
+                if response is None:
+                    if fresh:
+                        response = self._stretch_request(session, url, headers, at, end)
+                        storage["url"] = getattr(response, "url", None) or storage["url"]
+                    else:
+                        response = self._stretch_request(session, storage["url"],
+                                                         {"User-Agent": headers.get("User-Agent", "")}, at, end,
+                                                         SILENT_AFTER)
+                if getattr(response, "status_code", 200) != 206:
+                    failure = "Civitai's storage would not send the next part of the file"
+                    refused += 1
+                else:
+                    # Read to its end, not only to the last byte wanted: the
+                    # connection is then used again.
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        chunk = chunk[:end - at]
+                        if not chunk:
+                            break
+                        if not hand_on(chunk):
+                            return None
+                        at += len(chunk)
+                        heard, failed = _clock(), 0
+                    if at == end:
+                        return None
+                    failure = "a connection ended early"
+                    failed += 1
+            except requests.exceptions.HTTPError as e:
+                status = e.response.status_code if e.response is not None else None
+                body = ""
+                try:
+                    body = e.response.text if e.response is not None else ""
+                except Exception:
+                    pass
+                # Civitai's own, not one its redirect's storage gave: from
+                # there a 403 is most likely a signed link expired.
+                if fresh and not _storage_refused(e.response, url):
+                    if status == 401:
+                        return ("error", _refused_401(_civitai_message(body), bool(api_key_from_settings())))
+                    if status == 403:
+                        return ("error", _refused_403(_civitai_message(body)))
+                if status == 429 or (status or 0) >= 500:
+                    # Busy, not a refusal: with a request for every stretch, a
+                    # large file meets a passing one sooner or later.
+                    failure = f"the server is busy (HTTP {status})"
+                    busy, asked = busy + 1, _wait_asked(e.response)
+                else:
+                    failure = f"HTTP {status}"
+                    refused += 1
+            except requests.exceptions.RequestException as e:
+                failure = f"{e}"
+                failed += 1
+            finally:
+                if response is not None:
+                    response.close()
+                    response = None
+            left = LINE_DOWN_FOR - (_clock() - heard)
+            if stop.is_set() or refused >= PART_TRIES or (left <= 0 and (failed >= PART_TRIES or busy > 1)):
+                break
+            say(f"Download of {progress.file_name}, from byte {at}: {failure}: asking again")
+            # Once at once, as a link or a connection gone is mended by asking;
+            # then with a wait, as a line that is down is not. A busy server is
+            # given a wait each time, its own where it asks for a longer one.
+            again = max(refused, failed)
+            if asked is not None:
+                stop.wait(max(0, min(left, max(asked, min(8, TRY_AGAIN_IN * 2 ** (busy - 1))))))
+            elif again > 1:
+                stop.wait(min(8, TRY_AGAIN_IN * 2 ** (again - 2)))
+        return ("parts", failure)
+
+    # ------------- a file in parts: the way out when its stretches keep
+    # failing, and how a version before 0.105.1 fetched every large one
+    def _in_parts_instead(self, url: str, partial_path: str, headers: Dict[str, str], progress: DownloadProgress,
+                          total: int, hasher, why: str) -> bool:
+        """
+        The rest of a file whose stretches keep failing, in a few long
+        requests instead (#492): as many as the settings give connections,
+        each into a part file, joined at the end. The file is split so that
+        this many parts are not yet whole; the .partial goes on as the first
+        of them, and only those after it are made - so their numbers alone
+        say the split to a later resume. `hasher` holds what is kept.
+        """
+        have = os.path.getsize(partial_path)
+        at_once = self._parts_for(total - have, partial_path)
+        parts = at_once
+        while parts - _part_at(have, total, parts) < at_once:
+            parts += 1
+        say(f"Download of {progress.file_name}: {why}, again and again. Fetching the rest in {at_once} "
+            f"long part{'s' if at_once != 1 else ''} instead")
+        for i in range(_part_at(have, total, parts) + 1, parts):
+            open(_part_path(partial_path, i), "wb").close()
+        return self._download_parts(url, partial_path, headers, progress, parts, resumed=True, hasher=hasher)
 
     def _part_request(self, url: str, headers: Dict[str, str], start: int, end: Optional[int] = None):
         """One request for the bytes from `start` - to `end`, or to the file's end."""
@@ -1568,7 +1961,7 @@ class DownloadService:
         return response
 
     def _download_parts(self, url: str, partial_path: str, headers: Dict[str, str],
-                        progress: DownloadProgress, parts: int, resumed: bool = False) -> bool:
+                        progress: DownloadProgress, parts: int, resumed: bool = False, hasher=None) -> bool:
         """
         A file fetched in parts (#282), each over a connection of its own into
         a file of its own - part 1 the .partial itself, part N `.partial.N` -
@@ -1584,16 +1977,22 @@ class DownloadService:
         sends the whole file instead is read as one connection on a first
         start; on a resume it is asked again, and then the download pauses,
         saying so. Returns as _download_file does.
+
+        With part files that begin after part 2, the .partial holds every part
+        before them: what came in order (_in_parts_instead), or what a join
+        cut short had added. `hasher`: what the .partial holds, where it is
+        read already.
         """
         key = progress.file_id
-        hasher = hashlib.sha256()
+        read = hasher is not None
+        hasher = hasher if read else hashlib.sha256()
         have = 0
         if not resumed:
             _remove_partial(partial_path)
         elif os.path.exists(partial_path):
             # Part 1, read first: the parts after it are hashed as they are joined.
             have = os.path.getsize(partial_path)
-            if not self._read_kept(partial_path, hasher, progress):
+            if not read and not self._read_kept(partial_path, hasher, progress):
                 return False
 
         first = None
@@ -1608,7 +2007,7 @@ class DownloadService:
                     body = e.response.text if e.response is not None else ""
                 except Exception:
                     pass
-                if status in (401, 403):
+                if status in (401, 403) and not (resumed and _storage_refused(e.response, url)):
                     _remove_partial(partial_path)
                     progress.status = "error"
                     progress.error = (_refused_401(_civitai_message(body), bool(api_key_from_settings()))
@@ -1649,6 +2048,21 @@ class DownloadService:
             total, parts = 0, 1
         bounds = _split(total, parts) if total else [(0, None)]
         paths = [_part_path(partial_path, i) for i in range(parts)]
+        beside = _part_numbers(partial_path)
+        if resumed and beside and len(bounds) > 1:
+            within = beside[0] - 1                   # the parts the .partial stands for
+            bounds = [(0, bounds[within - 1][1])] + bounds[within:]
+            paths = [partial_path] + paths[within:]
+            parts = len(paths)
+            if have > bounds[0][1] + 1:
+                # A join cut short: the part it was adding is still there
+                # whole, so what it had added of it goes.
+                with open(partial_path, "r+b") as out:
+                    out.truncate(bounds[0][1] + 1)
+                hasher = hashlib.sha256()
+                if not self._read_kept(partial_path, hasher, progress):
+                    first.close()
+                    return False
         # Made only now that Civitai sends the file (#436).
         try:
             os.makedirs(os.path.dirname(partial_path), exist_ok=True)
@@ -1817,9 +2231,10 @@ class DownloadService:
                     body = e.response.text if e.response is not None else ""
                 except Exception:
                     pass
-                if fresh and status == 401:
+                own = fresh and not _storage_refused(e.response, url)
+                if own and status == 401:
                     return ("error", _refused_401(_civitai_message(body), bool(api_key_from_settings())))
-                if fresh and status == 403:
+                if own and status == 403:
                     return ("error", _refused_403(_civitai_message(body)))
                 # From the storage, a 403 is most likely its signed link expired.
                 failure = f"{name}: HTTP {status}"
@@ -2219,24 +2634,28 @@ class DownloadService:
                     # Strays a join could not remove (#390): a later resume
                     # would read them as its split.
                     _remove_parts(partial_path)
-                # In parts (#282), its split is in its part files: a resume keeps
-                # it, and a paused one-connection download stays on one.
+                # In parts - by a version before 0.105.1, or as its stretches
+                # kept failing - its split is in its part files: a resume keeps
+                # it (#282). Any other goes by the settings as they are now.
                 kept_parts = _part_count(partial_path) if resume else 0
                 if kept_parts < 0:
-                    say(f"A join of {file_name}'s parts was cut short: starting it again")
+                    say(f"{file_name}'s parts do not add up, one is missing: starting it again")
                     _remove_partial(partial_path)
                     kept_parts = 0
-                resume_from = os.path.getsize(partial_path) if kept_parts == 1 else 0
-                parts = kept_parts or self._parts_for(int((file_info.get("sizeKB") or 0) * 1024), partial_path)
+                connections = self._parts_for(int((file_info.get("sizeKB") or 0) * 1024), partial_path)
                 # Kept in the database while it runs, so a restart - or a crash -
                 # leaves it paused, to be resumed, rather than a stray .partial.
                 job["partial_path"] = partial_path
                 self._save()
-                if parts > 1:
-                    success = self._download_parts(download_url, partial_path, headers, progress, parts,
-                                                   resumed=kept_parts > 1)
+                if kept_parts > 1:
+                    success = self._download_parts(download_url, partial_path, headers, progress, kept_parts,
+                                                   resumed=True)
+                elif connections > 1:
+                    success = self._download_in_order(download_url, partial_path, headers, progress, connections,
+                                                      resumed=kept_parts == 1)
                 else:
-                    success = self._download_file(download_url, partial_path, headers, progress, resume_from)
+                    success = self._download_file(download_url, partial_path, headers, progress,
+                                                  os.path.getsize(partial_path) if kept_parts else 0)
 
                 if not success:
                     if progress.status == "paused":

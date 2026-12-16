@@ -319,14 +319,30 @@ Resume first reads what is there, for the SHA-256 (`_read_kept`, the one read
 for every way of resuming: the row says so, and Pause, Cancel and a `.partial`
 another program holds are met there, before anything is asked - #492). It
 then asks Civitai's download address again (its storage link is signed and
-expires) with `Range: bytes=<size>-`, and checks the finished file as ever. A large file comes in parts
-(0.64.0, #282): part N writes `.partial.N` beside the `.partial`, and each
-file's size is how far its part got, so pause, resume and a restart work
-part by part - `restore` adds the sizes up, and every removal takes the parts
-too (`_remove_partial`). The split is fixed at the first start and read back
-from the files; how many parts fetch at once is read at each start or
-resume. A gap in the numbers is a join cut short, and that download starts
-over. One connection keeps a failed try's `.partial` too, and the next asks
+expires) with `Range: bytes=<size>-`, and checks the finished file as ever. A large file comes
+over several connections (#282), written in order since 0.105.1 (#492):
+`_download_in_order` cuts it into stretches of 16 MB (`STRETCH`), each
+connection takes the next one nobody has, and the download's own thread alone
+writes and hashes them, one after another. What comes before its turn is held
+in memory: a stretch for each connection and 2 more (`AHEAD`), 96 MB at 4; the
+row and its speed count it as it comes (`DownloadProgress.arrived`), as what is
+written alone read 0.6 MB/s on a line of 3. So
+a byte is written once, the `.partial`'s size is how far it got however many
+connections there were, and the settings are read again at each resume. One
+file sized up front, each connection writing at its place, does not save the
+second writing: Windows first fills what lies before such a place with zeros -
+a file of 12,288 MB made the drive write 21,343 MB so, 21,526 in parts joined
+at the end, and 12,354 in order. A version before 0.105.1 left a large file in
+parts: part N in `.partial.N` beside the `.partial`, each as far as its file's
+size - `restore` adds the sizes up, and every removal takes the parts too
+(`_remove_partial`). Such a download is still finished the old way
+(`_download_parts`, then `_join_parts`), and a stretch that keeps failing -
+refused three times, or 60 s of a line down or a busy server (429, 5xx) - sends
+the rest of its file that way too (`_in_parts_instead`): the owner's fallback,
+never to be removed as unused. The part files alone say the split: the last
+number is how many parts there are, and the `.partial` holds every part before
+the first number, so a fallback begun half way and a join cut short both go
+on from their files. A gap between two numbers starts the download over. One connection keeps a failed try's `.partial` too, and the next asks
 for the rest; after three, a download with bytes kept pauses, saying why,
 and a 416 starts it over (#291). Civitai's storage holds
 each connection to 55-69 MB/s (four runs), and its signed link lasts 24

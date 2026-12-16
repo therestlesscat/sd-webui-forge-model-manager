@@ -60,6 +60,10 @@ DownloadService.library = lambda file_id: list(in_library.get(file_id, []))
 
 # Retries sleep for three seconds each; the test does not need to.
 ds.time = types.SimpleNamespace(sleep=lambda seconds: None)
+# A stretch of the example files, 300 bytes of four; and the wait between its
+# tries, which starts at a second.
+ds.STRETCH = 75
+ds.TRY_AGAIN_IN = 0.01
 
 
 # --------------------------------------------------------------- the progress
@@ -101,7 +105,29 @@ for t in range(21, 71):                      # then 2 MB/s for 25 s: a chunk eac
     p.record(now=2.0 + (t - 20) * 0.5)
 check('after a slowdown, the last 5 seconds decide - not the start',
       round(p.rate(now=27.0)[0] / MB, 1), 2.0)
-real_clock, ds._clock = ds._clock, (lambda: 27.0)
+# What came before its turn counts as it comes, and once: not again as it is written (#492).
+early = DownloadProgress(version_id=9, total_bytes=100 * MB, status='downloading')
+early.record(now=0.0)
+came = [early.to_dict()['downloaded_bytes']]
+for step in ('arrive', 'add', 'arrive', 'let_go'):
+    if hasattr(early, step):
+        getattr(early, step)(*([30 * MB] if step != 'let_go' else []))
+    came.append(early.to_dict()['downloaded_bytes'] // MB)
+    if step == 'add':
+        came.append(early.to_dict()['percent'])
+check('bytes waiting for their turn count on the row as they come, once, and are dropped with the rest of them',
+      came, [0, 30, 30, 30.0, 60, 30])
+real_clock, ds._clock = ds._clock, (lambda: at_second)
+early = DownloadProgress(version_id=10, total_bytes=100 * MB, status='downloading')
+early.record(now=0.0)
+for at_second in range(1, 11):                # 3 MB/s, none of it written yet; then all of it at once
+    (early.arrive if hasattr(early, 'arrive') else (lambda count: early.record()))(3 * MB)
+before = early.rate()
+early.add(30 * MB)
+check('and so does the speed: what is written at once, its turn come, is no burst, and waiting for it no stall',
+      [[round((speed or 0) / MB, 1), round(left or 0), stalled] for speed, left, stalled in (before, early.rate())],
+      [[3.0, 23, False]] * 2)
+ds._clock = lambda: 27.0
 sent = p.to_dict()
 ds._clock = real_clock
 check('and the page is sent it, in whole bytes a second and seconds',
@@ -326,8 +352,9 @@ ds.requests = types.SimpleNamespace(Session=FakeSession,
                                     exceptions=real_requests.exceptions)
 
 
-def http_error(status, body=''):
-    response = types.SimpleNamespace(status_code=status, text=body)
+def http_error(status, body='', url=None, headers=None):
+    """A refusal; `url`: who gave it, where a redirect was followed first."""
+    response = types.SimpleNamespace(status_code=status, text=body, url=url, headers=headers or {})
     return real_requests.exceptions.HTTPError('http %s' % status, response=response)
 
 
@@ -1795,12 +1822,14 @@ release(693)
 limited.wait()
 # Saving the setting tells a queue already made: settings_api_test.py.
 
-# ------------------------------------------------------ a file in parts (#282)
+# ------------------------- a large file over several connections (#282, #492)
 # Civitai's storage holds each connection to about 60 MB/s, so a large file
-# is fetched over several, each a part into a file of its own - part 1 the
-# .partial, part N .partial.N - joined in order at the end. The storage here
-# answers each request by the Range it asks. Parts are at least PART_MIN, made
-# small so a 300-byte file is a "large" one.
+# is fetched over several: each takes the next stretch of it nobody has, and
+# the stretches are written in order into the one .partial. Until 0.105.1 each
+# fetched one long part into a file of its own - part N .partial.N - and they
+# were joined at the end; a download left so is still joined. The storage here
+# answers each request by the Range it asks. A connection has at least PART_MIN
+# of the file, made small so a 300-byte file is a "large" one.
 import threading                                         # noqa: E402
 
 STORAGE = 'https://storage.invalid/signed'
@@ -1821,7 +1850,7 @@ class PartResponse(FakeResponse):
         super().__init__(chunks, total=len(data), status_code=status_code)
         if status_code == 206:
             self.headers['content-range'] = 'bytes %d-%d/%d' % (start, end, total)
-        self.url = STORAGE
+        self.url = PartsSession.storage
         self.counted = True
 
     def close(self):
@@ -1836,6 +1865,7 @@ class PartsSession:
     """Civitai's address and its storage, answering by the Range asked - or as `script` says."""
     body = b''
     asked = []
+    storage = STORAGE                                   # where Civitai's address redirects
     script = None
     wait = 0.0
     lock = threading.Lock()
@@ -1861,9 +1891,12 @@ class PartsSession:
             # Half way through the part asked: an open first request runs on
             # past its part, which ends at the next multiple of 75.
             part_end = min(end, (start // 75) * 75 + 74)
-            reply = PartResponse(body[start:end + 1], start, end, len(body),
+            extra = 20 if what == 'longer' else 0
+            reply = PartResponse(body[start:end + 1 + extra], start, end, len(body),
                                  between=what if callable(what) else None, half=(part_end - start + 1) // 2,
                                  wait=PartsSession.wait)
+            if what == 'no size':
+                reply.headers['content-range'] = 'bytes %d-%d/*' % (start, end)
         with PartsSession.lock:
             PartsSession.open_now += 1
             PartsSession.most_open = max(PartsSession.most_open, PartsSession.open_now)
@@ -1873,6 +1906,7 @@ class PartsSession:
 def storage_says(body, script=None, wait=0.0):
     PartsSession.body, PartsSession.script, PartsSession.wait = body, script, wait
     PartsSession.asked = []
+    PartsSession.storage = STORAGE
     PartsSession.open_now = PartsSession.most_open = 0
 
 
@@ -1898,22 +1932,21 @@ kept['rows'] = []
 storage_says(BIG)
 whole = service.download_version(700, CHECKPOINT, in_parts(700, BIG))
 ranges = [r for _, r in PartsSession.asked]
-check('a large file: four requests, the first at Civitai\'s address from byte 0, the rest at the storage for '
-      'their parts',
+check('a large file: four requests, the first at Civitai\'s address for the first stretch, the rest at the '
+      'storage for theirs',
       [len(ranges), PartsSession.asked[0] if PartsSession.asked else None,
        sorted((u, r) for u, r in PartsSession.asked[1:])],
-      [4, (PARTS_URL, 'bytes=0-'),
+      [4, (PARTS_URL, 'bytes=0-74'),
        [(STORAGE, 'bytes=150-224'), (STORAGE, 'bytes=225-299'), (STORAGE, 'bytes=75-149')]])
-check('joined in order: the file, its SHA-256 Civitai\'s, complete, nothing left beside it',
+check('written in order: the file, its SHA-256 Civitai\'s, complete, nothing left beside it',
       [whole.status, io.open(whole.file_path, 'rb').read() == BIG if whole.file_path else None, whole.sha256,
        part_files(700)], ['complete', True, BIG_SHA, []])
 
 storage_says(BIG, script=lambda url, start, end, nth: 'whole')
 taken = service.download_version(701, CHECKPOINT, in_parts(701, BIG))
-check('a storage that sends the whole file for part 1\'s range: read as one connection, one request, '
-      'no part file made',
+check('a storage that sends the whole file for the first stretch: one connection, with one more request',
       [PartsSession.asked, taken.status, io.open(taken.file_path, 'rb').read() == BIG if taken.file_path else None,
-       part_files(701)], [[(PARTS_URL, 'bytes=0-')], 'complete', True, []])
+       part_files(701)], [[(PARTS_URL, 'bytes=0-74'), (PARTS_URL, None)], 'complete', True, []])
 
 storage_says(BIG[:15])
 small = service.download_version(702, CHECKPOINT, in_parts(702, BIG[:15]))
@@ -1934,79 +1967,105 @@ def sizes(version_id):
             for p in [partial] + ['%s.%d' % (partial, n) for n in (2, 3, 4)]]
 
 
-def pause_when_half(version_id, whole_parts):
+def lay_parts(version_id, *lengths):
+    """What a version before 0.105.1 left paused: parts of 75 bytes, each as far as `lengths` says; None, none."""
+    partial = os.path.join(CKPT_DIR, 'parts_%d.safetensors.partial' % version_id)
+    for n, length in enumerate(lengths):
+        if length is not None:
+            io.open(partial + ('.%d' % (n + 1) if n else ''), 'wb').write(BIG[n * 75:n * 75 + length])
+    return partial
+
+
+def pause_when_half(version_id, whole_stretches):
     """
-    A script: the parts in `whole_parts` (by their first byte's part, 0 to 3)
-    come whole; the others stop half way until every one has, then the
-    download is paused - so it pauses with those parts done, the rest half.
+    A script: the stretches in `whole_stretches` (0 to 3) come whole; the
+    others stop half way until every one has, and the whole ones before them
+    are written; then the download is paused.
     """
-    half = []
+    half, written = [], 75 * next(n for n in range(5) if n not in whole_stretches)
 
     def between():
         with PartsSession.lock:
             half.append(1)
-        waiting = 4 - len(whole_parts)
-        until('every part half way', lambda: len(half) >= waiting
-              and all(s == 75 for i, s in enumerate(sizes(version_id)) if i in whole_parts))
+        until('the others half way', lambda: len(half) >= 4 - len(whole_stretches)
+              and (sizes(version_id)[0] or 0) >= written)
         service._pause_flags[F(version_id)] = True
 
-    return lambda url, start, end, nth: None if start // 75 in whole_parts else between
+    return lambda url, start, end, nth: None if start // 75 in whole_stretches else between
+
+
+def in_a_thread(version_id, seconds=5):
+    """A download a break might never end: given up on after `seconds`, and cancelled."""
+    running_ = threading.Thread(target=lambda: service.download_version(version_id, CHECKPOINT, in_parts(version_id, BIG)),
+                                daemon=True)
+    running_.start()
+    running_.join(seconds)
+    row = service.get_progress(F(version_id))
+    seen = (row.status, row.error, sizes(version_id)[0], row.sha256)
+    if running_.is_alive():
+        service._cancel_flags[F(version_id)] = True
+        running_.join(3)
+    return seen
 
 
 storage_says(BIG, script=pause_when_half(704, {0, 1}))
-paused_parts = service.download_version(704, CHECKPOINT, in_parts(704, BIG))
-check('paused in parts: two done, two half way, every part file kept, nothing joined',
-      [paused_parts.status, sizes(704)], ['paused', [75, 75, 37, 37]])
+paused_big = service.download_version(704, CHECKPOINT, in_parts(704, BIG))
+# The third stretch's half is 37 bytes; a chunk on its way as Pause is pressed may still be written.
+got_to = sizes(704)[0] or 0
+check('paused with two stretches whole, two half way: what came in order kept, in one file, the row saying how far',
+      [paused_big.status, paused_big.to_dict()['downloaded_bytes'] - got_to, 150 <= got_to <= 197, bytes_of(os.path.join(CKPT_DIR, 'parts_704.safetensors.partial'))
+       == BIG[:got_to], part_files(704)], ['paused', 0, True, True, ['parts_704.safetensors.partial']])
 check('kept to resume after a restart, by its .partial',
       [(r['version_id'], os.path.basename(r['partial_path'] or '')) for r in kept['rows'] if r['version_id'] == 704],
       [(704, 'parts_704.safetensors.partial')])
 after_restart = DownloadService(max_concurrent=2)
 after_restart.restore()
-check('after a restart, it is back paused, as far as all its parts got',
+check('after a restart, it is back paused, as far as it got',
       [getattr(after_restart.get_progress(F(704)), 'status', None),
-       getattr(after_restart.get_progress(F(704)), 'downloaded_bytes', None)], ['paused', 75 + 75 + 37 + 37])
+       getattr(after_restart.get_progress(F(704)), 'downloaded_bytes', None)], ['paused', got_to])
 
 storage_says(BIG)
 on_again = service.download_version(704, CHECKPOINT, in_parts(704, BIG), resume=True)
-check('resumed: the first request asks from part 1\'s own size; only the unfinished parts ask, each from its own, '
-      'at the storage address it reached',
+check('resumed: the first request asks from where it got to, at Civitai\'s address; the rest at the storage, nothing '
+      'fetched twice',
       [PartsSession.asked[0] if PartsSession.asked else None, sorted(PartsSession.asked[1:])],
-      [(PARTS_URL, 'bytes=75-'), [(STORAGE, 'bytes=187-224'), (STORAGE, 'bytes=262-299')]])
+      [(PARTS_URL, 'bytes=%d-%d' % (got_to, got_to + 74)),
+       [(STORAGE, 'bytes=%d-%d' % (at, min(at + 74, 299))) for at in range(got_to + 75, 300, 75)]])
 check('and the file is whole, its SHA-256 Civitai\'s', [on_again.status, on_again.sha256, part_files(704)],
       ['complete', BIG_SHA, []])
 
-# A resumed download in parts that Civitai refuses with a 401 or 403 starts
-# over, as before #474: every part file removed. (One connection's: "a
-# resumed paid download Civitai refuses with a 403", further down.)
+# A resumed large download that Civitai refuses with a 401 or 403 starts
+# over, as before #474: what it kept removed. (One connection's: "a resumed
+# paid download Civitai refuses with a 403", further down.)
 for refused_id, code in ((718, 403), (719, 401)):
     storage_says(BIG, script=pause_when_half(refused_id, {0, 1}))
     held = service.download_version(refused_id, CHECKPOINT, in_parts(refused_id, BIG))
-    held_then = [held.status, sizes(refused_id)]
+    held_then = [held.status, part_files(refused_id)]
     storage_says(BIG, script=lambda url, start, end, nth, code=code: http_error(
         code, '{"error":"Early Access","message":"This asset is in Early Access."}'))
-    refused_parts = service.download_version(refused_id, CHECKPOINT, in_parts(refused_id, BIG), resume=True)
-    check('a resumed download in parts Civitai refuses with a %d: an error, every part file removed' % code,
-          [held_then, refused_parts.status, part_files(refused_id)],
-          [['paused', [75, 75, 37, 37]], 'error', []])
+    refused_big = service.download_version(refused_id, CHECKPOINT, in_parts(refused_id, BIG), resume=True)
+    check('a resumed large download Civitai refuses with a %d: an error, what it kept removed' % code,
+          [held_then, refused_big.status, part_files(refused_id)],
+          [['paused', ['parts_%d.safetensors.partial' % refused_id]], 'error', []])
 
-# Turned off while paused: its parts one after another, never two at once.
+# Turned off while paused: the rest over one connection.
 storage_says(BIG, script=pause_when_half(705, {0, 1}))
 service.download_version(705, CHECKPOINT, in_parts(705, BIG))
 opts.model_manager_download_in_parts = False
 storage_says(BIG, wait=0.005)
 one_by_one = service.download_version(705, CHECKPOINT, in_parts(705, BIG), resume=True)
-check('the switch turned off while paused: resumed one part at a time, nothing fetched twice, the file whole',
-      [PartsSession.most_open, sorted(r for _, r in PartsSession.asked[1:]), one_by_one.sha256],
-      [1, ['bytes=187-224', 'bytes=262-299'], BIG_SHA])
+check('the switch turned off while paused: the rest over one connection, the file whole',
+      [PartsSession.most_open, len(PartsSession.asked), (PartsSession.asked[0][1] or '').endswith('-'),
+       PartsSession.asked[0][1] != 'bytes=0-', one_by_one.sha256], [1, 1, True, True, BIG_SHA])
 opts.model_manager_download_in_parts = True
 
-# The count lowered while paused: at most that many parts at once.
+# The count lowered while paused: at most that many connections at once.
 storage_says(BIG, script=pause_when_half(706, set()))
 service.download_version(706, CHECKPOINT, in_parts(706, BIG))
 opts.model_manager_connections_per_file = 2
 storage_says(BIG, wait=0.005)
 two_at_once = service.download_version(706, CHECKPOINT, in_parts(706, BIG), resume=True)
-check('four parts half way, the count set to 2, resumed: at most two at once, the file whole',
+check('four stretches half way, the count set to 2, resumed: at most two at once, the file whole',
       [PartsSession.most_open <= 2, len(PartsSession.asked), two_at_once.sha256], [True, 4, BIG_SHA])
 check('and it reads the count anew at each start: two did run at once', PartsSession.most_open, 2)
 
@@ -2026,13 +2085,13 @@ def lower_meanwhile(url, start, end, nth):
 
 storage_says(BIG, script=lower_meanwhile)
 kept_on = service.download_version(707, CHECKPOINT, in_parts(707, BIG))
-check('the count lowered while it runs: its four parts carry on, the file whole',
+check('the count lowered while it runs: its four connections carry on, the file whole',
       [len(arrived), PartsSession.most_open, kept_on.sha256], [4, 4, BIG_SHA])
 opts.model_manager_connections_per_file = 4
 
-# A part's connection drops: that part alone asks again, from its own size,
-# through Civitai's address for a fresh storage link.
-def drop_part_3(url, start, end, nth):
+# A connection drops: its stretch alone asks again, from where it got to - the
+# storage, as its link still holds.
+def drop_stretch_3(url, start, end, nth):
     if start // 75 == 2 and nth == 1:
         def broken():
             raise real_requests.exceptions.ConnectionError('dropped')
@@ -2040,23 +2099,104 @@ def drop_part_3(url, start, end, nth):
     return None
 
 
-storage_says(BIG, script=drop_part_3)
+storage_says(BIG, script=drop_stretch_3)
 dropped = service.download_version(708, CHECKPOINT, in_parts(708, BIG))
-asked_part_3 = [(u, r) for u, r in PartsSession.asked if r and int(r[6:].split('-')[0]) // 75 == 2]
-check('a part\'s connection drops: it asks again from its own size, at Civitai\'s address; no other part again',
-      [asked_part_3, len(PartsSession.asked), dropped.sha256],
-      [[(STORAGE, 'bytes=150-224'), (PARTS_URL, 'bytes=187-224')], 5, BIG_SHA])
+asked_3 = [(u, r) for u, r in PartsSession.asked if r and int(r[6:].split('-')[0]) // 75 == 2]
+check('a connection drops: its stretch asks the storage again from where it got to; no other stretch again',
+      [asked_3, len(PartsSession.asked), dropped.sha256],
+      [[(STORAGE, 'bytes=150-224'), (STORAGE, 'bytes=187-224')], 5, BIG_SHA])
 
-# A part the storage sends whole every time: asked three times, then the
-# download pauses, saying why, its parts kept.
+# A stretch the storage sends whole every time: asked three times - Civitai's
+# address after the first, for a fresh link - then the rest in long parts; the
+# first of them refused alike, the download pauses, saying why, every byte
+# before it kept.
 storage_says(BIG, script=lambda url, start, end, nth: 'whole' if start // 75 == 2 else None)
-refused = service.download_version(709, CHECKPOINT, in_parts(709, BIG))
-check('a part the storage will not send in part: asked three times, then paused, saying why, parts kept',
-      [len([r for _, r in PartsSession.asked if r and int(r[6:].split('-')[0]) // 75 == 2]), refused.status,
-       refused.error, len(part_files(709))],
-      [3, 'paused', "Civitai's storage would not send part 3 of 4. Resume to try again.", 4])
+status, error, _, _ = in_a_thread(709)
+check('a stretch the storage will not send: asked three times, then as the first long part, then paused, saying why, '
+      'every byte before it kept',
+      [[(u, r) for u, r in PartsSession.asked if r and int(r[6:].split('-')[0]) // 75 == 2], status,
+       error, sizes(709)[0]],
+      [[(STORAGE, 'bytes=150-224')] + [(PARTS_URL, 'bytes=150-224')] * 2 + [(PARTS_URL, 'bytes=150-')] * 3, 'paused',
+       "Civitai's storage would not send part 1 of 7. Resume to try again.", 150])
 
-# Cancelled while in parts: every part file goes.
+# The stretches keep failing and long requests do not: the rest comes in long
+# parts, as many as the settings give connections, joined to what is kept.
+def short_refused(since, also=None):
+    """The storage refuses a stretch from `since` on, by its length; a long request it answers, as `also` says."""
+    def script(url, start, end, nth):
+        if start >= since and (end + 1) % 75 == 0 and end - start < 75 and end < 299:
+            return http_error(404, url=STORAGE)
+        return also(url, start, end, nth) if also and start >= since else None
+    return script
+
+
+def all_parts(version_id):
+    """Each part file's number and size, the .partial as 1."""
+    stem = 'parts_%d.safetensors.partial' % version_id
+    return {int(n[len(stem) + 1:] or 1): os.path.getsize(os.path.join(CKPT_DIR, n)) for n in part_files(version_id)}
+
+
+real_read, reads = service._read_kept, []
+service._read_kept = lambda *args, **kwargs: (reads.append(1), real_read(*args, **kwargs))[1]
+for version_id, since, connections in ((7511, 75, 4), (7512, 150, 4), (7513, 150, 2), (7514, 75, 3)):
+    opts.model_manager_connections_per_file = connections
+    storage_says(BIG, script=short_refused(since), wait=0.005)
+    status, error, _, sha = in_a_thread(version_id)
+    ranges = [r for _, r in PartsSession.asked]
+    long_ones = ranges[ranges.index('bytes=%d-' % since):] if 'bytes=%d-' % since in ranges else []
+    check('stretches refused from byte %d on, %d connections: the rest in %d long requests, the file whole, no part left'
+          % (since, connections, connections),
+          [status, error, sha, len(long_ones), part_files(version_id)],
+          ['complete', None, BIG_SHA, connections, []])
+check('and what was kept is not read again for it', reads, [])
+service._read_kept = real_read
+opts.model_manager_connections_per_file = 4
+
+# Too little left for two connections: one long request, and no part beside.
+ds.PART_MIN, beside = 80, []
+storage_says(BIG, script=short_refused(150, lambda url, start, end, nth: lambda: beside.extend(part_files(7515))))
+status, _, _, sha = in_a_thread(7515)
+check('too little left for two connections: one long request, nothing beside the .partial',
+      [status, sha, set(beside)], ['complete', BIG_SHA, {'parts_7515.safetensors.partial'}])
+ds.PART_MIN = 10
+
+# Paused in long parts, the WebUI restarted, resumed: each part goes on from
+# where it got to.
+halves = []
+
+
+def pause_in_parts(url, start, end, nth):
+    def between():
+        halves.append(start)
+        until('every part half way', lambda: len(halves) >= 4)
+        service._pause_flags[F(7516)] = True
+    return between
+
+
+storage_says(BIG, script=short_refused(150, pause_in_parts))
+status, _, _, _ = in_a_thread(7516)
+left_then = all_parts(7516)
+again_ = DownloadService(max_concurrent=2)
+again_.restore()
+shown = getattr(again_.get_progress(F(7516)), 'downloaded_bytes', None)
+storage_says(BIG, script=short_refused(150))
+went_on = again_.download_version(7516, CHECKPOINT, in_parts(7516, BIG), resume=True)
+starts = sorted(int(r[6:].split('-')[0]) for _, r in PartsSession.asked)
+check('paused in long parts, then a restart: back as far as it got, every part kept',
+      [status, sorted(left_then), shown == sum(left_then.values()) > 150], ['paused', [1, 5, 6, 7], True])
+check('resumed: each part from where it got to, and the file whole',
+      [starts, went_on.status, went_on.sha256, part_files(7516)],
+      [[at + left_then.get(n, 0) if n > 1 else left_then.get(1) for n, at in ((1, 0), (5, 171), (6, 214), (7, 257))],
+       'complete', BIG_SHA, []])
+
+# Cancelled in long parts: everything goes.
+storage_says(BIG, script=short_refused(150, lambda url, start, end, nth: (
+    lambda: service._cancel_flags.__setitem__(F(7517), True))))
+status, _, _, _ = in_a_thread(7517)
+check('cancelled in long parts: the .partial and every part gone', [status, part_files(7517)], ['cancelled', []])
+service._cancel_flags.pop(F(7517), None)
+
+# Cancelled while it runs: the file goes.
 def cancel_in_part_2(url, start, end, nth):
     if start // 75 == 1:
         return lambda: service._cancel_flags.__setitem__(F(710), True)
@@ -2065,19 +2205,461 @@ def cancel_in_part_2(url, start, end, nth):
 
 storage_says(BIG, script=cancel_in_part_2)
 gone_parts = service.download_version(710, CHECKPOINT, in_parts(710, BIG))
-check('cancelled while in parts: the .partial and every part file gone',
+check('cancelled over several connections: the .partial gone',
       [gone_parts.status, part_files(710)], ['cancelled', []])
 service._cancel_flags.pop(F(710), None)
 
-# A join cut short by a restart leaves a gap in the numbers: started again.
-gap = os.path.join(CKPT_DIR, 'parts_711.safetensors.partial')
-io.open(gap, 'wb').write(BIG[:150])
-io.open(gap + '.3', 'wb').write(BIG[150:225])
+# A join cut short by a restart: part 2 added and gone, part 3 added in part
+# and still there. It goes on, nothing downloaded again.
+for version_id, added in ((711, 180), (7518, 150)):
+    gap = lay_parts(version_id, 0, None, 75, 75)
+    io.open(gap, 'wb').write(BIG[:added])
+    storage_says(BIG)
+    joined_on = service.download_version(version_id, CHECKPOINT, in_parts(version_id, BIG), resume=True)
+    check('a join cut short with %d bytes of 300 in: carried on, one request for the size, and whole' % added,
+          [PartsSession.asked, joined_on.status, joined_on.sha256, part_files(version_id)],
+          [[(PARTS_URL, 'bytes=%d-' % added)], 'complete', BIG_SHA, []])
+
+# A part missing between two: they do not add up, and the download starts again.
+lay_parts(7519, 75, 75, None, 75)
 storage_says(BIG)
-restarted_join = service.download_version(711, CHECKPOINT, in_parts(711, BIG), resume=True)
-check('a join cut short (part 2 gone, part 3 there): started again, and whole',
-      [PartsSession.asked[0] if PartsSession.asked else None, restarted_join.sha256, part_files(711)],
-      [(PARTS_URL, 'bytes=0-'), BIG_SHA, []])
+started_again = service.download_version(7519, CHECKPOINT, in_parts(7519, BIG), resume=True)
+check('part 3 of 4 missing: started again, and whole',
+      [PartsSession.asked[0] if PartsSession.asked else None, started_again.sha256, part_files(7519)],
+      [(PARTS_URL, 'bytes=0-74'), BIG_SHA, []])
+
+# Civitai redirects a resume to the storage and the storage refuses it: paused,
+# what it has kept - of one file, and of parts, the first asked or a later one.
+for version_id, lengths, at, left_there in ((7520, (150,), 0, [150, None, None, None]),
+                                            (7521, (40, 20, 20, 20), 0, [40, 20, 20, 20]),
+                                            (7522, (75, 20, 75, 75), 80, [75, 20, 75, 75])):
+    io.open(lay_parts(version_id, *lengths), 'wb').write(BIG[:lengths[0]])
+    storage_says(BIG, script=lambda url, start, end, nth, at=at: http_error(403, url=STORAGE) if start >= at else None)
+    turned_away = service.download_version(version_id, CHECKPOINT, in_parts(version_id, BIG), resume=True)
+    check('resumed from %s, the storage refusing it: paused, all of it kept' % (lengths,),
+          [turned_away.status, 'HTTP 403' in (turned_away.error or ''), sizes(version_id)],
+          ['paused', True, left_there])
+
+# One file from start to end: never a second beside it, as the parts were.
+seen_files = []
+storage_says(BIG, script=lambda url, start, end, nth: lambda: seen_files.extend(part_files(720)))
+one_file = service.download_version(720, CHECKPOINT, in_parts(720, BIG))
+check('over four connections: one file on the disk from start to end, and it is right',
+      [one_file.status, one_file.sha256, sorted(set(seen_files))],
+      ['complete', BIG_SHA, ['parts_720.safetensors.partial']])
+
+# The first stretch arrives last: the others wait for it.
+while_held = []
+
+
+def first_last(url, start, end, nth):
+    def between():
+        until('the rest asked', lambda: len(PartsSession.asked) >= 4)
+        until('the rest here', lambda: service.get_progress(F(721)).to_dict()['downloaded_bytes'] >= 225 + 30, 1.0)
+        while_held.append((sizes(721)[0], service.get_progress(F(721)).to_dict()['downloaded_bytes'] >= 225 + 30))
+    return between if start == 0 else None
+
+
+storage_says(BIG, script=first_last)
+in_turn = service.download_version(721, CHECKPOINT, in_parts(721, BIG))
+check('the first stretch arrives last: nothing of the others is written before it, the row counts them, and the '
+      'file is right', [in_turn.sha256, [(size <= 75, counted) for size, counted in while_held]],
+      [BIG_SHA, [(True, True)]])
+
+# How many stretches are taken ahead: two past the connections, no more and no less.
+ds.STRETCH = 20
+opts.model_manager_connections_per_file = 2
+meanwhile = []
+
+
+def slow_first(url, start, end, nth):
+    def between():
+        time.sleep(0.3)
+        meanwhile.append(len(PartsSession.asked))
+    return between if start == 0 else None
+
+
+storage_says(BIG, script=slow_first)
+_, _, _, sha = in_a_thread(722)
+check('the first stretch slow, two connections: four stretches asked for meanwhile, two past the connections',
+      [sha, meanwhile], [BIG_SHA, [4]])
+ds.STRETCH = 75
+opts.model_manager_connections_per_file = 4
+
+# How long a connection may bring nothing.
+real_get, limits = PartsSession.get, set()
+PartsSession.get = lambda self, url, headers=None, stream=False, timeout=None: (
+    limits.add((url, timeout)), real_get(self, url, headers, stream, timeout))[1]
+storage_says(BIG)
+try:
+    service.download_version(723, CHECKPOINT, in_parts(723, BIG))
+finally:
+    PartsSession.get = real_get
+check('a connection to the storage may be silent for 10 s; Civitai itself has 60 to answer',
+      sorted(limits), [(PARTS_URL, (60, 60)), (STORAGE, (60, 10))])
+
+# The line down for a while is waited out; down for good, the download pauses.
+down = []
+
+
+def line_down(times):
+    del down[:]
+
+    def script(url, start, end, nth):
+        if 150 <= start < 225 and len(down) < times:
+            down.append(url)
+            return real_requests.exceptions.ConnectionError('the line is down')
+        return None
+    return script
+
+
+storage_says(BIG, script=line_down(6))
+status, error, _, sha = in_a_thread(724)
+check('the line fails six times, then is back: the storage asked twice, then Civitai, and the file whole',
+      [status, sha, down], ['complete', BIG_SHA, [STORAGE, STORAGE] + [PARTS_URL] * 4])
+real_patience, ds.LINE_DOWN_FOR = getattr(ds, 'LINE_DOWN_FOR', None), 0.3
+storage_says(BIG, script=line_down(10 ** 9))
+status, error, so_far, _ = in_a_thread(725)
+check('the line down for good: paused, saying why, what came before kept',
+      [status, 'line is down' in (error or ''), so_far], ['paused', True, 150])
+ds.LINE_DOWN_FOR = real_patience
+
+# The time is since the last byte, not since the stretch began: one that came
+# slowly, then fails a few times, is not given up on.
+ds.LINE_DOWN_FOR, slow_then = 0.3, []
+
+
+def slow_then_down(url, start, end, nth):
+    if 150 <= start < 225:
+        slow_then.append(start)
+        if len(slow_then) == 1:
+            def between():
+                time.sleep(0.5)
+            return between
+        if len(slow_then) < 6:
+            return real_requests.exceptions.ConnectionError('down')
+    return None
+
+
+class CutShort(PartResponse):
+    """An answer whose connection drops before its last chunk."""
+    def iter_content(self, chunk_size=None):
+        came = list(self.chunks)
+        for chunk in came[:-1]:
+            if callable(chunk):
+                chunk()
+            else:
+                yield chunk
+        raise real_requests.exceptions.ConnectionError('dropped')
+
+
+real_get = PartsSession.get
+
+
+def cut_first(self, *args, **kwargs):
+    reply = real_get(self, *args, **kwargs)
+    if len(slow_then) == 1 and not hasattr(PartsSession, 'cut'):
+        PartsSession.cut = True
+        reply.__class__ = CutShort
+    return reply
+
+
+PartsSession.get = cut_first
+storage_says(BIG, script=slow_then_down)
+try:
+    status, _, _, sha = in_a_thread(734)
+finally:
+    PartsSession.get = real_get
+    if hasattr(PartsSession, 'cut'):
+        del PartsSession.cut
+check('a stretch that came for longer than a line may be down, then fails four times: carried on, and whole',
+      [status, sha, len(slow_then)], ['complete', BIG_SHA, 6])
+ds.LINE_DOWN_FOR = real_patience
+
+# Dropped again and again, bytes coming each time: asked again at once, never
+# with the waits of a line that is down.
+ds.TRY_AGAIN_IN, drops = 0.3, []
+
+
+def drops_on(url, start, end, nth):
+    if start // 75 == 2 and len(drops) < 5:
+        def broken():
+            drops.append(1)
+            raise real_requests.exceptions.ConnectionError('dropped')
+        return broken
+    return None
+
+
+storage_says(BIG, script=drops_on)
+began = time.time()
+status, _, _, sha = in_a_thread(735, 10)
+check('dropped five times, bytes coming each time: asked again at once, and whole',
+      [status, sha, len(drops), time.time() - began < 1.0], ['complete', BIG_SHA, 5, True])
+ds.TRY_AGAIN_IN = 0.01
+
+# A refusal that mends: the second try at once, the third after a wait.
+ds.TRY_AGAIN_IN = 0.2
+tries = []
+
+
+def mends(url, start, end, nth):
+    if start // 75 == 2:
+        tries.append(time.time())
+        if len(tries) < 3:
+            return http_error(404, url=STORAGE)
+    return None
+
+
+storage_says(BIG, script=mends)
+mended = service.download_version(726, CHECKPOINT, in_parts(726, BIG))
+check('refused twice: asked again at once, then after a wait, and whole',
+      [mended.sha256, len(tries), tries[1] - tries[0] < 0.15 if len(tries) > 1 else None,
+       tries[2] - tries[1] >= 0.15 if len(tries) > 2 else None], [BIG_SHA, 3, True, True])
+
+# A server too busy to answer is no refusal: waited out, longer each time, and
+# asked again where it was, not through Civitai.
+busy = []
+
+
+def too_busy(times, status, after=None):
+    del busy[:]
+
+    def script(url, start, end, nth):
+        if start // 75 == 2:
+            busy.append((time.time(), url))
+            if len(busy) <= times:
+                return http_error(status, url=url, headers={'Retry-After': after} if after else {})
+        return None
+    return script
+
+
+def gaps():
+    return [late[0] - early[0] for early, late in zip(busy, busy[1:])]
+
+
+ds.TRY_AGAIN_IN = 0.05
+for version_id, code in ((7501, 503), (7502, 429), (7503, 500)):
+    storage_says(BIG, script=too_busy(4, code, 'Wed, 21 Oct 2026 07:28:00 GMT'))
+    status, _, _, sha = in_a_thread(version_id)
+    check('a %d four times: waited out, longer each time, the storage alone asked, and whole' % code,
+          [status, sha, {u for _, u in busy}, [gap >= least for gap, least in zip(gaps(), (0.04, 0.09, 0.19, 0.39))]],
+          ['complete', BIG_SHA, {STORAGE}, [True] * 4])
+ds.TRY_AGAIN_IN = 0.01
+
+storage_says(BIG, script=too_busy(1, 429, '1'))
+status, _, _, sha = in_a_thread(7504)
+check('a busy server that asks for a second: given it, and the file whole',
+      [status, sha, [0.9 <= gap < 3 for gap in gaps()]], ['complete', BIG_SHA, [True]])
+
+ds.LINE_DOWN_FOR = 0.3
+for version_id, after in ((7505, None), (7506, '3600')):
+    storage_says(BIG, script=too_busy(10 ** 9, 503, after))
+    began = time.time()
+    status, error, so_far, _ = in_a_thread(version_id)
+    check('busy for good%s: given up on once the time is up, the long parts too, then paused, saying why, what came '
+          'before kept'
+          % (', asking for an hour' if after else ''),
+          [status, error, so_far, 0.25 <= time.time() - began < 3, len(busy) > 1],
+          ['paused', 'Download failed (HTTP 503): http 503. Resume to try again.', 150, True, True])
+ds.LINE_DOWN_FOR = real_patience
+
+# Cancelled while a connection keeps failing: it asks no more.
+opts.model_manager_connections_per_file = 2
+
+
+def failing(url, start, end, nth):
+    if start >= 75:
+        time.sleep(0.8)
+        return real_requests.exceptions.ConnectionError('gone')
+    return lambda: (time.sleep(0.1), service._cancel_flags.__setitem__(F(727), True))
+
+
+storage_says(BIG, script=failing)
+given_up = service.download_version(727, CHECKPOINT, in_parts(727, BIG))
+asked_then = len(PartsSession.asked)
+time.sleep(1.5)
+check('cancelled while a connection keeps failing: nothing is asked after',
+      [given_up.status, len(PartsSession.asked) - asked_then], ['cancelled', 0])
+opts.model_manager_connections_per_file = 4
+
+# Paused with four connections open.
+open_then = []
+
+
+def pause_with_four(url, start, end, nth):
+    def between():
+        open_then.append(1)
+        until('four half way', lambda: len(open_then) >= 4)
+        service._pause_flags[F(728)] = True
+        time.sleep(0.3)
+    return between
+
+
+storage_says(BIG, script=pause_with_four)
+let_off = service.download_version(728, CHECKPOINT, in_parts(728, BIG))
+check('paused with four connections open: each is closed by the time it says paused',
+      [let_off.status, len(open_then), PartsSession.open_now], ['paused', 4, 0])
+
+# The API key is Civitai's alone: never sent to the storage it redirects to.
+real_key, real_get, carried = ds.api_key_from_settings, PartsSession.get, set()
+ds.api_key_from_settings = lambda: 'a-key'
+PartsSession.get = lambda self, url, headers=None, stream=False, timeout=None: (
+    carried.add((url, 'a-key' in str(headers))), real_get(self, url, headers, stream, timeout))[1]
+storage_says(BIG)
+try:
+    service.download_version(736, CHECKPOINT, in_parts(736, BIG))
+finally:
+    PartsSession.get, ds.api_key_from_settings = real_get, real_key
+check('the API key goes to Civitai\'s address, never to the storage', sorted(carried),
+      [(PARTS_URL, True), (STORAGE, False)])
+
+# The storage's link expires while it runs: a fresh one from Civitai, used by
+# every connection from then on.
+ds.STRETCH, NEW_LINK = 20, STORAGE + '-again'
+
+
+def expires(url, start, end, nth):
+    if start >= 100:
+        PartsSession.storage = NEW_LINK
+        if url == STORAGE:
+            return http_error(403, url=STORAGE)
+    return None
+
+
+storage_says(BIG, script=expires)
+_, _, _, sha = in_a_thread(737)
+late = [u for u, r in PartsSession.asked if r and int(r[6:].split('-')[0]) >= 240]
+check('the storage\'s link expires: Civitai gives a fresh one, and the stretches after use it',
+      [sha, set(late)], [BIG_SHA, {NEW_LINK}])
+ds.STRETCH = 75
+
+# Refused through Civitai's address too: by the storage it redirects to, the
+# download pauses and keeps what it has; by Civitai itself, it is an error.
+for version_id, who, then in ((738, STORAGE, ['paused', 'Download failed (HTTP 403): http 403. Resume to try again.',
+                                              [150, None, None, None]]),
+                              (739, None, ['error', 'Civitai refused the download: Not for you', [None] * 4])):
+    storage_says(BIG, script=lambda url, start, end, nth, who=who: http_error(
+        403, '{"message": "Not for you"}', url=who if url == PARTS_URL else STORAGE) if start >= 150 else None)
+    status, error, _, _ = in_a_thread(version_id)
+    check('refused a stretch by %s, through Civitai\'s address: %s' % ('the storage' if who else 'Civitai', then[0]),
+          [status, error, sizes(version_id)], then)
+
+# A connection that fails in a way of its own - out of memory, say - and one
+# that cannot even begin: paused, what is written kept, never waited on.
+def out_of_memory(url, start, end, nth):
+    def between():
+        raise MemoryError()
+    return between if start // 75 == 2 else None
+
+
+storage_says(BIG, script=out_of_memory)
+status, error, _, _ = in_a_thread(740)
+check('a connection out of memory: paused, saying so, what is written kept',
+      [status, error, sizes(740)[0]], ['paused', 'Download error: MemoryError(). Resume to try again.', 187])
+
+
+class NoMoreSessions(PartsSession):
+    """Only the first one asked for can be had: the other connections cannot begin."""
+    made = 0
+
+    def __init__(self):
+        NoMoreSessions.made += 1
+        if NoMoreSessions.made > 1:
+            raise OSError('too many open files')
+
+
+ds.requests = types.SimpleNamespace(Session=NoMoreSessions, exceptions=real_requests.exceptions)
+storage_says(BIG, wait=0.005)
+status, error, _, _ = in_a_thread(741)
+ds.requests = types.SimpleNamespace(Session=PartsSession, exceptions=real_requests.exceptions)
+check('a connection that cannot begin: paused, saying so, not waited for',
+      [status, 'too many open files' in (error or '')], ['paused', True])
+
+# A resume whose range is ignored: asked again, and once only where that is
+# answered; ignored every time, the whole file over one connection.
+for version_id, times, want in ((742, 1, ['complete', True, False, ['bytes=100-174'] * 2]),
+                                (743, 99, ['complete', True, True, ['bytes=100-174'] * 3])):
+    io.open(os.path.join(CKPT_DIR, 'parts_%d.safetensors.partial' % version_id), 'wb').write(BIG[:100])
+    ignored_ = []
+    storage_says(BIG, script=lambda url, start, end, nth, times=times, ignored_=ignored_: (
+        ignored_.append(1), 'whole')[1] if start == 100 and len(ignored_) < times else None)
+    sent_whole = service.download_version(version_id, CHECKPOINT, in_parts(version_id, BIG), resume=True)
+    check('resumed, the range ignored %s: %s' % (('once', 'asked again, and carried on') if times == 1 else
+                                                 ('every time', 'started over over one connection, and whole')),
+          [sent_whole.status, sent_whole.sha256 == BIG_SHA, sent_whole.started_over,
+           [r for _, r in PartsSession.asked][:len(want[3])]], want)
+
+# More than was asked for: cut.
+storage_says(BIG, script=lambda url, start, end, nth: 'longer' if end < 280 else None)
+_, _, _, sha = in_a_thread(744)
+check('answers longer than what was asked: cut, and the file right', sha, BIG_SHA)
+
+# The storage cannot send the rest: started over, as over one connection (#291).
+partial = os.path.join(CKPT_DIR, 'parts_729.safetensors.partial')
+io.open(partial, 'wb').write(BIG[:290] + b'x' * 10)
+storage_says(BIG, script=lambda url, start, end, nth: http_error(416) if start >= len(BIG) else None)
+afresh = service.download_version(729, CHECKPOINT, in_parts(729, BIG), resume=True)
+check('the rest cannot be sent (416): started over, saying so, and whole',
+      [afresh.status, afresh.sha256, afresh.started_over, afresh.downloaded_bytes, afresh.total_bytes],
+      ['complete', BIG_SHA, True, 300, 300])
+
+# An answer that gives no size cannot be cut up: carried on over one connection.
+io.open(os.path.join(CKPT_DIR, 'parts_730.safetensors.partial'), 'wb').write(BIG[:100])
+storage_says(BIG, script=lambda url, start, end, nth: 'no size' if nth == 1 and end < 299 else None)
+unsized = service.download_version(730, CHECKPOINT, in_parts(730, BIG), resume=True)
+check('resumed, an answer that gives no size: carried on from there over one connection, and whole',
+      [unsized.status, unsized.sha256, [r for _, r in PartsSession.asked]],
+      ['complete', BIG_SHA, ['bytes=100-174', 'bytes=100-']])
+
+
+class FullDisk:
+    """The unfinished file on a disk that fills up after its first bytes."""
+    def __init__(self, handle):
+        self.handle, self.taken = handle, 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *how):
+        self.close()
+
+    def close(self):
+        self.handle.close()
+
+    def write(self, block):
+        self.taken += len(block)
+        if self.taken > 100:
+            raise OSError(28, 'No space left on device')
+        return self.handle.write(block)
+
+
+real_open = open
+ds.open = lambda path, mode='r', *more, **named: (FullDisk if mode == 'ab' else (lambda handle: handle))(
+    real_open(path, mode, *more, **named))
+storage_says(BIG, wait=0.005)
+try:
+    filled = service.download_version(731, CHECKPOINT, in_parts(731, BIG))
+finally:
+    del ds.open
+check('the disk fills up: an error saying so, what was written removed, no connection left open',
+      [filled.status, 'No space left' in (filled.error or ''), part_files(731), PartsSession.open_now],
+      ['error', True, [], 0])
+
+# Left in parts by a version before 0.105.1: only what no part holds is fetched.
+lay_parts(732, 75, 75, 37, 37)
+storage_says(BIG)
+left_so = service.download_version(732, CHECKPOINT, in_parts(732, BIG), resume=True)
+check('left in parts, resumed: only what no part holds is fetched, the file whole, no part left',
+      [left_so.sha256, sorted(r for _, r in PartsSession.asked[1:]), part_files(732)],
+      [BIG_SHA, ['bytes=187-224', 'bytes=262-299'], []])
+lay_parts(733, 75, 75, 37, 37)
+opts.model_manager_download_in_parts = False
+storage_says(BIG, wait=0.005)
+left_so = service.download_version(733, CHECKPOINT, in_parts(733, BIG), resume=True)
+check('left in parts, the switch off since: one connection at a time, nothing fetched twice, the file whole',
+      [left_so.sha256, PartsSession.most_open, sorted(r for _, r in PartsSession.asked[1:])],
+      [BIG_SHA, 1, ['bytes=187-224', 'bytes=262-299']])
+opts.model_manager_download_in_parts = True
 
 ds.requests = types.SimpleNamespace(Session=FakeSession, exceptions=real_requests.exceptions)
 if real_part_min is not None:
@@ -2730,7 +3312,7 @@ check('one whose .partial is gone from disk, refused: an error, as before, and k
       [getattr(turns.get_progress(F(1230)), 'status', None), kept_for(F(1230))], ['error', []])
 civitai_pkg.CivitaiClient = real_client
 
-# 5, 6, 20, 23, 24. In parts: a part held at the join.
+# 5, 6, 20, 23, 24. Left in parts, all four whole: a part held at the join.
 ds.PART_MIN = 10
 ds.requests = types.SimpleNamespace(Session=PartsSession, exceptions=real_requests.exceptions)
 real_join = service._join_parts
@@ -2749,10 +3331,11 @@ def join_holding(*which, reading=False, keep=False):
     return join
 
 
+lay_parts(1205, 75, 75, 75, 75)
 storage_says(BIG)
 service._join_parts = join_holding(1)
 try:
-    joined = service.download_version(1205, CHECKPOINT, in_parts(1205, BIG))
+    joined = service.download_version(1205, CHECKPOINT, in_parts(1205, BIG), resume=True)
 finally:
     service._join_parts = real_join
     let_go()
@@ -2760,10 +3343,11 @@ check('a part Windows will not remove once joined is left, and the download comp
       [joined.status, bytes_of(joined.file_path) == BIG if joined.file_path else None, part_files(1205)],
       ['complete', True, []])
 
+lay_parts(1206, 75, 75, 75, 75)
 storage_says(BIG)
 service._join_parts = join_holding(1, 0, keep=True)
 try:
-    joined = service.download_version(1206, CHECKPOINT, in_parts(1206, BIG))
+    joined = service.download_version(1206, CHECKPOINT, in_parts(1206, BIG), resume=True)
     check('a part held through the join and the rename refused: paused, the joined file kept whole',
           [joined.status, sizes(1206)[0]], ['paused', 300])
 finally:
@@ -2774,10 +3358,11 @@ joined = service.download_version(1206, CHECKPOINT, in_parts(1206, BIG), resume=
 check('let go and resumed: in place, the part removed, no download request',
       [joined.status, part_files(1206), PartsSession.asked], ['complete', [], []])
 
+lay_parts(1220, 75, 75, 75, 75)
 storage_says(BIG)
 service._join_parts = join_holding(2, reading=True)
 try:
-    joining = service.download_version(1220, CHECKPOINT, in_parts(1220, BIG))
+    joining = service.download_version(1220, CHECKPOINT, in_parts(1220, BIG), resume=True)
     check('part 3 of 4 held against reading when the join starts: paused, every part kept, nothing joined',
           [joining.status, sizes(1220), 'part 3' in (joining.error or '')], ['paused', [75, 75, 75, 75], True])
 finally:
@@ -2789,10 +3374,11 @@ check('let go: Resume joins them - one request for the size, no part downloaded 
       [joining.status, PartsSession.asked, joining.sha256, part_files(1220)],
       ['complete', [(PARTS_URL, 'bytes=75-')], BIG_SHA, []])
 
+lay_parts(1223, 75, 75, 75, 75)
 storage_says(BIG)
 service._join_parts = join_holding(0, reading=True, keep=True)
 try:
-    joining = service.download_version(1223, CHECKPOINT, in_parts(1223, BIG))
+    joining = service.download_version(1223, CHECKPOINT, in_parts(1223, BIG), resume=True)
     check('part 1 held when the join starts: paused, every part kept',
           [joining.status, sizes(1223)], ['paused', [75, 75, 75, 75]])
     service._join_parts = real_join
@@ -2808,9 +3394,10 @@ joining = service.download_version(1223, CHECKPOINT, in_parts(1223, BIG), resume
 check('let go: the next Resume joins them and puts the file in place',
       [joining.status, joining.sha256, part_files(1223)], ['complete', BIG_SHA, []])
 
+lay_parts(1224, 75, 75, 75, 75)
 said_from = console.said()
 storage_says(BIG)
-plain = service.download_version(1224, CHECKPOINT, in_parts(1224, BIG))
+plain = service.download_version(1224, CHECKPOINT, in_parts(1224, BIG), resume=True)
 check('a plain parts download leaves no part, and no part was refused its removal',
       [plain.status, part_files(1224),
        any('Could not remove' in line['text'] for line in console.since(said_from)[0])],
@@ -2846,17 +3433,25 @@ def kept_one(version_id):
     return partial, whole_version(version_id), FakeSession
 
 
-def kept_parts(version_id, lengths=(75, 75, 37, 37)):
-    """One in four parts, each as far as `lengths` says."""
+def kept_several(version_id):
+    """One over several connections, paused 100 bytes in."""
     partial = os.path.join(CKPT_DIR, 'parts_%d.safetensors.partial' % version_id)
-    for n, length in enumerate(lengths):
-        io.open(partial + ('.%d' % (n + 1) if n else ''), 'wb').write(BIG[n * 75:n * 75 + length])
+    io.open(partial, 'wb').write(BIG[:100])
+    ds.requests = types.SimpleNamespace(Session=PartsSession, exceptions=real_requests.exceptions)
+    storage_says(BIG)
+    return partial, in_parts(version_id, BIG), PartsSession
+
+
+def kept_parts(version_id, lengths=(75, 75, 37, 37)):
+    """One left in four parts, each as far as `lengths` says."""
+    partial = lay_parts(version_id, *lengths)
     ds.requests = types.SimpleNamespace(Session=PartsSession, exceptions=real_requests.exceptions)
     storage_says(BIG)
     return partial, in_parts(version_id, BIG), PartsSession
 
 
 for lay, version_id, how, so_far in ((kept_one, 1401, 'over one connection', 5),
+                                     (kept_several, 1414, 'over several connections', 100),
                                      (kept_parts, 1402, 'in parts', 75 + 75 + 37 + 37)):
     partial, wanted, session = lay(version_id)
     reading = {}
@@ -3028,6 +3623,7 @@ check('#492: a whole file another program lets us read, not write: checked and p
 # before anything is asked. Met once the bytes came, it was an error, and all
 # that was kept was deleted - in parts too, with part 1 not yet whole.
 for lay, version_id, how in ((kept_one, 1408, 'over one connection'),
+                             (kept_several, 1415, 'over several connections'),
                              (lambda v: kept_parts(v, (37, 75, 37, 37)), 1409, 'in parts')):
     partial, wanted, session = lay(version_id)
     held.append(_winapi.CreateFile(partial, 0x80000000, 1 | 4, 0, 3, 0x80, 0))    # reading and deleting shared
@@ -3576,11 +4172,11 @@ ds.requests = types.SimpleNamespace(Session=PartsSession, exceptions=real_reques
 try:
     storage_says(BIG, wait=0.005)
     by_folder = service.download_version(790, CHECKPOINT, in_parts(790, BIG))
-    check('#470: a file under a root with its own Connections of 2, the global 4: two parts, two at once, whole',
-          (len(PartsSession.asked), PartsSession.most_open, by_folder.sha256), (2, 2, BIG_SHA))
+    check('#470: a file under a root with its own Connections of 2, the global 4: its four stretches two at a time, whole',
+          (len(PartsSession.asked), PartsSession.most_open, by_folder.sha256), (4, 2, BIG_SHA))
     tidy(by_folder.file_path or '')
-    # Split into four at its first start; the folder's number lowered to 2 while paused: the split stays,
-    # and at most two of its parts fetch at once, read from the folder's number at the resume.
+    # Begun over four connections; the folder's number lowered to 2 while paused: at most two at once,
+    # read from the folder's number at the resume.
     numbers(**{CKPT_DIR: {'connections': 4}})
     opts.model_manager_connections_per_file = 4
     storage_says(BIG, script=pause_when_half(791, set()))
@@ -3588,7 +4184,7 @@ try:
     numbers(**{CKPT_DIR: {'connections': 2}})
     storage_says(BIG, wait=0.005)
     resumed = service.download_version(791, CHECKPOINT, in_parts(791, BIG), resume=True)
-    check('#470: four parts half way, the folder\'s number lowered to 2, resumed: its four parts, two at once, whole',
+    check('#470: four stretches half way, the folder\'s number lowered to 2, resumed: two at once, whole',
           (len(PartsSession.asked), PartsSession.most_open, resumed.sha256), (4, 2, BIG_SHA))
     tidy(resumed.file_path or '')
 
@@ -3605,22 +4201,22 @@ try:
     opts.model_manager_connections_per_file = 4
     check('23. global switch on, the folder unticked: its large file in one piece, over one connection, whole',
           fetched(792, parts=False), (1, 1, BIG_SHA))
-    check('29. no choice of its own, the switch on: in four parts as ever', fetched(793), (4, 4, BIG_SHA))
+    check('29. no choice of its own, the switch on: over four connections as ever', fetched(793), (4, 4, BIG_SHA))
     opts.model_manager_download_in_parts = False
-    check('24. global switch off, the folder ticked with Connections 2: two parts, two at once, whole',
-          fetched(794, parts=True, connections=2), (2, 2, BIG_SHA))
+    check('24. global switch off, the folder ticked with Connections 2: its four stretches two at a time, whole',
+          fetched(794, parts=True, connections=2), (4, 2, BIG_SHA))
     check('29. no choice of its own, the switch off: one piece as ever', fetched(795), (1, 1, BIG_SHA))
     opts.model_manager_download_in_parts = True
 
-    # Unticked while paused half way in four parts: its split stays, its parts fetched one at a time.
+    # Unticked while paused half way: the rest over one connection.
     numbers(**{CKPT_DIR: {'connections': 4}})
     storage_says(BIG, script=pause_when_half(796, set()))
     service.download_version(796, CHECKPOINT, in_parts(796, BIG))
     numbers(**{CKPT_DIR: {'connections': 4, 'parts': False}})
     storage_says(BIG, wait=0.005)
     one_by_one_folder = service.download_version(796, CHECKPOINT, in_parts(796, BIG), resume=True)
-    check('25. the folder unticked while paused in four parts: resumed one part at a time, the file whole',
-          (PartsSession.most_open, len(PartsSession.asked) > 1, one_by_one_folder.sha256), (1, True, BIG_SHA))
+    check('25. the folder unticked while paused: the rest over one connection, the file whole',
+          (PartsSession.most_open, len(PartsSession.asked), one_by_one_folder.sha256), (1, 1, BIG_SHA))
     tidy(one_by_one_folder.file_path or '')
     numbers()
 finally:
