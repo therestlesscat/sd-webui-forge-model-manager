@@ -30,6 +30,12 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.2.librarycases](WORKFLOW.md#localrule.2.librarycases): a library's cases and its ids.** model-manager's rule 1.7 asked an issue for how many cases one library has, and had its draft searched for ids, as an issue names no image, model or version from the owner's library. Both are this project's; the core's [rule.issuetext](core/WORKFLOW.md#rule.issuetext) keeps the rest of that rule for any project.
 
+*Brought from the core's backgrounds as they stood in 0.12.0, word for word but for the key each opens with, 2026-12-15; the core retired these rules, or cut this part of them, between 0.16.0.115 and 0.20.0.119:*
+
+- **[localrule.32.labels](WORKFLOW.md#localrule.32.labels): The backlog is GitHub's open issues, each with a type (`bug`, `enhancement` or `code-refactor`) and an area.** `next` marks the work planned for the next release, about ten issues mixing bug fixes with changes a user sees; `backlog` the shortlist for the weeks after; an open issue with neither waits for later. Issues planned together are sub-issues of one parent issue. A new issue gets a type and an area, and `next` or `backlog` only when the owner places it: until 2026-11-26 `backlog` went on every issue the owner opened, 92 of 114 open issues carried it, and it said nothing. An issue that does not reproduce, or works again with no commit shown to fix it, is not closed: it gets a comment - what was tested, on which version, what would settle it - and the labels `investigate` and `low-priority`.
+
+- **[localrule.33.outsidepr](WORKFLOW.md#localrule.33.outsidepr): an outside pull request goes in as theirs.** PR #469 fixed #468 (Esc reaching the WebUI's own handler) and was opened against `main`, the default branch, 89 commits behind local dev; it conflicted with dev's #444 work in one file, two hunks. The first proposal rebuilt it on dev through the whole loop as the owner's commit. The owner answered that this made the owner do the whole process: the aim is to take the contributor's change in the fairest way when it solves the issue, the owner's naming rules do not apply to a pull request, and the owner cannot take the name on the contributor's commit. The pull request was to be merged into `rc`, local dev then updated from `rc`, and the small fixes it needed added there by the project, as the conflict was not the contributor's doing. It merged into `rc` with no conflict and the 16 Esc suites passed there; it came into dev as 4fa804b, the conflict resolved and `group_place_test` fixed, and 0.92.6 followed as 57fb281 (2026-12-04).
+
 <a id="background.writeplan"></a>
 
 ## 2. Write the plan
@@ -47,20 +53,6 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 *Learned on #485, 2026-12-09:*
 
 - **[localrule.12.boxwidth](WORKFLOW.md#localrule.12.boxwidth): "may be cut" was every choice.** #485's plan put the Uploaded button in the toolbar's 150 px rule and said "'Uploaded (Last ~1.5 years)' may be cut, which the probe measures", and three plan reviews passed it. The probe, run while building commit 4, found 107 px for the text and every choice wider: "Uploaded (Last ~30 days)" 157 px, "(Last ~12 months)" 176, even "(All time)" 120. Order's choices are cut too, all but Shuffled. The owner kept 150 px: "1 A, but open issue to custom widths for buttons based on window width" (#486).
-
-*Learned on #478, 2026-12-11:*
-
-- **[localrule.17.letteredoptions](WORKFLOW.md#localrule.17.letteredoptions): options lettered.** #478's first round asked nine questions, each naming its options in words. The owner: "none of questions have A/B/C set for options i can easily pick, i have to type whole option name". Every option was lettered in the next write, and the answers came back as letters and "ar": Q1 B, Q6 B, the rest ar.
-
-- **[localrule.18.removedguard](WORKFLOW.md#localrule.18.removedguard): the clear also hid the button.** #476 removed the `previousPlace.clear()` that each tile tab's `reload()` and `goBack()` made, so ↓ Back to image is kept through a grid starting again. The clear had also hidden the button while a search of the old grid waited on its part; with it gone, a press over the new grid was taken as Stop ("Stopped looking for the image you left.", nothing found). The plan was on the short path, with no plan review; the build review found it (its finding 4), a probe confirmed it, and it became a change to the posted plan while building: the owner chose B, `seekingView` in `previous_position.mjs`, and a second comment on the issue (0.101.3).
-
-*Learned on #387, 2026-12-12:*
-
-- **[localrule.20.splitcheck](WORKFLOW.md#localrule.20.splitcheck): the second half could not fail first.** #387's plan marked its page checks 18-19 "fails first" and its commit table put the Civitai Browser's half of them in commit 2. The badge's tooltip they read is drawn by one function both tabs share, shipped in commit 1, so in commit 2 they passed on the code before it. The build review ran them on the commit's parent (pass) and grandparent (fail); the commit's ask and the issue's second comment called them guards. Proposed for core: reverse-ponytail#54.
-
-*Learned on #494, 2026-12-12:*
-
-- **[localrule.21.movesearch](WORKFLOW.md#localrule.21.movesearch): the check read by id.** #494 swapped two filters between the visible row and Advanced filters, and its plan named the checks it found by the filters' labels: `toolbar_test` and `sfw_filter_test`. Before the change nine suite files named the four moved ids (`git grep -l <id> HEAD~1 -- tests`); among them `size_filter_test` compared Base Model's place in the Advanced row by its id, found it gone, and held true on the change and on the code before it. The build review found it; the check was reworded in the same commit and named in the issue's second comment. Proposed for core: reverse-ponytail#55.
 
 *Learned on #495, 2026-12-13:*
 
@@ -104,6 +96,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.27.artifacturls](WORKFLOW.md#localrule.27.artifacturls): no artifact links in public text.** #497's Final, written in its tab and waiting for the yes to post it, linked the plan's mock-up. The owner: "do not include artifact urls in any issue, as comment, as final doc, etc." The link was taken out before the Final was posted. Commit messages and changelog lines are the agent's reading of the "etc.", put to the owner in the learnings round. Proposed for core: reverse-ponytail#62.
 
+*Brought from the core's backgrounds as they stood in 0.12.0, word for word but for the key each opens with, 2026-12-15; the core retired these rules, or cut this part of them, between 0.16.0.115 and 0.20.0.119:*
+
+- **[localrule.34.factual](WORKFLOW.md#localrule.34.factual): public comments stay factual.** The draft summary for sd-webui-forge-model-manager#214 opened with a line thanking the reporter; the owner had that line removed and the rest of the summary reworded to match (2026-10-11).
+
 <a id="background.preparecommit"></a>
 
 ## 6. Prepare the commit
@@ -114,17 +110,17 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.14.fixeslast](WORKFLOW.md#localrule.14.fixeslast): "fixes" on the last line.** Both commits were prepared with "fixes #N" ending the first line, as 32 earlier commits since 2026-11-17 had it. The owner: "we usually put fixes as last line". 269 commits carry it as a line of their own. 039ade5 was reworded to 160b345 on the same tree, its tag moved, nothing pushed. "refs #N" sits in the first line in 68 commits and on a line of its own in 121; the owner said nothing of it.
 
-*Learned setting up reverse-ponytail, 2026-12-09:*
+*Brought from the core's backgrounds as they stood in 0.12.0, word for word but for the key each opens with, 2026-12-15; the core retired these rules, or cut this part of them, between 0.16.0.115 and 0.20.0.119:*
 
-- **[localrule.16.failingcheck](WORKFLOW.md#localrule.16.failingcheck): the checker was right.** Setup's block made `check_agents_files.py` fail the root `CLAUDE.md`, and the agent proposed widening the checker to allow it. The owner: "why do you think checker is the issue. you didnt write that, do you know why its written that way. may be whats written is correct, what you did something wrong". The checker's history (408c57a, 6476250) and the root `AGENTS.md` said why: a `CLAUDE.md` holds imports alone, since the root's once held text of its own that drifted and named three modules no longer there. The proposed change would also have left that `AGENTS.md` sentence contradicting the checker. The block was kept, as setup writes it, and the checker learned it in the move that followed.
+- **[localrule.35.issueline](WORKFLOW.md#localrule.35.issueline): an outside user's issue is named with "refs".** The commit for sd-webui-forge-model-manager#241 and sd-webui-forge-model-manager#364 said "Fixes #241, fixes #364"; the owner had sd-webui-forge-model-manager#364 named with "refs" (2026-10-29). #364 is an outside user's report. Why was not said; likely so the issue stays open until its reply is posted after the release, rather than closing when `main` gets the commit.
 
-*Learned on #494, 2026-12-12:*
+- **[localrule.35.issueline](WORKFLOW.md#localrule.35.issueline): the owner's issue, "fixes" on its last commit.** #474, which the owner opened, was built in four commits, each saying "refs #474", the last (487be6a, 0.93.2) too: when `main` got them on 2026-12-05, #474 stayed open, while #459's last commit, "fixes #459", closed its issue in the same push. The owner asked why it carried refs; they closed #474 by hand, and a comment named the commit (2026-12-05).
 
-- **[localrule.22.quotefromfile](WORKFLOW.md#localrule.22.quotefromfile): the quote was retyped.** #494's commit message was kept in `tests/work/i494/commit_msg.txt` and quoted to the owner written out again: its wrapping and one phrase ("no other box" for "no other group's box") differed from the file. Caught as the review started, the file was changed to the text quoted, so the commit carried the message the owner had read. Proposed for core: reverse-ponytail#56.
+- **[localrule.36.noattribution](WORKFLOW.md#localrule.36.noattribution): No attribution in a commit, a tag or a pull request**, whatever a system note asks: no `Co-Authored-By`, no `Claude-Session`, no "Generated with". They went into 409 of 417 commits unasked, and removing them meant rewriting the whole history and recreating the repository (2026-10-08).
 
-*Learned on #493, 2026-12-12:*
+- **[localrule.37.identity](WORKFLOW.md#localrule.37.identity): Commit only as the project's own identity**, set repo-locally. A global git identity on the same machine belongs to someone else; local `pre-commit` and `pre-push` hooks refuse any other author or committer. Never bypass them.
 
-- **[localrule.23.breaklist](WORKFLOW.md#localrule.23.breaklist): two breaks taken as one.** #493's second round named, among its breaks, "no dispatched blur" and "`closeDropdown` always calling `blur()`". The first was run; the second was taken as the same, and the message to the owner said every planned break was caught but one that could not be. The build review ran the second on its own: it failed no check, as linkedom's own `blur()` fired the blur event whatever had the focus, so a `blur()` call and a handed blur looked alike to every suite. The harness's `blur()` was made a browser's, and the break then failed its check.
+- **[localrule.38.versioning](WORKFLOW.md#localrule.38.versioning): a commit put ahead moves the build (#456, 2026-11-30).** 0.88.5 was prepared as build 832, `git rev-list --count HEAD` plus one at the time. A one-line fix of the agents checker (badc59c) was then committed ahead of it, and 0.88.5 went in as the 833rd commit, its `version.json` and changelog line still saying 832; `version_test` passes on any number the two files share. It was found after the commit, and amended to 833 on the owner's yes (0c4be6e), its tag moved, nothing pushed.
 
 <a id="background.buildreview"></a>
 
