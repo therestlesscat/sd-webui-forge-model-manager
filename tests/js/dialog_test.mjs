@@ -356,6 +356,8 @@ check('the button opens the dialog', $('mm_sync_dialog').open, true);
 // Never synced (#466): the files no sync has asked Civitai about, alone.
 const locks = () => ['mm_sync_metadata', 'mm_sync_images'].map((id) => [$(id).checked, $(id).disabled,
     $(id).closest('.mm-dialog-option').className.includes('mm-dialog-muted')]);
+// The notice over the buttons that the images may be others: seen, or its room kept empty.
+const mayDiffer = () => $('mm_sync_images_note')?.className.includes('mm-sync-no-note') === false;
 const NEVER_LINE = 'Reads your model folders, then each new or changed file in full. No other model is refreshed.';
 check('466. it opens on Never synced, Metadata and Images both ticked, locked and greyed',
     [scopeNow(), ...locks()], ['new', [true, true, true], [true, true, true]]);
@@ -364,6 +366,7 @@ check('466.     with no cost, which its walk alone can tell, nor a choice of how
     [...['mm_cost_metadata', 'mm_cost_images_kept', 'mm_cost_images_first'].map((id) => $(id).textContent),
      pickOf('mm_sync_images_count', 'kept').disabled, pickOf('mm_sync_images_count', 'first').disabled, $('mm_sync_images_notice').hidden],
     ['', '', '', true, true, true]);
+check('466.     nor the notice that the images may be others, though Images is ticked', mayDiffer(), false);
 check('466. the right side is the picked choice\'s: its name, its line, no picks, and Start named for it',
     pane(), ['Never synced', 'Files Civitai has no', true, true, 'Sync new files']);
 check('466. the counts are beside the choices already: none for Never synced, which its walk alone can tell',
@@ -491,9 +494,9 @@ check('images offer two ways, each with its cost, as many as each has chosen',
      $('mm_cost_images_first').textContent],
     [false, true, '1,187 requests', 'First 100 images per model', '745 requests']);
 check('and the estimate is asked for that way', lastEstimateQuery.get('keep_image_count'), 'true');
-check('the notice above the buttons says the images may not be these',
-    [notice().hidden, notice().textContent.includes('won\'t necessarily be the ones you have now'),
-     notice().textContent.includes('deletes')], [false, true, false]);
+check('466. the notice over the buttons says the images may not be these, and none is said to be deleted',
+    [mayDiffer(), $('mm_sync_images_note')?.textContent.includes('won\'t necessarily be the ones you have now'), notice().hidden],
+    [true, true, true]);
 countChoice('first').checked = true;
 change(countChoice('first'));
 await estimated('the estimate of the first page');
@@ -501,9 +504,23 @@ check('the first page says what it deletes, and that they can still be seen',
     [notice().textContent.includes('This deletes 8,820 stored images from your library'),
      notice().textContent.includes('40 versions have more than 100 each'),
      notice().textContent.includes('Load More fetches them from Civitai again'),
-     notice().textContent.includes('won\'t necessarily be the ones you have now')],
-    [true, true, true, true]);
+     notice().textContent.includes('won\'t necessarily'), mayDiffer()],
+    [true, true, true, false, true]);
 check('and is asked for so', lastEstimateQuery.get('keep_image_count'), 'false');
+const warned = [notice().hidden];
+$('mm_sync_images').checked = false;
+change($('mm_sync_images'));
+warned.push(notice().hidden);
+check('466.     gone at once as Images is unticked, not once the cost is in', warned, [false, true]);
+await estimated('the estimate with the first page picked, without images');
+check('466.     and nothing once Images is unticked, the first page still picked', [notice().hidden, mayDiffer()], [true, false]);
+const { deletes } = ESTIMATE.estimate.image_options;
+ESTIMATE.estimate.image_options.deletes = { images: 0, versions: 0 };
+$('mm_sync_images').checked = true;
+change($('mm_sync_images'));
+await estimated('the estimate of a first page that deletes nothing');
+check('466.     nor where the first page deletes nothing: only that the images may be others', [notice().hidden, mayDiffer()], [true, true]);
+ESTIMATE.estimate.image_options.deletes = deletes;
 countChoice('kept').checked = true;
 change(countChoice('kept'));
 
@@ -512,10 +529,10 @@ change(countChoice('kept'));
 $('mm_sync_images').checked = false;
 change($('mm_sync_images'));
 await estimated('the estimate without images');
-check('466. Images unticked: how many come back is still shown, with its cost, greyed and locked, and no notice',
+check('466. Images unticked: how many come back is still shown, with its cost, greyed and locked, and neither notice',
     [countChoice('kept').disabled, countChoice('first').disabled,
      countChoice('first').closest('.mm-dialog-option').className.includes('mm-dialog-muted'),
-     $('mm_cost_images_first').textContent, notice().hidden], [true, true, true, '745 requests', true]);
+     $('mm_cost_images_first').textContent, notice().hidden, mayDiffer()], [true, true, true, '745 requests', true, false]);
 const imagesBefore = $('mm_sync_images').checked;
 const forceRadio = window.document.querySelector('input[name="mm_sync_scope"][value="force"]');
 check('the modes carry their counts',
@@ -536,8 +553,8 @@ check('459. Force sync ticks Images, unticked before it, and locks it',
     [imagesBefore, $('mm_sync_images').checked, $('mm_sync_images').disabled], [false, true, true]);
 check('but how many images come back is still a choice, costed over the files',
     [$('mm_sync_images').disabled === false, countChoice('kept').disabled, countChoice('first').disabled,
-     $('mm_cost_images_kept').textContent, $('mm_cost_images_first').textContent, notice().hidden],
-    [false, false, false, '1,635 requests', '1,193 requests', false]);
+     $('mm_cost_images_kept').textContent, $('mm_cost_images_first').textContent, notice().hidden, mayDiffer()],
+    [false, false, false, '1,635 requests', '1,193 requests', true, true]);
 check('asked for with the mode', lastEstimateQuery.get('force_mode'), 'unidentified');
 
 pickOf('mm_sync_force_mode', 'all').checked = true;
@@ -941,6 +958,12 @@ choose('all');
 $('mm_sync_images').checked = true;
 change($('mm_sync_images'));
 await estimated('the estimate with images, the first page not chosen');
+// Each choice, with Images as it is ticked here: the same notice, but on Never synced.
+const saidFor = [];
+for (const scope of ['new', 'all', 'results', 'stale', 'force']) { choose(scope); saidFor.push(mayDiffer()); }
+check('466. with Images ticked, every choice but Never synced says that the images may be others', saidFor, [false, true, true, true, true]);
+choose('all');
+await estimated('the estimate of all models, once more');
 const before = seen;
 countChoice('first').checked = true;
 change(countChoice('first'));
@@ -958,8 +981,11 @@ const left = () => ['mm_cost_metadata', 'mm_cost_images_kept', 'mm_cost_images_f
 check('466. a cost that could not be worked out leaves no figure of the choice before, and still says what First 100 deletes',
     [left(), $('mm_sync_images_notice').hidden, $('mm_sync_images_notice').textContent],
     [['', '', ''], false, 'This deletes the images stored past the first page of each version. How many could not be worked out.']);
+const stillWarned = [notice().hidden];
 countChoice('kept').checked = true;
 change(countChoice('kept'));
+stillWarned.push(notice().hidden);
+check('466.     gone at once as the other way is picked, not once the cost is in', stillWarned, [false, true]);
 await waitFor('it to be given up again', () => $('mm_sync_estimate').textContent.startsWith('Could not'));
 check('466.     and nothing where none is deleted', $('mm_sync_images_notice').hidden, true);
 estimateFails = false;

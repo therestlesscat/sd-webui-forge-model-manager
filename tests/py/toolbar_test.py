@@ -190,8 +190,17 @@ for gone in ('mm_sync_rehash', 'mm_sync_force_row'):
 include = block(dialog, '<div class="mm-dialog-section">')
 check('the Include section is two lines: metadata and images',
       include.count('type="checkbox"'), 2)
-# What the walk every sync starts with does besides, above what it costs.
-files = dialog[dialog.index('<details class="mm-sync-more" id="mm_sync_more">'):dialog.index('id="mm_sync_images_notice"')]
+# What the walk every sync starts with does besides, whichever choice is picked:
+# not in the picked one's side, but under both panes and over the buttons.
+pane = block(dialog, '<div class="mm-sync-pane">')
+every = block(dialog, '<div class="mm-sync-every">') if '<div class="mm-sync-every">' in dialog else ''
+check('466. what holds for every choice is under both panes and over the buttons, in none of their sides',
+      ['mm-sync-every' in block(dialog, '<div class="mm-settings-panes">'),
+       0 <= dialog.find('class="mm-sync-pane"') < dialog.find('class="mm-sync-every"') < dialog.find('class="mm-settings-foot"')],
+      [False, True])
+check('466.     More options, then the notice that the images may be others; what First 100 deletes is in the picked one\'s side',
+      [0 <= every.find('id="mm_sync_more"') < every.find('id="mm_sync_images_note"'), 'id="mm_sync_images_notice"' in pane], [True, True])
+files = every.partition('<details class="mm-sync-more" id="mm_sync_more">')[2].partition('id="mm_sync_images_note"')[0]
 check('466. More options, folded, has the three boxes about files',
       ['id="%s"' % name in files for name in ('mm_sync_reread', 'mm_sync_move', 'mm_sync_forget')], [True, True, True])
 check('above the estimate', dialog.index('id="mm_sync_move"') < dialog.index('id="mm_sync_estimate"'))
@@ -212,9 +221,13 @@ check('466. the radios are not seen, so their words show the focus',
       [[True], [True]])
 check('466. in a short window the right side scrolls, and what the sync costs and Start stay in sight',
       (['max-height: 100%' in body for body in bodies('.mm-dialog.mm-sync-dialog')],
-       any('overflow-y: auto' in body and 'min-height: min(424px, calc(100vh - 160px))' in body for body in bodies('.mm-sync-pane')),
-       dialog.index('mm-sync-pane') < dialog.index('id="mm_sync_images_notice"') < dialog.index('class="mm-settings-foot"')
-       < dialog.index('id="mm_sync_estimate"')), ([True], True, True))
+       ['overflow-y: auto' in body and 'min-height: 0' in body for body in bodies('.mm-sync-pane')],
+       [all(rule in body for rule in ('flex: none', 'max-height: 45vh', 'overflow-y: auto')) for body in bodies('.mm-sync-every')],
+       dialog.index('class="mm-settings-foot"') < dialog.index('id="mm_sync_estimate"')), ([True], [True], [True], True))
+check('466. the right side is as tall for every choice, and only in a narrow window as tall as what it holds',
+      [re.findall(r'min-height: [^;]+', body) for body in bodies('.mm-sync-pane > div')], [['min-height: 332px'], ['min-height: 0']])
+check('466. the notice\'s room is kept where it does not apply: the dialog keeps its height',
+      bodies('.mm-sync-every > .mm-dialog-notice.mm-sync-no-note'), ['\n    visibility: hidden;\n'])
 
 check('there is somewhere to put the estimate', 'id="mm_sync_estimate"' in dialog)
 check('and a Start and a Cancel',

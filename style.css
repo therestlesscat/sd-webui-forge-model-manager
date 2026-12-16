@@ -4986,15 +4986,39 @@ body:has(#lightboxModal[style*="display: flex"]) .mm-notices-past {
     outline-offset: -2px;
 }
 
-/* Tall enough for the choice with the most in it, with Images on: picking
-   another, or ticking Images, moves nothing. In a window shorter than that, as
-   tall as the title and the foot leave: a fixed minimum ran under the foot. */
+/* Tall enough for the choice with the most in it: picking another, or ticking
+   Images, moves nothing. The height is the inner part's, so in a short window
+   the outer one gives way and scrolls: a fixed minimum on it ran under what
+   is below. */
 .mm-sync-pane {
     min-width: 0;
-    min-height: min(424px, calc(100vh - 160px));
-    padding: 16px 20px 4px;
-    box-sizing: border-box;
+    min-height: 0;
     overflow-y: auto;
+}
+
+.mm-sync-pane > div {
+    min-height: 332px;
+    padding: 16px 20px 10px;
+    box-sizing: border-box;
+}
+
+/* Under both panes: what holds for every choice. */
+.mm-sync-every {
+    flex: none;
+    max-height: 45vh;
+    padding: 10px 20px 12px;
+    overflow-y: auto;
+    border-top: 1px solid var(--border-color-primary, #374151);
+}
+
+.mm-sync-every > .mm-dialog-notice {
+    margin-bottom: 0;
+}
+
+/* With Images unticked, and on Never synced. Its room stays, so that nothing
+   moves as it comes. */
+.mm-sync-every > .mm-dialog-notice.mm-sync-no-note {
+    visibility: hidden;
 }
 
 /* Outweighing Gradio's margins for a heading in its prose. */
@@ -5044,7 +5068,7 @@ body:has(#lightboxModal[style*="display: flex"]) .mm-notices-past {
 }
 
 .mm-sync-more {
-    margin-bottom: 14px;
+    margin-bottom: 8px;
     font-size: 13px;
 }
 
@@ -5478,7 +5502,7 @@ body:has(#lightboxModal[style*="display: flex"]) .mm-notices-past {
         border-bottom: 1px solid var(--border-color-primary, #374151);
     }
 
-    .mm-sync-pane {
+    .mm-sync-pane > div {
         min-height: 0;
     }
 

@@ -427,33 +427,29 @@ function showImageOptions(options, { scope, images, keepImageCount }) {
     const notice = document.getElementById('mm_sync_images_notice');
     if (!notice) return;
     const said = notice.hidden ? '' : notice.textContent;
-    notice.hidden = scope === 'new' || !images || (!options && keepImageCount);
+    const deletes = options ? deletedImages(options)
+        : 'This deletes the images stored past the first page of each version. How many could not be worked out.';
+    notice.hidden = scope === 'new' || !images || keepImageCount || !deletes;
     if (notice.hidden) return;
-    setText(notice, options ? imageCountNotice(options, keepImageCount)
-        : 'This deletes the images stored past the first page of each version. How many could not be worked out.');
+    setText(notice, deletes);
     // What deletes images is read before Start: in a short window this side
     // scrolls. Once: not at each change after it.
-    if (!keepImageCount && notice.textContent !== said) notice.scrollIntoView?.({ block: 'nearest' });
+    if (notice.textContent !== said) notice.scrollIntoView?.({ block: 'nearest' });
 }
 
 /**
- * What refetching images will do (#103), in words: with the first page, how
- * many stored images go - and that they can still be seen, Load More
- * fetching them again - and, either way, that what comes back may not be
- * what is there now. `one` words it for a single model: its Sync button.
+ * What the first page of images deletes (#103), in words, or '' for nothing:
+ * how many stored images go - and that they can still be seen, Load More
+ * fetching them again. `one` words it for a single model: its Sync button.
  */
-export function imageCountNotice(options, keep, { one = false } = {}) {
-    const said = [];
+function deletedImages(options, { one = false } = {}) {
     const { images = 0, versions = 0 } = options?.deletes || {};
-    if (!keep && images) {
-        said.push(one
-            ? `This deletes ${images.toLocaleString()} of this model's stored images, past the first ${options.page} of each version.`
-            : `This deletes ${images.toLocaleString()} stored images from your library: `
-              + `${versions.toLocaleString()} ${versions === 1 ? 'version has' : 'versions have'} more than ${options.page} each.`);
-        said.push('You can still see them as usual - Load More fetches them from Civitai again; only the stored copies go.');
-    }
-    said.push("The images synced won't necessarily be the ones you have now: Civitai's order changes as new images arrive.");
-    return said.join(' ');
+    if (!images) return '';
+    return (one
+        ? `This deletes ${images.toLocaleString()} of this model's stored images, past the first ${options.page} of each version.`
+        : `This deletes ${images.toLocaleString()} stored images from your library: `
+          + `${versions.toLocaleString()} ${versions === 1 ? 'version has' : 'versions have'} more than ${options.page} each.`)
+        + ' You can still see them as usual - Load More fetches them from Civitai again; only the stored copies go.';
 }
 
 /**
@@ -472,7 +468,9 @@ export async function askImageCount(options) {
             { label: 'As many images as it has now', value: 'kept', note: cost(options.kept), checked: true },
             { label: `First ${options.page} images of each version`, value: 'first', note: cost(options.first) },
         ],
-        note: ({ choice }) => imageCountNotice(options, choice !== 'first', { one: true }),
+        note: ({ choice }) => [choice === 'first' ? deletedImages(options, { one: true }) : '',
+            "The images synced won't necessarily be the ones you have now: Civitai's order changes as new images arrive."]
+            .filter(Boolean).join(' '),
         buttons: [{ label: 'Cancel', value: false }, { label: 'Sync', value: true, type: 'primary' }],
     });
     return answer?.value ? { keep: answer.choice !== 'first' } : null;
@@ -529,9 +527,11 @@ function syncDialogDependencies() {
         document.getElementById(id)?.closest('.mm-dialog-option')?.classList.toggle('mm-dialog-muted', locked);
     }
 
-    // How many images come back is a choice where a model already has some.
+    // How many images come back, and that they may be others, is for models
+    // that have some already. Never synced is for files new to the library.
+    const refetched = scope !== 'new' && Boolean(images?.checked);
     for (const way of document.querySelectorAll('input[name="mm_sync_images_count"]')) {
-        way.disabled = scope === 'new' || !images?.checked;
+        way.disabled = !refetched;
         way.closest('.mm-dialog-option').classList.toggle('mm-dialog-muted', way.disabled);
     }
     setText(document.getElementById('mm_sync_scope_name'), radio?.nextElementSibling.firstElementChild.textContent);
@@ -541,6 +541,10 @@ function syncDialogDependencies() {
         const picks = document.getElementById(`mm_sync_${name}`);
         if (picks) picks.hidden = scope !== name;
     }
+    document.getElementById('mm_sync_images_note')?.classList.toggle('mm-sync-no-note', !refetched);
+    // Gone at once where nothing is deleted; it comes with the cost, which counts the images.
+    const deletion = document.getElementById('mm_sync_images_notice');
+    if (deletion && (!refetched || picked('mm_sync_images_count') !== 'first')) deletion.hidden = true;
     drawSyncCounts();
     drawMoreState();
 }

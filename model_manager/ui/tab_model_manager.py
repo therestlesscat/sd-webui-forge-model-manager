@@ -305,68 +305,74 @@ def create_ui():
                                 </label>
                             </div>
                             <div class="mm-sync-pane">
-                                <h4 id="mm_sync_scope_name">Never synced</h4>
-                                <p class="mm-sync-hint" id="mm_sync_scope_hint"></p>
-                                <div class="mm-sync-picks" id="mm_sync_stale" role="radiogroup" aria-label="Not synced in" hidden>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="1"><span><span>1 day</span> <span class="mm-settings-count"></span></span></label>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="2"><span><span>2 days</span> <span class="mm-settings-count"></span></span></label>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="7" checked><span><span>7 days</span> <span class="mm-settings-count"></span></span></label>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="30"><span><span>1 month</span> <span class="mm-settings-count"></span></span></label>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="90"><span><span>3 months</span> <span class="mm-settings-count"></span></span></label>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="180"><span><span>6 months</span> <span class="mm-settings-count"></span></span></label>
-                                </div>
-                                <div class="mm-sync-picks" id="mm_sync_force" role="radiogroup" aria-label="Which files" hidden>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_force_mode" value="all"><span><span>All</span> <span class="mm-settings-count"></span></span></label>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_force_mode" value="identified"><span><span>Identified</span> <span class="mm-settings-count"></span></span></label>
-                                    <label class="mm-sync-pick"><input type="radio" name="mm_sync_force_mode" value="unidentified" checked><span><span>Unidentified</span> <span class="mm-settings-count"></span></span></label>
-                                </div>
-                                <div class="mm-dialog-section">
-                                    <div class="mm-dialog-heading">Include</div>
-                                    <label class="mm-dialog-option" title="Descriptions, tags, stats, licences, and whether each checkpoint is trained or merged. Always included.">
-                                        <input type="checkbox" id="mm_sync_metadata" checked disabled>
-                                        <span>Metadata</span>
-                                        <span class="mm-dialog-cost" id="mm_cost_metadata"></span>
-                                    </label>
-                                    <label class="mm-dialog-option" title="Refetch each model's images">
-                                        <input type="checkbox" id="mm_sync_images">
-                                        <span>Images</span>
-                                    </label>
-                                    <div class="mm-dialog-sub" id="mm_sync_images_count">
-                                        <label class="mm-dialog-option" title="Each model gets back as many images as it has now: none of its stored images is deleted.">
-                                            <input type="radio" name="mm_sync_images_count" value="kept" checked>
-                                            <span>As many as each model has now</span>
-                                            <span class="mm-dialog-cost" id="mm_cost_images_kept"></span>
-                                        </label>
-                                        <label class="mm-dialog-option" title="Each model gets back its first page of images: the ones stored past it are deleted, and Load More fetches them again.">
-                                            <input type="radio" name="mm_sync_images_count" value="first">
-                                            <span id="mm_sync_images_first_label">First page of images per model</span>
-                                            <span class="mm-dialog-cost" id="mm_cost_images_first"></span>
-                                        </label>
+                                <div>
+                                    <h4 id="mm_sync_scope_name">Never synced</h4>
+                                    <p class="mm-sync-hint" id="mm_sync_scope_hint"></p>
+                                    <div class="mm-sync-picks" id="mm_sync_stale" role="radiogroup" aria-label="Not synced in" hidden>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="1"><span><span>1 day</span> <span class="mm-settings-count"></span></span></label>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="2"><span><span>2 days</span> <span class="mm-settings-count"></span></span></label>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="7" checked><span><span>7 days</span> <span class="mm-settings-count"></span></span></label>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="30"><span><span>1 month</span> <span class="mm-settings-count"></span></span></label>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="90"><span><span>3 months</span> <span class="mm-settings-count"></span></span></label>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_stale_days" value="180"><span><span>6 months</span> <span class="mm-settings-count"></span></span></label>
                                     </div>
-                                </div>
+                                    <div class="mm-sync-picks" id="mm_sync_force" role="radiogroup" aria-label="Which files" hidden>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_force_mode" value="all"><span><span>All</span> <span class="mm-settings-count"></span></span></label>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_force_mode" value="identified"><span><span>Identified</span> <span class="mm-settings-count"></span></span></label>
+                                        <label class="mm-sync-pick"><input type="radio" name="mm_sync_force_mode" value="unidentified" checked><span><span>Unidentified</span> <span class="mm-settings-count"></span></span></label>
+                                    </div>
+                                    <div class="mm-dialog-section">
+                                        <div class="mm-dialog-heading">Include</div>
+                                        <label class="mm-dialog-option" title="Descriptions, tags, stats, licences, and whether each checkpoint is trained or merged. Always included.">
+                                            <input type="checkbox" id="mm_sync_metadata" checked disabled>
+                                            <span>Metadata</span>
+                                            <span class="mm-dialog-cost" id="mm_cost_metadata"></span>
+                                        </label>
+                                        <label class="mm-dialog-option" title="Refetch each model's images">
+                                            <input type="checkbox" id="mm_sync_images">
+                                            <span>Images</span>
+                                        </label>
+                                        <div class="mm-dialog-sub" id="mm_sync_images_count">
+                                            <label class="mm-dialog-option" title="Each model gets back as many images as it has now: none of its stored images is deleted.">
+                                                <input type="radio" name="mm_sync_images_count" value="kept" checked>
+                                                <span>As many as each model has now</span>
+                                                <span class="mm-dialog-cost" id="mm_cost_images_kept"></span>
+                                            </label>
+                                            <label class="mm-dialog-option" title="Each model gets back its first page of images: the ones stored past it are deleted, and Load More fetches them again.">
+                                                <input type="radio" name="mm_sync_images_count" value="first">
+                                                <span id="mm_sync_images_first_label">First page of images per model</span>
+                                                <span class="mm-dialog-cost" id="mm_cost_images_first"></span>
+                                            </label>
+                                        </div>
+                                    </div>
 
-                                <details class="mm-sync-more" id="mm_sync_more">
-                                    <summary>More options <span id="mm_sync_more_state">none on</span></summary>
-                                    <label class="mm-dialog-option" title="Every sync first reads your model folders: it adds new files, forgets deleted ones, and reads what each new or changed file is - Checkpoint, LoRA, VAE, text encoder... - from its header. This reads every file's header again: after an update that recognises more kinds of file, or if a file shows as the wrong type. Headers only, so it adds little time.">
-                                        <input type="checkbox" id="mm_sync_reread">
-                                        <span>Read every file's header again</span>
-                                    </label>
-                                    <label class="mm-dialog-option">
-                                        <input type="checkbox" id="mm_sync_move" disabled>
-                                        <span id="mm_sync_move_label">Move files into their type's folder</span>
-                                    </label>
-                                    <div class="mm-dialog-note" id="mm_sync_move_note" hidden></div>
-                                    <details class="mm-misplaced" id="mm_sync_misplaced" hidden>
-                                        <summary>Show which</summary>
-                                        <ul id="mm_sync_misplaced_list"></ul>
-                                    </details>
-                                    <label class="mm-dialog-option" title="A sync keeps the files of a drive, a network share or a folder it cannot see - unplugged, asleep, not mapped yet - until it is back, and counts them in its summary. Ticked, this sync forgets every such file, on every drive, share or folder that is not there at this moment, as files deleted, with their details and galleries. Tick it when one is gone for good, with the others connected.">
-                                        <input type="checkbox" id="mm_sync_forget">
-                                        <span>Also forget files whose drive or folder is not there</span>
-                                    </label>
-                                </details>
-                                <div class="mm-dialog-notice" id="mm_sync_images_notice" hidden></div>
+                                    <div class="mm-dialog-notice" id="mm_sync_images_notice" hidden></div>
+                                </div>
                             </div>
+                        </div>
+                        <!-- Over the buttons, whichever choice is picked. -->
+                        <div class="mm-sync-every">
+                            <details class="mm-sync-more" id="mm_sync_more">
+                                <summary>More options <span id="mm_sync_more_state">none on</span></summary>
+                                <label class="mm-dialog-option" title="Every sync first reads your model folders: it adds new files, forgets deleted ones, and reads what each new or changed file is - Checkpoint, LoRA, VAE, text encoder... - from its header. This reads every file's header again: after an update that recognises more kinds of file, or if a file shows as the wrong type. Headers only, so it adds little time.">
+                                    <input type="checkbox" id="mm_sync_reread">
+                                    <span>Read every file's header again</span>
+                                </label>
+                                <label class="mm-dialog-option">
+                                    <input type="checkbox" id="mm_sync_move" disabled>
+                                    <span id="mm_sync_move_label">Move files into their type's folder</span>
+                                </label>
+                                <div class="mm-dialog-note" id="mm_sync_move_note" hidden></div>
+                                <details class="mm-misplaced" id="mm_sync_misplaced" hidden>
+                                    <summary>Show which</summary>
+                                    <ul id="mm_sync_misplaced_list"></ul>
+                                </details>
+                                <label class="mm-dialog-option" title="A sync keeps the files of a drive, a network share or a folder it cannot see - unplugged, asleep, not mapped yet - until it is back, and counts them in its summary. Ticked, this sync forgets every such file, on every drive, share or folder that is not there at this moment, as files deleted, with their details and galleries. Tick it when one is gone for good, with the others connected.">
+                                    <input type="checkbox" id="mm_sync_forget">
+                                    <span>Also forget files whose drive or folder is not there</span>
+                                </label>
+                            </details>
+                            <div class="mm-dialog-notice" id="mm_sync_images_note">The images synced won't necessarily be the ones you have now: Civitai's order changes as new images arrive.</div>
                         </div>
                         <div class="mm-settings-foot">
                             <span class="mm-settings-status" id="mm_sync_estimate">Estimating...</span>
