@@ -204,6 +204,9 @@ class DownloadProgress:
     # Set with complete, once the library has the model; kept because callers
     # read it. sync_error says what went wrong if adding it failed.
     synced: bool = False
+    # What a resume kept is being read, for its SHA-256: no bytes arrive, and
+    # it is no stall (#492).
+    checking: bool = False
     sync_error: Optional[str] = None
     # The file's SHA-256, computed as it was written.
     sha256: Optional[str] = None
@@ -261,7 +264,7 @@ class DownloadProgress:
         two None when there is not yet a second's worth to go on, or no total.
         """
         with self._lock:
-            if self.status != "downloading" or not self._samples:
+            if self.status != "downloading" or self.checking or not self._samples:
                 return None, None, False
             now = _clock() if now is None else now
             if self._last_growth is not None and now - self._last_growth >= RATE_WINDOW:
@@ -299,6 +302,7 @@ class DownloadProgress:
             "speed_bps": round(speed) if speed else None,
             "eta_seconds": round(left) if left is not None else None,
             "stalled": stalled,
+            "checking": self.checking,
             "started_over": self.started_over,
             "page_url": self.page_url,
             "filed": self.filed,
@@ -1314,6 +1318,12 @@ class DownloadService:
         # Allocate tqdm position for stacked progress bars
         tqdm_pos = self._allocate_tqdm_position(progress.file_id)
 
+        # Hashed as it arrives, where the network is the limit: afterwards,
+        # reading a 7 GB file again to hash it took 10 s, all of it spent
+        # waiting for the download to finish. `hashed`: how many of the file's
+        # bytes are in it, so a try that keeps them reads nothing again.
+        hasher, hashed = hashlib.sha256(), 0
+
         try:
             for attempt in range(max_retries):
                 try:
@@ -1322,6 +1332,12 @@ class DownloadService:
                     # from what the attempts before it kept (#291).
                     offset = ((resume_from if attempt == 0 else os.path.getsize(target_path))
                               if os.path.exists(target_path) else 0)
+                    # What a resume already has is read first, before Civitai
+                    # is asked, so no connection waits on it (#492).
+                    if offset != hashed:
+                        hasher, hashed = hashlib.sha256(), offset
+                        if offset and not self._read_kept(target_path, hasher, progress):
+                            return False
                     asked = dict(headers)
                     if offset:
                         asked["Range"] = f"bytes={offset}-"
@@ -1342,6 +1358,7 @@ class DownloadService:
                     if offset and getattr(response, "status_code", 200) != 206:
                         say(f"The server sent the whole file, not the rest: starting {file_name} over")
                         offset = 0
+                        hasher, hashed = hashlib.sha256(), 0
                         progress.started_over = True
 
                     length = int(response.headers.get('content-length', 0))
@@ -1357,15 +1374,6 @@ class DownloadService:
                     progress.downloaded_bytes = offset
                     progress.restart_rate()
                     progress.record()
-                    # Hashed as it arrives, where the network is the limit:
-                    # afterwards, reading a 7 GB file again to hash it took
-                    # 10 s, all of it spent waiting for the download to finish.
-                    # Resumed, what is already there is read once to begin with.
-                    hasher = hashlib.sha256()
-                    if offset:
-                        with open(target_path, 'rb') as done_part:
-                            for block in iter(lambda: done_part.read(4 * 1024 * 1024), b''):
-                                hasher.update(block)
 
                     # Create tqdm progress bar for terminal (stacked)
                     if tqdm and total_size > 0:
@@ -1408,6 +1416,7 @@ class DownloadService:
                                 if chunk:
                                     f.write(chunk)
                                     hasher.update(chunk)
+                                    hashed += len(chunk)
                                     downloaded += len(chunk)
                                     progress.downloaded_bytes = downloaded
                                     progress.record()
@@ -1496,6 +1505,49 @@ class DownloadService:
             # Always release tqdm position
             self._release_tqdm_position(progress.file_id)
 
+    # ------------------------------------------------- what a resume kept
+    def _read_kept(self, path: str, hasher, progress: DownloadProgress, whole: bool = False) -> bool:
+        """
+        What a resumed download already has in `path`, read once for its
+        SHA-256, before anything is asked of Civitai. The row says so
+        meanwhile (#492): a hard disk takes minutes over a large file, and it
+        read as stalled. False when the download stopped here: paused,
+        cancelled, or a file that cannot be read - or added to, unless it is
+        `whole` and only checked.
+        """
+        key = progress.file_id
+        progress.downloaded_bytes = _partial_bytes(path)
+        progress.checking = True
+        try:
+            # Opened for writing too: a program that lets it be read but not
+            # written is met here, not once the bytes come, where a refusal
+            # deleted everything kept (#390).
+            with open(path, "rb" if whole else "r+b") as kept:
+                for block in iter(lambda: kept.read(4 * 1024 * 1024), b""):
+                    if self._is_cancelled(key) or self._is_paused(key):
+                        break
+                    hasher.update(block)
+        except OSError as e:
+            return self._pause_saying(progress, f"The unfinished file of {progress.file_name} could not be read"
+                                                f"{'' if whole else ' or added to'}: {e}. Another program may have "
+                                                "it open. Everything downloaded is kept; Resume tries again.")
+        finally:
+            progress.checking = False
+        return not self._stopped(progress, path)
+
+    def _stopped(self, progress: DownloadProgress, partial_path: str) -> bool:
+        """Whether Cancel or Pause was pressed: cancelled, its files are removed; paused, they are kept."""
+        key = progress.file_id
+        if self._is_cancelled(key):
+            _remove_partial(partial_path)
+            progress.status = "cancelled"
+            progress.error = "Download cancelled"
+            return True
+        if self._is_paused(key):
+            progress.status = "paused"
+            return True
+        return False
+
     # ------------------------------------------------------- a file in parts
     def _parts_for(self, size: int, path: Optional[str] = None) -> int:
         """
@@ -1534,9 +1586,15 @@ class DownloadService:
         saying so. Returns as _download_file does.
         """
         key = progress.file_id
+        hasher = hashlib.sha256()
+        have = 0
         if not resumed:
             _remove_partial(partial_path)
-        have = os.path.getsize(partial_path) if resumed and os.path.exists(partial_path) else 0
+        elif os.path.exists(partial_path):
+            # Part 1, read first: the parts after it are hashed as they are joined.
+            have = os.path.getsize(partial_path)
+            if not self._read_kept(partial_path, hasher, progress):
+                return False
 
         first = None
         failure = ""
@@ -1605,17 +1663,6 @@ class DownloadService:
             start, end = bounds[i]
             return None if end is None else end - start + 1 - os.path.getsize(paths[i])
 
-        hasher = hashlib.sha256()
-        try:
-            with open(paths[0], "rb") as done_part:     # part 1, resumed: read once to begin with
-                for block in iter(lambda: done_part.read(4 * 1024 * 1024), b""):
-                    hasher.update(block)
-        except OSError as e:
-            # Another program holds it: raised, every other part was deleted (#390).
-            first.close()
-            return self._pause_saying(progress, f"Another program has part 1 of {progress.file_name} open, "
-                                                f"so it could not be read: {e}. Every part is kept; "
-                                                "Resume tries again.")
         progress.total_bytes = total
         progress.downloaded_bytes = sum(os.path.getsize(p) for p in paths)
         progress.restart_rate()
@@ -1871,8 +1918,9 @@ class DownloadService:
         a rename Windows refused, a connection dropped after the last byte.
         "whole" when its own size, part files not counted, is the size the
         download recorded and its SHA-256 is Civitai's (with none listed, the
-        size alone); "wrong" when only the size is; "unread" when it cannot be
-        read to tell - paused, kept: another program holds it; else None. The
+        size alone); "wrong" when only the size is; "unread" when it was not
+        read to the end - another program holds it, or Pause or Cancel was
+        pressed, as the progress says; else None. The
         SHA-256 worked out when it arrived serves while the file is as it was;
         after a restart it is read again.
         """
@@ -1886,14 +1934,10 @@ class DownloadService:
             if checked and checked[0] and checked[1:] == (stat.st_size, stat.st_mtime_ns):
                 sha = checked[0]
             else:
-                from .hashing import file_sha256
-                sha = file_sha256(partial_path)
-                if sha is None:
-                    self._pause_saying(progress, f"{os.path.basename(partial_path)} could not be read to check "
-                                                 "it: another program may have it open. Everything downloaded "
-                                                 "is kept; Resume tries again.")
-                    self._save()
+                hasher = hashlib.sha256()
+                if not self._read_kept(partial_path, hasher, progress, whole=True):
                     return "unread"
+                sha = hasher.hexdigest()
             if sha.upper() != expected:
                 return "wrong"
             progress.sha256 = sha.upper()
@@ -1983,6 +2027,9 @@ class DownloadService:
             if progress is None or progress.status not in ("pending", "paused"):
                 progress = DownloadProgress(version_id=version_id, file_id=key)
                 self._active_downloads[key] = progress
+            # No speed from before a pause: until the first byte it read as
+            # stalled (#492).
+            progress.restart_rate()
             progress.status = "downloading"
             progress.error = None
             progress.waiting_for = progress.waiting_limit = None
@@ -2162,7 +2209,7 @@ class DownloadService:
             # after the last byte (#390): put in place, nothing fetched.
             whole = self._kept_whole(job, progress, partial_path, expected) if resume else None
             if whole == "unread":
-                partial_path = None              # kept: another program holds it
+                partial_path = None              # kept, or removed by Cancel: the progress says which
                 return progress
             if whole == "wrong":
                 say(f"{file_name}'s kept file is its full size but not Civitai's file: starting it again")

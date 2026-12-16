@@ -315,9 +315,11 @@ or a chip whose file its hash names follows the one coming and asks nothing;
 with no file, the server names it and answers with the one coming (#119).
 Until 0.73.0 every download was found by its version: once one file of a
 version had finished, every other file's Download read Downloaded. Pause keeps the `.partial` and frees the place;
-Resume asks Civitai's download address again (its storage link is signed and
-expires) with `Range: bytes=<size>-`, carries the SHA-256 on from what is
-there, and checks the finished file as ever. A large file comes in parts
+Resume first reads what is there, for the SHA-256 (`_read_kept`, the one read
+for every way of resuming: the row says so, and Pause, Cancel and a `.partial`
+another program holds are met there, before anything is asked - #492). It
+then asks Civitai's download address again (its storage link is signed and
+expires) with `Range: bytes=<size>-`, and checks the finished file as ever. A large file comes in parts
 (0.64.0, #282): part N writes `.partial.N` beside the `.partial`, and each
 file's size is how far its part got, so pause, resume and a restart work
 part by part - `restore` adds the sizes up, and every removal takes the parts

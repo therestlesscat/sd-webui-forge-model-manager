@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.105 - Large downloads written once
+
+*15 December 2026*
+
+A large file that downloads over several connections is written to the drive once, in order, where most of it was written a second time when its parts were joined: no more minutes of "stalled" once the bar is full, and on a hard disk a much shorter download. A paused download says what it is doing as it resumes, and the settings show how much memory downloads can take.
+
+- **0.105.0** (build 1003) - A resumed download reads what it already has before it asks Civitai for the rest, and its row says "reading what is already downloaded" meanwhile. It said "stalled", for as long as a hard disk takes over a large file. Pause and Cancel are heard while it reads, also when the file is already whole and is only checked. While another program lets the unfinished file be read but not written, Resume pauses, saying so, and keeps it: it ended in an error, and what was kept was deleted (#492).
+
 ## 0.104 - One toolbar for the filters
 
 *14 December 2026*

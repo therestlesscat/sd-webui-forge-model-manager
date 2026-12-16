@@ -78,7 +78,7 @@ for status, complete in (('pending', False), ('downloading', False), ('finishing
 
 p = DownloadProgress(version_id=7, file_name='f.safetensors')
 check('the dict carries what the UI polls for',
-      sorted(p.to_dict()), ['downloaded_bytes', 'error', 'eta_seconds', 'file_id', 'file_name', 'file_path',
+      sorted(p.to_dict()), ['checking', 'downloaded_bytes', 'error', 'eta_seconds', 'file_id', 'file_name', 'file_path',
                             'filed', 'page_url', 'percent', 'speed_bps', 'stalled', 'started_over', 'status', 'sync_error', 'synced',
                             'total_bytes', 'version_id', 'waiting_for', 'waiting_limit'])
 
@@ -1115,7 +1115,8 @@ civitai_says(FakeResponse([FULL[11:]], status_code=206))
 resumed = service.download_version(530, CHECKPOINT, hashed(530, FULL_SHA), resume=True)
 check('resumed, only the rest is asked for', FakeSession.asked[0][1].get('Range'), 'bytes=11-')
 check('and added on: the whole file, its hash Civitai\'s, complete',
-      [resumed.status, io.open(resumed.file_path, 'rb').read(), resumed.sha256, resumed.started_over],
+      [resumed.status, io.open(resumed.file_path, 'rb').read() if resumed.file_path else None,
+       resumed.sha256, resumed.started_over],
       ['complete', FULL, FULL_SHA, False])
 check('and no longer kept to resume', kept['rows'], [])
 check('the progress the page followed is the same one throughout', resumed is paused, True)
@@ -1130,14 +1131,16 @@ civitai_says(ignored, FakeResponse([FULL[11:]], status_code=206))
 again = service.download_version(532, CHECKPOINT, hashed(532, FULL_SHA), resume=True)
 check('a whole file once, then the rest: asked again for the rest, and resumed - not started over',
       [[a[1].get('Range') for a in FakeSession.asked], getattr(ignored, 'closed', False), again.started_over,
-       io.open(again.file_path, 'rb').read()], [['bytes=11-', 'bytes=11-'], True, False, FULL])
+       io.open(again.file_path, 'rb').read() if again.file_path else None],
+      [['bytes=11-', 'bytes=11-'], True, False, FULL])
 
 civitai_says(FakeResponse([FULL[:11], pause_it(531), FULL[11:]], total=len(FULL)))
 service.download_version(531, CHECKPOINT, hashed(531, FULL_SHA))
 civitai_says(*[FakeResponse([FULL], status_code=200) for _ in range(3)])
 over = service.download_version(531, CHECKPOINT, hashed(531, FULL_SHA), resume=True)
 check('a server that sends the whole file every time: taken from the start, and said so',
-      [len(FakeSession.asked), over.status, io.open(over.file_path, 'rb').read(), over.started_over],
+      [len(FakeSession.asked), over.status, io.open(over.file_path, 'rb').read() if over.file_path else None,
+       over.started_over],
       [3, 'complete', FULL, True])
 
 # Three drops (#291): paused, not failed - kept to resume, as a pause is.
@@ -2545,7 +2548,8 @@ for others in ([kept_row(1226, mine, 0, file_id=-1226), dict(kept_row(1226, thei
         check('and the other download, writing that .partial, completes with its own bytes',
               [getattr(stand.get_progress(F(1226)), 'status', None), bytes_of(whole_path(1226))],
               ['complete', BODY])
-        os.remove(whole_path(1226))
+        if os.path.exists(whole_path(1226)):
+            os.remove(whole_path(1226))
 
 # The other row over - finished, failed or cancelled, not yet dismissed: no
 # download's file is at stake, so the stand-in keeps its own and pauses.
@@ -2819,6 +2823,229 @@ if real_wait is not None:
     ds._wait = real_wait
 let_go()
 
+# ----------------------------------- what a resume kept, read first (#492)
+# A resumed download reads what it has, for its SHA-256. It asked Civitai
+# first, so the connection waited, and the row said "stalled" while a hard
+# disk read for minutes. Read before anything is asked now, the row says so,
+# and Pause, Cancel and a file another program holds are met there.
+p = DownloadProgress(version_id=1, total_bytes=100, status='downloading')
+p.record(now=0.0)
+p.checking = True
+check('#492: reading what is kept, with a speed left from before the pause: no speed, and not stalled',
+      p.rate(now=100.0), (None, None, False))
+
+ds.PART_MIN = 10
+
+
+def kept_one(version_id):
+    """A download over one connection, paused five bytes in."""
+    partial = whole_path(version_id) + '.partial'
+    io.open(partial, 'wb').write(BODY[:5])
+    ds.requests = types.SimpleNamespace(Session=FakeSession, exceptions=real_requests.exceptions)
+    civitai_says(FakeResponse([BODY[5:]], status_code=206))
+    return partial, whole_version(version_id), FakeSession
+
+
+def kept_parts(version_id, lengths=(75, 75, 37, 37)):
+    """One in four parts, each as far as `lengths` says."""
+    partial = os.path.join(CKPT_DIR, 'parts_%d.safetensors.partial' % version_id)
+    for n, length in enumerate(lengths):
+        io.open(partial + ('.%d' % (n + 1) if n else ''), 'wb').write(BIG[n * 75:n * 75 + length])
+    ds.requests = types.SimpleNamespace(Session=PartsSession, exceptions=real_requests.exceptions)
+    storage_says(BIG)
+    return partial, in_parts(version_id, BIG), PartsSession
+
+
+for lay, version_id, how, so_far in ((kept_one, 1401, 'over one connection', 5),
+                                     (kept_parts, 1402, 'in parts', 75 + 75 + 37 + 37)):
+    partial, wanted, session = lay(version_id)
+    reading = {}
+    real_paused = service._is_paused
+
+    def look(key):
+        row = service.get_progress(F(version_id))
+        if row is not None and getattr(row, 'checking', False):
+            reading.setdefault('row', [row.to_dict()['checking'], row.rate(now=1e12)[2], row.downloaded_bytes])
+            reading.setdefault('asked', len(session.asked))
+        return real_paused(key)
+
+    service._is_paused = look
+    try:
+        read_first = service.download_version(version_id, CHECKPOINT, wanted, resume=True)
+    finally:
+        service._is_paused = real_paused
+    check('#492: resumed %s: what is kept is read before anything is asked, the row saying so, with all '
+          'it has; then it is whole' % how,
+          [read_first.status, reading.get('row'), reading.get('asked'),
+           getattr(read_first, 'checking', None)],
+          ['complete', [True, False, so_far], 0, False])
+
+# Read once, however many tries follow: not again after a drop, nor before
+# each try while Civitai cannot be reached.
+real_open = open
+
+
+def reads_of(version_id, *replies):
+    """One resumed over one connection, answered so: how it ended, and how often what it kept was read."""
+    partial, wanted, _ = kept_one(version_id)
+    civitai_says(*replies)
+    reads = []
+
+    def counting(path, mode='r', *args, **kwargs):
+        if path == partial and mode.startswith('r'):
+            reads.append(mode)
+        return real_open(path, mode, *args, **kwargs)
+
+    ds.open = counting
+    try:
+        ended = service.download_version(version_id, CHECKPOINT, wanted, resume=True)
+    finally:
+        del ds.open
+    return ended, len(reads)
+
+
+def drop():
+    raise real_requests.exceptions.ConnectionError('dropped')
+
+
+ended, reads = reads_of(1410, FakeResponse([BODY[5:7], drop], total=len(BODY) - 5, status_code=206),
+                        FakeResponse([BODY[7:9], drop], total=len(BODY) - 7, status_code=206),
+                        FakeResponse([BODY[9:]], status_code=206))
+check('#492: resumed, then dropped twice: what it kept is read once, and the file is whole',
+      [ended.status, bytes_of(whole_path(1410)), asked_ranges(), reads],
+      ['complete', BODY, ['bytes=5-', 'bytes=7-', 'bytes=9-'], 1])
+ended, reads = reads_of(1411, *[FakeResponse(error=real_requests.exceptions.ConnectionError('down')) for _ in range(3)])
+check('#492: resumed while Civitai cannot be reached: three tries, what it kept read once at most, paused and kept',
+      [ended.status, len(FakeSession.asked), reads <= 1, bytes_of(whole_path(1411) + '.partial')],
+      ['paused', 3, True, BODY[:5]])
+service.cancel(F(1411))
+
+# The speed from before the pause says nothing while Civitai is asked either -
+# nor with nothing kept yet, so nothing to read.
+for version_id, so_far in ((1403, 5), (1412, 0)):
+    partial, wanted, session = kept_one(version_id)
+    if not so_far:
+        io.open(partial, 'wb').close()
+        civitai_says(FakeResponse([BODY]))
+    row = DownloadProgress(version_id=version_id, file_id=F(version_id), file_name='x', status='paused')
+    row.record(now=0.0)
+    service._active_downloads[F(version_id)] = row
+    said = []
+    real_get = FakeSession.get
+    FakeSession.get = lambda self, *args, **kwargs: (said.append(row.rate(now=1e12)[2]),
+                                                     real_get(self, *args, **kwargs))[1]
+    try:
+        service.download_version(version_id, CHECKPOINT, wanted, resume=True)
+    finally:
+        FakeSession.get = real_get
+    check('#492: the first request of a resume with %d bytes kept: not stalled by the speed from before the pause'
+          % so_far, said, [False])
+
+# Pause and Cancel pressed as the reading begins.
+for version_id, flags, then in ((1404, '_pause_flags', 'paused'), (1405, '_cancel_flags', 'cancelled')):
+    partial, wanted, session = kept_one(version_id)
+    real_cancelled, pressed = service._is_cancelled, []
+
+    def press(key):
+        if not pressed:
+            pressed.append(1)
+            getattr(service, flags)[key] = True
+        return real_cancelled(key)
+
+    service._is_cancelled = press
+    try:
+        heard = service.download_version(version_id, CHECKPOINT, wanted, resume=True)
+    finally:
+        service._is_cancelled = real_cancelled
+    check('#492: %s while what is kept is read: nothing asked, its file %s' % (
+        then, 'kept' if then == 'paused' else 'removed'),
+          [heard.status, len(session.asked), os.path.exists(partial)], [then, 0, then == 'paused'])
+
+# Heard within the reading, not only after it: the first block of three.
+for pressed_flag, then in (('_pause_flags', 'paused'), ('_cancel_flags', 'cancelled')):
+    partial = os.path.join(CKPT_DIR, 'blocks_1406.partial')
+    io.open(partial, 'wb').write(bytes(12 * 1024 * 1024))
+    row = DownloadProgress(version_id=1406, file_id=F(1406), file_name='blocks_1406', status='downloading')
+    fed = []
+
+    class PressedAtFirst:
+        """A hash that sees the button pressed as it takes its first block."""
+        def update(self, block):
+            fed.append(len(block))
+            getattr(service, pressed_flag)[F(1406)] = True
+
+    read_on = service._read_kept(partial, PressedAtFirst(), row) if hasattr(service, '_read_kept') else None
+    check('#492: %s in the first block of three: the reading stops there' % then,
+          [read_on, fed, row.status, os.path.exists(partial)], [False, [4 * 1024 * 1024], then, then == 'paused'])
+    getattr(service, pressed_flag).pop(F(1406), None)
+    if os.path.exists(partial):
+        os.remove(partial)
+
+# A file already whole, only to be checked, is read the same way.
+partial = whole_path(1407) + '.partial'
+io.open(partial, 'wb').write(BODY)
+ds.requests = types.SimpleNamespace(Session=FakeSession, exceptions=real_requests.exceptions)
+kept['rows'] = [kept_row(1407, partial, len(BODY))]
+restarted = fresh()
+restarted.restore()
+civitai_says()
+real_cancelled, pressed = restarted._is_cancelled, []
+
+
+def press_pause(key):
+    if not pressed:
+        pressed.append(getattr(restarted.get_progress(F(1407)), 'checking', None))
+        restarted._pause_flags[key] = True
+    return real_cancelled(key)
+
+
+restarted._is_cancelled = press_pause
+whole_paused = restarted.download_version(1407, CHECKPOINT, whole_version(1407), resume=True)
+restarted._is_cancelled = real_cancelled
+check('#492: Pause while a whole file is checked: the row says it is reading, paused, kept, nothing asked',
+      [pressed, whole_paused.status, whole_paused.error, bytes_of(partial), kept_for(F(1407))],
+      [[True], 'paused', None, BODY, [partial]])
+whole_paused = restarted.download_version(1407, CHECKPOINT, whole_version(1407), resume=True)
+check('#492: and Resume checks it and puts it in place, asking nothing',
+      [whole_paused.status, bytes_of(whole_path(1407)), FakeSession.asked], ['complete', BODY, []])
+
+# Only checked, it is not added to: a program that lets it be read is no hindrance.
+partial = whole_path(1413) + '.partial'
+io.open(partial, 'wb').write(BODY)
+kept['rows'] = [kept_row(1413, partial, len(BODY))]
+restarted = fresh()
+restarted.restore()
+civitai_says()
+held.append(_winapi.CreateFile(partial, 0x80000000, 1 | 4, 0, 3, 0x80, 0))
+try:
+    only_checked = restarted.download_version(1413, CHECKPOINT, whole_version(1413), resume=True)
+finally:
+    let_go()
+check('#492: a whole file another program lets us read, not write: checked and put in place',
+      [only_checked.status, bytes_of(whole_path(1413)), FakeSession.asked], ['complete', BODY, []])
+
+# Another program lets the unfinished file be read, but not written: met
+# before anything is asked. Met once the bytes came, it was an error, and all
+# that was kept was deleted - in parts too, with part 1 not yet whole.
+for lay, version_id, how in ((kept_one, 1408, 'over one connection'),
+                             (lambda v: kept_parts(v, (37, 75, 37, 37)), 1409, 'in parts')):
+    partial, wanted, session = lay(version_id)
+    held.append(_winapi.CreateFile(partial, 0x80000000, 1 | 4, 0, 3, 0x80, 0))    # reading and deleting shared
+    try:
+        not_ours = service.download_version(version_id, CHECKPOINT, wanted, resume=True)
+        check('#492: resumed %s, its file read-only to us while another program holds it: paused, saying so, kept, '
+              'nothing asked' % how,
+              [not_ours.status, 'Another program' in (not_ours.error or ''), os.path.exists(partial), len(session.asked)],
+              ['paused', True, True, 0])
+    finally:
+        let_go()
+    not_ours = service.download_version(version_id, CHECKPOINT, wanted, resume=True)
+    check('#492: let go: Resume %s finishes it' % how, [not_ours.status, os.path.exists(partial)], ['complete', False])
+
+ds.requests = types.SimpleNamespace(Session=FakeSession, exceptions=real_requests.exceptions)
+if real_part_min is not None:
+    ds.PART_MIN = real_part_min
+
 # ------------------------------------- one .partial, one download (#395)
 # Two different files with one name, bound for one folder - two versions of a
 # model shipping one file name - wrote one .partial at once, and one could end
@@ -3066,7 +3293,10 @@ def until(what, cond, seconds=3.0):
 
 numbers(**{D_ROOT: {'at_once': 1}})
 own = Claiming(max_concurrent=2)
-for vid, folder in ((700, D_ROOT), (701, D_ROOT), (702, E_ROOT)):
+# Each on its own thread: the first has to run before the second is queued, or the second can take the place.
+own.queue_download(700, CHECKPOINT, into(D_ROOT, 700))
+until('700 runs', lambda: running(own) == [700])
+for vid, folder in ((701, D_ROOT), (702, E_ROOT)):
     own.queue_download(vid, CHECKPOINT, into(folder, vid))
 until('two running', lambda: running(own) == [700, 702])
 # The second for D frees its shared place at its claim, starting 702, a moment before its row says why it waits.
@@ -3146,6 +3376,7 @@ numbers(**{CKPT_DIR: {'at_once': 1}})
 civitai_says(FakeResponse([b'one']), FakeResponse([b'two']))
 real_q = Held(max_concurrent=2)
 real_q.queue_download(810, CHECKPOINT, named(810))
+until('810 has the place', lambda: real_q._groups.get(F(810)) == CKPT_DIR)
 real_q.queue_download(811, CHECKPOINT, named(811))
 until('the second waits', lambda: real_q.get_progress(F(811)).status == 'pending'
       and getattr(real_q.get_progress(F(811)), 'waiting_for', None))
@@ -3179,6 +3410,7 @@ hold.clear()
 civitai_says(FakeResponse([b'one']), FakeResponse([b'two']))
 away_q = Held(max_concurrent=2)
 away_q.queue_download(812, CHECKPOINT, named(812))
+until('812 has the place', lambda: away_q._groups.get(F(812)) == PICKED_AWAY)
 away_q.queue_download(813, CHECKPOINT, named(813))
 until('813 waits', lambda: getattr(away_q.get_progress(F(813)), 'waiting_for', None) == PICKED_AWAY
       and F(813) not in away_q._running)

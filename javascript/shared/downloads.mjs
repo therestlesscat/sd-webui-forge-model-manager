@@ -284,9 +284,11 @@ function formatSpeed(bytes) {
  * How fast a download is going, and how long it has left, as the server
  * measured them (DownloadProgress.rate): "12.4 MB/s · about 5 min left", or
  * "stalled" - never "0 B/s" - and nothing while there is nothing to say yet.
+ * A resumed one first reads what it has, and says so (#492).
  */
 export function downloadRateText(dl) {
     if (dl.status !== 'downloading') return '';
+    if (dl.checking) return 'reading what is already downloaded';
     if (dl.stalled) return 'stalled';
     if (!dl.speed_bps) return '';
     const parts = [`${formatSpeed(dl.speed_bps)}/s`];
