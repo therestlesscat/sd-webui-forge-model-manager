@@ -295,7 +295,10 @@ does not yet look at `gen-` rules.
 - **theme.10** **It gives an input a bottom margin**
   (`.gradio-container-4-40-0 .prose input`, 4px), which only a last child
   escapes (`.prose :last-child`): a box with something after it says `margin:
-  0` (`.queue-select-switch > input[type="checkbox"]`).
+  0` (`.queue-select-switch > input[type="checkbox"]`). The same rule,
+  `.prose :last-child { margin-bottom: 0 !important }`, takes the bottom
+  margin of any last child in a tab, at any depth: room under one is its
+  parent's padding.
 - **theme.11** **It sizes a text input itself** (`.gradio-container-4-40-0
   [type="text"]`: 16px text, 8px 12px padding, a white box), beating one
   class: its type and element name under a parent class win (`.gen-sync-add >

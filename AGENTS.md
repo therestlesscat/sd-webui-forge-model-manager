@@ -226,9 +226,11 @@ workflow, never to memory (rule.loopchange).
   callback is registered by the script (`scripts/model_manager_ui.py`
   registers the API's `app_started` itself), never at import, and nothing
   deletes the extension's modules to "reload" them. Edited Python needs a real
-  restart; the scripts and the stylesheet, a Reload UI - and a script that
-  imports a name added since the start fails until a real restart. Its button
-  interrupts a running generation first: `request_restart` calls
+  restart, and the tabs' and the Sync dialog's markup is Python
+  (`model_manager/ui/`): after a Reload UI the new script and stylesheet run
+  over the old markup. The scripts and the stylesheet need a Reload UI - and a
+  script that imports a name added since the start fails until a real restart.
+  Its button interrupts a running generation first: `request_restart` calls
   `shared.state.interrupt()` (Neo's `modules/shared_state.py`).
 - **webui.4** The rest are the page's: `javascript/AGENTS.md`, "The WebUI's rules, which
   are not obvious" - how the WebUI loads the page's scripts, and what Gradio

@@ -195,6 +195,9 @@ from there.
   in `model_manager_ui.py`. A real restart cleared it. Its button interrupts
   a running generation first: `request_restart` calls
   `shared.state.interrupt()` (Neo's `modules/shared_state.py`).
+- 0.106.3 moved part of the Sync dialog in `tab_model_manager.py`, and the
+  owner was told that a Reload UI would show it. It would have kept the old
+  markup: the notice's element would not have been there (2026-12-16).
 
 ## Two WebUIs: everything has to work in both
 
@@ -339,6 +342,9 @@ ticked checkboxes that looked empty.
   escapes (`.prose :last-child`): Show hidden's box, its count in a `<span>`
   after it, sat 2px above Select's on 7870. A switch's box says `margin: 0`
   (`.queue-select-switch > input[type="checkbox"]`).
+- In the prototype of 0.106.3, the notice under More options touched the
+  border of the buttons' row, its own 16px margin dropped. `.mm-sync-every`
+  has 12px of padding instead (2026-12-16).
 
 **theme.11**
 
