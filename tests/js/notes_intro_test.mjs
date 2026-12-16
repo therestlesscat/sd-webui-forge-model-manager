@@ -59,8 +59,10 @@ await waitFor('the sync dialog', () => document.getElementById('mm_sync_dialog')
 check('Open Force sync opens the sync dialog set to Force sync, on the files Civitai has not identified',
       [document.getElementById('mm_sync_dialog')?.open,
        document.querySelector('input[name="mm_sync_scope"]:checked')?.value,
-       document.getElementById('mm_sync_force_mode')?.value],
-      [true, 'force', 'unidentified']);
+       document.querySelector('input[name="mm_sync_force_mode"]:checked')?.value,
+       document.getElementById('mm_sync_scope_name').textContent, document.getElementById('mm_sync_force').hidden,
+       document.getElementById('mm_sync_dialog_start').textContent],
+      [true, 'force', 'unidentified', 'Force sync', false, 'Force sync']);
 await new Promise((resolve) => setTimeout(resolve, 50));
 check('and starts nothing: that is still the reader\'s click',
       posted.filter((u) => u.includes('/sync')), []);

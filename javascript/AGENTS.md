@@ -51,7 +51,7 @@ ran first: the viewer, which closes on Send, closes once the click is done.
 
 **A request names what the person picked, never what the server handed the
 page.** The sync dialog fetched the files its filters select
-(`/models?paths_only`), then sent them back comma-joined to the sync and its
+(`/models?paths_only`, gone since #466), then sent them back comma-joined to the sync and its
 cost: a comma in a path cut the file out, and a long list broke the address
 (#355). It now sends the filters, `scope=results`, read by `grid_filters`; a
 model's Sync sends its id, and the server finds the files. The owner, on the

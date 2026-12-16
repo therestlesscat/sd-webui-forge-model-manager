@@ -4276,6 +4276,17 @@ body.mm-modal-open {
     cursor: pointer;
 }
 
+/* Inside a tab's own dialog Gradio's select rules, two classes' weight, drew
+   it at 16px and 42px tall (#243). */
+.mm-dialog .mm-dialog-option select.mm-dialog-select {
+    height: 26px;
+    min-width: 150px;
+    margin: 0;
+    padding: 0 24px 0 8px;
+    font-size: 12px;
+    line-height: 24px;
+}
+
 .mm-dialog-select:hover {
     border-color: var(--border-color-accent, #4b5563);
 }
@@ -4905,6 +4916,155 @@ body:has(#lightboxModal[style*="display: flex"]) .mm-notices-past {
     color: var(--body-text-color-subdued, #9ca3af);
 }
 
+/* The Sync dialog (#466), on the settings window's panes: which models on the
+   left, what the picked one is and takes on the right. As tall as what it
+   holds, up to the window: the right side scrolls then. */
+.mm-dialog.mm-sync-dialog {
+    display: flex;
+    flex-direction: column;
+    width: 640px;
+    max-width: 100%;
+    max-height: 100%;
+    padding: 0;
+}
+
+/* Each choice is a radio, so one is always on and the arrow keys move between
+   them; what is drawn is the words after it. */
+.mm-sync-scope,
+.mm-sync-pick {
+    position: relative;
+    display: block;
+    margin: 0;
+}
+
+.mm-sync-scope > input,
+.mm-sync-pick > input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.mm-sync-scope > span,
+.mm-sync-pick > span {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.mm-sync-scope > span:hover,
+.mm-sync-pick > span:hover {
+    background: rgba(0, 0, 0, 0.05);
+}
+
+.dark .mm-sync-scope > span:hover,
+.dark .mm-sync-pick > span:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.mm-sync-scope > input:checked + span {
+    background: color-mix(in srgb, var(--primary-500, #3b82f6) 14%, transparent);
+    font-weight: 600;
+}
+
+.dark .mm-sync-scope > input:checked + span {
+    background: color-mix(in srgb, var(--primary-500, #3b82f6) 24%, transparent);
+}
+
+.mm-sync-scope > input:disabled + span {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.mm-sync-scope > input:focus-visible + span,
+.mm-sync-pick > input:focus-visible + span {
+    outline: 2px solid var(--primary-500, #3b82f6);
+    outline-offset: -2px;
+}
+
+/* Tall enough for the choice with the most in it, with Images on: picking
+   another, or ticking Images, moves nothing. In a window shorter than that, as
+   tall as the title and the foot leave: a fixed minimum ran under the foot. */
+.mm-sync-pane {
+    min-width: 0;
+    min-height: min(424px, calc(100vh - 160px));
+    padding: 16px 20px 4px;
+    box-sizing: border-box;
+    overflow-y: auto;
+}
+
+/* Outweighing Gradio's margins for a heading in its prose. */
+.mm-dialog.mm-sync-dialog h3,
+.mm-dialog.mm-sync-dialog h4 {
+    margin: 0;
+}
+
+.mm-dialog.mm-sync-dialog h4 {
+    margin-bottom: 2px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.mm-sync-hint {
+    min-height: 2.9em;
+    margin: 0 0 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    opacity: 0.75;
+}
+
+.mm-sync-picks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 14px;
+}
+
+.mm-sync-picks[hidden] {
+    display: none;
+}
+
+.mm-sync-pick > span {
+    padding: 5px 8px;
+    border: 1px solid var(--border-color-primary, #374151);
+}
+
+.mm-sync-pick > input:checked + span {
+    background: var(--primary-500, #3b82f6);
+    border-color: var(--primary-500, #3b82f6);
+}
+
+.mm-sync-pick > input:checked + span,
+.mm-sync-pick > input:checked + span * {
+    color: #fff !important;
+}
+
+.mm-sync-more {
+    margin-bottom: 14px;
+    font-size: 13px;
+}
+
+.mm-sync-more > summary {
+    padding: 5px 6px;
+    cursor: pointer;
+}
+
+.mm-sync-more > summary > span {
+    font-size: 12px;
+    opacity: 0.7;
+}
+
+.mm-sync-dialog .mm-settings-status {
+    flex: 1;
+    min-width: 0;
+    min-height: 3em;
+    line-height: 1.5;
+}
+
 /* Segmented: All / Changed, the band's two, a choice's options. */
 .mm-settings-seg {
     display: inline-flex;
@@ -5316,6 +5476,18 @@ body:has(#lightboxModal[style*="display: flex"]) .mm-notices-past {
         flex-wrap: wrap;
         border-right: 0;
         border-bottom: 1px solid var(--border-color-primary, #374151);
+    }
+
+    .mm-sync-pane {
+        min-height: 0;
+    }
+
+    .mm-sync-dialog .mm-settings-foot {
+        flex-wrap: wrap;
+    }
+
+    .mm-sync-dialog .mm-settings-status {
+        flex-basis: 100%;
     }
 
     .mm-settings-field {

@@ -265,72 +265,67 @@ async function cancelSync() {
 
 let syncEstimateTimer = null;
 let syncResultFilters = null;   // the filter bar as the dialog opened, for the "these results" scope
-let syncResultPaths = null;     // resolved lazily, for that scope's count
 let syncImagesBefore = null;        // Images as it was before a scope that locks it
 let syncEstimateAsked = 0;          // the newest estimate: an older answer, arriving late, is dropped
-let syncUnidentified = null;        // {unidentified, never_asked, asked_not_found, identified}
+// How many each choice takes, drawn beside it; and the files of each of Force sync's.
+const syncCounts = { all: null, results: null, stale: {}, force: null };
 
-/**
- * The hashing option's own cost, in files rather than requests.
- *
- * The asterisk is the point: this comes from the database, which holds what
- * the last sync found. A file added since is not counted, and the sync walks
- * the model folders itself - so the number is a floor.
- */
-function describeForceSync(counts, mode) {
-    if (!counts) return 'Scans your model folders and reads each file in full.';
+const picked = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
+const several = (count, what) => `${(count || 0).toLocaleString()} ${what}${count === 1 ? '' : 's'}`;
 
-    const files = mode === 'identified' ? counts.identified
-        : mode === 'unidentified' ? counts.unidentified
-        : counts.total;
-    const head = `${files.toLocaleString()} files* to read in full`;
-
-    if (mode === 'identified') {
-        return `${head} - the ones that already resolve to a Civitai model,`
-            + ' read again in case anything about them has changed.';
-    }
-    if (mode === 'unidentified') {
-        const parts = [];
-        if (counts.never_asked) {
-            parts.push(`${counts.never_asked.toLocaleString()} never asked about`);
-        }
-        if (counts.asked_not_found) {
-            parts.push(`${counts.asked_not_found.toLocaleString()} asked before and not on Civitai`);
-        }
-        return `${head}${parts.length ? ` - ${parts.join(', ')}` : ''}.`;
-    }
-    return `${head} - every model you have, identified or not.`;
+/** What a Force sync reads, in files: the sync's own walk may find more. */
+function forceSyncText(mode) {
+    if (!syncCounts.force) return 'Reads your model folders, then each file in full.';
+    const files = several(syncCounts.force[mode === 'all' ? 'total' : mode], 'file');
+    // Why they are unidentified: asked before, Civitai will mostly answer the same.
+    const { never_asked: never = 0, asked_not_found: before = 0 } = syncCounts.force;
+    const split = mode === 'unidentified' ? `: ${never.toLocaleString()} never asked about, ${before.toLocaleString()} asked before` : '';
+    return `${files} to read in full${split}. Plus any ${mode === 'identified' ? 'that are new or changed' : 'new to the library'}.`;
 }
 
-/** The counts beside each force-sync mode. */
-function updateForceModeLabels() {
-    const select = document.getElementById('mm_sync_force_mode');
-    if (!select) return;
-    const counts = syncUnidentified;
-    const LABELS = [['all', 'All', 'total'],
-                    ['identified', 'All identified', 'identified'],
-                    ['unidentified', 'All unidentified', 'unidentified']];
-    Array.from(select.options).forEach((option) => {
-        const row = LABELS.find((l) => l[0] === option.value);
-        if (!row) return;
-        option.textContent = counts
-            ? `${row[1]} (${counts[row[2]].toLocaleString()}*)`
-            : row[1];
-    });
+/** What a refresh takes and costs. New files are counted by the sync, once its walk has found them (#369). */
+function refreshText({ versions, requests }) {
+    return (versions ? `${several(versions, 'model')}, ${several(requests.total, 'request')} to Civitai.` : 'No model to refresh.')
+        + ' New or changed files are read and looked up too.';
+}
+
+/** The count beside each choice, and beside each of the two choices' own. */
+function drawSyncCounts() {
+    const said = (count) => (typeof count === 'number' ? count.toLocaleString() : '');
+    const force = { all: syncCounts.force?.total, identified: syncCounts.force?.identified,
+                    unidentified: syncCounts.force?.unidentified };
+    const beside = { mm_scope_all: syncCounts.all, mm_scope_results: syncCounts.results,
+                     mm_scope_stale: syncCounts.stale[picked('mm_sync_stale_days')],
+                     mm_scope_force: force[picked('mm_sync_force_mode')] };
+    for (const [id, count] of Object.entries(beside)) setText(document.getElementById(id), said(count));
+    for (const [name, counts] of [['mm_sync_stale_days', syncCounts.stale], ['mm_sync_force_mode', force]]) {
+        for (const radio of document.querySelectorAll(`input[name="${name}"]`)) {
+            setText(radio.parentElement.querySelector('.mm-settings-count'), said(counts[radio.value]));
+        }
+    }
+}
+
+/** Under the fold: how many of its options are on, and how many files Move files would move. */
+function drawMoreState() {
+    const on = ['mm_sync_reread', 'mm_sync_move', 'mm_sync_forget']
+        .filter((id) => document.getElementById(id)?.checked).length;
+    setText(document.getElementById('mm_sync_more_state'), (on ? `${on} on` : 'none on')
+        + (misplaced.failed ? `, could not look for files in another type's folder`
+            : misplaced.movable ? `, ${several(misplaced.movable, 'file')} in another type's folder` : ''));
 }
 
 function syncDialogChoice() {
-    const scope = document.querySelector('input[name="mm_sync_scope"]:checked')?.value || 'new';
+    const scope = picked('mm_sync_scope') || 'new';
     return {
         scope,
         staleDays: scope === 'stale'
-            ? parseInt(document.getElementById('mm_sync_stale_days')?.value || '7', 10)  // its list not filled yet
+            ? parseInt(picked('mm_sync_stale_days') || '7', 10)
             : 0,
         images: document.getElementById('mm_sync_images')?.checked || false,
         // As many images as each model has, unless the first page is chosen (#103).
         // Under Never synced that choice is locked: a changed file's model gets back as many as it has.
         keepImageCount: scope === 'new'
-            || document.querySelector('input[name="mm_sync_images_count"]:checked')?.value !== 'first',
+            || picked('mm_sync_images_count') !== 'first',
         // What the walk every sync starts with does besides (walk_library).
         rereadHeaders: document.getElementById('mm_sync_reread')?.checked || false,
         moveMisplaced: document.getElementById('mm_sync_move')?.checked || false,
@@ -338,7 +333,7 @@ function syncDialogChoice() {
         // A force sync reads files rather than asking about ids, so it is a
         // scope of its own rather than a depth.
         forceMode: scope === 'force'
-            ? (document.getElementById('mm_sync_force_mode')?.value || 'all')
+            ? (picked('mm_sync_force_mode') || 'all')
             : null,
     };
 }
@@ -352,16 +347,7 @@ function resultFilters() {
     return syncResultFilters;
 }
 
-/** The file paths those filters select, fetched once per opening: the scope's count. */
-async function resolveResultPaths() {
-    if (syncResultPaths) return syncResultPaths;
-    const data = await apiCall({ endpoint: '/model-manager/models', params: { ...resultFilters(), paths_only: true } });
-    syncResultPaths = (data && data.success) ? (data.paths || []) : [];
-    return syncResultPaths;
-}
-
-const NEVER_SYNCED = 'Reads your model folders, then reads in full and looks up each file that is new to the library,'
-    + ' or changed since it was read. No other model is refreshed.';
+const NEVER_SYNCED = 'Reads your model folders, then each new or changed file in full. No other model is refreshed.';
 
 /**
  * Ask the server what the current choice would cost, and show it.
@@ -372,127 +358,82 @@ const NEVER_SYNCED = 'Reads your model folders, then reads in full and looks up 
 function refreshSyncEstimate() {
     clearTimeout(syncEstimateTimer);
     const asked = ++syncEstimateAsked;
-    const { scope } = syncDialogChoice();
-    setText(document.getElementById('mm_sync_estimate'), scope === 'new' ? NEVER_SYNCED : 'Estimating...');
-    if (scope === 'new') {
+    const now = syncDialogChoice();
+    const estimateEl = document.getElementById('mm_sync_estimate');
+    setText(estimateEl, now.scope === 'new' ? NEVER_SYNCED : 'Estimating...');
+    if (now.scope === 'new') {
         // Nor the costs, and the notice of images deleted, of the choice before.
-        for (const id of ['mm_cost_metadata', 'mm_cost_images']) setText(document.getElementById(id), '-');
-        showImageOptions(null);
+        setText(document.getElementById('mm_cost_metadata'), '');
+        showImageOptions(null, now);
     }
     syncEstimateTimer = setTimeout(async () => {
         const choice = syncDialogChoice();
-        const estimateEl = document.getElementById('mm_sync_estimate');
-        const startBtn = document.getElementById('mm_sync_dialog_start');
-
-        if (choice.scope === 'force') {
-            // Costed in files, not requests: this one is bound by reading
-            // bytes off the disk. The count comes from the database, so
-            // opening the dialog stays instant - the sync walks the model
-            // folders itself and may find more, which the asterisk says.
-            const describe = () => setText(estimateEl, describeForceSync(syncUnidentified, choice.forceMode)
-                + ' Also scans your model folders for files that are not in'
-                + ' the database yet, so the real number may be higher.');
-            describe();
-            if (startBtn) startBtn.disabled = false;
-            // Its images, fetched either way, are costed in requests.
-            try {
-                const data = await apiCall({ endpoint: '/model-manager/sync/estimate',
-                                             params: { force_mode: choice.forceMode || 'all' } });
-                if (!data || !data.success) return;
-                syncUnidentified = data.unidentified || null;
-                updateForceModeLabels();
-                if (asked !== syncEstimateAsked) return;
-                describe();
-                showImageOptions(data.force_images, choice.keepImageCount);
-            } catch (error) {
-                console.error('[ModelManager] Sync estimate failed:', error);
-            }
-            return;
-        }
-
+        const params = {
+            include_images: choice.images,
+            keep_image_count: choice.keepImageCount,
+            stale_days: choice.staleDays,
+        };
+        if (choice.scope === 'results') Object.assign(params, resultFilters(), { scope: 'results' });
+        // Costed in files: it is bound by reading them. Its images are in requests, as any.
+        if (choice.forceMode) params.force_mode = choice.forceMode;
         try {
-            const params = {
-                include_images: choice.images,
-                keep_image_count: choice.keepImageCount,
-                stale_days: choice.staleDays,
-            };
-            if (choice.scope === 'results') Object.assign(params, resultFilters(), { scope: 'results' });
             const data = await apiCall({ endpoint: '/model-manager/sync/estimate', params });
             if (!data?.success) throw new Error(data?.error || 'no answer');
 
-            const { estimate, windows } = data;
+            const { estimate } = data;
             // The library's own counts are no one choice's: drawn from any answer.
-            syncUnidentified = data.unidentified || null;
-            updateForceModeLabels();
-            fillWindows('mm_sync_stale_days', windows);
-            const allEl = document.getElementById('mm_scope_all');
-            if (allEl && typeof estimate.all_versions === 'number') allEl.textContent = `(${estimate.all_versions})`;
+            syncCounts.all = estimate.all_versions;
+            syncCounts.force = data.unidentified || null;
+            for (const window of data.windows || []) syncCounts.stale[window.days] = window.versions;
+            drawSyncCounts();
             if (asked !== syncEstimateAsked) return;
-
-            const isNew = choice.scope === 'new';   // its cost is not known before its walk
-            const { requests } = estimate;
 
             // Requests, not minutes: how long they take depends on the rate
             // limit, the round trip and any retries - none of which this knows,
-            // and two of which differ from one machine to the next. None is
-            // marked approximate: the images' prompts come with them, with no
-            // requests of their own to estimate (#459).
-            const cost = (id, count) => {
-                const el = document.getElementById(id);
-                if (el) el.textContent = count && !isNew ? `${count.toLocaleString()} req` : '-';
-            };
-            // The checkpoint trained/merged check is part of fetching metadata
-            // (two requests per hundred checkpoints). The total always counted
-            // it; no line did, so the lines came to less than the total. So is
-            // the lookup by hash of each model's versions (#229).
-            cost('mm_cost_metadata', requests.metadata + (requests.checkpoints || 0) + (requests.lookups || 0));
-            cost('mm_cost_images', requests.images);
-            showImageOptions(choice.images && !isNew ? estimate.image_options : null, choice.keepImageCount);
-
-            const resultsEl = document.getElementById('mm_scope_results');
-            if (resultsEl && syncResultPaths) {
-                resultsEl.textContent = `(${syncResultPaths.length})`;
-            }
-
-            // A sync with no model to refresh still reads the folders: it
-            // adds what is new, forgets what is gone, and identifies the new.
-            // How many that is, the sync says once its walk has found them:
-            // counted here, every opening walked every folder (#369).
-            if (estimateEl && !isNew) {
-                estimateEl.textContent = estimate.versions
-                    ? `${estimate.versions.toLocaleString()} models`
-                      + ` - ${requests.total.toLocaleString()}`
-                      + ' requests to Civitai. Any file new to the library, or changed since it was read,'
-                      + ' is read in full and looked up too.'
-                    : 'No models to refresh. The sync reads your model folders, and reads in full and looks up'
-                      + ' any file new to the library or changed since it was read.';
-            }
-            if (startBtn) startBtn.disabled = false;
+            // and two of which differ from one machine to the next. Metadata's
+            // are with the checkpoints' trained/merged check and the lookup by
+            // hash of each model's versions (#229): the total counts them.
+            const refresh = !choice.forceMode && choice.scope !== 'new';
+            const { metadata, checkpoints = 0, lookups = 0 } = estimate.requests;
+            setText(document.getElementById('mm_cost_metadata'),
+                    refresh ? several(metadata + checkpoints + lookups, 'request') : '');
+            showImageOptions(choice.forceMode ? data.force_images : estimate.image_options, choice);
+            if (choice.forceMode) setText(estimateEl, forceSyncText(choice.forceMode));
+            else if (refresh) setText(estimateEl, refreshText(estimate));
         } catch (error) {
             console.error('[ModelManager] Sync estimate failed:', error);
             if (asked === syncEstimateAsked && choice.scope !== 'new') {
                 setText(estimateEl, 'Could not work out what this costs. The sync can still be started.');
+                // Nor the figures of the choice before.
+                setText(document.getElementById('mm_cost_metadata'), '');
+                showImageOptions(null, choice);
             }
         }
     }, TIMING.estimate);
 }
 
 /**
- * The Images choice (#103): what each way of refetching costs, and the
- * notice above the buttons. `options` is the server's (image_options, or
- * force_images for a force sync); null hides them, images not being asked for.
+ * The Images choice (#103): what each way of refetching costs, and, where
+ * images are asked for, the notice under it. `options` is the server's
+ * (image_options, or force_images for a force sync), or null where it has
+ * no figure: Never synced, whose files the sync's own walk finds, and a cost
+ * that could not be worked out - where the first page still says it deletes.
  */
-function showImageOptions(options, keep) {
-    const group = document.getElementById('mm_sync_images_count');
+function showImageOptions(options, { scope, images, keepImageCount }) {
+    const cost = (option) => (scope === 'new' || !option ? '' : several(option.requests, 'request'));
+    setText(document.getElementById('mm_cost_images_kept'), cost(options?.kept));
+    setText(document.getElementById('mm_cost_images_first'), cost(options?.first));
+    if (options) setText(document.getElementById('mm_sync_images_first_label'), `First ${options.page} images per model`);
     const notice = document.getElementById('mm_sync_images_notice');
-    if (group) group.hidden = !options;
-    if (notice) notice.hidden = !options;
-    if (!options) return;
-    const req = (option) => `${(option?.requests || 0).toLocaleString()} req`;
-    setText(document.getElementById('mm_cost_images_kept'), req(options.kept));
-    setText(document.getElementById('mm_cost_images_first'), req(options.first));
-    setText(document.getElementById('mm_sync_images_first_label'), `First ${options.page} images per model`);
-    setText(notice, imageCountNotice(options, keep));
+    if (!notice) return;
+    const said = notice.hidden ? '' : notice.textContent;
+    notice.hidden = scope === 'new' || !images || (!options && keepImageCount);
+    if (notice.hidden) return;
+    setText(notice, options ? imageCountNotice(options, keepImageCount)
+        : 'This deletes the images stored past the first page of each version. How many could not be worked out.');
+    // What deletes images is read before Start: in a short window this side
+    // scrolls. Once: not at each change after it.
+    if (!keepImageCount && notice.textContent !== said) notice.scrollIntoView?.({ block: 'nearest' });
 }
 
 /**
@@ -537,58 +478,42 @@ export async function askImageCount(options) {
     return answer?.value ? { keep: answer.choice !== 'first' } : null;
 }
 
-/** A window dropdown, each option carrying how many models it would take. */
-function fillWindows(selectId, windows) {
-    const select = document.getElementById(selectId);
-    if (!select || !windows || !windows.length) return;
-
-    const chosen = select.value;
-    select.textContent = '';
-    windows.forEach((w) => {
-        const option = document.createElement('option');
-        option.value = String(w.days);
-        option.textContent = `${w.label} (${w.versions})`;
-        select.appendChild(option);
-    });
-    select.value = chosen || String(windows[2] ? windows[2].days : 7);
-}
-
 /**
- * "These search results" only means something once a search has run.
- *
- * Before that the grid is empty, so the option would either sync nothing or
- * quietly sync everything depending on how the empty filter set was read. It
- * is disabled instead, and carries its count once there is one - without
- * waiting to be picked, since the count is half of what makes it choosable.
+ * "These search results" only means something once a search has run: before
+ * that it would sync nothing, or quietly everything. Disabled then, and
+ * counted once there is one, without waiting to be picked: how many models
+ * that sync would refresh, as All models counts its own.
  */
 async function syncDialogResultsScope() {
     const radio = document.querySelector('input[name="mm_sync_scope"][value="results"]');
     if (!radio) return;
-    const row = radio.closest('.mm-dialog-option');
-    const label = document.getElementById('mm_scope_results');
-
-    const searched = gridTotal() > 0;
-    radio.disabled = !searched;
-    if (row) row.classList.toggle('mm-dialog-muted', !searched);
-
-    if (!searched) {
-        if (label) label.textContent = '';
-        return;
+    radio.disabled = !gridTotal();
+    syncCounts.results = null;
+    drawSyncCounts();
+    if (radio.disabled) return;
+    const filters = resultFilters();
+    try {
+        const data = await apiCall({ endpoint: '/model-manager/sync/estimate', params: { ...filters, scope: 'results' } });
+        // The dialog opened again since, over another search: its own answer draws the count.
+        if (!data?.success || filters !== syncResultFilters) return;
+        syncCounts.results = data.estimate.versions;
+        drawSyncCounts();
+    } catch (error) {
+        console.error('[ModelManager] Counting the search results failed:', error);
     }
-
-    if (label) label.textContent = '...';
-    const paths = await resolveResultPaths();
-    if (label) label.textContent = `(${paths.length})`;
 }
 
 /**
  * Metadata and Images are not a choice where the sync identifies files -
  * Never synced, Force sync: identifying one fetches both (sync_model()).
  * Both are shown ticked and locked, and Images comes back as it was after.
+ * And the picked choice's own side: what it is, what it has to pick, and
+ * what Start will do.
  */
 function syncDialogDependencies() {
     const images = document.getElementById('mm_sync_images');
-    const scope = document.querySelector('input[name="mm_sync_scope"]:checked')?.value;
+    const radio = document.querySelector('input[name="mm_sync_scope"]:checked');
+    const scope = radio?.value;
     const locked = scope === 'new' || scope === 'force';
 
     if (images) {
@@ -604,7 +529,20 @@ function syncDialogDependencies() {
         document.getElementById(id)?.closest('.mm-dialog-option')?.classList.toggle('mm-dialog-muted', locked);
     }
 
-    updateForceModeLabels();
+    // How many images come back is a choice where a model already has some.
+    for (const way of document.querySelectorAll('input[name="mm_sync_images_count"]')) {
+        way.disabled = scope === 'new' || !images?.checked;
+        way.closest('.mm-dialog-option').classList.toggle('mm-dialog-muted', way.disabled);
+    }
+    setText(document.getElementById('mm_sync_scope_name'), radio?.nextElementSibling.firstElementChild.textContent);
+    setText(document.getElementById('mm_sync_scope_hint'), radio?.dataset.hint);
+    setText(document.getElementById('mm_sync_dialog_start'), radio?.dataset.start);
+    for (const name of ['stale', 'force']) {
+        const picks = document.getElementById(`mm_sync_${name}`);
+        if (picks) picks.hidden = scope !== name;
+    }
+    drawSyncCounts();
+    drawMoreState();
 }
 
 /**
@@ -613,7 +551,7 @@ function syncDialogDependencies() {
  * forgetting those it cannot see, is asked for each time.
  */
 function resetSyncDialog() {
-    for (const value of ['new', 'kept']) {
+    for (const value of ['new', 'kept', '7', 'unidentified']) {
         const radio = document.querySelector(`#mm_sync_dialog input[type="radio"][value="${value}"]`);
         if (radio) radio.checked = true;
     }
@@ -621,10 +559,8 @@ function resetSyncDialog() {
         const box = document.getElementById(id);
         if (box) box.checked = false;
     }
-    for (const [id, value] of [['mm_sync_stale_days', '7'], ['mm_sync_force_mode', 'unidentified']]) {
-        const select = document.getElementById(id);
-        if (select) select.value = value;
-    }
+    const more = document.getElementById('mm_sync_more');
+    if (more) more.open = false;
     syncImagesBefore = null;
 }
 
@@ -634,7 +570,6 @@ let syncWindow = null;
 function openSyncDialog() {
     if (isSyncing) return;
     syncResultFilters = null;
-    syncResultPaths = null;
     const dialog = document.getElementById('mm_sync_dialog');
     if (!dialog) return;
     resetSyncDialog();
@@ -665,15 +600,15 @@ export function showSyncDialog({ force = null, rereadHeaders = false } = {}) {
     openSyncDialog();
     const reread = document.getElementById('mm_sync_reread');
     if (reread) reread.checked = rereadHeaders;
-    if (!force) return;
-    const scope = document.querySelector('input[name="mm_sync_scope"][value="force"]');
-    const mode = document.getElementById('mm_sync_force_mode');
-    if (mode) mode.value = force;
-    if (scope) {
-        scope.checked = true;
-        scope.dispatchEvent(new Event('change', { bubbles: true }));
+    const more = document.getElementById('mm_sync_more');
+    if (more) more.open = rereadHeaders;
+    if (force) {
+        const mode = document.querySelector(`input[name="mm_sync_force_mode"][value="${force}"]`);
+        if (mode) mode.checked = true;
+        document.querySelector('input[name="mm_sync_scope"][value="force"]').checked = true;
     }
-    mode?.dispatchEvent(new Event('change', { bubbles: true }));
+    syncDialogDependencies();
+    refreshSyncEstimate();
 }
 
 function closeSyncDialog() {
@@ -782,7 +717,7 @@ function updateSyncUI(syncing) {
 
 const MOVE_LABEL = 'Move files into their type\'s folder';
 // What the box has to say beyond its count: the files listed, or an error.
-const misplaced = { listed: false, failed: false };
+const misplaced = { listed: false, failed: false, movable: 0 };
 
 /**
  * What moving files does, and which files, said only while the box is ticked
@@ -812,6 +747,8 @@ async function showMisplaced() {
     if (!move || !note) return;
     move.disabled = true;
     misplaced.listed = misplaced.failed = false;
+    misplaced.movable = 0;
+    drawMoreState();
     setText(label, MOVE_LABEL);
     showMoveDetails();
     let files = [];
@@ -824,11 +761,14 @@ async function showMisplaced() {
     if (files === null) {
         setText(note, 'Could not tell which files are in another type\'s folder.');
         misplaced.failed = true;
+        drawMoreState();
         showMoveDetails();
         return;
     }
     const staying = files.filter((f) => f.clash).length;
     const movable = files.length - staying;
+    misplaced.movable = movable;
+    drawMoreState();
     setText(label, `${MOVE_LABEL} (${movable.toLocaleString()})`);
     if (!movable) return;
     setText(note, `${files.length} file${files.length === 1 ? ' is' : 's are'} in a folder for another type - `
@@ -918,23 +858,7 @@ export function bindJobControls() {
     if (syncDialog) {
         syncDialog.addEventListener('change', (e) => {
             if (e.target.id === 'mm_sync_move') showMoveDetails();
-            // Touching a window picks the scope it belongs to, so the two
-            // do not have to be set in the right order.
-            const SCOPE_OF = {
-                mm_sync_stale_days: 'stale',
-                mm_sync_force_mode: 'force',
-            };
-            const scope = SCOPE_OF[e.target.id];
-            if (scope) {
-                const radio = syncDialog.querySelector(
-                    `input[name="mm_sync_scope"][value="${scope}"]`);
-                if (radio) radio.checked = true;
-            }
-            // After the scope a window picks: run before it, leaving Force
-            // sync by a window kept Images ticked and locked (#459).
-            if (scope || e.target.id === 'mm_sync_images' || e.target.name === 'mm_sync_scope') {
-                syncDialogDependencies();
-            }
+            syncDialogDependencies();
             refreshSyncEstimate();
         });
         const dialogCancel = document.getElementById('mm_sync_dialog_cancel');

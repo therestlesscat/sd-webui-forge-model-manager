@@ -159,11 +159,6 @@ check('putting first the model with the most, which the name puts last',
 with db._cursor() as cursor:                            # later checks count its images
     cursor.execute("DELETE FROM images WHERE id BETWEEN 94000 AND 94019")
 
-code, body = get('/model-manager/models', paths_only=True, type='Checkpoint')
-check('paths_only answers with paths', code, 200)
-check('and nothing but paths', sorted(body), ['models', 'paths', 'success'])
-check('covering the checkpoints', len(body['paths']) >= fixtures.CHECKPOINTS, True)
-
 # ---------------------------------------------------------------- the filters
 for endpoint in ('/model-manager/filters', '/model-manager/filter-defaults'):
     code, body = get(endpoint)

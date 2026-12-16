@@ -166,15 +166,19 @@ scopes = re.findall(r'name="mm_sync_scope" value="(\w+)"', dialog)
 check('466. the five scopes, Never synced first', scopes, ['new', 'all', 'results', 'stale', 'force'])
 # Of the scopes alone: how many images come back is a choice of its own (#103).
 check('466. Never synced is the one preselected',
-      re.findall(r'name="mm_sync_scope" value="(\w+)" checked>', dialog), ['new'])
-check('the staleness windows live in a select', 'id="mm_sync_stale_days"' in dialog)
-check('force sync picks which files to read',
-      'id="mm_sync_force_mode"' in dialog)
-check('and offers all three sets',
-      re.findall(r'<option value="(\w+)"', dialog),
-      ['all', 'identified', 'unidentified'])
-check('both are the same kind of control',
-      dialog.count('class="mm-dialog-select"'), 2)
+      re.findall(r'name="mm_sync_scope" value="(\w+)" checked\s', dialog), ['new'])
+# The markup draws the windows, the server counts them: the same ones.
+from model_manager.sync_estimates import SYNC_WINDOWS                # noqa: E402
+check('466. the staleness windows are the server\'s, 7 days picked',
+      (re.findall(r'name="mm_sync_stale_days" value="(\d+)"(?: checked)?><span><span>([^<]+)<', dialog),
+       re.findall(r'name="mm_sync_stale_days" value="(\d+)" checked>', dialog)),
+      ([(str(days), label) for label, days in SYNC_WINDOWS], ['7']))
+check('466. force sync offers its three sets, the unidentified picked',
+      (re.findall(r'name="mm_sync_force_mode" value="(\w+)"', dialog),
+       re.findall(r'name="mm_sync_force_mode" value="(\w+)" checked>', dialog)),
+      (['all', 'identified', 'unidentified'], ['unidentified']))
+check('466. each choice says what it takes, and what Start does',
+      [len(re.findall(r'data-%s="[^"]+"' % name, dialog)) for name in ('hint', 'start')], [5, 5])
 
 # depth: metadata is compulsory, the rest are choices
 check('metadata cannot be turned off', '<input type="checkbox" id="mm_sync_metadata" checked disabled>' in dialog)
@@ -183,15 +187,34 @@ check('the dialog offers mm_sync_images', 'id="mm_sync_images"' in dialog)
 check('459. and no Image prompts: a sync with images brings them', 'mm_sync_prompts' in dialog, False)
 for gone in ('mm_sync_rehash', 'mm_sync_force_row'):
     check('%s is no longer a depth option' % gone, gone in dialog, False)
-include = block(dialog, '<div class="mm-dialog-section">', 1)
+include = block(dialog, '<div class="mm-dialog-section">')
 check('the Include section is two lines: metadata and images',
       include.count('type="checkbox"'), 2)
 # What the walk every sync starts with does besides, above what it costs.
-files = block(dialog, '<div class="mm-dialog-section">', 2)
-check('the Files section has its two boxes',
-      ('id="mm_sync_reread"' in files, 'id="mm_sync_move"' in files), (True, True))
+files = dialog[dialog.index('<details class="mm-sync-more" id="mm_sync_more">'):dialog.index('id="mm_sync_images_notice"')]
+check('466. More options, folded, has the three boxes about files',
+      ['id="%s"' % name in files for name in ('mm_sync_reread', 'mm_sync_move', 'mm_sync_forget')], [True, True, True])
 check('above the estimate', dialog.index('id="mm_sync_move"') < dialog.index('id="mm_sync_estimate"'))
 check('and the move box starts disabled, until the list has come', 'id="mm_sync_move" disabled' in files)
+
+# Its styles (#466, #243). Gradio's select rules weigh a class and an element
+# (.gradio-container-4-40-0 select): a rule of one class lost to them.
+STYLE = re.sub(r'/\*.*?\*/', '', io.open(os.path.join(ROOT, 'style.css'), encoding='utf-8').read(), flags=re.S)
+def bodies(selector):
+    return [body for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', STYLE) if selector in [s.strip() for s in sel.split(',')]]
+check('243. a dialog\'s list is sized by a rule heavier than Gradio\'s',
+      [('font-size: 12px' in body, 'height: 26px' in body) for body in bodies('.mm-dialog .mm-dialog-option select.mm-dialog-select')],
+      [(True, True)])
+check('466. of the periods and the sets, only those of the picked choice show: hidden wins over their grid',
+      ['display: none' in body for body in bodies('.mm-sync-picks[hidden]')], [True])
+check('466. the radios are not seen, so their words show the focus',
+      [['outline: 2px solid' in body for body in bodies('%s > input:focus-visible + span' % name)] for name in ('.mm-sync-scope', '.mm-sync-pick')],
+      [[True], [True]])
+check('466. in a short window the right side scrolls, and what the sync costs and Start stay in sight',
+      (['max-height: 100%' in body for body in bodies('.mm-dialog.mm-sync-dialog')],
+       any('overflow-y: auto' in body and 'min-height: min(424px, calc(100vh - 160px))' in body for body in bodies('.mm-sync-pane')),
+       dialog.index('mm-sync-pane') < dialog.index('id="mm_sync_images_notice"') < dialog.index('class="mm-settings-foot"')
+       < dialog.index('id="mm_sync_estimate"')), ([True], True, True))
 
 check('there is somewhere to put the estimate', 'id="mm_sync_estimate"' in dialog)
 check('and a Start and a Cancel',
@@ -562,6 +585,13 @@ for tab in ('model_manager', 'civitai_browser'):
     check('497. %s: a note for everyone says the filters are one toolbar, the checkboxes in Options' % tab,
           [(n.get('audience'), 'toolbar' in n.get('title', ''), 'Options' in n.get('text', '')) for n in said],
           [('everyone', True, True)])
+
+# The two notes that asked for a sync of every model, their button on Never
+# synced now: one note asks in their place (#466).
+new = [n for n in NOTES if n.get('version') == '0.106.2']
+check('466. the new note takes the place of the two that asked for every model, and asks for it itself',
+      [(n.get('replaces'), 'All models since 0.73.1' in n['text']) for n in new],
+      [(['twin-files-0-73-1', 'on-site-only-sync'], True)])
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

@@ -276,9 +276,6 @@ def register(app: FastAPI):
     @gate("model_manager")
     def get_models(
         grid: GridQuery = Depends(grid_filters),
-        # Return only the file paths the filters select, with no paging. The
-        # sync dialog counts "these results" with it.
-        paths_only: bool = False,
         page: int = 1,
         page_size: int = 0,  # 0 = use setting
     ):
@@ -302,13 +299,6 @@ def register(app: FastAPI):
             # Query database with grouped query
             db = get_models_db()
             query_start = time.perf_counter()
-            if paths_only:
-                paths, total_count = filter_files(db, grid)
-                return JSONResponse({
-                    "success": True,
-                    "paths": paths,
-                    "models": total_count,
-                })
             tab_counts = {}
             grid = replace(grid, limit=page_size, offset=offset)
             models, total_count = db.query_models_grouped(grid, counts=tab_counts)

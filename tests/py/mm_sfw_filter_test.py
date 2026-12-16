@@ -35,6 +35,8 @@ except ImportError:
 import fixtures                                          # noqa: E402
 import model_manager.db.database as dbmod                # noqa: E402
 from model_manager.api import setup_api                  # noqa: E402
+from model_manager.api.models import filter_files       # noqa: E402
+from model_manager.db import GridQuery                   # noqa: E402
 
 WORK = os.path.join(TESTS, 'work', 'mm_sfw')
 
@@ -128,16 +130,15 @@ check('and without the box, nothing is left out',
       {clean, racy, two_racy} <= everything, True)
 check('so the box only ever takes away', kept < everything, True)
 
-# The sync dialog asks the same endpoint for paths, so "these results" means
-# what the grid shows.
-r = client.get('/model-manager/models', params={'sfw_only': 'true', 'paths_only': 'true'})
-paths = r.json().get('paths', [])
+# The sync of "these results" finds its files by the grid's own filters, so it
+# means what the grid shows.
+paths, _ = filter_files(db, GridQuery(sfw_only=True))
 with db._cursor() as cursor:
     cursor.execute("SELECT f.file_path FROM files f "
                    "JOIN versions cv ON cv.id = f.version_id WHERE cv.model_id = ?", (racy,))
     racy_paths = {row['file_path'] for row in cursor.fetchall()}
 check('a sync of "these results" leaves out what the grid left out',
-      bool(racy_paths & set(paths)), False)
+      (bool(paths), bool(racy_paths), bool(racy_paths & set(paths))), (True, True, False))
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

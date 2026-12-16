@@ -111,8 +111,10 @@ Object.defineProperty(inputProto, 'checked', {
 const posts = [];
 let lastEstimateQuery = null;
 let estimateFails = false;      // the server answers that it could not
+let misplacedFails = false;
+let resultsCount = 43;          // how many models a sync of the results would refresh
 let heldEstimates = null;       // a list: each estimate's answer waits in it to be let go
-let resultsQuery = null;        // the filters the dialog read "these results" with
+let resultsQuery = null;        // the filters the dialog counted "these results" with
 
 const ESTIMATE = {
     success: true,
@@ -120,7 +122,7 @@ const ESTIMATE = {
         versions: 747, all_versions: 747, models: 633, images: 67230,
         // As the server sends it: the checkpoint trained/merged check is its
         // own figure, counted in the total.
-        requests: { metadata: 7, checkpoints: 10, images: 745, total: 762 },
+        requests: { metadata: 4, checkpoints: 10, lookups: 3, images: 745, total: 762 },
         // Both ways of refetching the images (#103): the first page each, or
         // as many as each has - and what the first would delete.
         image_options: { page: 100, first: { requests: 745, images: 67230 },
@@ -201,22 +203,20 @@ globalThis.fetch = async (url, init = {}) => {
         return { ok: true, json: async () => ({ ...NEW_FILES }) };
     }
     if (href.includes('/sync/misplaced')) {
-        return { ok: true, json: async () => ({ success: true, files: MISPLACED }) };
+        return { ok: true, json: async () => (misplacedFails ? { success: false } : { success: true, files: MISPLACED }) };
     }
     if (href.includes('/sync/estimate')) {
         lastEstimateQuery = new URL(href).searchParams;
         const answer = structuredClone(ESTIMATE);       // as it was when asked
+        if (lastEstimateQuery.get('scope') === 'results') {
+            resultsQuery ||= lastEstimateQuery;         // the first: the opening's, for the count
+            answer.estimate.versions = resultsCount;
+        }
         if (heldEstimates) await new Promise((go) => heldEstimates.push(go));
         return { ok: true, json: async () => (estimateFails ? { success: false, error: 'no' } : answer) };
     }
     if (href.includes('/model-manager/models')) {
         const params = new URL(href).searchParams;
-        if (params.get('paths_only')) {
-            resultsQuery = params;
-            // A comma in each, which a comma-joined list cut in two (#355).
-            return { ok: true, json: async () => ({ success: true, models: 47,
-                paths: Array.from({ length: 47 }, (_, i) => `C:/models/m${i}, v2.safetensors`) }) };
-        }
         return { ok: true, json: async () => ({
             success: true, total: 47, page: 1, page_size: 10,
             models: Array.from({ length: 10 }, (_, i) => ({
@@ -255,6 +255,13 @@ const estimated = (what) => {
 
 const scopeRadio = (value) => window.document.querySelector(`input[name="mm_sync_scope"][value="${value}"]`);
 const scopeNow = () => window.document.querySelector('input[name="mm_sync_scope"]:checked')?.value;
+const pickOf = (name, value) => window.document.querySelector(`input[name="${name}"][value="${value}"]`);
+/** What each of a choice's own picks shows: its name and its count. */
+const picksShown = (name) => Array.from(window.document.querySelectorAll(`input[name="${name}"]`))
+    .map((radio) => radio.parentElement.textContent.replace(/\s+/g, ' ').trim());
+/** The right side: what is picked, its line, and which of the two picks it shows. */
+const pane = () => [$('mm_sync_scope_name').textContent, $('mm_sync_scope_hint').textContent.slice(0, 20),
+    $('mm_sync_stale').hidden, $('mm_sync_force').hidden, $('mm_sync_dialog_start').textContent];
 /** Press one of the dialog's choices of which models. */
 const choose = (value) => { scopeRadio(value).checked = true; change(scopeRadio(value)); };
 
@@ -349,13 +356,23 @@ check('the button opens the dialog', $('mm_sync_dialog').open, true);
 // Never synced (#466): the files no sync has asked Civitai about, alone.
 const locks = () => ['mm_sync_metadata', 'mm_sync_images'].map((id) => [$(id).checked, $(id).disabled,
     $(id).closest('.mm-dialog-option').className.includes('mm-dialog-muted')]);
-const NEVER_LINE = 'Reads your model folders, then reads in full and looks up each file that is new to the library, '
-    + 'or changed since it was read. No other model is refreshed.';
+const NEVER_LINE = 'Reads your model folders, then each new or changed file in full. No other model is refreshed.';
 check('466. it opens on Never synced, Metadata and Images both ticked, locked and greyed',
     [scopeNow(), ...locks()], ['new', [true, true, true], [true, true, true]]);
 check('466.     saying what that reads, and that no other model is refreshed', $('mm_sync_estimate').textContent, NEVER_LINE);
-check('466.     with no cost, which its walk alone can tell', $('mm_cost_metadata').textContent, '-');
+check('466.     with no cost, which its walk alone can tell, nor a choice of how many images',
+    [...['mm_cost_metadata', 'mm_cost_images_kept', 'mm_cost_images_first'].map((id) => $(id).textContent),
+     pickOf('mm_sync_images_count', 'kept').disabled, pickOf('mm_sync_images_count', 'first').disabled, $('mm_sync_images_notice').hidden],
+    ['', '', '', true, true, true]);
+check('466. the right side is the picked choice\'s: its name, its line, no picks, and Start named for it',
+    pane(), ['Never synced', 'Files Civitai has no', true, true, 'Sync new files']);
+check('466. the counts are beside the choices already: none for Never synced, which its walk alone can tell',
+    ['new', 'all', 'results', 'stale', 'force'].map((scope) => $(`mm_scope_${scope}`)?.textContent ?? 'none'),
+    ['none', '747', '', '412', '446']);
+check('466. More options is folded, nothing on, and says what Move files would move',
+    [$('mm_sync_more').open, $('mm_sync_more_state').textContent], [false, "none on, 1 file in another type's folder"]);
 choose('all');
+check('466. another picked: the right side and Start are its own', pane(), ['All models', 'Every model Civitai ', true, true, 'Sync all models']);
 check('466. until another choice is costed, the line does not go on describing the one before',
     $('mm_sync_estimate').textContent, 'Estimating...');
 check('466.     and Metadata is as it always is, Images back unticked and free', locks(), [[true, true, false], [false, false, false]]);
@@ -377,7 +394,7 @@ late[0]();
 await new Promise((r) => setTimeout(r, 30));
 check('466. an older choice\'s cost, arriving late, is not written over the choice made since',
     [scopeNow(), $('mm_sync_estimate').textContent], ['new', NEVER_LINE]);
-check('466.     though its counts of the library are drawn: they are no one choice\'s', $('mm_scope_all').textContent, '(999)');
+check('466.     though its counts of the library are drawn: they are no one choice\'s', $('mm_scope_all').textContent, '999');
 // So with Force sync's answer, whose images have a notice of their own.
 heldEstimates = [];
 choose('force');
@@ -417,49 +434,44 @@ check('force sync is a scope, not a depth option',
 
 // Requests, not minutes - the count is the same on every machine, the
 // duration is not. Waited for, not settled: a fixed wait read "Estimating..." once.
-await waitFor('the estimate', () => $('mm_sync_estimate').textContent.includes(' - '));
+await waitFor('the estimate', () => $('mm_sync_estimate').textContent.includes('requests'));
 check('459. the estimate counts requests exactly, with no prompts\' share to estimate, and says what a sync '
       + 'reads besides, with no count of it',
-    $('mm_sync_estimate').textContent, '747 models - 762 requests to Civitai. Any file new to the '
-      + 'library, or changed since it was read, is read in full and looked up too.');
+    $('mm_sync_estimate').textContent, '747 models, 762 requests to Civitai. New or changed files are read and looked up too.');
 check('opening the dialog asks the server to walk no folder for a count', newFilesAsked, 0);
 check('and says nothing about time',
     /\bmin\b|\bhours?\b|\bs\b|req\/s/.test($('mm_sync_estimate').textContent), false);
 check('each line carries its own count, metadata with the checkpoint check in it',
-    [$('mm_cost_metadata').textContent, $('mm_cost_images').textContent],
-    ['17 req', '745 req']);
+    [$('mm_cost_metadata').textContent, $('mm_cost_images_first').textContent],
+    ['17 requests', '745 requests']);
 // What was wrong: the total counted the checkpoint check and no line did, so
 // the lines on screen came to 10 less than the total beneath them.
 const shown = (text) => Number((text.match(/[\d,]+/) || ['0'])[0].replace(/,/g, ''));
 check('so the lines on screen add up to the total on screen',
-    ['mm_cost_metadata', 'mm_cost_images']
+    ['mm_cost_metadata', 'mm_cost_images_first']
         .reduce((sum, id) => sum + shown($(id).textContent), 0),
-    shown($('mm_sync_estimate').textContent.split(' - ')[1]));
+    shown($('mm_sync_estimate').textContent.split(', ')[1]));
 check('windows carry their counts',
-    Array.from($('mm_sync_stale_days').options).map((o) => o.textContent),
-    ['1 day (0)', '2 days (0)', '7 days (412)', '1 month (633)', '3 months (633)', '6 months (633)']);
-check('all-models count is shown', $('mm_scope_all').textContent, '(747)');
+    picksShown('mm_sync_stale_days'), ['1 day 0', '2 days 0', '7 days 412', '1 month 633', '3 months 633', '6 months 633']);
+check('all-models count is shown', $('mm_scope_all').textContent, '747');
 
 // Nothing to refresh: the sync still walks, and reads what is new.
 closeSyncDialogFromTest();
 ESTIMATE.estimate.versions = 0;
 click('mm_sync_btn');
 choose('all');
-await waitFor('the estimate with nothing to refresh', () => $('mm_sync_estimate').textContent.startsWith('No models'));
+await waitFor('the estimate with nothing to refresh', () => $('mm_sync_estimate').textContent.startsWith('No model '));
 check('with nothing to refresh, the estimate says what the sync reads, with no count of it',
-    $('mm_sync_estimate').textContent, 'No models to refresh. The sync reads your model folders, and reads in '
-      + 'full and looks up any file new to the library or changed since it was read.');
+    $('mm_sync_estimate').textContent, 'No model to refresh. New or changed files are read and looked up too.');
 ESTIMATE.estimate.versions = 747;
 closeSyncDialogFromTest();
 click('mm_sync_btn');
 choose('all');
-await waitFor('the estimate again', () => $('mm_sync_estimate').textContent.includes(' - '));
+await waitFor('the estimate again', () => $('mm_sync_estimate').textContent.includes('requests'));
 
 // Nothing has been searched yet, so there are no results to scope to.
 const resultsRadioEarly = window.document.querySelector('input[name="mm_sync_scope"][value="results"]');
 check('the results scope is disabled before a search', resultsRadioEarly.disabled, true);
-check('and is visibly muted',
-    resultsRadioEarly.closest('.mm-dialog-option').className.includes('mm-dialog-muted'), true);
 check('and carries no count', $('mm_scope_results').textContent, '');
 
 // Asking for images: the estimate is asked with them, and nothing of prompts (#459).
@@ -474,10 +486,10 @@ check('459. ticking images asks the estimate with images, and sends no include_p
 const countChoice = (value) => window.document.querySelector(`input[name="mm_sync_images_count"][value="${value}"]`);
 const notice = () => $('mm_sync_images_notice');
 check('images offer two ways, each with its cost, as many as each has chosen',
-    [$('mm_sync_images_count').hidden, countChoice('kept').checked,
+    [countChoice('kept').disabled || countChoice('first').disabled, countChoice('kept').checked,
      $('mm_cost_images_kept').textContent, $('mm_sync_images_first_label').textContent,
      $('mm_cost_images_first').textContent],
-    [false, true, '1,187 req', 'First 100 images per model', '745 req']);
+    [false, true, '1,187 requests', 'First 100 images per model', '745 requests']);
 check('and the estimate is asked for that way', lastEstimateQuery.get('keep_image_count'), 'true');
 check('the notice above the buttons says the images may not be these',
     [notice().hidden, notice().textContent.includes('won\'t necessarily be the ones you have now'),
@@ -500,22 +512,22 @@ change(countChoice('kept'));
 $('mm_sync_images').checked = false;
 change($('mm_sync_images'));
 await estimated('the estimate without images');
+check('466. Images unticked: how many come back is still shown, with its cost, greyed and locked, and no notice',
+    [countChoice('kept').disabled, countChoice('first').disabled,
+     countChoice('first').closest('.mm-dialog-option').className.includes('mm-dialog-muted'),
+     $('mm_cost_images_first').textContent, notice().hidden], [true, true, true, '745 requests', true]);
 const imagesBefore = $('mm_sync_images').checked;
 const forceRadio = window.document.querySelector('input[name="mm_sync_scope"][value="force"]');
 check('the modes carry their counts',
-    Array.from($('mm_sync_force_mode').options).map((o) => o.textContent),
-    ['All (1,193*)', 'All identified (747*)', 'All unidentified (446*)']);
+    picksShown('mm_sync_force_mode'), ['All 1,193', 'Identified 747', 'Unidentified 446']);
 
 forceRadio.checked = true;
 change(forceRadio);
 await estimated("the force sync's estimate");
-check('it is costed in files, not requests',
-    $('mm_sync_estimate').textContent.startsWith('446 files* to read in full'), true);
-check('and says why they are unmatched',
-    $('mm_sync_estimate').textContent.includes('441 never asked about')
-    && $('mm_sync_estimate').textContent.includes('5 asked before and not on Civitai'), true);
-check('and warns it scans the folders too',
-    $('mm_sync_estimate').textContent.includes('not in the database yet'), true);
+check('466. it is costed in files, not requests, and says it may find more',
+    $('mm_sync_estimate').textContent, '446 files to read in full: 441 never asked about, 5 asked before. Plus any new to the library.');
+check('466. its three sets are on the right side, and Start says what it is', pane(),
+    ['Force sync', 'Reads each file in f', true, false, 'Force sync']);
 check('and claims no duration',
     /hours|minutes/.test($('mm_sync_estimate').textContent), false);
 
@@ -523,24 +535,23 @@ check('and claims no duration',
 check('459. Force sync ticks Images, unticked before it, and locks it',
     [imagesBefore, $('mm_sync_images').checked, $('mm_sync_images').disabled], [false, true, true]);
 check('but how many images come back is still a choice, costed over the files',
-    [$('mm_sync_images_count').hidden, countChoice('kept').disabled, countChoice('first').disabled,
+    [$('mm_sync_images').disabled === false, countChoice('kept').disabled, countChoice('first').disabled,
      $('mm_cost_images_kept').textContent, $('mm_cost_images_first').textContent, notice().hidden],
-    [false, false, false, '1,635 req', '1,193 req', false]);
+    [false, false, false, '1,635 requests', '1,193 requests', false]);
 check('asked for with the mode', lastEstimateQuery.get('force_mode'), 'unidentified');
 
-$('mm_sync_force_mode').value = 'all';
-change($('mm_sync_force_mode'));
+pickOf('mm_sync_force_mode', 'all').checked = true;
+change(pickOf('mm_sync_force_mode', 'all'));
 await estimated('the estimate of All');
 check('All re-costs it as every file',
-    $('mm_sync_estimate').textContent.startsWith('1,193 files* to read in full'), true);
+    [$('mm_sync_estimate').textContent, $('mm_scope_force').textContent],
+    ['1,193 files to read in full. Plus any new to the library.', '1,193']);
 
-$('mm_sync_force_mode').value = 'identified';
-change($('mm_sync_force_mode'));
+pickOf('mm_sync_force_mode', 'identified').checked = true;
+change(pickOf('mm_sync_force_mode', 'identified'));
 await estimated('the estimate of All identified');
 check('All identified costs the matched ones',
-    $('mm_sync_estimate').textContent.startsWith('747 files* to read in full'), true);
-check('choosing a mode picks the scope',
-    window.document.querySelector('input[name="mm_sync_scope"]:checked').value, 'force');
+    $('mm_sync_estimate').textContent, '747 files to read in full. Plus any that are new or changed.');
 
 // Start sends the mode to the hashing endpoint, not the metadata one. A force
 // sync posts before it awaits anything, so the request is there at once.
@@ -559,7 +570,7 @@ check('the sync releases when it completes', $('mm_sync_btn').disabled, false);
 
 click('mm_sync_btn');
 check('466. opened again after a Force sync of All identified, it is on Never synced, the set back to All unidentified',
-    [scopeNow(), $('mm_sync_force_mode').value], ['new', 'unidentified']);
+    [scopeNow(), pickOf('mm_sync_force_mode', 'unidentified').checked], ['new', true]);
 const allRadio = window.document.querySelector('input[name="mm_sync_scope"][value="all"]');
 allRadio.checked = true;
 change(allRadio);
@@ -580,30 +591,23 @@ change(allRadio);
 await estimated('the estimate of all models again');
 check('459. and Images ticked before Force sync is ticked, and free, after it',
     [$('mm_sync_images').checked, $('mm_sync_images').disabled], [true, false]);
-// Leaving Force sync by touching a window, not the scope's own radio: the
-// window picks its scope, and Images comes back as it was. It stayed ticked
-// and locked, and a Start synced images unticked before Force sync.
+// Not synced in: its windows on the right side, each with its count (#466).
 $('mm_sync_images').checked = false;
 change($('mm_sync_images'));
-await estimated('the estimate without images, before Force sync');
-forceRadio.checked = true;
-change(forceRadio);
-await estimated('the force sync\'s estimate, from images unticked');
-$('mm_sync_stale_days').value = '7';
-change($('mm_sync_stale_days'));
+choose('force');
+choose('stale');
 await estimated('the estimate of a staleness window, from Force sync');
-check('459. leaving Force sync by a window: its scope picked, Images back unticked and free, the estimate without',
-    [window.document.querySelector('input[name="mm_sync_scope"]:checked').value, $('mm_sync_images').checked,
-     $('mm_sync_images').disabled, lastEstimateQuery.get('include_images')],
-    ['stale', false, false, 'false']);
+check('466. Not synced in shows its windows, 7 days picked, and sends them; Images is back unticked and free',
+    [...pane(), lastEstimateQuery.get('stale_days'), $('mm_sync_images').checked, $('mm_sync_images').disabled],
+    ['Not synced in', 'Only models whose de', false, true, 'Sync older models', '7', false, false]);
+pickOf('mm_sync_stale_days', '30').checked = true;
+change(pickOf('mm_sync_stale_days', '30'));
+await estimated('the estimate of another window');
+check('another window is sent as it is picked, its count beside the choice',
+    [lastEstimateQuery.get('stale_days'), $('mm_scope_stale').textContent], ['30', '633']);
 $('mm_sync_images').checked = true;
 change($('mm_sync_images'));
 await estimated('the estimate with images, once more');
-
-$('mm_sync_stale_days').value = '30';
-change($('mm_sync_stale_days'));
-await estimated('the estimate of a staleness window');
-check('another window is sent as it is picked', lastEstimateQuery.get('stale_days'), '30');
 
 // First page of images chosen, then Never synced: its choice is out of reach,
 // so it is not sent - a changed file's model would lose the images past it.
@@ -622,8 +626,8 @@ const inSight = notice().hidden;
 closeSyncDialogFromTest();
 click('mm_sync_btn');
 check('466. opened again, no notice of deleted images and no cost is left of the choice before',
-    [inSight, notice().hidden, $('mm_cost_metadata').textContent], [false, true, '-']);
-check('466. nor is the window picked before: Not synced in is back at 7 days', $('mm_sync_stale_days').value, '7');
+    [inSight, notice().hidden, $('mm_cost_metadata').textContent], [false, true, '']);
+check('466. nor is the window picked before: Not synced in is back at 7 days', pickOf('mm_sync_stale_days', '7').checked, true);
 // Images ticked, then locked by Force sync as the dialog closed: forgotten with the rest.
 choose('all');
 $('mm_sync_images').checked = true;
@@ -638,11 +642,6 @@ Object.assign(ESTIMATE.unidentified, { unidentified: 447, never_asked: 442, tota
 choose('force');
 await waitFor('Force sync\'s own count', () => $('mm_sync_estimate').textContent.startsWith('447 files'));
 Object.assign(ESTIMATE.unidentified, { unidentified: 446, never_asked: 441, total: 1193 });
-// Not synced in, picked before its list has come.
-$('mm_sync_stale_days').textContent = '';
-choose('stale');
-await estimated('the estimate with no list of windows yet');
-check('466. Not synced in, before its list is filled, is 7 days, not every model', lastEstimateQuery.get('stale_days'), '7');
 estimateFails = true;
 choose('all');
 await waitFor('the cost to be given up', () => $('mm_sync_estimate').textContent !== 'Estimating...');
@@ -660,11 +659,11 @@ click('mm_sync_btn');
 await estimated('the estimate the reopened dialog asks for');
 
 const resultsRadio = window.document.querySelector('input[name="mm_sync_scope"][value="results"]');
-check('466. the window picked before is back at 7 days', $('mm_sync_stale_days').value, '7');
 check('a search enables the results scope', resultsRadio.disabled, false);
-check('and unmutes it',
-    resultsRadio.closest('.mm-dialog-option').className.includes('mm-dialog-muted'), false);
-check('and counts it without being picked', $('mm_scope_results').textContent, '(47)');
+await waitFor('the results\' count', () => $('mm_scope_results').textContent !== '');
+check('466. and counts it without being picked: the models a sync of them would refresh',
+    [$('mm_scope_results').textContent, scopeNow()], ['43', 'new']);
+check('466. the window picked before is back at 7 days', pickOf('mm_sync_stale_days', '7').checked, true);
 
 resultsRadio.checked = true;
 change(resultsRadio);
@@ -673,7 +672,7 @@ change($('mm_sync_images'));
 await estimated('the estimate of the results');
 // The page sends the filters it counted the results with, and the server
 // finds the files: no list of paths (#355).
-const filtersOf = (query) => [...query].filter(([key]) => key !== 'paths_only');
+const filtersOf = (query) => [...query].filter(([key]) => key !== 'scope');
 check('the estimate is asked for these results', lastEstimateQuery.get('scope'), 'results');
 check('by the filters they were counted with',
     filtersOf(resultsQuery).every(([key, value]) => lastEstimateQuery.get(key) === value), true);
@@ -717,6 +716,8 @@ $('mm_sync_reread').checked = true;
 $('mm_sync_move').checked = true;
 change($('mm_sync_move'));
 $('mm_sync_forget').checked = true;
+change($('mm_sync_forget'));
+check('466. More options says how many of its options are on', $('mm_sync_more_state').textContent, "3 on, 1 file in another type's folder");
 // How the sync will end, set before it starts: its first poll closes it, one
 // poll after Start, and set after the checks below it raced that poll (#272).
 WALKED.added = 2;
@@ -888,7 +889,8 @@ showSyncDialog({ rereadHeaders: true });
 await estimated("the estimate the note's dialog asks for");
 check('a note\'s button ticks "Read every file\'s header again", never the move',
       [$('mm_sync_dialog').open, $('mm_sync_reread').checked, $('mm_sync_move').checked], [true, true, false]);
-check('466.     on Never synced, whose walk reads them all the same', scopeNow(), 'new');
+check('466.     on Never synced, whose walk reads them all the same, the option in sight and counted',
+      [scopeNow(), $('mm_sync_more').open, $('mm_sync_more_state').textContent.slice(0, 4)], ['new', true, '1 on']);
 click('mm_sync_dialog_cancel');
 MISPLACED.length = 0;
 click('mm_sync_btn');
@@ -905,6 +907,62 @@ await estimated('the estimate the dialog asks for');
 check('nor when every file\'s name is taken in its folder',
       [$('mm_sync_move_label').textContent, $('mm_sync_move').disabled], ['Move files into their type\'s folder (0)', true]);
 MISPLACED.length = 0;
+click('mm_sync_dialog_cancel');
+
+// What could not be worked out is said, in sight (#466).
+misplacedFails = true;
+click('mm_sync_btn');
+await waitFor('the fold to say it could not look', () => $('mm_sync_more_state').textContent.includes('could not'));
+check('466. files in another type\'s folder not looked for: the fold says so, closed as it is',
+      [$('mm_sync_more_state').textContent, $('mm_sync_more').open], ["none on, could not look for files in another type's folder", false]);
+misplacedFails = false;
+click('mm_sync_dialog_cancel');
+
+// The results' count is the opening's own: an answer to an earlier opening is dropped.
+ESTIMATE.estimate.versions = 747;
+heldEstimates = [];
+click('mm_sync_btn');
+const stale = heldEstimates;
+await waitFor('the first opening\'s count to be asked', () => stale.length > 0);
+check('466. opened again, the results have no count until this search is counted', $('mm_scope_results').textContent, '');
+heldEstimates = null;
+click('mm_sync_dialog_cancel');
+resultsCount = 12;
+click('mm_sync_btn');
+await waitFor('the second opening\'s count', () => $('mm_scope_results').textContent === '12');
+for (const go of stale) go();
+await new Promise((r) => setTimeout(r, 30));
+check('466.     and an earlier opening\'s answer, arriving late, does not replace it', $('mm_scope_results').textContent, '12');
+
+// The deletion warning is brought into sight, the side it is on scrolling.
+let seen = 0;
+$('mm_sync_images_notice').scrollIntoView = () => { seen += 1; };
+choose('all');
+$('mm_sync_images').checked = true;
+change($('mm_sync_images'));
+await estimated('the estimate with images, the first page not chosen');
+const before = seen;
+countChoice('first').checked = true;
+change(countChoice('first'));
+await estimated('the estimate of the first page, again');
+check('466. what First 100 images deletes is brought into sight, and nothing is for the other', [before, seen], [0, 1]);
+change($('mm_sync_forget'));
+await estimated('the estimate after a box under More options');
+await new Promise((r) => setTimeout(r, 10));
+check('466.     once, not again at each change after it', seen, 1);
+// A cost that cannot be worked out: no figure of the choice before, and the deletion still said.
+estimateFails = true;
+choose('stale');
+await waitFor('that cost to be given up', () => $('mm_sync_estimate').textContent.startsWith('Could not'));
+const left = () => ['mm_cost_metadata', 'mm_cost_images_kept', 'mm_cost_images_first'].map((id) => $(id).textContent);
+check('466. a cost that could not be worked out leaves no figure of the choice before, and still says what First 100 deletes',
+    [left(), $('mm_sync_images_notice').hidden, $('mm_sync_images_notice').textContent],
+    [['', '', ''], false, 'This deletes the images stored past the first page of each version. How many could not be worked out.']);
+countChoice('kept').checked = true;
+change(countChoice('kept'));
+await waitFor('it to be given up again', () => $('mm_sync_estimate').textContent.startsWith('Could not'));
+check('466.     and nothing where none is deleted', $('mm_sync_images_notice').hidden, true);
+estimateFails = false;
 click('mm_sync_dialog_cancel');
 check('and nothing was posted', posts.length, 0);
 

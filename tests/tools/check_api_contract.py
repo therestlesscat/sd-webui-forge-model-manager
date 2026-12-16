@@ -103,14 +103,6 @@ else:
     for key in sorted(sent - accepted):
         fail('JS asks /sync/estimate for "%s", which it does not accept' % key)
 
-print('\n--- the paths_only request ---')
-if 'paths_only: true' not in js:
-    fail('the JS no longer sets paths_only')
-elif 'paths_only' not in endpoints.get(('GET', '/model-manager/models'), set()):
-    fail('/model-manager/models does not accept paths_only')
-else:
-    print('   paths_only accepted by /model-manager/models')
-
 # --- what the JS reads back -------------------------------------------------
 print('\n--- fields the JS reads out of the estimate ---')
 read = set(re.findall(r'estimate\.(\w+)', js)) | \

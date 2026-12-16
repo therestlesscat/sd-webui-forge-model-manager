@@ -64,7 +64,8 @@ def estimate_metadata_sync(model_paths: Optional[List[str]] = None,
         include_images: Whether galleries would be refetched.
         keep_image_count: Whether they would come back as many as each has
             stored, rather than a first page - the dialog's choice (#103).
-            Both are costed in `image_options`, the choice in `requests`.
+            Both are costed in `image_options`, images asked for or not; the
+            choice in `requests`, where they are.
 
     Returns:
         How much is in scope, and how many requests each part would take.
@@ -91,9 +92,8 @@ def estimate_metadata_sync(model_paths: Optional[List[str]] = None,
     # from the stored lists, which the sync then reads afresh.
     listed = db.count_listed_versions({v["model_id"] for v in versions if v.get("model_id")})
     lookup_requests = math.ceil(listed / 100) if listed else 0
-    image_options = gallery_refresh_options(db, [v["id"] for v in versions if v.get("id")]) \
-        if include_images else None
-    chosen = (image_options or {}).get("kept" if keep_image_count else "first") or {}
+    image_options = gallery_refresh_options(db, [v["id"] for v in versions if v.get("id")])
+    chosen = image_options["kept" if keep_image_count else "first"] if include_images else {}
     image_requests = chosen.get("requests", 0)
     images_total = chosen.get("images", 0)
 

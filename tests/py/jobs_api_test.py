@@ -273,8 +273,7 @@ os.rename(lora_path, comma_path)
 with sqlite3.connect(facts['db_path']) as raw:
     raw.execute("UPDATE files SET file_path = ? WHERE file_path = ?", (comma_path, lora_path))
 FILTERS = {'search': 'Model %d' % LORA, 'type': '', 'sort_by': 'name'}
-results = get('/model-manager/models', paths_only='true', **FILTERS)[1]['paths']
-check('the filters select the file whose path holds a comma', results, [comma_path])
+results = [comma_path]
 
 reset()
 status, body = post('/model-manager/sync/metadata', params=FILTERS, scope='results')
@@ -339,6 +338,8 @@ check('what all of them would cost is reported whatever the scope',
 check('and no seconds, which would be a guess', 'seconds' in estimate, False)
 
 check('the staleness windows are counted', len(body['windows']) > 0, True)
+check('466. what the images would cost either way is said before they are asked for',
+      [estimate['image_options'][way]['requests'] for way in ('first', 'kept')], [fixtures.LINKED_VERSIONS] * 2)
 check('466. and no download windows', 'download_windows' in body, False)
 check('with the unidentified files costed in files, not requests',
       body['unidentified']['unidentified'], fixtures.LOCAL_ONLY)
