@@ -2,6 +2,105 @@
 
 From 0.2.0 on, a version's section has one line for each rule, setting or adapter it touches: `Added`, `Changed`, `Retired` or `Background` first, then the key as the line's first link, then what changed and the issue it came from, as `reverse-ponytail#N`. A session's start reads the `Added`, `Changed` and `Retired` lines newer than a project's local workflow, and lists the local rules that name their keys ([rule.coreupdate](WORKFLOW.md#rule.coreupdate)). `Background` is for a change to a rule's background, to its closing pointer, or to text no rule holds, such as this opening: it lists nothing. A change to a rule's own words, even one that asks nothing new, is a `Changed` line with the rule as its first key, so that the update check lists the local rules that name it. A `Background` line may name every rule of one step, when a change touches them all alike, as a move of a step's backgrounds does.
 
+## 0.21.0.120
+
+The rule on breaks is cut to what is broken and when a break is caught, and a number in a rule is a default, reverse-ponytail#63.
+
+- Changed [rule.breaks](WORKFLOW.md#rule.breaks): a break is caught when the assertion it aims at fails; how a break script is written is in its background. From reverse-ponytail#63.
+- Background [rule.breaks](WORKFLOW.md#rule.breaks): a new entry in step 6, Prepare the commit, on how a break script is written. From reverse-ponytail#63.
+- Background [rule.loopchange](WORKFLOW.md#rule.loopchange): the opening says that a number in a rule is a default, which the local workflow may set otherwise. From reverse-ponytail#63.
+
+## 0.20.0.119
+
+Issue labels, the git identity and the tone of public comments are the project's own, reverse-ponytail#63.
+
+- Retired [rule.labels](WORKFLOW.md#rule.labels): a project that wants labels, or sub-issues under one parent, says so in its local workflow. From reverse-ponytail#63.
+- Retired [setting.labels](WORKFLOW.md#setting.labels): a line a project wrote for it can stay as a rule of its own. From reverse-ponytail#63.
+- Retired [rule.factual](WORKFLOW.md#rule.factual): that public text holds no personal information stays, in `rule.publictext`. From reverse-ponytail#63.
+- Changed [rule.noreproduce](WORKFLOW.md#rule.noreproduce): the issue gets its comment, and no labels. From reverse-ponytail#63.
+- Changed [rule.identity](WORKFLOW.md#rule.identity): the identity is the project's own to set; a hook that refuses any other is still never bypassed. From reverse-ponytail#63.
+
+## 0.19.0.118
+
+Text only about reverse-ponytail, or about how one tool works, leaves the core, reverse-ponytail#63.
+
+- Changed [rule.learnings](WORKFLOW.md#rule.learnings): a lesson goes into the local workflow, `AGENTS.md`, memory or nowhere. From reverse-ponytail#63.
+- Changed [rule.loopchange](WORKFLOW.md#rule.loopchange): a change to the loop goes into the local workflow. From reverse-ponytail#63.
+- Changed [rule.proposecore](WORKFLOW.md#rule.proposecore): names reverse-ponytail's own lessons no longer. From reverse-ponytail#63.
+- Changed [rule.removesearch](WORKFLOW.md#rule.removesearch): searches the local workflow, not the core. From reverse-ponytail#63.
+- Changed [rule.movesearch](WORKFLOW.md#rule.movesearch): searches the local workflow, not the core. From reverse-ponytail#63.
+- Changed [rule.planreview](WORKFLOW.md#rule.planreview): points at the local workflow, not the core. From reverse-ponytail#63.
+- Changed [rule.commitsize](WORKFLOW.md#rule.commitsize): gives no share of tests. From reverse-ponytail#63.
+- Changed [rule.savereport](WORKFLOW.md#rule.savereport): how Claude Code holds a report is in the plan doc adapters. From reverse-ponytail#63.
+- Changed [rule.timelimit](WORKFLOW.md#rule.timelimit): says nothing of tmux servers. From reverse-ponytail#63.
+- Background [rule.loopchange](WORKFLOW.md#rule.loopchange): where the loop came from is told in the backgrounds' opening. From reverse-ponytail#63.
+
+## 0.18.0.117
+
+A commit's version, and whether there is a changelog, are the project's own, reverse-ponytail#63.
+
+- Retired [rule.version](WORKFLOW.md#rule.version): a project that versions its commits says so in its local workflow. The loop's steps 6 and 8 no longer name a version or a tag. From reverse-ponytail#63.
+- Retired [setting.versioning](WORKFLOW.md#setting.versioning): a line a project wrote for it can stay as a rule of its own. From reverse-ponytail#63.
+- Changed [rule.commitonyes](WORKFLOW.md#rule.commitonyes): names no tag. From reverse-ponytail#63.
+- Changed [rule.plancontents](WORKFLOW.md#rule.plancontents): names no version. From reverse-ponytail#63.
+- Changed [rule.headings](WORKFLOW.md#rule.headings): names no version. From reverse-ponytail#63.
+- Changed [rule.commitsize](WORKFLOW.md#rule.commitsize): names no version. From reverse-ponytail#63.
+- Changed [rule.buildreview](WORKFLOW.md#rule.buildreview): names no version or changelog beside the staged diff. From reverse-ponytail#63.
+- Changed [setting.branches](WORKFLOW.md#setting.branches): names no tags. From reverse-ponytail#63.
+- Changed [rule.message](WORKFLOW.md#rule.message): a changelog line only where the project keeps one. From reverse-ponytail#63.
+- Changed [rule.messagepublic](WORKFLOW.md#rule.messagepublic): a changelog line only where the project keeps one. From reverse-ponytail#63.
+
+## 0.17.0.116
+
+Attribution, how a commit names its issue and how an outside pull request is taken in leave the core, as each is a project's own, reverse-ponytail#61. A project that wants one of them writes it as a rule of its local workflow.
+
+- Retired [rule.noattribution](WORKFLOW.md#rule.noattribution): the core no longer refuses an attribution in a commit, a tag or a pull request. From reverse-ponytail#61.
+- Retired [rule.outsidepr](WORKFLOW.md#rule.outsidepr): the core no longer says how an outside pull request is merged. From reverse-ponytail#61.
+- Changed [rule.messagepublic](WORKFLOW.md#rule.messagepublic): a commit message and a changelog line still follow `rule.publictext`; "refs #N" and "fixes #N", and what closes an issue, are no longer the core's. From reverse-ponytail#61.
+- Changed [setting.branches](WORKFLOW.md#setting.branches): no longer names the branch an outside pull request's base is changed to. From reverse-ponytail#61.
+
+## 0.16.0.115
+
+Three rules leave to the project what is its own: its commit size, its machine's git setup and its versions, reverse-ponytail#61.
+
+- Changed [rule.sizeatask](WORKFLOW.md#rule.sizeatask): the size past which an ask says so and why is the largest `setting.commitsize` names, no longer about 600 lines for every project. From reverse-ponytail#61.
+- Changed [rule.identity](WORKFLOW.md#rule.identity): no longer says whose the machine's global git identity is. From reverse-ponytail#61.
+- Background [rule.identity](WORKFLOW.md#rule.identity): its case in step 6, Prepare the commit, no longer says it either. From reverse-ponytail#61.
+- Changed [rule.version](WORKFLOW.md#rule.version): no longer says when a prepared commit's version is set again; that is for the project's versioning rule to say. From reverse-ponytail#61.
+
+## 0.15.0.114
+
+How a project commits the raise of its `Core:` line is the project's own, reverse-ponytail#61.
+
+- Changed [rule.coreupdate](WORKFLOW.md#rule.coreupdate): the local workflow's `Core:` line is raised on the owner's yes, and no longer in a commit of its own. From reverse-ponytail#61.
+
+## 0.14.0.110
+
+A posted comment's numbers and claims about checks are held to a commit message's, reverse-ponytail#61.
+
+- Changed [rule.message](WORKFLOW.md#rule.message): a comment posted on an issue after building - a second comment, a report of the build - is held to the same: each number printed by a command in the turn that writes it, each claim about a check read against that check's run log. From reverse-ponytail#61.
+- Background [rule.message](WORKFLOW.md#rule.message): a new case in step 6, Prepare the commit. From reverse-ponytail#61.
+
+## 0.13.0
+
+What other projects using the loop proposed for the core, reverse-ponytail#42, #43, #45 and #50 to #57: a failing check read before it is blamed, a replaced check that still catches what the old one caught, a move that searches like a removal, breaks each run and judged by the assertion that failed, lettered options, the plan's own removed guard, a check split across commits, a quote printed from its file, a local rule's number, and work with no issue.
+
+- Added [rule.failingcheck](WORKFLOW.md#rule.failingcheck): a check that fails on the change is read before it is blamed - the rule it enforces and why it was written - and a change to it is proposed only after that. From reverse-ponytail#45.
+- Added [rule.replacecheck](WORKFLOW.md#rule.replacecheck): a plan that replaces a check runs a fault the old check caught as a break against the new one before it goes out, on the short path too. From reverse-ponytail#51.
+- Added [rule.movesearch](WORKFLOW.md#rule.movesearch): a plan that moves something searches the suites for it by every name a check can use, and the files `rule.removesearch` searches, for what the move leaves stale. From reverse-ponytail#55.
+- Changed [rule.issuefirst](WORKFLOW.md#rule.issuefirst): work with no issue has no Final tab, no post and no issue comment; where a rule asks for one, the plan doc as answered stands in. From reverse-ponytail#43.
+- Changed [rule.keys](WORKFLOW.md#rule.keys): a local rule's number is one more than the highest number the project has given, a deleted rule's included, never its step. From reverse-ponytail#42.
+- Changed [rule.questions](WORKFLOW.md#rule.questions): a question that offers options letters each, the recommended one marked; one with no options is asked as yes or no. From reverse-ponytail#52.
+- Changed [rule.commitsize](WORKFLOW.md#rule.commitsize): a check whose halves land in different commits fails first only in the commit that ships the code it reads, and is a guard in a later one. From reverse-ponytail#54.
+- Changed [rule.newlyallows](WORKFLOW.md#rule.newlyallows): the plan's own removal of a clear, a hide or a disable is read for what it newly allows, before the plan goes out, on the short path too. From reverse-ponytail#53.
+- Changed [rule.quotewhole](WORKFLOW.md#rule.quotewhole): text that will be committed or posted from a file is printed from that file and quoted as printed, never retyped. From reverse-ponytail#56.
+- Changed [rule.breaks](WORKFLOW.md#rule.breaks): every break a plan names is run, each on its own; a break aimed at one assertion of a case that holds several is judged by the assertion that failed. From reverse-ponytail#57 and reverse-ponytail#50.
+- Changed [rule.namebreaks](WORKFLOW.md#rule.namebreaks): a break the plan names that was not run is said not run, never counted as caught with another. From reverse-ponytail#57.
+- Background [rule.keys](WORKFLOW.md#rule.keys), `rule.replacecheck`, `rule.questions`, `rule.commitsize`, `rule.movesearch`: new cases in step 2, Write the plan. From reverse-ponytail#42, #51, #52, #54 and #55.
+- Background [rule.newlyallows](WORKFLOW.md#rule.newlyallows): a new case in step 3, Plan review. From reverse-ponytail#53.
+- Background [rule.issuefirst](WORKFLOW.md#rule.issuefirst), `rule.failingcheck`: new cases in step 5, Post, then build. From reverse-ponytail#43 and #45.
+- Background [rule.breaks](WORKFLOW.md#rule.breaks), `rule.quotewhole`: new cases in step 6, Prepare the commit. From reverse-ponytail#50, #56 and #57.
+
 ## 0.12.0
 
 What reverse-ponytail#39 and reverse-ponytail#49 taught: an extra the author's own tracing turns up is asked like a reviewer's, and a failure seen once is run many times before it is said not to reproduce.

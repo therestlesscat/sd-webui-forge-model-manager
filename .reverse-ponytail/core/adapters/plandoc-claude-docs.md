@@ -8,4 +8,4 @@ In Claude Code, a plan is a Claude Doc (`rule.plandoc`): the doc is the plan, an
 - When the owner says they responded, in any words, read the doc since your last revision and every comment thread before anything else (`rule.readall`). A revision that jumped past your own writes means someone else wrote.
 - Each comment is answered in its own thread.
 - The Final is a tab of its own, named Final (`rule.finaltab`), written from the doc's export and cleaned as `rule.cleanfinal` says. A tab posted as an issue is renamed "#N title" (`rule.posting`).
-- An agent's report is added as a tab of its own (`rule.savereport`).
+- An agent's report is added as a tab of its own (`rule.savereport`). In Claude Code the report is the input of the agent's last `SubagentHandback` call in its transcript; a script copies it into the file, so it is never retyped or shortened, and the transcript is never read into context.
