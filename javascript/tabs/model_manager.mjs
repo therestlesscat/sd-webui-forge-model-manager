@@ -2873,7 +2873,7 @@ const generationViewerSource = {
     buttons: (index) => {
         const { card, image } = generationViewerImages()[index] || {};
         if (!image) return '';
-        const label = resourceButtonLabel({ meta: image.meta || {} }, currentVersionId);
+        const label = resourceButtonLabel({ meta: image.meta || {} });
         // An image with nothing to send says why on both (#410): they were enabled, with nothing to send.
         const why = generationSendRefusal(image);
         return `${ratingRowHtml(image, 'modelManager.rateInViewer')}
@@ -2927,14 +2927,14 @@ const generationViewerSource = {
             previousPlace.remember(`#mm_images [data-view-generation-image="${Number(image.id)}"]`);
             closeViewer();
             sendInfotext({ infotext: image.infotext, mode: card.mode, meta: image.meta, generationId: card.id,
-                           imageId: image.id, choose: Boolean(sendAs) });
+                           imageId: image.id, choose: Boolean(sendAs), own: currentVersionId });
             return true;
         }
         if (event.target.closest?.('[data-gen-resources]')) {
             showImageResources(image, currentVersionId, { leaving: () => previousPlace.remember(
                 `#mm_images [data-view-generation-image="${Number(image.id)}"]`),
                 send: generationResourcesLine({ infotext: image.infotext, mode: card.mode, meta: image.meta,
-                                                generationId: card.id, imageId: image.id }) });
+                                                generationId: card.id, imageId: image.id, own: currentVersionId }) });
             return true;
         }
         if (event.target.closest?.('[data-gen-delete]')) {
@@ -3011,7 +3011,7 @@ function renderGenerationCard(card, index) {
         : `${count} ${count === 1 ? 'image' : 'images'}`;
     const preview = (card.images || []);
     const moreThanShown = card.matching_count > preview.length;
-    const resourcesLabel = resourceButtonLabel(generationResourcesImage(card), currentVersionId);
+    const resourcesLabel = resourceButtonLabel(generationResourcesImage(card));
     return `
         <div class="mm-image-card mm-generation-card" data-generation="${Number(card.id)}">
             <div class="mm-image-left">
@@ -3066,7 +3066,7 @@ async function sendGeneration(id, { choose = false } = {}) {
     }
     previousPlace.remember(`#mm_images .mm-generation-card[data-generation="${Number(card.id)}"]`);
     if (await sendInfotext({ infotext, mode: card.mode, meta: first?.meta, generationId: card.id,
-                             imageId: first?.id, whole: true, choose })) {
+                             imageId: first?.id, whole: true, choose, own: currentVersionId })) {
         console.log(`[ModelManager] Sent generation ${card.id} to ${sendTab(card)}`);
     }
 }
@@ -3127,7 +3127,7 @@ const IMAGE_ACTIONS = { send: 'modelManager.sendImage', sendAs: 'modelManager.se
                         showAll: 'modelManager.showImageMeta', resources: 'modelManager.showResources' };
 function renderImageCard(img, index) {
     const sendBlocked = cannotSend(img);
-    return sharedImageCard(img, index, { width: galleryWidth, exclude: currentVersionId, actions: IMAGE_ACTIONS,
+    return sharedImageCard(img, index, { width: galleryWidth, actions: IMAGE_ACTIONS,
                                          sendBlocked, asUploaded: asUploaded().gallery });
 }
 
@@ -3139,13 +3139,13 @@ const showImageMetaAt = (imageIndex) => showImageMeta(imageGallery.images[imageI
 function updateResourceButtons() {
     document.querySelectorAll('#mm_images [data-resources-index]').forEach((button) => {
         const img = imageGallery.images[Number(button.dataset.resourcesIndex)];
-        const label = img ? resourceButtonLabel(img, currentVersionId) : '';
+        const label = img ? resourceButtonLabel(img) : '';
         if (label) button.textContent = label;
         else button.remove();
     });
     document.querySelectorAll('#mm_images [data-resources-generation]').forEach((button) => {
         const { card } = drawnGeneration(Number(button.dataset.resourcesGeneration));
-        const label = card ? resourceButtonLabel(generationResourcesImage(card), currentVersionId) : '';
+        const label = card ? resourceButtonLabel(generationResourcesImage(card)) : '';
         if (label) button.textContent = label;
         else button.remove();
     });
@@ -3181,7 +3181,7 @@ function showGenerationResources(id) {
     // Its Send line sends the generation, as its card's Send does (#377): by its id, which the image the dialog lists drops.
     const first = card.images?.[0];
     const send = generationResourcesLine({ infotext: card.infotext || first?.infotext, mode: card.mode, meta: first?.meta,
-                                          generationId: card.id, imageId: first?.id, whole: true });
+                                          generationId: card.id, imageId: first?.id, whole: true, own: currentVersionId });
     return showImageResources(generationResourcesImage(card), currentVersionId, { leaving: () => previousPlace.remember(
         `#mm_images .mm-generation-card[data-generation="${Number(card.id)}"]`), send });
 }

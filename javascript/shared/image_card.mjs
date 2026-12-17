@@ -155,21 +155,20 @@ export function imageDetailsHtml(img) {
 
 /**
  * A Civitai image's card, as both tabs draw it. `width` is how wide the
- * gallery draws a card's image; `exclude` the version the gallery is of,
- * which its Resources leave out; `actions` what the tab's buttons do
+ * gallery draws a card's image; `actions` what the tab's buttons do
  * (shared/calls.mjs), each reading data-index - `send` and `sendAs` (the
  * Model Manager's alone: Send as… opens the Resources dialog with your
  * checkpoints to pick from, #377), `showAll`, `resources`; `sendBlocked`, why
  * Send is disabled, if it is - Send as… with it.
  */
-export function renderImageCard(img, index, { width, exclude, actions, sendBlocked = '', asUploaded = false }) {
+export function renderImageCard(img, index, { width, actions, sendBlocked = '', asUploaded = false }) {
     const src = img.url || '';
 
     const meta = img.meta || {};
     const prompt = meta.prompt || '';
 
     // The Resources button's label
-    const resourcesLabel = resourceButtonLabel(img, exclude);
+    const resourcesLabel = resourceButtonLabel(img);
 
     const nsfwLevel = nsfwBadge(img);
 

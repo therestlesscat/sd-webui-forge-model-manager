@@ -246,6 +246,23 @@ await pressView(6001);
 check('and does: the image\'s version on civitai.com', [opened, shown.length],
       [['https://civitai.com/model-versions/6001'], 3]);
 
+// ------------------------------------------------------------ the gallery's own model first (#479)
+// The image names the Model Manager's open version and the tile's last, each first in its own gallery.
+document.querySelector('#mm_meta_modal')?.close();
+RESOURCES.push({ type: 'LORA', name: 'A Model', modelVersionId: VERSION_ID, modelId: 4001 },
+               { type: 'LORA', name: 'A LoRA', modelVersionId: 400, modelId: 40 });
+const drawnVersions = () => Array.from(panel()?.querySelectorAll('[data-res-name]') || []).map((cell) => cell.dataset.resName);
+await act('modelManager.showResources', { index: 0 });
+check('479. in the Model Manager\'s gallery: its version first under the checkpoint, the rest in the image\'s order',
+      drawnVersions(), ['6004', '5001', '6001', '6002', '6003', '6005', '6006', '400']);
+document.querySelector('#mm_meta_modal')?.close();
+await press(document.querySelector('#gal_grid [data-action="gallery.view"][data-tile="0"]'));
+await waitFor('the viewer again', () => document.querySelector('[data-gal-resources]'));
+document.querySelector('[data-gal-resources]')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('its dialog again', () => panel());
+check('    from the Civitai Images viewer: the tile\'s version first',
+      drawnVersions(), ['6004', '400', '6001', '6002', '6003', '6005', '6006', '5001']);
+
 // The base model belongs to the image's version, even if its model has other versions (#439).
 document.querySelector('#mm_meta_modal').close();
 const { showImageResources } = await sharedModule('resources.mjs');

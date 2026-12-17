@@ -1543,7 +1543,7 @@ const viewerSource = {
 // meta.resources (api/generations.image_resources) - and Show model, its
 // checkpoint in the Model Manager. They took the place of a ⋯ menu.
 function viewerResourcesHtml(image) {
-    const label = resourceButtonLabel(image, null);
+    const label = resourceButtonLabel(image);
     return label ? `<button type="button" class="mm-btn secondary mm-btn-small" data-gen-resources>${escapeHtml(label)}</button>` : '';
 }
 

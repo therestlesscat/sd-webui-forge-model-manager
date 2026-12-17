@@ -52,7 +52,10 @@ const IMAGE = {
     id: 1, url: 'https://example.invalid/1.jpeg', nsfwLevel: 1, browsingLevel: 1, mm_level: 1,
     mm_level_from_prompt: false, width: 832, height: 1216,
     meta: { prompt: 'a lighthouse by the sea', steps: 20, seed: 7,
-            civitaiResources: [{ type: 'Checkpoint', name: 'Base XL', modelVersionId: 4001, modelId: 400 }] },
+            civitaiResources: [{ type: 'Checkpoint', name: 'Base XL', modelVersionId: 4001, modelId: 400 },
+                               // The gallery's own named last: first in its dialogs (#479).
+                               { type: 'LORA', name: 'Reed', modelVersionId: 7001, modelId: 700 },
+                               { type: 'LORA', name: 'Gallery Own', modelVersionId: GALLERY_VERSION, modelId: 7 }] },
 };
 // One Civitai gave no generation data: nothing to send.
 const BARE = { id: 2, url: 'https://example.invalid/2.jpeg', nsfwLevel: 1, browsingLevel: 1, mm_level: 1,
@@ -406,6 +409,8 @@ check('20. Send as…: the popup while the plan is fetched, then the dialog with
 check('    its plan asked for the image, live, the gallery\'s base model, no file, nothing of the data',
       [plans[0]?.image, plans[0]?.live, plans[0]?.base_model, 'file_path' in (plans[0] || {}), 'prompt' in (plans[0] || {})],
       ['1', 'true', 'SDXL 1.0', false, false]);
+const drawnVersions = () => Array.from(dialog()?.querySelectorAll('[data-res-name]') || []).map((cell) => cell.dataset.resName);
+check('    the gallery\'s own model first under the checkpoint (#479)', drawnVersions(), ['4001', '70', '7001']);
 
 // ----------------- 21. Send: a missing checkpoint stops it, a held one is sent
 closeDialogs();
@@ -419,6 +424,7 @@ check('21. Send, the image\'s checkpoint missing: the stop\'s dialog saying so, 
       [Boolean(dialog()), (dialog()?.textContent || '').includes('is not in your library'),
        dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked, loaderAsked.length - loadsBeforeStop],
       [true, true, true, 0]);
+check('    the gallery\'s own model first there too (#479)', drawnVersions(), ['4001', '70', '7001']);
 closeDialogs();
 planMode = 'ok';
 const loadsBeforeHeld = loaderAsked.length;

@@ -131,6 +131,7 @@ globalThis.fetch = async (url, init = {}) => {
                ...(withResources ? [
                    imageTile(7, { meta: { prompt: 'a cat 7', Model: 'someCheckpoint', civitaiResources: [
                        { type: 'checkpoint', modelVersionId: 701, name: 'Base', modelVersionName: 'v7' },
+                       { type: 'lora', modelVersionId: 702, name: 'Another', modelVersionName: 'v2' },
                        { type: 'lora', modelVersionId: 400, name: 'A LoRA', modelVersionName: 'v1' }] } }),
                    imageTile(8, { meta: { prompt: 'a cat 8', Model: 'someCheckpoint', civitaiResources: [
                        { type: 'lora', modelVersionId: 400, name: 'A LoRA', modelVersionName: 'v1' }] } })] : [])]
@@ -1252,8 +1253,8 @@ call('gallery.groupBy', '');
 await waitFor('ungrouped, after the video groups', () => lastBrowse()?.get('group') === null && tileEls().length === 5);
 
 // Show All opens the image's metadata window; Resources, labelled as the
-// viewer's, its resources but the gallery's own model - greyed, saying so,
-// where that is all it names (#362).
+// viewer's, its resources (#362), the gallery's own model among them, first
+// under the checkpoint, and where that is all it names too (#479).
 withResources = true;
 act('gallery.refresh');
 const tileOf = (id) => tileEls().findIndex((el) => el.innerHTML.includes(`/${id}.jpeg`));
@@ -1261,18 +1262,17 @@ await waitFor('the grid with resources', () => tileOf(7) >= 0 && tileOf(8) >= 0)
 act('gallery.menu', { tile: tileOf(7) });
 await waitFor('the menu of an image naming resources', () => menuEl());
 check('an image naming another model: Resources ready, labelled as the viewer labels it',
-      [buttons()[1]?.textContent.trim(), buttons()[1]?.disabled], ['Resources (1)', false]);
+      [buttons()[1]?.textContent.trim(), buttons()[1]?.disabled], ['Resources (3)', false]);
 buttons()[1]?.dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the Resources dialog', () => document.querySelector('.mm-resources-modal'));
-check('pressed: the Resources dialog on that image, the gallery\'s own model left out, the menu closed',
-      [document.querySelector('.mm-resources-modal')?.textContent.includes('Base'),
-       document.querySelector('.mm-resources-modal')?.textContent.includes('A LoRA'), menuEl()], [true, false, null]);
+const listed = () => [...document.querySelectorAll('.mm-resources-modal .mm-res-view')].map((el) => el.textContent.trim());
+check('pressed: the Resources dialog on that image, the gallery\'s own model first under the checkpoint, the menu closed',
+      [listed(), menuEl()], [['Base', 'A LoRA', 'Another'], null]);
 document.querySelectorAll('#mm_meta_modal').forEach((m) => { m.close?.(); m.remove(); });
 act('gallery.menu', { tile: tileOf(8) });
 await waitFor('the menu of an image naming only this model', () => menuEl());
-check('an image naming only the gallery\'s own model: Resources greyed, saying so',
-      [buttons()[1]?.textContent.trim(), buttons()[1]?.disabled, buttons()[1]?.getAttribute('title')],
-      ['Resources', true, 'This image names no resource but this model']);
+check('an image naming only the gallery\'s own model: Resources ready, counting it (#479)',
+      [buttons()[1]?.textContent.trim(), buttons()[1]?.disabled], ['Resources (1)', false]);
 buttons()[0]?.dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the metadata window', () => document.querySelector('#mm_meta_modal'));
 check('Show All: that image\'s metadata window, the menu closed',

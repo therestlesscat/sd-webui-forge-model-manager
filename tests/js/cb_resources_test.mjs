@@ -6,8 +6,8 @@
 // resource named twice (Civitai's list and the infotext's), the model the
 // gallery belongs to among them, a View link and no Download. It now opens
 // the Model Manager's - the same table, the same lookups, the same Download
-// into the library - with its own gallery's version left out. Both tabs'
-// scripts are on one page, as in the WebUI.
+// into the library - its own gallery's version first among what is not a
+// checkpoint (#479). Both tabs' scripts are on one page, as in the WebUI.
 import { readFileSync } from 'node:fs';
 import { ROOT, act, browserGalleryAnswer, checker, mountTab, press, startTab, tabMarkup } from './harness.mjs';
 
@@ -34,6 +34,11 @@ const IMAGE = {
         ],
     },
 };
+// An image of the LoRA's own gallery, which it names last (#479).
+const LORA_IMAGE = { ...IMAGE, id: 2, url: 'https://example.invalid/2.jpeg', meta: { prompt: 'a lighthouse at dusk',
+    civitaiResources: [{ type: 'LORA', name: 'Grain Remover', modelVersionId: 6002, modelId: 601 },
+                       { type: 'Checkpoint', name: 'The Model Itself', modelVersionId: GALLERY_VERSION },
+                       { type: 'LORA', name: 'Sea Spray', modelVersionId: 6001, modelId: 600 }] } };
 const RESOLVED = {
     aaaaaaaaaa: { version_id: 6001, model_id: 600, name: 'Sea Spray', version_name: 'v1', model_type: 'LORA' },
     cccccccccc: { version_id: 7001, model_id: 700, name: 'VAE ft MSE', version_name: '840000', model_type: 'VAE' },
@@ -75,11 +80,13 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/images/gallery-page')) {
         return reply({ success: true, images: [], images_state: { version_id: 6001 } });
     }
-    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE]));
+    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [href.includes('6001') ? LORA_IMAGE : IMAGE]));
     if (href.includes('/model-manager/civitai/models')) {
         return reply({ success: true, nextCursor: null, pageSize: 20,
             models: [{ id: 7, name: 'Model 7', type: 'Checkpoint', stats: {}, creator: {},
-                       modelVersions: [{ id: GALLERY_VERSION, images: [IMAGE], files: [] }] }] });
+                       modelVersions: [{ id: GALLERY_VERSION, images: [IMAGE], files: [] }] },
+                     { id: 600, name: 'Sea Spray', type: 'LORA', stats: {}, creator: {},
+                       modelVersions: [{ id: 6001, images: [LORA_IMAGE], files: [] }] }] });
     }
     return reply({ success: true });
 };
@@ -109,7 +116,7 @@ check('the button counts each resource once, the gallery\'s own checkpoint among
       button()?.textContent.trim(), 'Resources (3)');
 
 // The Model Manager showing the LoRA's own model, whose version its gallery
-// leaves out of its Resources. The browser's goes by its own gallery's
+// puts first among the others in its Resources. The browser's goes by its own gallery's
 // version, and only that: it once fell back to the Model Manager's (#90).
 // That version, a checkpoint, is kept (#377), with no note of whose gallery it is (#439).
 $('mm_load_btn').dispatchEvent(new window.Event('click', { bubbles: true }));
@@ -140,5 +147,15 @@ check('with a Download for each: the LoRA alone, into the library',
 await press(download);
 check('which downloads that version, not the model the image is an example of',
       downloads.map((d) => d.version_id), ['6001']);
+
+// A LoRA's own gallery: the LoRA is in the list, where it was left out (#479).
+document.querySelector('#mm_meta_modal')?.close();
+await act('civitaiBrowser.openModel', { index: 1 });
+await waitFor('the LoRA\'s gallery', () => card()?.innerHTML.includes('/2.jpeg'));
+check('479. in a LoRA\'s own gallery: the button counts the LoRA', button()?.textContent.trim(), 'Resources (3)');
+press(button());
+await waitFor('its dialog', () => rows().length > 0);
+check('    and the dialog lists it first under the checkpoint, though the image names it last',
+      rows().map(([, name]) => name), ['The Model Itself', 'Sea Spray', 'Grain Remover']);
 
 done();

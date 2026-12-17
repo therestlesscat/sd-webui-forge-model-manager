@@ -1712,14 +1712,13 @@ let galleryWidth = null;
 
 // A Civitai image's card, as both tabs draw it (shared/image_card.mjs): this
 // tab's Send and Send as… - disabled for an image Civitai gave no data, as the
-// Model Manager's (#458) - Show All and Resources, and the version its
-// gallery is of.
+// Model Manager's (#458) - Show All and Resources.
 const IMAGE_ACTIONS = { send: 'civitaiBrowser.sendImage', sendAs: 'civitaiBrowser.sendImageAs',
                         showAll: 'civitaiBrowser.showImageMeta', resources: 'civitaiBrowser.showResources' };
 // Civitai gives an image's generation data with or without an API key
 // (#459): an image it gave none says so alone.
 function renderImageCard(img, index) {
-    return sharedImageCard(img, index, { width: galleryWidth, exclude: galleryVersionId(), actions: IMAGE_ACTIONS,
+    return sharedImageCard(img, index, { width: galleryWidth, actions: IMAGE_ACTIONS,
                                          sendBlocked: cannotSend(img),
                                          asUploaded: asUploaded().gallery });
 }
@@ -1756,7 +1755,7 @@ work.listen(document, 'click', (event) => {
 // same lookups, the same Download into the library (resources.mjs) - so a
 // LoRA an image used can be had without the model it is an example of.
 
-/** The version this gallery shows: its own images do not list it. */
+/** The version this gallery shows: first among the others in its images' Resources (#479). */
 const galleryVersionId = () => getSelectedVersion()?.id ?? null;
 
 /**
@@ -1774,7 +1773,7 @@ function sendGallery() {
 function resourceButtonLabel(img) {
     const meta = img.meta || {};
     if (!(meta.civitaiResources || []).length && !(meta.resources || []).length) return '';
-    return resourcesLabel(img, galleryVersionId());
+    return resourcesLabel(img);
 }
 
 /** Relabel the gallery's Resources buttons from what is known now. */

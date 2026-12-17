@@ -138,7 +138,7 @@ check('    disabled whenever Send is, with the same reason',
 const { renderImageCard } = await sharedModule('image_card.mjs');
 const holder = document.createElement('div');
 holder.innerHTML = renderImageCard ? renderImageCard({ id: 1, url: 'https://example.invalid/1.jpeg', meta: {} }, 0, {
-    width: 300, exclude: null, actions: { send: 'modelManager.sendImage', sendAs: 'modelManager.sendImageAs',
+    width: 300, actions: { send: 'modelManager.sendImage', sendAs: 'modelManager.sendImageAs',
                                           showAll: 'modelManager.showImageMeta', resources: 'modelManager.showResources' },
     sendBlocked: 'Civitai gave this image no generation data: nothing to send.' }) : '';
 const blockedAs = holder.querySelector('[data-action="modelManager.sendImageAs"]');
@@ -211,7 +211,7 @@ check('    View on Civitai opens Civitai\'s page, Copy Prompt copies, and neithe
 const { cardSource } = await sharedModule('viewer.mjs');
 const noId = document.createElement('div');
 noId.innerHTML = renderImageCard({ url: 'https://example.invalid/0.jpeg', meta: {} }, 0, {
-    width: 300, exclude: null, actions: { showAll: 'civitaiBrowser.showImageMeta', resources: 'civitaiBrowser.showResources' } });
+    width: 300, actions: { showAll: 'civitaiBrowser.showImageMeta', resources: 'civitaiBrowser.showResources' } });
 const noIdButtons = cardSource({ cards: () => [noId.firstElementChild], more: () => false, loadMore: async () => {} }).buttons(0);
 check('    an image with no id: no Save image in its viewer, as no View on Civitai',
       [noIdButtons.includes('Save image'), noIdButtons.includes('View on Civitai'), noIdButtons.includes('Show All')],

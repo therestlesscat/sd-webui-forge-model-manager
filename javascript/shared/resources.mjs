@@ -4,10 +4,9 @@
  * versions they are, merged from the two lists the data keeps, whether the
  * library has each, and a Download into it for one it does not. The Model
  * Manager's gallery, your generations and the Civitai Browser open the same
- * dialog, each naming the version its gallery is of (`exclude`), which it
- * leaves out - but a checkpoint's, kept as its first row (#377); and the
- * chips under a sent prompt (chips.mjs) use the same
- * lookups and downloads.
+ * dialog, each naming the version its gallery is of (`own`), drawn first
+ * among what is not a checkpoint (#479); and the chips under a sent prompt
+ * (chips.mjs) use the same lookups and downloads.
  */
 
 // The other shared modules, under the version this one was asked for under -
@@ -201,12 +200,9 @@ export function substituteOf(versionId) {
  * never on name similarity, which does not survive contact with real data:
  * "stablydiffuseds_26" is "StablyDiffused's Aesthetic Mix".
  *
- * Anything naming the version whose gallery this is (`exclude`) gets dropped.
- * An image is an example *of* that model, so listing it says nothing - and it
- * is a quarter of all the rows in this library. The Civitai Browser names its
- * own, the version it shows. But not a checkpoint's (#377): it stays, first -
- * the Send line names it, and an image naming nothing else said "Nothing here
- * has a Civitai model behind it".
+ * The model whose gallery the image is in is one of them, whatever its type:
+ * left out as saying nothing, the list was short of a LoRA the image used,
+ * opened from that LoRA's own gallery (#479).
  *
  * `finished` says whether every hash has had its answer. Until then a hash
  * with no answer yet is still being looked up, and is left out rather than
@@ -218,7 +214,7 @@ export function substituteOf(versionId) {
  * than guessed at. `checkpointAside`: the image's checkpoint's hash has had no
  * answer yet.
  */
-export function mergeImageResources(img, resolved, finished, exclude) {
+export function mergeImageResources(img, resolved, finished) {
     const meta = img.meta || {};
     const civitai = meta.civitaiResources || [];
     const legacy = meta.resources || [];
@@ -229,8 +225,7 @@ export function mergeImageResources(img, resolved, finished, exclude) {
     let checkpointAside = false;
     for (const resource of civitai) {
         const versionId = resource.modelVersionId;
-        if (!versionId || (versionId === exclude && !isCheckpoint(resource.type))) continue;
-        if (byVersion.has(versionId)) continue;
+        if (!versionId || byVersion.has(versionId)) continue;
         byVersion.set(versionId, {
             versionId,
             modelId: resource.modelId || null,
@@ -248,7 +243,6 @@ export function mergeImageResources(img, resolved, finished, exclude) {
         const match = answered ? resolved[hash] : null;
 
         if (match && match.version_id) {
-            if (match.version_id === exclude && !isCheckpoint(match.model_type || resource.type)) continue;
             if (byVersion.has(match.version_id)) {   // Civitai named it already: its row takes the prompt's tag
                 const row = byVersion.get(match.version_id);
                 if (!row.tag) row.tag = promptTag(resource);
@@ -303,23 +297,21 @@ let resourcesRequest = 0;
  *
  * The count is the panel's own - mergeImageResources() over the hashes
  * answered so far - so the button and the list it opens agree: duplicates
- * counted once, the model this gallery belongs to not at all - unless it is
- * the image's checkpoint, which the list shows (#377). It used to add
- * the two lists up raw, and said 5 over a panel of 2, or appeared over an
- * empty one.
+ * counted once. It used to add the two lists up raw, and said 5 over a
+ * panel of 2, or appeared over an empty one.
  *
- * A hash nobody has looked up yet may turn out to be another resource, a
- * duplicate, or this model, so while any is outstanding the count is a
- * floor: "Resources (2+)", or just "Resources" with none known yet. Opening
- * the panel looks them up, and the button becomes exact.
+ * A hash nobody has looked up yet may turn out to be another resource or a
+ * duplicate, so while any is outstanding the count is a floor: "Resources
+ * (2+)", or just "Resources" with none known yet. Opening the panel looks
+ * them up, and the button becomes exact.
  */
-export function resourceButtonLabel(img, exclude) {
+export function resourceButtonLabel(img) {
     const meta = img.meta || {};
     if (!(meta.civitaiResources || []).length && !(meta.resources || []).length) return '';
 
     const pending = imageResourceHashes(img)
         .some(hash => !Object.prototype.hasOwnProperty.call(knownHashes, hash));
-    const { known, unknown } = mergeImageResources(img, knownHashes, false, exclude);
+    const { known, unknown } = mergeImageResources(img, knownHashes, false);
     const count = known.length + unknown.length;
 
     if (pending) return count ? `Resources (${count}+)` : 'Resources';
@@ -329,16 +321,13 @@ export function resourceButtonLabel(img, exclude) {
 /**
  * Resources as an item of a tile's ⋯ menu (#362): labelled as the viewer's
  * button, opening the same dialog. Where the viewer draws no button, greyed,
- * saying why - a press that would do nothing.
+ * saying why - a press that would do nothing. `own`: the gallery's version.
  */
-export function resourcesMenuItem(img, exclude, { leaving = null, send = null } = {}) {
-    const label = resourceButtonLabel(img, exclude);
+export function resourcesMenuItem(img, own, { leaving = null, send = null } = {}) {
+    const label = resourceButtonLabel(img);
     // `send`: the Send line's, made when pressed (send.mjs resourcesSendLine, #377).
-    if (label) return { label, run: () => showImageResources(img, exclude, { leaving, send: send?.() || null }) };
-    const meta = img.meta || {};
-    const named = (meta.civitaiResources || []).length || (meta.resources || []).length;
-    return { label: 'Resources', disabled: true,
-             title: named ? 'This image names no resource but this model' : 'This image\'s data names no resources' };
+    if (label) return { label, run: () => showImageResources(img, own, { leaving, send: send?.() || null }) };
+    return { label: 'Resources', disabled: true, title: 'This image\'s data names no resources' };
 }
 
 /**
@@ -371,6 +360,8 @@ let resourcesNote = '';
 // What the opener does before View takes the page to another tab: note its
 // Previous Position (#250, #260). Replaced with each dialog.
 let resourcesLeaving = null;
+// The version whose gallery the dialog was opened from, if any: drawn first among the others (#479).
+let resourcesOwn = null;
 
 // The dialog's Send line (#377), handed by Send (send.mjs) to every dialog
 // but the Civitai Browser's: { opened, why, reason, waits, check, run, pick,
@@ -414,6 +405,7 @@ const reaskedVersions = new Set();
 
 /**
  * The Resources dialog for an image - a Civitai image, or one of your own.
+ * `own`: the version whose gallery it was opened from, or null.
  * `note`, if given, is said at the top: a send stopped for a checkpoint the
  * library lacks opens it, to download it there (#134). `send` adds the Send
  * line at the bottom (#377): a box that shows your checkpoints to pick from,
@@ -423,7 +415,7 @@ const reaskedVersions = new Set();
  *
  * @returns {Promise<boolean>} whether there was anything to show
  */
-export async function showImageResources(img, exclude, { note = '', send = null, recheck = false,
+export async function showImageResources(img, own, { note = '', send = null, recheck = false,
                                                          leaving = null } = {}) {
     if (!img || !img.meta) return false;
 
@@ -438,6 +430,7 @@ export async function showImageResources(img, exclude, { note = '', send = null,
     reaskedVersions.clear();
     resourcesSend = send ? startSendLine(send) : null;
     resourcesLeaving = leaving;
+    resourcesOwn = own ?? null;
     const request = ++resourcesRequest;
     const stillWanted = () => request === resourcesRequest
         && !!document.querySelector('.mm-resources-modal');
@@ -445,7 +438,7 @@ export async function showImageResources(img, exclude, { note = '', send = null,
     // Up straight away, with whatever needs no lookup, because an uncached
     // hash takes a moment and a dialog that opens late reads as a dead button.
     const hashes = imageResourceHashes(img);
-    const first = withNamedCheckpoint(img, mergeImageResources(img, knownHashes, !hashes.length, exclude));
+    const first = withNamedCheckpoint(img, mergeImageResources(img, knownHashes, !hashes.length));
     renderResourcesModal(first, hashes.length);
     checkInstalledResources(first.known, first.unknown);
     askCivitaiModels(first.known);
@@ -459,14 +452,14 @@ export async function showImageResources(img, exclude, { note = '', send = null,
         Object.assign(knownHashes, partial);
         announceHashes();
         if (stillWanted()) {
-            renderResourcesModal(withNamedCheckpoint(img, mergeImageResources(img, partial, false, exclude)), remaining);
+            renderResourcesModal(withNamedCheckpoint(img, mergeImageResources(img, partial, false)), remaining);
         }
     });
     Object.assign(knownHashes, resolved);
     announceHashes();
 
     if (stillWanted()) {
-        const merged = withNamedCheckpoint(img, mergeImageResources(img, resolved, true, exclude));
+        const merged = withNamedCheckpoint(img, mergeImageResources(img, resolved, true));
         renderResourcesModal(merged, 0);
         checkInstalledResources(merged.known, merged.unknown);
         askCivitaiModels(merged.known);
@@ -617,9 +610,10 @@ function checkpointInstalled() {
  * The dialog (#377, R4, option F of its POC): a row in two lines, as the list of your
  * checkpoints - the name, which opens the model as View did, and the version; under them the
  * kind, a checkpoint's family and base model, the prompt's tag and the row's notes - its Download at
- * the right. The image's checkpoint first, then the rest in the image's order; what has no Civitai
- * version greyed in the same list. The Send line at the dialog's foot, outside what scrolls: 17
- * rows of one image put it at the bottom edge of a 1080 px screen, the list below the fold.
+ * the right. The image's checkpoint first, then the model whose gallery this is (#479), then the rest
+ * in the image's order; what has no Civitai version greyed in the same list. The Send line at the
+ * dialog's foot, outside what scrolls: 17 rows of one image put it at the bottom edge of a 1080 px
+ * screen, the list below the fold.
  */
 function renderResourcesModal(resources, pending = 0) {
     resourcesRows = resources.known;
@@ -642,7 +636,10 @@ function renderResourcesModal(resources, pending = 0) {
             </div>`;
     const checkpoints = [...resources.known.filter((r) => isCheckpoint(r.type)).map(knownRow),
                          ...resources.unknown.filter((r) => isCheckpoint(r.type)).map(unknownRow)];
-    const others = [...resources.known.filter((r) => !isCheckpoint(r.type)).map(knownRow),
+    // An image can name its version as text: compared as numbers.
+    const isOwn = (r) => resourcesOwn !== null && Number(r.versionId) === Number(resourcesOwn);
+    const rest = resources.known.filter((r) => !isCheckpoint(r.type));
+    const others = [...[...rest.filter(isOwn), ...rest.filter((r) => !isOwn(r))].map(knownRow),
                     ...resources.unknown.filter((r) => !isCheckpoint(r.type)).map(unknownRow)];
     const head = (title, count) => `<div class="mm-res-head">${escapeHtml(title)}${
         count ? ` <span class="mm-res-count">${count}</span>` : ''}</div>`;

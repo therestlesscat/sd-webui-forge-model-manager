@@ -90,13 +90,15 @@ export function sendTab(card) {
  * prompts - or pastes its infotext, corrected from the paths its record
  * kept, a replay that fails pasted too; the chips' renames applied to
  * either, from the pairs sent with it. `whole`: the generation's own
- * infotext, not its image's - the Model Manager's card sends that.
+ * infotext, not its image's - the Model Manager's card sends that. `own`:
+ * the version whose gallery it is sent from, for the Resources dialog it
+ * opens (#479).
  *
  * @returns {Promise<boolean>} whether it could be sent
  */
 export async function sendInfotext({ infotext, mode, meta = {}, generationId = null, imageId = null,
                                      useCheckpoint = null, imageModel = null, into = null, whole = false,
-                                     choose = false, usual = null }) {
+                                     choose = false, usual = null, own = null }) {
     // Into img2img (#299), the image's own file with it: any image goes,
     // with no infotext too.
     const sending = into ? { mode: Number(into.mode), picture: { generation_image: Number(imageId) },
@@ -118,13 +120,13 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
     // Civitai image's does (#134), or to pick one of yours (#377).
     const problem = plan.checkpoint_problem
         || (plan.checkpoint_missing ? { reason: 'missing', name: plan.checkpoint_missing } : null);
-    const again = { infotext, mode, meta, generationId, imageId, into, whole };
+    const again = { infotext, mode, meta, generationId, imageId, into, whole, own };
     if (choose && !pick) {
         // Asked to choose (#377): the dialog opens with the list, whatever the plan said.
         const note = problem ? checkpointNote(problem) || checkpointNote({ ...problem, reason: 'missing' }) : '';
         const send = generationSendLine(again, { opened: 'choose', problem, goesOn: Boolean(problem && sending) });
         if (problem?.reason === 'not_listed') refreshWebUiModelList();
-        await showImageResources({ meta }, null, { note, send, recheck: problem?.reason === 'not_listed' });
+        await showImageResources({ meta }, own, { note, send, recheck: problem?.reason === 'not_listed' });
         return false;
     }
     // Into img2img a checkpoint problem is said, not a stop: said once the
@@ -138,7 +140,7 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
         if (listing) refreshWebUiModelList();
         console.log('[ModelManager] Not sent:', note);
         const send = generationSendLine(again, { opened: 'stop', problem });
-        if (!await showImageResources({ meta }, null, { note, send, recheck: listing })) showNotice(note);
+        if (!await showImageResources({ meta }, own, { note, send, recheck: listing })) showNotice(note);
         return false;
     }
     // A weight Forge's paste cannot read (#315): asked before anything in Forge changes.
@@ -1754,9 +1756,9 @@ export function gallerySendLine({ img, model, version, live = false }) {
 }
 
 /** The same for one of your generations' images; null for one with nothing to send. */
-export function generationResourcesLine({ infotext, mode, meta, generationId, imageId = null, whole = false }) {
+export function generationResourcesLine({ infotext, mode, meta, generationId, imageId = null, whole = false, own = null }) {
     if (generationSendRefusal({ infotext, meta }) || generationId === null || generationId === undefined) return null;
-    return generationSendLine({ infotext, mode, meta, generationId, imageId, whole }, { opened: 'resources' });
+    return generationSendLine({ infotext, mode, meta, generationId, imageId, whole, own }, { opened: 'resources' });
 }
 
 /** "a", "a and b", "a, b and c". */

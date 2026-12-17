@@ -533,15 +533,42 @@ await showImageResources(inOwnGallery, 8800);
 check('    in the checkpoint\'s own gallery: its row, as in any other, and none for it as text',
       [known(), unfound()], [[['Anime Base', 'Checkpoint']], [['LoRA', 'eulaHard', 'No hash recorded']]]);
 check('    and the Resources button counts it, as the dialog lists it',
-      resourceButtonLabel(inOwnGallery, 8800), 'Resources (2)');
+      resourceButtonLabel(inOwnGallery), 'Resources (2)');
 document.querySelector('#mm_meta_modal')?.close();
-// A LoRA's own gallery still leaves its LoRA out: only a checkpoint is kept.
+// ------------------- the model whose gallery it is, of any other type (#479)
+// Left out until then: opened from a LoRA's gallery, the list was short of that LoRA. It is the
+// first of the other resources, wherever the image names it; the rest keep the image's order.
 const inLoraGallery = { meta: { prompt: 'a lighthouse <lora:seaSpray:1>',
-                                civitaiResources: [{ type: 'Checkpoint', name: 'Anime Base', modelVersionId: 8800 },
+                                civitaiResources: [{ type: 'LORA', name: 'Grain Remover', modelVersionId: 8802 },
+                                                   { type: 'Checkpoint', name: 'Anime Base', modelVersionId: 8800 },
+                                                   { type: 'LORA', name: 'Good Hands', modelVersionId: 8803 },
                                                    { type: 'LORA', name: 'Sea Spray', modelVersionId: 8801 }] } };
+const order = () => known().map(([name]) => name);
 await showImageResources(inLoraGallery, 8801);
-check('    in a LoRA\'s own gallery: the LoRA left out, the checkpoint\'s row the same',
-      [known(), resourceButtonLabel(inLoraGallery, 8801)], [[['Anime Base', 'Checkpoint']], 'Resources (1)']);
+check('479. in a LoRA\'s own gallery: that LoRA first under Other resources, the rest in the image\'s order',
+      order(), ['Anime Base', 'Sea Spray', 'Grain Remover', 'Good Hands']);
+check('    and the Resources button counts it', resourceButtonLabel(inLoraGallery), 'Resources (4)');
+document.querySelector('#mm_meta_modal')?.close();
+await showImageResources(inLoraGallery, null);
+check('    opened from no gallery: the image\'s order', order(), ['Anime Base', 'Grain Remover', 'Good Hands', 'Sea Spray']);
+document.querySelector('#mm_meta_modal')?.close();
+await showImageResources({ meta: { civitaiResources: [{ type: 'LORA', name: 'Grain Remover', modelVersionId: 8802 },
+                                                      { type: 'TextualInversion', name: 'Soft Eyes', modelVersionId: '8804' }] } }, 8804);
+check('    an embedding\'s gallery the same, its version named as text', order(), ['Soft Eyes', 'Grain Remover']);
+document.querySelector('#mm_meta_modal')?.close();
+await showImageResources({ meta: { civitaiResources: [{ type: 'Checkpoint', name: 'Refiner', modelVersionId: 8805 },
+                                                      { type: 'Checkpoint', name: 'Anime Base', modelVersionId: 8800 },
+                                                      { type: 'LORA', name: 'Sea Spray', modelVersionId: 8801 }] } }, 8800);
+check('    a checkpoint\'s gallery: its checkpoints in the image\'s order, as before',
+      order(), ['Refiner', 'Anime Base', 'Sea Spray']);
+document.querySelector('#mm_meta_modal')?.close();
+// Named by its hash alone, the gallery's own comes with the hash's answer.
+RESOLVED.dddd000001 = { version_id: 8801, name: 'Sea Spray', version_name: 'v1.0', model_type: 'LORA' };
+const byHash = { meta: { prompt: 'a lighthouse', civitaiResources: [{ type: 'LORA', name: 'Grain Remover', modelVersionId: 8802 }],
+                         resources: [{ type: 'lora', name: 'eulaHard' }, { type: 'lora', name: 'seaSpray', hash: 'dddd000001' }] } };
+await showImageResources(byHash, 8801);
+check('    named by its hash alone: listed, first, once the hash is answered, what has no version last, and all counted',
+      [names('.mm-res-row'), resourceButtonLabel(byHash)], [['Sea Spray', 'Grain Remover', 'eulaHard'], 'Resources (3)']);
 document.querySelector('#mm_meta_modal')?.close();
 // ------------- a checkpoint Civitai's generator types "diffusionmodel" (#480)
 // Civitai's on-site generator lists the checkpoint of some newer models as
@@ -607,7 +634,7 @@ check('    and its row is the Civitai one, not again under not found, the prompt
       [['Grain Remover'], 'LoRA · <lora:grainremover_v090:0.6>']);
 check('    one Civitai does not know: a greyed row, its tag and why', [unfound(),
       panel().querySelector('.mm-res-unresolved .mm-res-tag')?.textContent], [[['LoRA', 'goodhands', 'Not on Civitai']], '<lora:goodhands:1>']);
-check('    and the Resources button counts it once', resourceButtonLabel(kept, null), 'Resources (2)');
+check('    and the Resources button counts it once', resourceButtonLabel(kept), 'Resources (2)');
 document.querySelector('#mm_meta_modal')?.close();
 await showImageResources({ meta: { prompt: 'a lighthouse', civitaiResources: [
     { type: 'LORA', name: 'Grain Remover', modelVersionId: 9101 }, { type: 'Checkpoint', name: 'Anime Base', modelVersionId: 9102 }] } }, null);
@@ -616,7 +643,7 @@ check('37. the image\'s checkpoint first, under its heading, then the rest in th
        names('.mm-res-row')], [['Checkpoint', 'Other resources 1'], ['Anime Base', 'Grain Remover']]);
 document.querySelector('#mm_meta_modal')?.close();
 check('22. the Resources button\'s count is the one it was: the dialog\'s row is not counted',
-      resourceButtonLabel(textOnly, null), 'Resources (1)');
+      resourceButtonLabel(textOnly), 'Resources (1)');
 
 // ------------------------- a stop for an image listing no resources (#377)
 const bare = { meta: { prompt: 'a lighthouse' } };

@@ -1901,7 +1901,7 @@ const viewerSource = {
         const blocked = tile ? cannotSend(place.image) : 'Open the group to send its images';
         // What a Civitai image's card offers in the other tabs' viewers, in its order (#267).
         const image = place.image;
-        const resources = resourceButtonLabel(image, tile?.version?.id);
+        const resources = resourceButtonLabel(image);
         return `${tile?.drawn ? '' : ratingRowHtml(image, 'gallery.rateInViewer', {}, { hide: 'gallery.hideInViewer' })}
             <button type="button" class="mm-btn primary mm-btn-small" data-gal-send
                         ${blocked ? `disabled title="${escapeHtml(blocked)}"` : ''}>Send to txt2img</button>

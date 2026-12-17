@@ -49,8 +49,10 @@ const CARDS = [
       infotext: 'a harbour\nSteps: 30',
       images: [image(21, 2), image(22, 2, { exists: false }), image(23, 2), image(24, 2)] },
 ];
-// The first generation used a LoRA: its images list it, as a Civitai image lists its resources.
-CARDS[0].images[0].meta.resources = [{ type: 'lora', name: 'add_detail', weight: 0.6, hash: 'aaaa1111' }];
+// The first generation used two LoRAs: its images list them, as a Civitai image lists its resources.
+// The second is the version whose gallery this is (#479).
+CARDS[0].images[0].meta.resources = [{ type: 'lora', name: 'add_detail', weight: 0.6, hash: 'aaaa1111' },
+                                     { type: 'lora', name: 'a_model', weight: 1, hash: 'bbbb1111' }];
 // Its stored sampler and schedule type other than the server's reading beside
 // them, so a panel shows which it read (#495).
 Object.assign(CARDS[0].images[0].meta, { sampler: 'Euler a', 'Schedule type': 'Exponential',
@@ -64,6 +66,9 @@ let deleteBody = null;
 // Whether a delete takes the files too, to begin with (#107).
 let deleteFilesSetting = false;
 let chooseSetting = false;               // Choose the checkpoint at every Send (#377)
+let planStops = false;                   // the plan answers the checkpoint is missing, whichever is sent with
+const PICK = { name: 'pick_v1.safetensors [aa]', file: 'pick_v1.safetensors', family: 'xl', read: true, supported: true,
+               model: 'Pick', version: 'v1', base_model: 'SDXL 1.0' };
 globalThis.fetch = withGalleryPages(async (url, init = {}) => {
     const href = String(url);
     asked.push(href);
@@ -83,6 +88,14 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
                                             || first?.meta?.prompt,
                        scheduler: 'Automatic', hires: false });
     }
+    if (planStops && href.includes('/model-manager/send/plan')) {
+        return reply({ success: true, kind: 'generation', target: [], modules_missing: [],
+                       checkpoint_problem: { reason: 'missing', name: 'gone_v1' } });
+    }
+    if (href.includes('/model-manager/send/checkpoints')) {
+        return reply({ success: true, checkpoints: [PICK], suggested: [], picked: null, loaded: null,
+                       same_base: { base_model: null, names: [] }, family: 'xl' });
+    }
     if (href.includes('/model-manager/generations/page')) {
         const cards = CARDS.filter((c) => !c.deleted);
         const shown = cards.reduce((n, c) => n + c.matching_count, 0);
@@ -97,7 +110,8 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
     }
     if (href.includes('/model-manager/resolve-hashes')) {
         return reply({ success: true, deferred: [], resolved: {
-            aaaa1111: { version_id: 11, model_id: 10, name: 'Add Detail', model_type: 'LORA', version_name: 'v1' } } });
+            aaaa1111: { version_id: 11, model_id: 10, name: 'Add Detail', model_type: 'LORA', version_name: 'v1' },
+            bbbb1111: { version_id: 5001, model_id: 4001, name: 'A Model', model_type: 'LORA', version_name: 'v1' } } });
     }
     if (href.includes('/model-manager/generations/rate')) {
         const form = Object.fromEntries(new URLSearchParams(String(init.body)));
@@ -204,14 +218,15 @@ check('which shows all of them, in the card',
 check('and then offers to hide them again', buttons(cards()[1]).includes('Hide images (6)'), true);
 
 // Resources: what a generation used, as a Civitai image's card offers it.
-await waitFor('the Resources button', () => buttons(cards()[0]).includes('Resources (1)'));
-check('a card whose images used a LoRA offers Resources, counting it; one that used none, nothing',
-      [buttons(cards()[0]).includes('Resources (1)'), buttons(cards()[1]).some((b) => b.startsWith('Resources'))],
+await waitFor('the Resources button', () => buttons(cards()[0]).includes('Resources (2)'));
+check('a card whose images used LoRAs offers Resources, counting them, the gallery\'s own too (#479); one that used none, nothing',
+      [buttons(cards()[0]).includes('Resources (2)'), buttons(cards()[1]).some((b) => b.startsWith('Resources'))],
       [true, false]);
 await act('modelManager.showGenerationResources', { generation: 1 });
-const modal = document.querySelector('.mm-resources-modal');
-check('which opens the Resources dialog on them, as a Civitai image\'s does',
-      Array.from(modal?.querySelectorAll('.mm-res-line') || []).map((n) => n.textContent.replace(/\s+/g, ' ').trim()), ['Add Detail v1']);
+const resourceLines = () => Array.from(document.querySelectorAll('.mm-resources-modal .mm-res-line'))
+    .map((n) => n.textContent.replace(/\s+/g, ' ').trim());
+check('which opens the Resources dialog on them, as a Civitai image\'s does, the gallery\'s own first',
+      resourceLines(), ['A Model v1', 'Add Detail v1']);
 document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
 
 // The viewer: a click on an image opens it on the images the cards show, each
@@ -224,7 +239,7 @@ check('a click on an image opens the viewer on it',
 check('with its own Send, Send as… (#377), Resources, Save image (#130) and Delete, and its rating row, below it',
       [Array.from(viewer().querySelectorAll('.mm-viewer-actions > button')).map((b) => b.textContent.trim()),
        viewer().querySelectorAll('.mm-viewer-actions .mm-rate-chip').length],
-      [['Send to txt2img', 'Send as…', 'Resources (1)', 'Save image', 'Delete'], 5]);
+      [['Send to txt2img', 'Send as…', 'Resources (2)', 'Save image', 'Delete'], 5]);
 // Save image (#130): the image shown, as its own file; the cards themselves draw no Save.
 check('Save image saves the image shown, its own file, as an attachment',
       viewer().querySelector('.mm-viewer-actions [data-save-url]')?.getAttribute('data-save-url'),
@@ -237,11 +252,16 @@ check('pressed: the browser asks for that image\'s own file, the viewer staying 
 check('the cards draw no Save', [!!document.querySelector('#mm_images .mm-generation-card [data-save-url]'),
                                  Array.from(document.querySelectorAll('#mm_images .mm-generation-card .mm-image-actions > button'))
                                      .some((b) => b.textContent.trim().startsWith('Save'))], [false, false]);
+press(viewer().querySelector('[data-gen-resources]'));
+await waitFor('the dialog from the viewer\'s Resources', () => resourceLines().length);
+check('479. the viewer\'s Resources: the same list, the gallery\'s own first', resourceLines(), ['A Model v1', 'Add Detail v1']);
+document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
 press(viewer().querySelector('[data-gen-send-as]'));
 await waitFor('the dialog from the viewer', () => document.querySelector('.mm-resources-modal [data-action="resources.chooseTick"]'));
 await new Promise((resolve) => setTimeout(resolve, 20));
 check('30. the viewer\'s Send as…: closes the viewer, as Send does, and opens the dialog to pick',
       [!!viewer(), !!document.querySelector('.mm-resources-modal')], [false, true]);
+check('    the gallery\'s own model first there too (#479)', resourceLines(), ['A Model v1', 'Add Detail v1']);
 document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
 cards()[0].querySelector('img[data-view-generation-image]').dispatchEvent(new window.Event('click', { bubbles: true }));
 check('its Delete is red, as every delete is (#105)',
@@ -332,7 +352,48 @@ check('30. a card\'s Send as…: the Resources dialog, its box ticked, its Send 
       [document.querySelector('.mm-resources-modal [data-action="resources.chooseTick"]')?.checked,
        document.querySelector('.mm-resources-modal [data-action="resources.sendAgain"]')?.textContent.trim(),
        pasted.txt2img - pastedBeforeAs], [true, 'Send to txt2img', 0]);
+check('    the gallery\'s own model first there too (#479)', resourceLines(), ['A Model v1', 'Add Detail v1']);
 document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
+// Stopped for its checkpoint, the dialog a Send opens lists them the same - from the card, and from
+// the Send of each Resources dialog, whose pick is refused (#479).
+planStops = true;
+const noteShown = () => document.querySelector('.mm-resources-modal [data-res-note]')?.textContent || '';
+await act('modelManager.sendGeneration', { generation: 1 });
+await waitFor('the stop\'s dialog', () => noteShown());
+check('479. a card\'s Send, stopped: the gallery\'s own model first', resourceLines(), ['A Model v1', 'Add Detail v1']);
+const sendAgain = () => document.querySelector('.mm-resources-modal [data-action="resources.sendAgain"]');
+/** Pick the one checkpoint in the dialog's list and press its Send, which the plan then refuses. */
+async function sendWithPick() {
+    const pickRow = () => document.querySelector('.mm-resources-modal [data-action="resources.pickRow"]');
+    await waitFor('your checkpoints', () => pickRow());
+    if (pickRow()) {
+        pickRow().checked = true;
+        pickRow().dispatchEvent(new window.Event('change', { bubbles: true }));
+    }
+    await waitFor('its Send', () => sendAgain() && !sendAgain().disabled);
+    const plans = () => asked.filter((href) => href.includes('/send/plan')).length;
+    const before = plans();
+    press(sendAgain());
+    // Opened again, nothing is picked yet: its Send waits.
+    await waitFor('the stop\'s dialog again', () => plans() > before && noteShown() && sendAgain()?.disabled);
+}
+await sendWithPick();
+check('    a pick sent from it and refused: the same', resourceLines(), ['A Model v1', 'Add Detail v1']);
+document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
+for (const from of ['card', 'viewer']) {
+    if (from === 'card') act('modelManager.showGenerationResources', { generation: 1 });
+    else {
+        cards()[0].querySelector('img[data-view-generation-image]').dispatchEvent(new window.Event('click', { bubbles: true }));
+        press(viewer()?.querySelector('[data-gen-resources]'));
+    }
+    const choosing = () => document.querySelector('.mm-resources-modal [data-action="resources.chooseTick"]');
+    await waitFor(`the ${from}'s dialog`, () => choosing() && !noteShown());
+    if (choosing() && !choosing().checked) tick('resources.chooseTick', true);
+    await sendWithPick();
+    check(`    the Send of the ${from}'s Resources, its pick refused: the same`, resourceLines(), ['A Model v1', 'Add Detail v1']);
+    document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
+}
+planStops = false;
 // Said once the paste is in: whether the press was replayed is the server's answer (#302).
 await waitFor('the source notice', () => document.querySelector('.mm-notice'));
 check('saying its source image is not kept',
