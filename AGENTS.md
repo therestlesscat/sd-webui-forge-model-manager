@@ -471,7 +471,8 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   is first checked against what the page showed.
 - **prove.25** **A sample drawn through a lookup cannot measure what the
   lookup misses**, nor a sample picked by a failure measure that failure: draw
-  it from the whole set.
+  it from the whole set. A case the data cannot place is counted as unknown,
+  never as one of the answers.
 - **prove.26** **A live check says what it did not press.** A check of a
   refusal needs something refused, and a refusal is tried in each order.
 - **prove.27** **Opening a model's gallery can write to the database**: its
@@ -655,8 +656,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   writes nothing to 7880's settings or database. That file needs
   `config.json`'s `VERSION_UID`, or Neo stops at "Press Enter to Continue".
 - **env.19** **On 7880, Delete reaches other WebUIs' files.** Its usual
-  start file (`webui-user.bat`) loads 7870's `models\Lora` and the original
-  Forge's LoRA folder, so its database holds rows for files there, and a
+  start file (`webui-user.bat`) loads 7870's `models\Lora`, the original
+  Forge's LoRA folder and the original Forge's embeddings folder
+  (`--embeddings-dir`), so its database holds rows for files there, and a
   version's or a model's Delete removes every file the library holds for it,
   whatever its folder (#482). A live check's cleanup there removes its own
   files by path, never with Delete; a download for a check is picked by

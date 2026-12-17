@@ -854,6 +854,13 @@ the previous stylesheet.
   issue draft and an answer of the owner's before a side agent caught it.
   Looked for fairly, one library had no case: 0 of 1,517 linked files and 0
   of 400 cached hash answers named a deleted version.
+- **#503's counts of two LoRA chips of one name** (2026-12-17). They were
+  first counted over the images picked because they name an embedding: 146;
+  over every stored image, 1,493. And 70 of 81 pairs were called "of another
+  model" because their version was missing from the stored version lists, and
+  nothing compares equal to a missing value; Civitai calls that version's file
+  `SLD.safetensors`, so it never makes a pair. Both reached the owner, the
+  second through the posted plan, which a second comment corrected.
 
 **prove.26**
 
@@ -1178,6 +1185,11 @@ where they are 28. With `</dev/null`, all 7 came (2026-12-17).
   of a version whatever its folder (#482). The file was restored by
   downloading it again: its SHA-256 matched the one the live library stored,
   and no database was written.
+- **#503's live check needed an embedding downloaded on 7880** (2026-12-17).
+  Its usual start file gives `--embeddings-dir` the original Forge's
+  embeddings folder (ui-options' `path_roots`), and a memory note called
+  7880's embeddings its own. The check ran on a library of its own instead
+  (env.18).
 
 **env.20**
 

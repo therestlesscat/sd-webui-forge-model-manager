@@ -36,6 +36,11 @@ none runs whole; a part it does not know fails it, so a part named wrong in
 36 s whole, and twenty at a time ended with it; its parts made the same 4,358
 checks as the whole, in the same order (2026-12-11). Each part is traced to
 files of its own, and the suite keeps its slowest part's time.
+A check in a part sees only the stand-ins its own part sets.
+`forge_preset_test`'s stand-in for missing resources is set up in `sends`;
+#503's check, placed in `rest`, got no answer and failed in that part alone
+(2026-12-17). A new check's result is read from its part (`MM_PART=rest`):
+five whole runs of the suite at once passed a 55 s limit with no result line.
 
 **--changed** compares the working tree with the last commit and runs the
 suites that use a changed file, a changed suite itself, and the static checks.
