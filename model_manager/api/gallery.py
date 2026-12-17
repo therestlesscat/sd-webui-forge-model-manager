@@ -26,18 +26,19 @@ from ..db import get_models_db
 from ..db.gallery_ops import GROUPINGS, MEDIA, NUMBER_KEYS, ORDERS, SHUFFLED, Scope
 from ..db.query import COMMERCIAL_NONE, COMMERCIAL_UNKNOWN
 from ..db.images_ops import UnreadableRecord, resource_rows
-from ..gallery import NSFW, SAFE, gallery_page_size, nsfw_mode, nsfw_shown
+from ..gallery import (IMAGES_PER_REQUEST, NSFW, SAFE, gallery_page_size, mm_images_page_size, nsfw_mode,
+                       nsfw_shown)
 from ..model_dirs import held_here
 from ..nsfw import LEVEL_PICKS, stamp_levels, user_level
 from ..send import stamp_readings
 from ..comfy_graph import fill_images
-from ..console import say_failure
+from ..console import say, say_failure
 from ..civitai import period_starts, random_images
-from ..civitai.client import CivitaiClient, telling
+from ..civitai.client import CivitaiAuthError, CivitaiClient, CivitaiRateLimitError, telling
 from ..civitai.prompt_filter import resolve_images
 from . import levels
 from .common import failed, gate
-from .images import gallery_switches
+from .images import civitai_has_more, download_more, gallery_switches
 
 SEED_KEY = "gallery_seed"
 # Civitai mode's own seed (#481), beside Library mode's: its draw's, 1 to random_images.MOST_SEED.
@@ -336,6 +337,11 @@ def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search:
     return scope, (chain[len(opened)] if len(opened) < len(chain) else None)
 
 
+def versions_with_more(db, scope: Scope) -> List[Dict[str, Any]]:
+    """The versions a search names that may have images on Civitai not stored yet (#502), by Load More's own rule."""
+    return [version for version in db.gallery_searched_versions(scope) if civitai_has_more(version)]
+
+
 def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
                 in_group: str = "", in_subgroup: str = "", search: str = "", removed: int = 0,
                 picks: Optional[Tuple[List[int], bool]] = None,
@@ -343,8 +349,9 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
     """
     Part `page` of a level: every image, a grouping's groups, or one group's
     images - one or two groupings deep, only what the search finds, in the
-    seed's order or `order`'s (ORDERS, #444). With
-    what the banner counts, and whether there is more. At a level of images,
+    seed's order or `order`'s (ORDERS, #444). With what the banner counts,
+    whether there is more, and `on_civitai`: how many of the versions the
+    search names may have more on Civitai (#502). At a level of images,
     `removed` is how many tiles the page took off since the level's first
     part, rated where the NSFW switch hides them (#361): every image after
     each moved up a place, so the part starts as many places earlier, or the
@@ -365,6 +372,7 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
         else:
             keys = read.image_keys(max(offset - max(int(removed or 0), 0), 0), size + 1)
 
+    on_civitai = len(versions_with_more(db, scope))
     if grouping:
         level = groups[offset:offset + size]
         previews = image_tiles(db, [pair for g in level for pair in g["previews"]])
@@ -383,11 +391,11 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
                 "images": images,
                 "matching_count": g["shown"] if picks else nsfw_shown(g["count"], g["nsfw"], nsfw),
             })
-        return {"seed": seed, "tiles": tiles, "more": offset + size < len(groups),
+        return {"seed": seed, "tiles": tiles, "more": offset + size < len(groups), "on_civitai": on_civitai,
                 "state": _state(counts, nsfw, picks), "scope": {"count": _visible(counts), "groups": len(groups)}}
 
     # The level's count is what it shows, as its group's tile says it.
-    return {"seed": seed, "tiles": image_tiles(db, keys[:size]), "more": len(keys) > size,
+    return {"seed": seed, "tiles": image_tiles(db, keys[:size]), "more": len(keys) > size, "on_civitai": on_civitai,
             "state": _state(counts, nsfw, picks), "scope": {"count": _shown(counts, nsfw)}}
 
 
@@ -463,6 +471,80 @@ def _state(counts: Dict[str, int], nsfw: Any, picks: Optional[Tuple[List[int], b
             "hidden_mine": counts.get("hidden_mine", 0)}
 
 
+def more_from_civitai(stop: threading.Event, send: Callable[[Dict[str, Any]], None], db, nsfw: Any,
+                      group: str = "", in_group: str = "", in_subgroup: str = "", search: str = "",
+                      picks: Optional[Tuple[List[int], bool]] = None,
+                      filters: Optional[Dict[str, List[str]]] = None, order: str = SHUFFLED) -> Dict[str, Any]:
+    """
+    One press of Load more from Civitai (#502): for each version the search
+    names that has more, as many images as Load More adds in the Model
+    Manager (Civitai images per page, read once), fetched and stored as Load
+    More stores them - 100 at a time, the most Civitai gives to one request.
+    The version asked longest ago goes first. `stop` is looked at before
+    each batch: one being fetched as the page drops the press is finished,
+    and stored.
+
+    Sends a line as a version's turn comes, its number and of how many; and
+    one for each batch stored: the counts so far, what the banner counts, how
+    many versions still have more and, where the level is of images, the
+    tiles it shows of the batch in its order - one may be in the grid
+    already, through its resources.
+
+    Civitai's 429 ends the press with its wait, never sat out; so does a
+    refused key. One version refused (403), or failing otherwise, is passed
+    over. A 429 only the resources' lookup meets ends nothing: those images
+    keep their resources unnamed, as Load More leaves them.
+
+    Returns:
+        came, shown: how many images came, each counted once, and how many
+            of them this level shows - in its groups, where it is of groups;
+        ended: "", "rate" - with `wait`, Civitai's seconds or None - or
+            "refused"; and `error`, why;
+        failed: why each version passed over failed;
+        on_civitai: how many versions have more now.
+    """
+    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks, filters, order)
+    seed = gallery_seed(db)
+    versions = versions_with_more(db, scope)
+    count = mm_images_page_size()
+    sizes = [min(IMAGES_PER_REQUEST, count - start) for start in range(0, count, IMAGES_PER_REQUEST)]
+    came, shown, failed = set(), set(), []
+    answer: Dict[str, Any] = {"success": True, "ended": "", "wait": None, "error": ""}
+    client = CivitaiClient.from_settings()
+    client.wait_on_rate_limit = False
+    try:
+        for number, version in enumerate(versions, 1):
+            send({"type": "version", "number": number, "of": len(versions)})
+            try:
+                for size in sizes:
+                    row = db.get_version_by_id(version["id"])
+                    if stop.is_set() or not civitai_has_more(row):
+                        break
+                    fresh = {image.get("id") for image in download_more(db, row, client, size)["images"]} - {None}
+                    came |= fresh
+                    with db.gallery_level(seed, scope) as read:
+                        counts, keys = read.counts(), read.shown_among(fresh)
+                    shown.update(image_id for image_id, _ in keys)
+                    line = {"type": "images", "came": len(came), "shown": len(shown),
+                            "state": _state(counts, nsfw, picks), "on_civitai": len(versions_with_more(db, scope))}
+                    if not grouping:
+                        line.update(tiles=image_tiles(db, keys), scope={"count": _shown(counts, nsfw)})
+                    send(line)
+            except Exception as e:  # noqa: BLE001 - one version's failure is not the others'
+                say(f"Loading more images of version {version['id']} failed: {e}")
+                if isinstance(e, CivitaiRateLimitError):
+                    answer.update(ended="rate", wait=e.retry_after, error=str(e))
+                    break
+                if isinstance(e, CivitaiAuthError) and e.status == 401:
+                    answer.update(ended="refused", error=str(e))
+                    break
+                failed.append(str(e))
+    finally:
+        client.close()
+    return {**answer, "came": len(came), "shown": len(shown), "failed": failed,
+            "on_civitai": len(versions_with_more(db, scope))}
+
+
 def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: Any,
               picks: Optional[List[int]], base_models: List[str], media: List[str],
               hide_promptless: bool, clock: Callable[[], float] = time.monotonic,
@@ -507,7 +589,8 @@ def draw_part(stop: threading.Event, seed: int, place: int, count: int, nsfw: An
         client.close()
 
 
-def draw_lines(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]], Any]) -> AsyncIterator[str]:
+def draw_lines(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]], Any],
+               what: str = "Civitai draw") -> AsyncIterator[str]:
     """
     `work` on a thread of its own, its waits and counts as status lines, the
     lines it sends itself (`send`: a part's images as they are found, #481's
@@ -519,7 +602,8 @@ def draw_lines(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]
     page dropped stops at its next batch. A generator read on a worker
     thread, as streams_status reads its lines, is never closed when the
     browser hangs up - on a real server its work ran on, probed - so these
-    lines are read here, waiting a moment between looks.
+    lines are read here, waiting a moment between looks. `what` the work is,
+    for the console, where it fails: Load more from Civitai streams here too.
     """
     events: "queue.Queue" = queue.Queue()
     stop = threading.Event()
@@ -532,12 +616,12 @@ def draw_lines(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]
             try:
                 reply = work(stop, put)
             except Exception as e:
-                reply = failed(e, "Civitai draw")
+                reply = failed(e, what)
         try:
             put({"type": "result", "result": json.loads(reply.body) if isinstance(reply, Response) else reply},
                 last=True)
         except Exception as e:  # noqa: BLE001 - an answer that cannot be a line still ends the stream
-            put({"type": "result", "result": json.loads(failed(e, "Civitai draw").body)}, last=True)
+            put({"type": "result", "result": json.loads(failed(e, what).body)}, last=True)
 
     async def lines():
         threading.Thread(target=run, daemon=True, name="mm-civitai-draw").start()
@@ -557,9 +641,10 @@ def draw_lines(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]
     return lines()
 
 
-def draw_stream(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]], Any]) -> StreamingResponse:
+def draw_stream(work: Callable[[threading.Event, Callable[[Dict[str, Any]], None]], Any],
+                what: str = "Civitai draw") -> StreamingResponse:
     """draw_lines() as the answer, unbuffered: proxies would otherwise hold the lines back."""
-    return StreamingResponse(draw_lines(work), media_type="application/x-ndjson",
+    return StreamingResponse(draw_lines(work, what), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
@@ -757,6 +842,35 @@ def register(app: FastAPI) -> None:
             return JSONResponse({"success": True, **kept, **drawn})
         except Exception as e:
             return failed(e, "Gallery rate error")
+
+    @app.post("/model-manager/gallery/more")
+    @gate("gallery")
+    def post_gallery_more(nsfw_images: Optional[str] = Form(default=None), group: str = Form(default=""),
+                          in_group: str = Form(default=""), in_subgroup: str = Form(default=""),
+                          search: str = Form(default=""), levels: str = Form(default=""),
+                          mine_hidden: str = Form(default=""), base_models: str = Form(default=""),
+                          commercial: str = Form(default=""), types: str = Form(default=""),
+                          media: str = Form(default=""), model_ids: str = Form(default=""),
+                          order: str = Form(default="")):
+        """
+        Load more from Civitai (#502): a batch of each version the search
+        names that has more, stored, and drawn as this level shows it -
+        more_from_civitai(), streamed as the draw is (draw_stream), so a
+        page that drops it stops it. The level comes as rate takes it, with
+        the order, as browse takes that: the search, never the versions,
+        which are worked out here.
+        """
+        try:
+            picks = level_picks(levels, mine_hidden)
+            filters = filter_picks(base_models, commercial, types, media, model_ids)
+            if order and order not in ORDERS:
+                raise ValueError("order is one of " + ", ".join(ORDERS))
+            nsfw, _ = gallery_switches(nsfw_images, None)
+        except ValueError as e:
+            return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+        return draw_stream(lambda stop, send: more_from_civitai(
+            stop, send, get_models_db(), nsfw, group, in_group, in_subgroup, search, picks, filters,
+            order or SHUFFLED), "Load more from Civitai")
 
     @app.post("/model-manager/gallery/seed")
     @gate("gallery")

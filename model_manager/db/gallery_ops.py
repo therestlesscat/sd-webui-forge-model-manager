@@ -379,6 +379,28 @@ class GalleryOps:
                            (*args, int(limit)))
             return [{"id": row[0], "name": row[1] or ""} for row in cursor.fetchall()]
 
+    def searched_versions(self, scope: Scope) -> List[Dict[str, Any]]:
+        """
+        The versions a search names (#502) that the library has a file of, as
+        the tab shows no image of any other: those of `version:`, and every
+        one of `model:`'s models; with both keys, the versions of either.
+        None where it names images by id: more of a gallery are not those.
+        Each with its cursor and when its images were last asked for, which
+        is their order, never asked first (SQLite puts NULL before any date)
+        - so what a press did not reach is what the next one starts with.
+        """
+        if scope.images or not (scope.versions or scope.models):
+            return []
+        with self._cursor() as cursor:
+            cursor.execute(
+                """SELECT v.id, v.next_images_cursor, v.images_sync_last_date FROM versions v
+                   WHERE (v.id IN (SELECT value FROM json_each(?)) OR v.model_id IN (SELECT value FROM json_each(?)))
+                     AND EXISTS (SELECT 1 FROM files f WHERE f.version_id = v.id)
+                   ORDER BY v.images_sync_last_date, v.id""",
+                (json.dumps(scope.versions), json.dumps(scope.models)))
+            return [{"id": row[0], "next_images_cursor": row[1], "images_sync_last_date": row[2]}
+                    for row in cursor.fetchall()]
+
     def prompt_names(self, keys: Sequence[int]) -> Dict[int, str]:
         """Prompt groups' names: each group's text, with its spacing tidied."""
         with self._cursor() as cursor:
@@ -508,6 +530,13 @@ class _Level:
         """
         self._cursor.execute(f"SELECT p.id, p.version_id FROM temp.{_LEVEL_TABLE} p WHERE {self._shown} "
                              f"ORDER BY {_order_by(self.order)} LIMIT ? OFFSET ?", (int(limit), int(offset)))
+        return [(row[0], row[1]) for row in self._cursor.fetchall()]
+
+    def shown_among(self, image_ids: Iterable[int]) -> List[Tuple[int, int]]:
+        """Which of `image_ids` the level shows, as image_keys() gives a page: those just fetched (#502)."""
+        self._cursor.execute(f"SELECT p.id, p.version_id FROM temp.{_LEVEL_TABLE} p WHERE {self._shown} "
+                             f"AND p.id IN (SELECT value FROM json_each(?)) ORDER BY {_order_by(self.order)}",
+                             (json.dumps(sorted(image_ids)),))
         return [(row[0], row[1]) for row in self._cursor.fetchall()]
 
     def find(self, image_id: int) -> Optional[Tuple[Tuple[int, int], bool]]:

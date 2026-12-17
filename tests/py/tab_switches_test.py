@@ -166,6 +166,7 @@ SPEC = {
     ('GET', '/model-manager/gallery/models'): 'gallery',
     ('POST', '/model-manager/gallery/seed'): 'gallery',
     ('POST', '/model-manager/gallery/rate'): 'gallery',
+    ('POST', '/model-manager/gallery/more'): 'gallery',
     ('GET', '/model-manager/images/gallery-page'): 'model_manager',
     ('POST', '/model-manager/sync'): 'model_manager',
     ('POST', '/model-manager/sync/metadata'): 'model_manager',
@@ -242,7 +243,7 @@ SPEC = {
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
 }
-check('the spec holds 114 routes', len(SPEC), 114)
+check('the spec holds 115 routes', len(SPEC), 115)
 
 app = FastAPI()
 api.setup_api(app)

@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.108 - More images of a model, from the Civitai Images tab
+
+*17 December 2026*
+
+At the end of the images a search for a model or a version finds in the Civitai Images tab, one press loads more of them from Civitai. Until now you opened each model in the Model Manager and pressed Load More Images there, one model at a time.
+
+- **0.108.0** (build 1025) - The server's half of Load more from Civitai: nothing in the tab changes yet, as the button comes with the next version. For a search such as model:12345, the server now says how many of the versions you have may have more images on Civitai, and can fetch more of each, store them as Load More Images does, and hand the tab those its switches and filters let through. Each version is asked for as many images as the setting Civitai images per page says (#502).
+
 ## 0.107 - From a model to its Civitai images
 
 *17 December 2026*

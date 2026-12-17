@@ -25,7 +25,7 @@ from ..comfy_graph import fill_images
 from ..civitai import CivitaiClient
 from ..civitai.prompt_filter import fill_public_resources, resolve_images
 from ..civitai.images import IMAGE_HOST, is_image_address, is_public_address
-from ..gallery import NSFW, SAFE, filter_images, mm_images_page_size, nsfw_mode
+from ..gallery import IMAGES_PER_REQUEST, NSFW, SAFE, filter_images, mm_images_page_size, nsfw_mode
 from .common import failed, gate, streams_status
 from ..console import say
 
@@ -335,13 +335,17 @@ def gallery_state(db, version_id: int, nsfw: Any, hide_promptless: bool) -> Dict
     }
 
 
-def download_more(db, version: Dict[str, Any]) -> Dict[str, Any]:
+def download_more(db, version: Dict[str, Any], client: Optional[CivitaiClient] = None,
+                  limit: int = IMAGES_PER_REQUEST) -> Dict[str, Any]:
     """
     Fetch the next batch of a version's images from Civitai, and store those
     not stored already, on a page of their own after the last.
 
     Args:
         version: The version's library row, for its id and cursor.
+        client: The caller's Civitai client, left open: a press that asks for
+            several versions (#502). None, one of its own.
+        limit: How many images a batch asks for, 100 at most.
 
     Returns:
         images (the new ones, judged), next_cursor, downloaded_count, and a
@@ -357,13 +361,14 @@ def download_more(db, version: Dict[str, Any]) -> Dict[str, Any]:
     # used to be stored again under a new page number, and the click
     # showed nothing new.
     stored = db.get_image_ids(version_id)
-    client = CivitaiClient.from_settings()
+    own = None if client else CivitaiClient.from_settings()
+    client = client or own
     try:
         for _ in range(LOAD_MORE_BATCHES):
             result = client.get_model_images(
                 version_id=version_id,
                 cursor=cursor,
-                limit=100
+                limit=limit
             )
             new_images = [img for img in result.get("images", [])
                           if img.get("id") not in stored]
@@ -376,7 +381,8 @@ def download_more(db, version: Dict[str, Any]) -> Dict[str, Any]:
         # the website route is asked no more (#459).
         fill_public_resources(client, new_images)
     finally:
-        client.close()
+        if own:
+            own.close()
 
     if not new_images:
         # Nothing new: at the end of the gallery, or still among
