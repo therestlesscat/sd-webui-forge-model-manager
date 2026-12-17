@@ -201,8 +201,12 @@ the latest press is dropped and asked again (`presses` in
   offers a reload says unsaved input is lost, and the loading module brings
   the page back to the tab that showed (`mm-return-to` in sessionStorage,
   #186).
-- **`onAfterUiUpdate` runs 250 ms after any change to the page**
-  (`scheduleAfterUiUpdateCallbacks` in the WebUI's `script.js`). A callback
+- **`onAfterUiUpdate` runs once the page has gone 250 ms without a change**,
+  200 ms in the original Forge (`scheduleAfterUiUpdateCallbacks` in the
+  WebUI's `script.js`): each change starts the wait again, so one redrawn
+  more often than that holds off every extension's callbacks. Only changes
+  inside Gradio's app count; a dialog is added to the page's body, outside
+  it, and its redraws do not. A callback
   that writes even the same text again changes the page and schedules itself:
   four of ours did, and every extension's callbacks ran four times a second,
   without end. Write only what differs - `setText` / `setTitle` in

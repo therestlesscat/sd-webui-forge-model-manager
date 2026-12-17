@@ -127,8 +127,8 @@ list until it is dismissed (`dismiss`, Clear finished). Between two looks,
 while the open Resources dialog shows a row of one that is coming, a quick
 look (`quickLook`, each 250 ms, #477) draws that row's Download cell alone:
 redrawn as often, the panel's buttons and the chips would be replaced under a
-press, and their changes would hold off `onAfterUiUpdate`, which waits for
-250 ms without one. A suite that
+press, and their changes would hold off `onAfterUiUpdate`
+(`javascript/AGENTS.md`). A suite that
 empties its stand-in's progress answer never makes the list forget one -
 #402's check waited for that in vain, and `downloads().dismiss(fileId)`
 did it.
