@@ -12,6 +12,7 @@
  */
 export const TIMING = Object.freeze({
     poll: 1000,           // downloads and sync progress
+    downloadQuick: 250,   // a download whose row the open Resources dialog shows: its percent alone (#477)
     presetSettle: 600,    // no server call after a preset switch this long: done in the page alone
     presetQuiet: 400,     // quiet this long after the last call: Forge has nothing more to send
     presetMax: 15000,     // a server this slow is not waited on further

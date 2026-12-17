@@ -423,9 +423,21 @@ function createDownloads(scope) {
     // way can still carry one; it is not taken back unless it starts again.
     const dismissed = new Set();
     let poll = null;
+    // Between two looks, a quick one (#477): a LoRA is here in a second or two,
+    // and its row in the Resources dialog showed one number on the way.
+    let quick = null;
+    let quickOut = false;      // asked, and not answered yet: one at a time
+    const quickRows = [];      // { shows, draw }: who draws a row between looks
     /** Ask for the list each TIMING.poll - unless asking already, or the list has stopped (#186). */
     const follow = () => {
-        if (!poll && scope.live) poll = setInterval(tick, TIMING.poll);
+        if (!scope.live) return;
+        if (!poll) poll = setInterval(tick, TIMING.poll);
+        if (!quick) quick = setInterval(quickLook, TIMING.downloadQuick);
+    };
+    const unfollow = () => {
+        clearInterval(poll);
+        clearInterval(quick);
+        poll = quick = null;
     };
     let landed = false;        // a download reached the library in this batch
     // The list looked at once. At the first look every finished download
@@ -479,6 +491,31 @@ function createDownloads(scope) {
         }
     }
 
+    /** Coming, or about to: pressed, a download reads pending until its bytes come. */
+    const moving = (dl) => dl?.status === 'downloading' || dl?.status === 'pending';
+
+    /**
+     * How far the downloads are, for the rows drawn between two looks. It takes
+     * the answer for one still queued or coming, as it was: one that has ended,
+     * been paused or joined the list is the next look's, with the panels, the
+     * chips and what a landing sets off.
+     */
+    async function quickLook() {
+        if (quickOut || !Object.values(items).some((dl) => moving(dl) && quickRows.some((r) => r.shows(dl.file_id)))) return;
+        quickOut = true;
+        try {
+            const result = await apiCall({ endpoint: '/model-manager/civitai/download/progress' });
+            for (const dl of result.downloads || []) {
+                if (moving(items[dl.file_id]) && moving(dl)) items[dl.file_id] = dl;
+            }
+            quickRows.forEach((r) => r.draw());
+        } catch (e) {
+            // The look each second asks too, and says what failed.
+        } finally {
+            quickOut = false;
+        }
+    }
+
     async function tick() {
         try {
             const result = await apiCall({ endpoint: '/model-manager/civitai/download/progress' });
@@ -510,8 +547,7 @@ function createDownloads(scope) {
             told();
 
             if (!Object.values(items).some(running)) {
-                clearInterval(poll);
-                poll = null;
+                unfollow();
                 // Once per batch - re-scanning walks every model directory,
                 // so there is no point doing it per file.
                 if (landed) {
@@ -547,6 +583,8 @@ function createDownloads(scope) {
         onBatchDone: (callback) => { batchDone.push(callback); },
         /** Called after each look at the list, and when one is added to it. */
         onChange: (callback) => { changed.push(callback); },
+        /** Rows drawn between two looks too: `shows(fileId)` whether one is on screen, `draw()` them. */
+        onQuickLook: (shows, draw) => { quickRows.push({ shows, draw }); },
         /** A file's download as the server last said, or undefined. */
         progress: (fileId) => items[fileId],
 
@@ -704,10 +742,7 @@ function createDownloads(scope) {
     scope.provide('downloads.dismissFinished', () => store.dismissFinished());
     // Stopped with the last tab that downloads (#186): the poll too, which
     // ran on while a download did.
-    scope.onStop(() => {
-        clearInterval(poll);
-        poll = null;
-    });
+    scope.onStop(unfollow);
     return store;
 }
 

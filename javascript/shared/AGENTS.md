@@ -123,7 +123,12 @@ cancels every download. It asks for the list
 when the page loads, and draws it again once Gradio has drawn the panel: a
 paused download polls nothing, and the panel used to stay hidden after a
 restart. Its poll stops once nothing runs, so a finished download stays in the
-list until it is dismissed (`dismiss`, Clear finished): a suite that
+list until it is dismissed (`dismiss`, Clear finished). Between two looks,
+while the open Resources dialog shows a row of one that is coming, a quick
+look (`quickLook`, each 250 ms, #477) draws that row's Download cell alone:
+redrawn as often, the panel's buttons and the chips would be replaced under a
+press, and their changes would hold off `onAfterUiUpdate`, which waits for
+250 ms without one. A suite that
 empties its stand-in's progress answer never makes the list forget one -
 #402's check waited for that in vain, and `downloads().dismiss(fileId)`
 did it.

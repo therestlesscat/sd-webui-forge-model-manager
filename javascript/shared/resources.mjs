@@ -2088,9 +2088,21 @@ function redrawDownloadsOff() {
     if (top && top.innerHTML !== html) top.innerHTML = html;
 }
 
+/** A row's Download cell in the open dialog, or null. */
+const downloadCell = (versionId) => document.querySelector(`.mm-resources-modal [data-res-download="${versionId}"]`);
+
+/** The percents alone, between two looks at the downloads list (#477): no button is in a cell that has one. */
+function drawResourcePercents() {
+    for (const id of Object.keys(resourceDownloads)) {
+        if (resourceDownload(id)?.status !== 'downloading') continue;
+        const cell = downloadCell(id);
+        if (cell) cell.innerHTML = resourceDownloadCell({ versionId: Number(id), modelId: null });
+    }
+}
+
 /** Redraw one row's download cell, if the dialog is showing it - and Send's line, which says what the checkpoint's row does. */
 function redrawResourceDownload(versionId, resource) {
-    const cell = document.querySelector(`.mm-resources-modal [data-res-download="${versionId}"]`);
+    const cell = downloadCell(versionId);
     if (cell) cell.innerHTML = resourceDownloadCell(resource || { versionId, modelId: null });
     // The status line from the row as the dialog holds it: a download's progress hands over the
     // version alone, and a row away is found by its hash (#451).
@@ -2413,5 +2425,7 @@ export function start(scope) {
             listAfterDownloads();
         });
         list.onChange(followResourceDownloads);
+        list.onQuickLook((fileId) => Object.entries(resourceDownloads)
+            .some(([id, job]) => job.file === fileId && downloadCell(id)), drawResourcePercents);
     });
 }
