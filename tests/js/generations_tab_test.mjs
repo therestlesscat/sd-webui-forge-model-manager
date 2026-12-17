@@ -104,8 +104,12 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
         ratings.push(form);
         const level = form.level ? Number(form.level) : null;
         if (form.image_id) {
+            // The card it is of, as the server now draws it, opened (#257): X, with NSFW hidden, is not in it.
+            const all = [21, 22, 23, 24, 25, 26].filter((id) => !(level > 3) || id !== Number(form.image_id)).map((id) => image(id, 2));
             return reply({ success: true, rated: 1, visible: !(level > 3),
-                           image: image(Number(form.image_id), 2, { mm_level: level ?? 1, user_level: level }) });
+                           image: image(Number(form.image_id), 2, { mm_level: level ?? 1, user_level: level }),
+                           card: { ...CARDS[1], matching_count: all.length, images: all.slice(0, 4), all },
+                           state: { ...STATE, stored_generations: 1 } });
         }
         Object.assign(CARDS[1], { level, user_level: level });
         return reply({ success: true, rated: 6 });

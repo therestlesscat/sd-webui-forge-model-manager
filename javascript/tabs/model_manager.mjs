@@ -2542,36 +2542,53 @@ async function rateGeneration(id, value, imageId = null) {
     const image = imageId !== null ? (card.all || card.images || []).find((i) => Number(i.id) === Number(imageId))
         : card.matching_count <= 1 ? card.images?.[0] : null;
     const mine = image ? image.user_level : card.user_level;
+    const path = currentModelPath;
+    const switches = [nsfwMode, hidePromptlessImages].join();
     const fields = { level: mine === value ? '' : value, nsfw_images: nsfwMode,
-                     hide_promptless_images: hidePromptlessImages };
-    if (image) fields.image_id = image.id;
-    else Object.assign(fields, { path: currentModelPath, generation: card.id });
+                     hide_promptless_images: hidePromptlessImages,
+                     path, generation: card.id, image_id: image?.id, whole: Boolean(card.all) };
     const answer = await requestRating(fields, (message) => setStatus(message, true));
-    if (!answer) return;
-    if (!image) {
-        // Every image of the card may have changed: the list again, where it was.
+    // Another model opened since: its gallery is its own.
+    if (!answer || path !== currentModelPath) return;
+    // The answer carries the card as its page now draws it, and the gallery's
+    // totals (#257): that card alone changes, where page 1 was asked for again
+    // and took the place of every page loaded. A server not yet restarted sends
+    // no card, and a switch flipped since makes it another list's.
+    if (!('card' in answer) || switches !== [nsfwMode, hidePromptlessImages].join()) {
         const y = window.scrollY || document.documentElement.scrollTop || 0;
         await refreshGenerations();
         window.scrollTo?.(0, y);
         return;
     }
-    Object.assign(image, answer.image || {});
-    if (answer.visible === false) {
-        for (const key of ['images', 'all']) {
-            if (card[key]) card[key] = card[key].filter((i) => Number(i.id) !== Number(image.id));
-        }
-        card.matching_count = Math.max(0, (card.matching_count || 1) - 1);
-        if (!card.matching_count || !(card.images || []).length) {
-            removeGenerationCard(card.id);
-            await refreshGenerationTotals();
-            return;
-        }
-    } else if (card.matching_count <= 1) {
-        card.level = image.mm_level;
-        card.user_level = image.user_level;
+    swapGenerationCard(card.id, answer.card);
+    takeGenerationTotals(answer.state);
+}
+
+/** Put a generation's card, as the server now draws it, in its place - or, with none, take it out. */
+function swapGenerationCard(id, card) {
+    const { card: before, index } = drawnGeneration(id);
+    if (!before) return;
+    const at = generationPages.findIndex((page) => index >= page.first && index < page.first + page.cards);
+    // Its page's note: a rating hides or shows images by the NSFW switch alone,
+    // and with every level shown, an image gone was deleted elsewhere.
+    const page = generationPages[at];
+    const gone = before.matching_count - (card?.matching_count || 0);
+    if (page && gone) {
+        page.shown -= gone;
+        const hidden = { safe: 'hidden_nsfw', nsfw: 'hidden_safe' }[nsfwMode];
+        if (hidden) page[hidden] = Math.max(0, (page[hidden] || 0) + gone);
+        const note = document.querySelectorAll('#mm_images .model-images-list .mm-page-note')[at];
+        if (note && galleryTab === 'generations') note.outerHTML = pageNoteHtml(page, { end: '' });
     }
-    redrawGenerationCard(card.id);
-    await refreshGenerationTotals();
+    if (!card) {
+        removeGenerationCard(id);
+        return;
+    }
+    // Its images shown or hidden again while this was asked: as they are now.
+    card.all = before.all ? card.all || before.all : null;
+    generationCards[index] = card;
+    redrawGenerationCard(id);
+    refreshResourceButtons([generationResourcesImage(card)]);
 }
 
 /** Fetch the generations again, from page 1. */
@@ -2703,6 +2720,8 @@ function drawnGeneration(id) {
 
 /** Draw one generation's card again - its images shown or hidden - and nothing else. */
 function redrawGenerationCard(id) {
+    // The Civitai images opened since a rating was asked: your generations are drawn when their tab is.
+    if (galleryTab !== 'generations') return;
     const container = document.getElementById('mm_images');
     const { card, index } = drawnGeneration(id);
     const drawn = container?.querySelector(`.mm-generation-card[data-generation="${card?.id}"]`);
@@ -2716,9 +2735,10 @@ function redrawGenerationCard(id) {
 }
 
 /**
- * Take a deleted generation's card out where it is, and nothing else: the
- * list used to be loaded again from page 1, and the reader lost their place.
- * Its page's note is not counted again until the next load.
+ * Take a generation's card out where it is - deleted, or rated out of sight -
+ * and nothing else: the list used to be loaded again from page 1, and the
+ * reader lost their place. After a delete, its page's note is not counted
+ * again until the next load.
  */
 function removeGenerationCard(id) {
     const { index } = drawnGeneration(id);
@@ -2741,13 +2761,17 @@ async function refreshGenerationTotals() {
             nsfw_images: nsfwMode, hide_promptless_images: hidePromptlessImages,
         } });
         if (!data.success || path !== currentModelPath) return;
-        generationsState = data.state || generationsState;
-        if (typeof generationsState?.stored_generations === 'number') {
-            generationsCount = generationsState.stored_generations;
-        }
+        takeGenerationTotals(data.state);
     } catch (error) {
         console.error('[ModelManager] Failed to count your generations:', error);
+        takeGenerationTotals(null);
     }
+}
+
+/** Draw the gallery's totals, as the server now has them: the banner, the foot, the tab's label. */
+function takeGenerationTotals(state) {
+    generationsState = state || generationsState;
+    if (typeof state?.stored_generations === 'number') generationsCount = state.stored_generations;
     refreshGenerationsChrome();
     const label = document.querySelectorAll('#mm_images .mm-gallery-tab')[1];
     if (label) label.textContent = 'Your generations' + ` (${generationsCount})`;
@@ -2941,6 +2965,8 @@ async function deleteGenerationImage(card, image) {
     const answer = await askToDelete('Delete this image?', 1);
     if (!answer) return;
     if (!await requestImageDelete(image.id, answer.withFiles, (message) => setStatus(message, true))) return;
+    // A rating answered meanwhile put another card in this one's place (#257).
+    card = drawnGeneration(card.id).card || card;
     for (const key of ['images', 'all']) {
         if (card[key]) card[key] = card[key].filter((i) => Number(i.id) !== Number(image.id));
     }

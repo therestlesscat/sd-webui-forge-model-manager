@@ -782,8 +782,57 @@ if has_fastapi:
           body.get('tile'), drawn)
     body = rate(path=CHECKPOINT, generation=generation_id, level=2, nsfw_images='all',
                 hide_promptless_images='false').json()
-    check('a card\'s answer is as it was: no tile', 'tile' in body, False)
+    check('a card\'s answer has no tile, which is the Generations tab\'s', 'tile' in body, False)
     check('a card of a model\'s "Your generations": its images that gallery shows', user_levels(), [2] * 4)
+
+    # A rating in that gallery answers with the card, as its page now draws it,
+    # and the gallery's totals: the page swaps that card alone, where it loaded
+    # page 1 again (#257).
+    def rated_page(**data):
+        answer = rate(path=CHECKPOINT, generation=generation_id, hide_promptless_images='false', **data).json()
+        drawn = page(CHECKPOINT, nsfw_images=data['nsfw_images'], hide_promptless_images='false')
+        return answer, next((c for c in drawn['generations'] if c['id'] == generation_id), None), drawn['state']
+
+    extra = generate(Processing(n_iter=1), PROMPTS[:2], [[]], extra_saves=False)
+    body, drawn, totals = rated_page(level=4, nsfw_images='all')
+    check('a card rated answers with it, as its page draws it, and the gallery\'s totals over every generation',
+          (drawn is not None, body.get('card') == drawn, body.get('state')), (True, True, totals))
+    every = client.get(f'/model-manager/generations/{generation_id}/images', params={
+        'path': CHECKPOINT, 'nsfw_images': 'all', 'hide_promptless_images': 'false'}).json()['images']
+    from model_manager.api import generations as api_generations        # noqa: E402
+    preview, api_generations.PREVIEW_IMAGES = api_generations.PREVIEW_IMAGES, 2
+    body, drawn, _ = rated_page(level=4, nsfw_images='all', whole='true')
+    api_generations.PREVIEW_IMAGES = preview
+    check('an opened card\'s has every image of it, as "Show images" has them, its preview still the first ones',
+          (len(every), body['card'].get('all') == every, body['card']['images'] == drawn['images'], len(drawn['images']))
+          if 'card' in body else 'no card', (4, True, True, 2))
+    body, drawn, _ = rated_page(level=1, nsfw_images='all', image_id=first_id)
+    check('one image of it rated: the card, its images sharing no level now',
+          (body['rated'], body.get('card') == drawn, (body.get('card') or {}).get('level', 'no card')), (1, True, None))
+    body, drawn, totals = rated_page(level=8, nsfw_images='safe', image_id=first_id)
+    check('the last image the NSFW switch shows rated X: no card, the totals counting it hidden',
+          ('card' in body, body.get('card'), drawn, body.get('state')), (True, None, None, totals))
+    # The rest of the card's scope: a LoRA's gallery holds the images that used it, and the prompt switch hides two.
+    rate(generation=generation_id, level=2, nsfw_images='all')
+    body = rate(path=LORA_A, generation=generation_id, level=1, nsfw_images='all', hide_promptless_images='false').json()
+    drawn = page(LORA_A, nsfw_images='all', hide_promptless_images='false')
+    check('a card rated in a LoRA\'s gallery: that gallery\'s card and totals, its images that used the LoRA and no others',
+          ((body.get('card') or {}).get('matching_count'), body.get('card') == drawn['generations'][0],
+           body.get('state') == drawn['state'], user_levels()), (2, True, True, [1, 1, 2, 2]))
+    bare = generate(Processing(n_iter=1), [PROMPTS[0], 'x'], [[]], extra_saves=False)
+    answers = {}
+    for hide in ('true', 'false'):
+        body = rate(path=CHECKPOINT, generation=bare, level=1, nsfw_images='all', hide_promptless_images=hide).json()
+        drawn = page(CHECKPOINT, nsfw_images='all', hide_promptless_images=hide)
+        answers[hide] = ((body.get('card') or {}).get('matching_count'), body.get('state') == drawn['state'],
+                         body.get('card') == next(c for c in drawn['generations'] if c['id'] == bare))
+    check('a card with an unusable prompt: the prompt switch hides that image from the answer\'s card, as from the page\'s',
+          answers, {'true': (1, True, True), 'false': (2, True, True)})
+    db.delete_generation(bare)
+    body = rate(image_id=first_id, level=2, nsfw_images='all').json()
+    check('an image rated with no model\'s file, as the Generations tab rates it: no card', 'card' in body, False)
+    rate(generation=generation_id, level=2, nsfw_images='all')
+    db.delete_generation(extra)
     db.restamp_generation_levels(lambda meta: PG)
     check('the prompt words changing leaves a rating as it was', user_levels(), [2] * 4)
     rate(generation=generation_id, level='', nsfw_images='all')

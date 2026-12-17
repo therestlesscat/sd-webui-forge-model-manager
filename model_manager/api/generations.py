@@ -192,6 +192,57 @@ def _image(row: Dict[str, Any], kept: Optional[Dict[int, Dict[str, Any]]] = None
     }
 
 
+def _cards(db, by_generation: Dict[int, List[Dict[str, Any]]], whole: bool = False) -> List[Dict[str, Any]]:
+    """
+    A gallery's cards, one for each generation of `by_generation`, in its order
+    - the images its switches let through - each with its first images; and,
+    `whole`, every one, as "Show images" shows them (`all`).
+    """
+    drawn = list(by_generation)
+    generations = db.get_generations(drawn)
+    end = None if whole else PREVIEW_IMAGES
+    images = db.get_generation_images([r["id"] for rows in by_generation.values() for r in rows[:end]])
+    kept = _kept_views(db, drawn)
+    cards = []
+    for generation_id, rows in by_generation.items():
+        card = dict(generations.get(generation_id) or {"id": generation_id})
+        card["matching_count"] = len(rows)
+        card.update(shared_levels(rows))
+        made = stamp_readings([_image(images[r["id"]], kept) for r in rows[:end] if r["id"] in images])
+        card["images"] = made[:PREVIEW_IMAGES]
+        if whole:
+            card["all"] = made
+        cards.append(card)
+    return cards
+
+
+def _gallery_state(db, files: List[str], nsfw: Any, hide_promptless: bool, total: int) -> Dict[str, Any]:
+    """A gallery's totals, over every page, for the banner and the tab's label; `total`, its generations."""
+    counts = _switches(db.generation_scope_counts(Scope(files=files), nsfw, hide_promptless))
+    return {
+        "generation_count": total,
+        # Every generation filed here, filtered or not: the tab's label.
+        "stored_generations": db.count_generations(files),
+        "nsfw_images": nsfw_mode(nsfw),
+        "hide_promptless_images": hide_promptless,
+        **counts,
+    }
+
+
+def rated_card(db, files: List[str], generation: int, nsfw: Any, hide_promptless: bool,
+               whole: bool = False) -> Dict[str, Any]:
+    """
+    After a rating in a model's "Your generations" (#257): the card as its page
+    now draws it - none, if the switches now hide every image of it - and the
+    gallery's totals, so the page swaps that card alone and asks for nothing.
+    """
+    rows = db.generation_scope_rows(Scope(files=files, generation=generation))
+    shown, _ = _filtered(rows, nsfw, hide_promptless)
+    cards = _cards(db, {generation: shown}, whole) if shown else []
+    _, total = db.generation_scope_generations(Scope(files=files), 0, 1)
+    return {"card": cards[0] if cards else None, "state": _gallery_state(db, files, nsfw, hide_promptless, total)}
+
+
 def generation_page(db, path: str, nsfw: Any, hide_promptless: bool,
                     page: int = 1) -> Dict[str, Any]:
     """
@@ -215,28 +266,13 @@ def generation_page(db, path: str, nsfw: Any, hide_promptless: bool,
     on_page, total = db.generation_scope_generations(Scope(files=files), (page - 1) * size, size)
     page_rows = db.generation_scope_rows(Scope(files=files, generations=on_page)) if on_page else []
     shown, page_counts = _filtered(page_rows, nsfw, hide_promptless)
-    counts = _switches(db.generation_scope_counts(Scope(files=files), nsfw, hide_promptless))
 
     by_generation: Dict[int, List[Dict[str, Any]]] = {}
     for row in shown:
         by_generation.setdefault(row["generation_id"], []).append(row)
-    drawn = [g for g in on_page if g in by_generation]
-
-    generations = db.get_generations(drawn)
-    previews = [r["id"] for g in drawn for r in by_generation[g][:PREVIEW_IMAGES]]
-    images = db.get_generation_images(previews)
-    kept = _kept_views(db, drawn)
-    cards = []
-    for generation_id in drawn:
-        card = dict(generations.get(generation_id) or {"id": generation_id})
-        card["matching_count"] = len(by_generation[generation_id])
-        card.update(shared_levels(by_generation[generation_id]))
-        card["images"] = stamp_readings([_image(images[r["id"]], kept) for r in by_generation[generation_id][:PREVIEW_IMAGES]
-                                         if r["id"] in images])
-        cards.append(card)
 
     return {
-        "generations": cards,
+        "generations": _cards(db, {g: by_generation[g] for g in on_page if g in by_generation}),
         "page": {
             "number": page,
             "size": size,
@@ -250,14 +286,7 @@ def generation_page(db, path: str, nsfw: Any, hide_promptless: bool,
             "more": total > page * size,
             "error": None,
         },
-        "state": {
-            "generation_count": total,
-            # Every generation filed here, filtered or not: the tab's label.
-            "stored_generations": db.count_generations(files),
-            "nsfw_images": nsfw_mode(nsfw),
-            "hide_promptless_images": hide_promptless,
-            **counts,
-        },
+        "state": _gallery_state(db, files, nsfw, hide_promptless, total),
     }
 
 
@@ -1144,7 +1173,8 @@ def _register(app: FastAPI):
                               nsfw_images: str = Form(default=SAFE),
                               hide_promptless_images: bool = Form(default=False),
                               search: str = Form(default=""), task: Optional[int] = Form(default=None),
-                              generations: str = Form(default=""), order: str = Form(default="")):
+                              generations: str = Form(default=""), order: str = Form(default=""),
+                              whole: bool = Form(default=False)):
         """
         Rate your own images' NSFW level - `level` one of nsfw.USER_LEVELS, or
         empty to clear the rating, back to what the prompt gives. Which images:
@@ -1161,6 +1191,8 @@ def _register(app: FastAPI):
           Sent with no `generation`, so a server before it rates nothing.
 
         A batch's or a task's tile is drawn again in `order`, the level's (#478).
+        With `path` and `generation`, `image_id` too or not, the answer is that
+        gallery's card, with every image of it if `whole` (#257; rated_card).
 
         Only what the page showed is rated: an image a switch hid, nobody saw.
         A group is not rated whole: its images are of any number of prompts
@@ -1168,7 +1200,9 @@ def _register(app: FastAPI):
 
         Returns:
             rated: how many; and for one image, image: it as the page draws
-            one, and visible: whether the switches still let it through.
+            one, and visible: whether the switches still let it through. In a
+            model's gallery, card: the generation's, None with every image of
+            it hidden, and state: the gallery's totals.
         """
         try:
             db = get_models_db()
@@ -1177,11 +1211,11 @@ def _register(app: FastAPI):
                 chosen = user_level(level)
             except ValueError as e:
                 return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+            files = db.generation_gallery_files(path) if path and generation is not None else None
             if image_id is not None:
                 ids = [image_id]
-            elif path and generation is not None:
-                rows = db.generation_scope_rows(Scope(files=db.generation_gallery_files(path),
-                                                      generation=generation))
+            elif files is not None:
+                rows = db.generation_scope_rows(Scope(files=files, generation=generation))
                 ids = [r["id"] for r in _filtered(rows, nsfw, hide_promptless_images)[0]]
             elif generation is not None:
                 rows = db.generation_scope_rows(_scope(group, in_group, generation, in_subgroup, search, task))
@@ -1206,6 +1240,8 @@ def _register(app: FastAPI):
                 # A Generations batch: its tile, as the level now draws it (#239).
                 answer.update(rated_batch(db, nsfw, generation, group, in_group, in_subgroup, search, task,
                                           order, seed))
+            if files is not None:
+                answer.update(rated_card(db, files, generation, nsfw, hide_promptless_images, whole))
             if image_id is not None:
                 row = db.get_generation_images([image_id]).get(image_id)
                 if row:

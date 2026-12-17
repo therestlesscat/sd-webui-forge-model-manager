@@ -348,6 +348,9 @@ check('an image of a kept generation says where its source and mask are, and wha
       attempt(lambda: page['images'][0]['inputs']),
       {'source': '/model-manager/generations/%d/input/init_img_with_mask' % inpaint_id,
        'layer': '/model-manager/generations/%d/input/init_img_with_mask_fg' % inpaint_id, 'layer_kind': 'mask'})
+card = api_generations._cards(db, {inpaint_id: [{'id': page['images'][0]['id'], 'level': 1, 'user_level': None}]})[0]
+check('and so does that image on its model\'s Your generations card',
+      card['images'][0].get('inputs'), page['images'][0]['inputs'])
 check('one that kept nothing says nothing of it',
       attempt(lambda: 'inputs' in api_generations._image(
           next(iter(db.get_generation_images([db.get_generation(old_style)['images'][0]['id']]).values())),
