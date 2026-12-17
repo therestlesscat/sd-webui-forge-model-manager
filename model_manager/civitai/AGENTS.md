@@ -201,6 +201,13 @@ because that would mean the assumption no longer holds.
   `Retry-After` was exact each time; fixed or sliding window, per key or
   per address, not told apart. The draw keeps its pace and waits Civitai's
   time (`random_images.py`, #481's follow-up, 2026-12-08).
+- **A version's image list takes any `limit` up to 100, and its cursor goes on
+  from there.** Asked from a kept cursor for 5, then 20, 25 and 50 images,
+  each of four versions sent as many, in the order one request of 100 gives
+  them, with no repeat (2026-12-17, #502). So a press can ask for the number a
+  setting gives; 200 is two requests. A batch of 100 then takes 1 to 13
+  requests more, for the names of the resources its images list: 2 to 14 in
+  all over 8 versions, median 4.
 - **Image ids follow upload dates, block by block, not image by image.**
   Blocks of 100 ids at 19 points from 1,000,000 to the newest, every level
   (2026-12-08): 1,000,000 was posted 2023-06-02, 10,000,000 2024-04-16,

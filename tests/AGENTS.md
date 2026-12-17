@@ -56,6 +56,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   prompt switch, or the gallery's files, passed them all (its build review). A
   check sends each switch both ways, on data where the two differ, and asks
   from a gallery that holds a part: a LoRA's.
+  Nor is a field a route only hands on. #502's route passes 11 on by position,
+  and its first suite noticed only some of them gone: with `base_models`,
+  `commercial`, `types` and `model_ids`, or `in_subgroup`, or `mine_hidden`
+  dropped, every check passed (a build review's breaks, 2026-12-17). One check
+  for each field, on data only that field leaves out.
 - **A check of a race holds the step before the lock it races for.** #168's
   check of two Run next writes landing out of order first held the first
   write inside its write lock. The second press then waited on the lock,
@@ -378,6 +383,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   before the one awaited, which still held the names. The held answer is
   built when asked, with a value of its own, and the wait names a value only
   the awaited answer has.
+- **A dropped request's stand-in also goes on talking.** #502's stand-in
+  failed its stream as the page aborted it, as a browser does, and a break
+  that took out the page's own guard against a late line passed every check:
+  no line could come late. One case now keeps the stream open after the abort
+  and sends on it, and the break fails.
 - **A check around a change made in a thread first sees that the change
   told.** #434's compared a grouping's answers after a change with a fresh
   one; an exception in the thread changed nothing, the two agreed, and it
@@ -389,6 +399,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   or an `--import` preload) rewrites a page module as Node loads it: no file
   is touched, and suites can be proven side by side - #272's five were, at
   once.
+  It is also the quick way: #502's runner, a copy of the tree for each break,
+  did not finish 8 in 59 s; with `node.exe --import ./<hook>.mjs <suite>`,
+  eight at a time, 12 took 14 s. The hook says at the end whether its text was
+  found, or a break that never applied passes for one no check notices.
 - **A stand-in puts a control where the WebUI does.** #328's suite put
   ADetailer's detector dropdowns among Generate's inputs, where the first
   build looked, and passed; the WebUI has them only among the paste's

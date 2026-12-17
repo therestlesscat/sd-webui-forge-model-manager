@@ -87,6 +87,10 @@ showing is read again and the card is found again by its id
 (`drawnGeneration`). A plan whose answer changes the page lists what else can
 be pressed before it comes: another tab, model or switch, Show images, Delete,
 Load More.
+And what is left by the press: #502's press on a grid of groups marked the
+groups above it to be asked again on Back, and not the grid it was pressed on;
+a group opened meanwhile, then Back, brought the old groups back (its build
+review, 2026-12-17).
 
 ## The WebUI's rules, which are not obvious
 
