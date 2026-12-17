@@ -17,7 +17,6 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..db import get_models_db
 from ..forge_host import setting
-from ..model_dirs import held_here
 from ..civitai import random_draw
 from ..civitai.prompt_filter import fill_public_resources, resolve_images
 from ..civitai import (
@@ -952,7 +951,7 @@ def register(app: FastAPI):
         newer_if_gone is for a version an image names: uploaders delete
         versions, and the image's is then gone for good. The model's newest
         version is downloaded instead, and the answer says so - unless this
-        WebUI holds it already (model_dirs.held_here, #188). The image's own
+        WebUI holds it already (download_service.held_usable, #188, #503). The image's own
         version is not asked about: the page offers its Download only when
         the library lookup found no file of it here, and a file already
         where the download goes is added without fetching it. Asked about
@@ -969,7 +968,7 @@ def register(app: FastAPI):
             progress when that substitute is held here.
         """
         try:
-            from ..download_service import get_download_service, pick_file_index
+            from ..download_service import get_download_service, held_usable, pick_file_index
 
             if model_id and not newer_if_gone and file_id is None:
                 stored, _ = get_models_db().get_civitai_versions(model_id)
@@ -1044,7 +1043,7 @@ def register(app: FastAPI):
             chosen = {"version_id": version_data.get("id"),
                       "version_name": version_data.get("name"),
                       "substituted": substituted}
-            if substituted and any(held_here(row["file_path"]) for row
+            if substituted and any(held_usable(row["file_path"], row["file_type"]) for row
                                    in get_models_db().library_files(version_ids=[version_data.get("id")])):
                 return JSONResponse({"success": True, "already_installed": True, **chosen})
 

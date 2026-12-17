@@ -55,8 +55,10 @@ DownloadService.store = (lambda: [dict(row) for row in kept['rows']],
                          lambda rows: kept.__setitem__('rows', [dict(row) for row in rows]))
 # The library's files of a Civitai file, by its id - none unless a check puts
 # some here (DownloadService.library).
+# What each file is, as a sync read it: None, not read, unless a check says.
 in_library = {}
-DownloadService.library = lambda file_id: list(in_library.get(file_id, []))
+file_types = {}
+DownloadService.library = lambda file_id: [(path, file_types.get(path)) for path in in_library.get(file_id, [])]
 
 # Retries sleep for three seconds each; the test does not need to.
 ds.time = types.SimpleNamespace(sleep=lambda seconds: None)
@@ -1413,6 +1415,48 @@ other_webui =service.download_version(543, CHECKPOINT, version(id=543))
 check('a copy only in a folder this WebUI does not load is fetched here, as before (#188)',
       (other_webui.status, other_webui.file_path), ('complete', templated))
 tidy(templated, theirs)
+
+# An embedding in a LoRA folder, a LoRA in the embeddings folder (#503): Forge
+# loads neither from there, so its chip said it was missing - and its download
+# that it was here, with nothing fetched.
+EMBEDDINGS = os.path.join(WORK, 'embeddings')
+os.makedirs(EMBEDDINGS, exist_ok=True)
+embeddings_before = getattr(cmd_opts, 'embeddings_dir', None)
+cmd_opts.embeddings_dir = EMBEDDINGS
+fetched = []
+service._download_file = lambda *a, **k: fetched.append(a[1]) or real_download_file(*a, **k)
+
+
+def asked_with(version_id, at, file_type, model_type):
+    """A download of a file the library holds at `at`: (held at the press, status, where, fetched)."""
+    in_library[F(version_id)] = [at]
+    file_types[at] = file_type
+    del fetched[:]
+    civitai_says(FakeResponse([b'weights']))
+    place = service.library_place(F(version_id))[0]
+    got = service.download_version(version_id, dict(CHECKPOINT, type=model_type), version(id=version_id))
+    return place, got.status, got.file_path, len(fetched)
+
+
+stray_embedding = on_disk(LORA_DIR, 'model.safetensors')
+to_embeddings = os.path.join(EMBEDDINGS, 'model.safetensors')
+check('#503: an embedding held only in a LoRA folder is downloaded, to the embeddings folder',
+      asked_with(546, stray_embedding, 'TextualInversion', 'TextualInversion'), (None, 'complete', to_embeddings, 1))
+check('and the one in the LoRA folder is left there', os.path.exists(stray_embedding), True)
+on_disk(EMBEDDINGS, 'model.safetensors')
+check('one in its own folder is not fetched again',
+      asked_with(547, to_embeddings, 'TextualInversion', 'TextualInversion'), ('held', 'complete', to_embeddings, 0))
+tidy(stray_embedding, to_embeddings)
+stray_lora = on_disk(EMBEDDINGS, 'model.safetensors')
+check('#503: a LoRA held only in the embeddings folder is downloaded, to the LoRA folder',
+      asked_with(548, stray_lora, 'LoCon', 'LORA'), (None, 'complete', os.path.join(LORA_DIR, 'model.safetensors'), 1))
+tidy(stray_lora, os.path.join(LORA_DIR, 'model.safetensors'))
+stray_checkpoint = on_disk(LORA_DIR, 'model.safetensors')
+check('a checkpoint in another type\'s folder is held, as before: no prompt names one',
+      asked_with(549, stray_checkpoint, 'Checkpoint', 'Checkpoint'), ('held', 'complete', stray_checkpoint, 0))
+tidy(stray_checkpoint)
+cmd_opts.embeddings_dir = embeddings_before
+file_types.clear()
 
 # Paused while fetched back, and a sync forgot its row meanwhile - or the
 # folder template changed: the resume carries on where its .partial is. It

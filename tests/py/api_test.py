@@ -1161,9 +1161,8 @@ try:
               newest_of().get('file'), {'version_id': 7012, 'file_stem': 'moved_on_v2', 'file_type': 'Checkpoint',
                                         'architecture': 'xl', 'in_prompt': True})
         db.set_architecture(here_path, 'xl', None, False, False, '1', file_type='LORA')
-        check('a LoRA held in the checkpoints\' folder: held, as a press finds it, but no <lora:> names it here',
-              {k: newest_of().get('file', {}).get(k) for k in ('file_type', 'in_prompt')},
-              {'file_type': 'LORA', 'in_prompt': False})
+        check('a LoRA in the checkpoints\' folder, where no <lora:> loads it: not held, as a press does not take it (#503)',
+              sorted(newest_of()), ['file_stem', 'version_id', 'version_name'])
         check('the kept answer never holds it', sorted(resources._MISSING_FILES.get(7011)['newest']),
               ['file_stem', 'version_id', 'version_name'])
         db.set_architecture(here_path, 'xl', None, False, False, '1', file_type='Checkpoint')

@@ -1315,9 +1315,9 @@ class ModelsOps:
     def library_files(self, model_ids=None, version_ids=None, file_ids=None) -> List[Dict[str, Any]]:
         """
         The library's files of these models, versions or Civitai files - any
-        of them - each with its model, version and Civitai file id, and its
-        version's base model and published date (the Civitai Browser's New
-        version for a picked base model, #387); with no ids at all, every
+        of them - each with what it is, its model, version and Civitai file
+        id, and its version's base model and published date (the Civitai
+        Browser's New version for a picked base model, #387); with no ids at all, every
         file with a version. The one read behind every question of what the
         library holds (#188): whether a file is held is
         model_dirs.held_here's, from its path. A model is found through any
@@ -1336,8 +1336,8 @@ class ModelsOps:
                 return []
             where = " OR ".join(clauses)
         with self._cursor() as cursor:
-            cursor.execute(f"SELECT file_path, model_id, id AS version_id, civitai_file_id, base_model, published_at "
-                           f"FROM {LIBRARY} WHERE {where}", args)
+            cursor.execute(f"SELECT file_path, file_type, model_id, id AS version_id, civitai_file_id, base_model, "
+                           f"published_at FROM {LIBRARY} WHERE {where}", args)
             return [dict(row) for row in cursor.fetchall()]
 
     def files_without_id(self, version_ids) -> List[Dict[str, Any]]:

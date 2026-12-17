@@ -3133,6 +3133,39 @@ check('a checkpoint whose embeddings are not known: the embedding\'s kind, and t
       [['unavailable', '?'], 'made for SD 1.x, may be skipped with this checkpoint', 'made for an unknown model, may be skipped']);
 await promptOnly('none');
 check('with one that loads none, each says it is not used', note('negativeXL_D'), 'not used with this model');
+
+// The image's version of an embedding here is missing, its file of the same
+// name (#503): a green chip and a yellow one were drawn for one word.
+// Answered here: the stand-in for missing resources above is another part's.
+const fetchSameName = globalThis.fetch;
+globalThis.fetch = async (url, ...rest) => (String(url).includes('/model-manager/missing-resources')
+    ? { ok: true, json: async () => ({ success: true, hashes: {},
+                                       versions: { 502: { file_stem: 'negativeXL_D', file_type: 'TextualInversion', model_id: 501 } } }) }
+    : fetchSameName(url, ...rest));
+const otherVersion = async (embeddings) => {
+    plan = { success: true, preset: 'xl', model_class: 'SDXL', embeddings, manage_modules: false, select: [], missing: [] };
+    IMAGE.meta = { prompt: 'a cat', negativePrompt: 'blurry, negativeXL_D', steps: 20,
+                   civitaiResources: [{ type: 'TextualInversion', modelVersionId: 502, modelId: 501,
+                                        name: 'Negative XL', modelVersionName: 'v2' }] };
+    await send();
+    await waitFor('the chips', () => row() && !row().querySelector('.mm-resource-chips-loading'));
+};
+await otherVersion('xl');
+const drawn = () => Array.from(row().querySelectorAll('.mm-resource-chip-name')).map((b) => b.textContent.trim());
+check('one chip for the word, and green', [drawn(), look('negativeXL_D')],
+      [['negativeXL_D'], ['have', '✓', true]]);
+const OTHER = 'your file is another version than the image\'s, v2';
+check('saying under the chips, and on hover, that it is another version',
+      [note('negativeXL_D'), chip('negativeXL_D')?.title.includes(OTHER),
+       row().querySelector('.mm-resource-chip-status')?.dataset.state], [OTHER, true, 'have']);
+click(chip('negativeXL_D'));
+const takenOut = negativeBox.value;
+click(chip('negativeXL_D'));
+check('a press takes the word out, the next puts it back', [takenOut, negativeBox.value], ['blurry', 'blurry, negativeXL_D']);
+await otherVersion('sd');
+check('one Forge skips with this checkpoint says that instead', note('negativeXL_D'),
+      'made for SDXL; this checkpoint takes SD 1.x embeddings');
+globalThis.fetch = fetchSameName;
 delete library.names;
 delete library.embeddings;
 

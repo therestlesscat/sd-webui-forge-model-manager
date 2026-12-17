@@ -98,6 +98,23 @@ export function renameLoraTags(prompt, from, to) {
 }
 
 /**
+ * What an installed chip says of the missing one of its name it took in
+ * (#503), or null. `listed`: whether the image lists the installed file too.
+ * Then an embedding's word is that file's, and a hash Civitai does not know
+ * says nothing more; a LoRA listed by version can be another model's, which
+ * is said.
+ */
+function sameNameNote(missing, listed) {
+    if (!listed) {
+        return missing.versionId
+            ? `your file is another version than the image's${missing.imageVersion ? `, ${missing.imageVersion}` : ''}`
+            : 'your file is not the one the image names';
+    }
+    return missing.kind === 'lora' && missing.versionId
+        ? `the image also names another file of this name, ${missing.title}; Forge loads yours` : null;
+}
+
+/**
  * The chips for an image, and the LoRA tags its prompts use under a name
  * that is not the local file's.
  *
@@ -114,7 +131,8 @@ export function renameLoraTags(prompt, from, to) {
  * in the prompt - the file's stem, which Forge always knows it by. `where` is
  * the prompt the image had it in, else the positive one. versionId, modelId
  * and hash are what the image names it by, for downloading one that is not
- * installed; any may be null. renames: [{ from, to }].
+ * installed; any may be null. `sameName`, on an installed one, is what it says
+ * of a missing one of its name (sameNameNote). renames: [{ from, to }].
  *
  * `missing` is what Civitai says of the ones the library lacks
  * (/model-manager/missing-resources), once it has answered: a missing one is
@@ -188,6 +206,7 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
             known.newest = known.newest ?? (newest ? newest.version_name || '' : null);
             known.imageVersion = known.imageVersion || imageVersion || null;
             known.substitute = known.substitute || (file && file.substitute) || null;
+            known.said = known.said || (!file && alias) || null;
         } else {
             chips.set(key, { key, kind, name, weight: weight ?? null, installed: !!file,
                              aliases: new Set(), title: label || name,
@@ -195,7 +214,8 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
                              modelId: modelId || null, hash: hash || null, byName: !!file && named,
                              notOnCivitai, architecture: (file && file.architecture) || null,
                              newest: newest ? newest.version_name || '' : null, imageVersion: imageVersion || null,
-                             substitute: (file && file.substitute) || null });
+                             substitute: (file && file.substitute) || null,
+                             said: (!file && alias) || null });
         }
         if (file && alias && alias !== name) {
             chips.get(key).aliases.add(alias);
@@ -251,18 +271,35 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
     // name, ignoring case: the file installed, or the one Civitai says the
     // other's version is. Forge's <lora:name> is the file's name, so the two
     // are one; merged, the chip keeps the weight only the infotext gave.
+    // So is one with a hash or a version, beside an installed chip (#503): a
+    // prompt's word or tag loads the file here, whichever version it was
+    // listed as. Only once Civitai has answered: until then its file's name
+    // is not known, and the infotext's for it can be another file's.
     for (const chip of [...chips.values()]) {
-        if (chip.installed || chip.hash || chip.versionId) continue;
+        const nameOnly = !chip.hash && !chip.versionId;
+        const told = chip.versionId && ((missing && missing.versions) || {})[String(chip.versionId)];
+        const answered = chip.versionId ? Boolean(told && (told.file_stem || (told.newest && told.newest.file_stem)))
+            : chip.notOnCivitai;
+        if (chip.installed || !(nameOnly || answered)) continue;
         const same = [...chips.values()].find((other) => other !== chip && other.kind === chip.kind
-            && (other.installed || other.versionId) && other.name.toLowerCase() === chip.name.toLowerCase());
+            && (other.installed || (nameOnly && other.versionId))
+            && other.name.toLowerCase() === chip.name.toLowerCase());
         if (!same) continue;
+        // A name the infotext gave it that is not the file's: the prompt's tag
+        // names nothing here, and only its own download renames it (#205).
+        if (!nameOnly && chip.said && chip.said.toLowerCase() !== same.name.toLowerCase()) continue;
+        if (!nameOnly) {
+            const listed = Boolean(same.hash && byHash[same.hash])
+                || ((meta && meta.civitaiResources) || []).some((r) => r.modelVersionId === same.versionId);
+            same.sameName = same.sameName || sameNameNote(chip, listed);
+        }
         if (same.weight === null) same.weight = chip.weight;
         chips.delete(chip.key);
     }
 
     let negative = (meta && meta.negativePrompt) || '';
     for (const { from, to } of renames) negative = renameLoraTags(negative, from, to);
-    const result = [...chips.values()].map(({ aliases, ...chip }) => {
+    const result = [...chips.values()].map(({ aliases, said, ...chip }) => {
         chip.weight = chip.weight ?? (chip.kind === 'lora' ? DEFAULT_LORA_WEIGHT : null);
         const named = [chip.name, ...aliases].some((n) => promptHasChip(negative, { ...chip, name: n }));
         chip.where = named ? 'negative' : 'positive';
@@ -452,6 +489,11 @@ function skippedState(chip, loads) {
     const takes = kindName(loads) || loads;
     return { unavailable: true, note: `made for ${made}; this checkpoint takes ${takes} embeddings`,
              title: `${chip.title} is made for ${made}: Forge skips it, this checkpoint takes ${takes} embeddings` };
+}
+
+/** An installed chip that stands for a missing one of its name too (#503): usable, and says so. */
+function sameNameState(chip) {
+    return chip.sameName ? { have: true, note: chip.sameName, title: `${chip.title}: ${chip.sameName}` } : null;
 }
 
 /** Redraw every tab's chips, to show a download's progress. */
@@ -688,7 +730,8 @@ export function showResourceChips(tab, chips) {
     const pending = !!resourceChipsPending[tab];
     // The kind of embedding the send's model loads, from its plan.
     const loads = resourceChipSources[tab]?.embeddings;
-    const stateOf = (chip) => (chip.installed ? skippedState(chip, loads) : missingChipState(chip));
+    const stateOf = (chip) => (chip.installed ? skippedState(chip, loads) || sameNameState(chip)
+        : missingChipState(chip));
     const chipsHtml = resourceChips[tab].map((chip, index) => {
         if (pending && !chip.installed) return '';
         const notes = [chip.kind === 'lora' ? `weight ${chip.weight}` : 'embedding',
@@ -700,7 +743,7 @@ export function showResourceChips(tab, chips) {
         // prompt holds it, by filled or outlined (updateResourceChipStates).
         // One the library has that the model skips still goes in and out of
         // the prompt: it is no missing chip.
-        const state = !missing ? 'have' : missing.unavailable ? 'unavailable' : 'download';
+        const state = !missing || missing.have ? 'have' : missing.unavailable ? 'unavailable' : 'download';
         const classes = !missing || chip.installed ? '' : missing.unavailable ? ' missing unavailable' : ' missing';
         // A download's progress fills the chip, rather than widening it.
         const progress = missing && missing.progress !== undefined
@@ -718,7 +761,7 @@ export function showResourceChips(tab, chips) {
         const missing = stateOf(chip);
         if (!missing || missing.quiet) return '';
         return `<span class="mm-resource-chip-status" data-status-chip="${index}"
-                      data-state="${missing.unavailable ? 'unavailable' : 'download'}"><b>${escapeHtml(chip.name)}</b>: `
+                      data-state="${missing.have ? 'have' : missing.unavailable ? 'unavailable' : 'download'}"><b>${escapeHtml(chip.name)}</b>: `
              + `${escapeHtml(missing.note)}</span>`;
     }).join('');
     element.innerHTML = chipsHtml

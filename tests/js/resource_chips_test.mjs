@@ -173,6 +173,81 @@ check('and a chip the image names by hash is never merged by name', collectResou
       { ...NO_HASH, resources: [{ type: 'lora', name: 'MesoamericaOutfit_IXL', hash: 'ffff0000aa' }] },
       { versions: {}, hashes: {} }, null, missingAnswer).chips.filter((c) => c.kind === 'lora').length, 2);
 
+// ------------------------------------- a missing one named as one here (#503)
+// An image lists v2 of an embedding the WebUI loads v3 of, both files
+// `softeyes`: the word loads v3 whatever the image listed, and there were two
+// chips, the second yellow for good. One now, saying what it stands for.
+const softEyes = { version_id: 3, file_stem: 'softeyes', file_type: 'TextualInversion' };
+const SOFT = { negativePrompt: 'blurry, softeyes',
+               civitaiResources: [{ type: 'TextualInversion', name: 'Soft Eyes', modelVersionName: 'Soft Eyes v2',
+                                    modelVersionId: 2 }] };
+const softFiles = { versions: {}, hashes: {}, names: {}, embeddings: [softEyes] };
+const named2 = (stem, type = 'TextualInversion') => ({ hashes: {}, versions: { 2: { file_stem: stem, file_type: type } } });
+const said = (chips) => chips.map((c) => [c.name, c.installed, c.sameName ?? null]);
+check('a missing version of an embedding here, its file of the same name: one chip, saying it is another version',
+      said(collectResourceChips(SOFT, softFiles, null, named2('SoftEyes')).chips),
+      [['softeyes', true, 'your file is another version than the image\'s, Soft Eyes v2']]);
+check('an image listing both: one chip, with nothing to say', said(collectResourceChips(
+      { ...SOFT, civitaiResources: [...SOFT.civitaiResources, { type: 'TextualInversion', name: 'Soft Eyes', modelVersionId: 3 }] },
+      { ...softFiles, versions: { 3: softEyes } }, null, named2('softeyes')).chips), [['softeyes', true, null]]);
+check('one whose file has another name keeps its chip',
+      said(collectResourceChips(SOFT, softFiles, null, named2('softeyes_v2')).chips),
+      [['softeyes_v2', false, null], ['softeyes', true, null]]);
+
+const detail = { version_id: 5, file_stem: 'detail', file_type: 'LORA' };
+const DETAIL = { prompt: 'a cat, <lora:detail:0.8>',
+                 civitaiResources: [{ type: 'LORA', name: 'Detail', modelVersionName: 'v3', modelVersionId: 5 },
+                                    { type: 'LORA', name: 'Paper Lantern', modelVersionName: 'v1', modelVersionId: 2, weight: 0.8 }] };
+const detailFiles = { versions: { 5: detail }, hashes: {}, names: {} };
+const weighed = (chips) => chips.map((c) => [c.name, c.installed, c.weight, c.sameName ?? null]);
+const ALSO = 'the image also names another file of this name, Paper Lantern - v1; Forge loads yours';
+check('a LoRA the image lists beside a missing one of its file\'s name: one chip, naming the other, at its weight',
+      weighed(collectResourceChips(DETAIL, detailFiles, null, named2('detail', 'LORA')).chips), [['detail', true, 0.8, ALSO]]);
+check('a weight of its own is kept', weighed(collectResourceChips(
+      { ...DETAIL, civitaiResources: [{ ...DETAIL.civitaiResources[0], weight: 0.3 }, DETAIL.civitaiResources[1]] },
+      detailFiles, null, named2('detail', 'LORA')).chips), [['detail', true, 0.3, ALSO]]);
+check('two LoRAs of different file names keep a chip each', weighed(
+      collectResourceChips(DETAIL, detailFiles, null, named2('lantern', 'LORA')).chips),
+      [['detail', true, 0.5, null], ['lantern', false, 0.8, null]]);
+check('a missing LoRA and an embedding here of one name are two things, and two chips', collectResourceChips(
+      { ...DETAIL, negativePrompt: 'detail', civitaiResources: [DETAIL.civitaiResources[1]] },
+      { versions: {}, hashes: {}, embeddings: [{ ...detail, file_type: 'TextualInversion' }] }, null, named2('detail', 'LORA'))
+      .chips.map((c) => [c.kind, c.installed]), [['lora', false], ['embedding', true]]);
+
+// Named by a hash: the infotext's name is the uploader's for a file, which
+// can be another's here. Merged once Civitai does not know the hash.
+const HASH_ONLY = { prompt: 'a cat, <lora:detail:0.7>', resources: [{ type: 'lora', name: 'detail', hash: 'abcdef0123', weight: 0.7 }] };
+const dead = { hashes: { abcdef0123: null }, versions: {} };
+check('a LoRA by a hash Civitai does not know, beside the gallery\'s own of its name: one chip, saying it is not the image\'s',
+      weighed(collectResourceChips(HASH_ONLY, { versions: {}, hashes: {} }, detail, dead).chips),
+      [['detail', true, 0.7, 'your file is not the one the image names']]);
+check('the image listing the one here by version too: one chip, with nothing to say', weighed(collectResourceChips(
+      { ...HASH_ONLY, civitaiResources: [DETAIL.civitaiResources[0]] }, detailFiles, null, dead).chips),
+      [['detail', true, 0.7, null]]);
+check('nor does a version merge by its title, before its file\'s name is known', [null, { hashes: {}, versions: {} }]
+      .map((answer) => collectResourceChips({ ...SOFT, civitaiResources: [{ type: 'TextualInversion', name: 'softeyes', modelVersionId: 2 }] },
+                                            softFiles, null, answer).chips.map((c) => c.installed)), [[false, true], [false, true]]);
+check('two missing versions of one file name keep a chip each, to download either', collectResourceChips(
+      { ...DETAIL, civitaiResources: [DETAIL.civitaiResources[1], { type: 'LORA', name: 'Lantern', modelVersionId: 4 }] },
+      { versions: {}, hashes: {} }, null, { hashes: {}, versions: { 2: { file_stem: 'detail' }, 4: { file_stem: 'detail' } } })
+      .chips.map((c) => [c.name, c.installed, c.versionId]), [['detail', false, 2], ['detail', false, 4]]);
+check('the image naming the one here by its hash lists it: the line names the other', weighed(collectResourceChips(
+      { prompt: 'a cat, <lora:detail:0.6>', resources: [{ type: 'lora', name: 'detail', hash: '0123456789', weight: 0.6 }],
+        civitaiResources: [DETAIL.civitaiResources[1]] },
+      { versions: {}, hashes: { '0123456789': detail } }, null, named2('detail', 'LORA')).chips), [['detail', true, 0.6, ALSO]]);
+check('a deleted version whose newest has the file\'s name: one chip, saying the image\'s is another version',
+      said(collectResourceChips(SOFT, softFiles, null,
+          { hashes: {}, versions: { 2: { version_gone: true, model_id: 9, newest: { version_name: 'v9', file_stem: 'softeyes' } } } }).chips),
+      [['softeyes', true, 'your file is another version than the image\'s, Soft Eyes v2']]);
+check('a LoRA the infotext names otherwise than the file its hash is: kept apart, its download renames the tag', collectResourceChips(
+      { prompt: 'a cat, <lora:detail_v2:0.7>', resources: [{ type: 'lora', name: 'detail_v2', hash: 'abcdef0123', weight: 0.7 }],
+        civitaiResources: [DETAIL.civitaiResources[0]] }, detailFiles, null,
+      { hashes: { abcdef0123: 2 }, versions: { 2: { file_stem: 'detail', file_type: 'LORA' } } }).chips.map((c) => [c.name, c.installed]),
+      [['detail', true], ['detail', false]]);
+check('a hash not answered yet keeps its own chip, before any answer and in one that leaves it out',
+      [null, { hashes: {}, versions: {} }].map((answer) => collectResourceChips(
+          HASH_ONLY, { versions: {}, hashes: {} }, detail, answer).chips.map((c) => c.installed)), [[true, false], [true, false]]);
+
 // ------------------------------------------------ named only in the prompt (#179)
 check('a prompt\'s LoRA tags as Forge reads them: lower-case tags, the name, the weight or 1, once each',
       promptLoras && promptLoras({ prompt: 'a, <lora:one:0.6>, <lora:two>, <LORA:three:1>, <lora:one:0.2>',

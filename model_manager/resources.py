@@ -394,16 +394,16 @@ def held_newest(db, version_ids: List[int]) -> Dict[int, Dict[str, Any]]:
     """
     Of these versions - the newest of models whose image's version Civitai
     deleted - which the library holds here, as a press on Download newest
-    would find it (#402): a library file of the version that held_here takes,
+    would find it (#402): a library file of the version that held_usable takes,
     on disk in a folder this WebUI loads, whatever its kind - the route's own
     "already installed" (api/civitai.py, newer_if_gone). {version id: {file}}
     with the file as a chip knows one, and `in_prompt`: whether a prompt can
-    name it here by the chips' own rule (_loadable_here) - a LoRA in the
-    checkpoints' folder is held, and no <lora:> loads it; or, for a checkpoint
+    name it here by the chips' own rule (_loadable_here); or, for a checkpoint
     whose file is in this WebUI's folders and not there now, {version id:
     {away: "unseen" | "gone"}} (#418) - a press would download it back there.
     """
-    from .model_dirs import absences, held_here, loads_here
+    from .download_service import held_usable
+    from .model_dirs import absences, loads_here
     found: Dict[int, Dict[str, Any]] = {}
     missing: Dict[int, str] = {}
     loadable = None
@@ -411,7 +411,7 @@ def held_newest(db, version_ids: List[int]) -> Dict[int, Dict[str, Any]]:
         version_id, path = row.get("version_id"), row.get("file_path")
         if not version_id or not path or "file" in found.get(version_id, {}):
             continue
-        if held_here(path):
+        if held_usable(path, row.get("file_type")):
             held = db.get_version(path) or {"id": version_id, "file_path": path}
             loadable = loadable or _loadable_here(lora_folders(), embedding_folders())
             found[version_id] = {"file": {**_as_file(held),

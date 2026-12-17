@@ -33,6 +33,7 @@ from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
 from .civitai import api_key_from_settings, paid_access_info
+from .file_identity import NAMED_IN_PROMPTS
 from .forge_host import DEFAULTS, setting
 from .hashing import HashResult
 from .install import INSTALL_KEY
@@ -40,6 +41,17 @@ from .model_dirs import (FOLDER_FOR_FILE_TYPE, away_words, chosen_away, download
                          folder_with_number, held_here, loads_here, proper_place)
 from .storage import download_payload, get_metadata_paths, write_civitai_info
 from .console import say, say_failure
+
+
+def held_usable(path: str, file_type: Optional[str]) -> bool:
+    """
+    Whether a library file counts as downloaded already: held here
+    (model_dirs.held_here), and an embedding or a LoRA in its own type's
+    folders (#503). Forge loads neither from another type's, so a chip said
+    one in a LoRA folder was missing while its download said it was here,
+    and fetched nothing. Any other type is held wherever this WebUI loads it.
+    """
+    return held_here(path) and not (file_type in NAMED_IN_PROMPTS and proper_place(path, file_type))
 
 
 # What a download is written as until it is whole and verified: never a
@@ -855,7 +867,8 @@ class DownloadService:
         this one cannot load. With no file id - a download 0.51.8 kept from
         the Resources dialog - nothing does: another file of the version is
         not this one, and taking it for this one dropped a download and its
-        .partial.
+        .partial. Nor does an embedding or a LoRA in another type's folder
+        (held_usable, #503).
         """
         if file_id is None:
             return []
@@ -863,12 +876,13 @@ class DownloadService:
             if self._library is None:
                 from .db import get_models_db
                 db = get_models_db()
-                self._library = lambda fid: [row["file_path"] for row in db.library_files(file_ids=[fid])]
-            paths = self._library(file_id)
+                self._library = lambda fid: [(row["file_path"], row["file_type"])
+                                             for row in db.library_files(file_ids=[fid])]
+            files = self._library(file_id)
         except Exception as e:
             say(f"Could not ask the library about file {file_id}: {e}")
             return []
-        return [path for path in paths if held_here(path)]
+        return [path for path, file_type in files if held_usable(path, file_type)]
 
     def library_place(self, file_id: Optional[int]) -> Tuple[Optional[str], Optional[str]]:
         """
@@ -887,7 +901,7 @@ class DownloadService:
         if file_id is None or self._library is None:
             return None, None
         try:
-            paths = self._library(file_id)
+            paths = [path for path, _ in self._library(file_id)]
         except Exception as e:
             say(f"Could not ask the library about file {file_id}: {e}")
             return None, None

@@ -1551,6 +1551,21 @@ check('a substitute this WebUI holds is not downloaded again',
       (body['success'], body.get('already_installed'), body['substituted'], len(downloads.queued)),
       (True, True, True, before))
 
+# Held only in another type's folder, as an embedding is in a LoRA folder,
+# where Forge does not load it (#503): downloaded, not "already installed".
+def typed(file_type):
+    with db._cursor() as cursor:
+        cursor.execute('UPDATE files SET file_type = ? WHERE version_id = ?', (file_type, OWNED_VERSION))
+
+
+typed('TextualInversion')
+before = len(downloads.queued)
+status, body = post('/model-manager/civitai/download', version_id=90199,
+                    model_id=OWNED_MODEL, newer_if_gone='true')
+typed('Checkpoint')
+check('#503: a substitute held only in another type\'s folder, where Forge does not load it, is downloaded',
+      (body['success'], body.get('already_installed'), len(downloads.queued)), (True, None, before + 1))
+
 # Held only in a folder this WebUI does not load - the other WebUI's, sharing
 # the database - it is downloaded here (#188's held).
 sys.modules['modules'].paths.models_path = os.path.join(WORK, 'another_webui')

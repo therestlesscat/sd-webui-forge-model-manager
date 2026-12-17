@@ -91,10 +91,10 @@ with sqlite3.connect(db.db_path) as c:
 # ------------------------------------------------------ the library's files
 # A version with two files - an fp16 and an fp32 - and a file of another.
 with sqlite3.connect(db.db_path) as c:
-    c.executemany('INSERT INTO files (file_path, version_id, file_name, civitai_file_id) VALUES (?, ?, ?, ?)',
-                  [('C:\\m\\a_fp16.safetensors', 10, 'a_fp16.safetensors', 100),
-                   ('C:\\m\\a_fp32.safetensors', 10, 'a_fp32.safetensors', 101),
-                   ('C:\\m\\b.safetensors', 11, 'b.safetensors', None)])
+    c.executemany('INSERT INTO files (file_path, version_id, file_name, civitai_file_id, file_type) VALUES (?, ?, ?, ?, ?)',
+                  [('C:\\m\\a_fp16.safetensors', 10, 'a_fp16.safetensors', 100, 'Checkpoint'),
+                   ('C:\\m\\a_fp32.safetensors', 10, 'a_fp32.safetensors', 101, 'Checkpoint'),
+                   ('C:\\m\\b.safetensors', 11, 'b.safetensors', None, None)])
 def paths(rows):
     return sorted(r['file_path'] for r in rows) if isinstance(rows, list) else rows
 
@@ -110,6 +110,9 @@ check('by version: every file of it', paths(asked(db, 'library_files', None, [10
 check('each row says its model, version and Civitai file',
       sorted((r['version_id'], r['civitai_file_id']) for r in asked(db, 'library_files', None, [10, 11], None) or []),
       [(10, 100), (10, 101), (11, None)])
+check('and what it is, as a sync read it (#503)',
+      [r.get('file_type', 'not said') for r in asked(db, 'library_files', None, [10, 11], None) or []],
+      ['Checkpoint', 'Checkpoint', None])
 check('no ids at all: every file with a version', len(asked(db, 'library_files') or []), 3)
 db.close()
 
