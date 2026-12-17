@@ -3353,12 +3353,16 @@ export const entries = { showModel, showFile, showVersion, showSyncDialog: (opti
 /**
  * The Information table's first row. The button works out which version to
  * send when pressed - the one shown then - rather than carrying an id that a
- * switch of version would leave behind.
+ * switch of version would leave behind. Beside it, the whole model's Civitai
+ * images (#501), whichever version is shown.
  */
 function showInCivitaiRow() {
-    return `<tr class="mm-show-in-cb-row"><td colspan="2">`
+    return `<tr class="mm-show-in-cb-row"><td colspan="2"><div class="mm-show-in">`
         + `<button class="mm-btn secondary mm-btn-small" data-action="modelManager.showInCivitaiBrowser"`
-        + `${linkTo('civitaiBrowser', 'Open this version in the Civitai Browser tab')}>Show in Civitai Browser</button></td></tr>`;
+        + `${linkTo('civitaiBrowser', 'Open this version in the Civitai Browser tab')}>Show in Civitai Browser</button>`
+        + `<button class="mm-btn secondary mm-btn-small" data-action="modelManager.showInCivitaiImages"`
+        + `${linkTo('gallery', 'Show the Civitai images stored for this model, every version, in the Civitai Images tab')}>`
+        + `Show in Civitai Images</button></div></td></tr>`;
 }
 
 /** The query that shows the version on screen in the Civitai Browser. */
@@ -3379,6 +3383,14 @@ async function openInCivitaiBrowser(query) {
     if (!query) return;
     previousPlace.remember();
     await open('civitaiBrowser', 'showModel', query);
+}
+
+/** The open model's images in the Civitai Images tab, through the loading module (#184). */
+async function showInCivitaiImages() {
+    const modelId = safeId(openModel?.model_id);
+    if (!modelId) return;
+    previousPlace.remember();
+    await open('gallery', 'showSearch', `model:${modelId}`);
 }
 
 function closeDetails() {
@@ -3830,6 +3842,7 @@ work.provide('modelManager.showGenerationResources', ({ generation }) => showGen
 work.provide('modelManager.showAllGeneration', ({ generation }) => showAllGeneration(Number(generation)));
 work.provide('modelManager.deleteGeneration', ({ generation }) => deleteGeneration(Number(generation)));
 work.provide('modelManager.showInCivitaiBrowser', () => showInCivitaiBrowser());
+work.provide('modelManager.showInCivitaiImages', () => showInCivitaiImages());
 work.provide('modelManager.restoreScrollPosition', () => previousPlace.restore());
 
 /**

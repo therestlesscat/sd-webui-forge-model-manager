@@ -21,8 +21,9 @@ global, and on a call to a name nothing provides. Events stay window events
 `available(tab)` - on, and started in this page - and `open(tab, entry,
 ...)`, which shows it and calls one of what its script `entries` offers
 (the Model Manager's `showModel`, `showFile`, `showVersion`,
-`showSyncDialog`). Tabs called each other's actions by name, each checking
-`ready()` its own way, and drew a link whether its tab was there or not. A
+`showSyncDialog`; the Civitai Images tab's `showSearch`, #501). Tabs called
+each other's actions by name, each checking `ready()` its own way, and drew a
+link whether its tab was there or not. A
 link to another tab is disabled, saying why, while that tab is not
 available - `linkTo(tab, title)` draws it so, and the loading module keeps
 every `data-needs-tab` element so after each update. `check_js_references.mjs`

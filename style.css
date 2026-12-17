@@ -1070,6 +1070,26 @@ body.mm-modal-open {
     white-space: nowrap;
 }
 
+/* A model's links to the other tabs, side by side; in the Information table,
+   one under the other where the panel is too narrow for both. */
+.mm-show-in {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* In the Civitai Browser's header the name gives way to the links: side by
+   side in a phone's width, they left it one letter a line. */
+.detail-header .mm-show-in {
+    flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+    .detail-header .mm-show-in {
+        flex-direction: column;
+    }
+}
+
 /* Bookmark button in details header */
 .mm-bookmark-btn {
     background: none;

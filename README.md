@@ -242,7 +242,9 @@ keeps what was recorded.
   them at once, asked once, the files too if you choose
 - **Send** to txt2img or img2img, with the preset, checkpoint, text encoders and VAE the
   image was made with ("Send to txt2img", below); **Show model in Model Manager**, from a
-  tile's ⋯ menu, opens it there
+  tile's ⋯ menu, opens it there, and **Show model in Civitai Images** shows the Civitai
+  images stored for the version the image was made with. Each LoRA has both too, but a
+  group's menu leaves out the LoRAs' Civitai images
 - **Sync images** adds the images already in Forge's result folders, and folders you add.
   It reads Forge's infotext, and the prompts and settings SwarmUI, Fooocus, InvokeAI,
   NovelAI, Easy Diffusion, ComfyUI and other tools write into their images; from a ComfyUI
@@ -265,7 +267,9 @@ window's Tabs group.
 
 - **Order**: shuffled by a seed - the same seed, the same order; **New seed**, a new
   shuffle - or newest first, oldest first, by their checkpoint's name, or by image id
-- **Search** the prompts, as in the Generations tab
+- **Search** the prompts, as in the Generations tab. **Show in Civitai Images**, in a
+  model's details in the Model Manager and the Civitai Browser, opens the tab on that
+  model's images
 - **Group by** model, base model, type, size, prompt, LoRAs or day - or two at once
 - **Filters**: models by name, base models, commercial uses, types, and images or videos,
   each by the model whose gallery an image is shown under; the counts, the groups and the

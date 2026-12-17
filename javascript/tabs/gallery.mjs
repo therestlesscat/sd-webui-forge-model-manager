@@ -2004,9 +2004,11 @@ function onKey(event) {
 /** Group by something else, or nothing: the tab starts again from its top level. */
 function setGroupBy(value) {
     const next = groupChain(value).length ? value : '';
+    // Kept first: after a jump (showSearch) the tab is ungrouped and the
+    // browser's grouping is not, and Nothing picked then has to reach it.
+    writeSetting(GROUP_BY_KEY, next);
     if (next === groupBy && !levels.length) return undefined;
     groupBy = next;
-    writeSetting(GROUP_BY_KEY, groupBy);
     showGroupChoice();
     return toTop();
 }
@@ -2023,6 +2025,35 @@ function setNsfwMode(mode) {
     nsfwMode = mode;
     return reload();
 }
+
+/** Library mode's Filters as with nothing ticked off or picked: what the browser keeps comes back at the next page load. */
+function clearLibraryFilters() {
+    for (const [key] of FILTERS) unticked[key].clear();
+    pickedModels.clear();
+    // Sent as saved until the lists come, and put back as they do (fromSaved).
+    savedFilters.library = null;
+    showFilters();
+}
+
+/**
+ * The tab showing what a search finds, the search in its box (#501): in
+ * Library mode, as Civitai mode has no search, ungrouped for this visit and
+ * with no filter, as another tab's jump clears them. The NSFW switch, the
+ * level picks and the order stay: the banner says what they hide. Asked again
+ * for the same search, it is drawn again.
+ */
+async function showSearch(text) {
+    groupBy = '';
+    showGroupChoice();
+    clearLibraryFilters();
+    search = String(text || '').trim();
+    const box = byId('gal_search');
+    if (box) box.value = search;
+    // Out of Civitai mode, the switch itself starts the grid from its top.
+    await (civitai ? setMode('library') : toTop());
+}
+// What the other tabs may open this one at, through the loading module (open, #184).
+export const entries = { showSearch };
 
 // ---------------------------------------------------------------- markup
 // What this tab's markup does, by name (shared/calls.mjs, #95).

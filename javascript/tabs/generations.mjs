@@ -1397,7 +1397,8 @@ async function sendInto(tile, image, mode) {
  * the Civitai Browser, and each LoRA in the Model Manager - by version, as
  * the server names them (file_ref): a path only for a file Civitai does not
  * know. One the library no longer holds is offered greyed, saying so,
- * rather than as a search that finds nothing.
+ * rather than as a search that finds nothing. After each, the Civitai images
+ * of its version (#501) - but a group's LoRAs: a group can list hundreds (#258).
  */
 function menuFor(subject) {
     const items = [];
@@ -1408,9 +1409,11 @@ function menuFor(subject) {
             items.push(tabItem('civitaiBrowser', { label: 'Show model in Civitai Browser',
                                                   run: () => showOnCivitai(checkpoint, subject) }));
         }
+        items.push(...imagesItems('Show model in Civitai Images', checkpoint, subject));
     }
     for (const lora of subject?.loras || []) {
         items.push(showItem(`Show LoRA ${lora.name} in Model Manager`, lora, subject));
+        if (subject.kind !== 'group') items.push(...imagesItems(`Show LoRA ${lora.name} in Civitai Images`, lora, subject));
     }
     return items;
 }
@@ -1419,6 +1422,11 @@ function showItem(label, file, tile) {
     return file.in_library
         ? tabItem('modelManager', { label, run: () => showModel(file, tile) })
         : { label, disabled: true, title: `${file.name} is not in the library: deleted, moved, or never scanned` };
+}
+
+/** The Civitai images of a file's version (#501): none for a file with no version to search for. */
+function imagesItems(label, file, tile) {
+    return file.version_id ? [tabItem('gallery', { label, run: () => showCivitaiImages(file, tile) })] : [];
 }
 
 function openTileMenu(index, button) {
@@ -1444,6 +1452,13 @@ function showOnCivitai(file, tile) {
     previousPlace.remember(placeOf(tile));
     return open('civitaiBrowser', 'showModel', file.version_id ? `model:${file.model_id} version:${file.version_id}`
         : `model:${file.model_id}`);
+}
+
+/** Its version's images in the Civitai Images tab, through the loading module (#184). */
+function showCivitaiImages(file, tile) {
+    closeViewer();
+    previousPlace.remember(placeOf(tile));
+    return open('gallery', 'showSearch', `version:${file.version_id}`);
 }
 
 // ------------------------------------------------------------- the viewer

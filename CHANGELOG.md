@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.107 - From a model to its Civitai images
+
+*17 December 2026*
+
+The Generations tab, the Model Manager and the Civitai Browser each take you to the Civitai images stored for a model, in the Civitai Images tab. Until now you looked up the model's id and typed the search there by hand. The Civitai Images tab is off until you turn it on in the settings window's Tabs group; until then the links are greyed and say so.
+
+- **0.107.0** (build 1023) - In the Generations tab, an image's ⋯ menu has Show model in Civitai Images, and one for each LoRA, such as Show LoRA detail in Civitai Images: they open the Civitai Images tab on the images of the version your image was made with. A model Civitai does not know has none. A group's menu has the checkpoint's alone, as a group can list hundreds of LoRAs. In the Model Manager, Show in Civitai Images is beside Show in Civitai Browser, and in the Civitai Browser it is beside Show in Model Manager, for a model your library lists: both open the images of the whole model, every version. In a narrow window the Civitai Browser's two buttons are one under the other, so that the model's name keeps its room. The tab opens in Library mode, ungrouped and with no filter, so that no group or filter hides what you asked for; the grouping the browser keeps and the filter you saved come back at the next page load. Your NSFW switch, level picks and order stay as they are, and Previous Position takes you back (#501).
+
 ## 0.106 - Sync only what you just added
 
 *16 December 2026*

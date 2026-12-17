@@ -317,13 +317,14 @@ check('its NSFW badge moved to the left, out of ⋯\'s way: the tab\'s styleshee
 act('generations.menu', { tile: 0 });
 const items = () => Array.from(menuEl()?.querySelectorAll('button') || []).map((b) => [b.textContent.trim(), b.disabled]);
 // First, Save of the batch's every image (#130); its Show items after.
-check('⋯ opens a menu: Save of its images, then the model in the Model Manager and the Civitai Browser, then each LoRA - '
-      + 'one the library no longer has greyed, and the Civitai Browser while it has not started',
+check('⋯ opens a menu: Save of its images, then the model in the Model Manager, the Civitai Browser and the Civitai Images, then each LoRA - '
+      + 'one the library no longer has greyed, and a tab that has not started',
       items(), [['Save 5 images', false], ['Show model in Model Manager', false], ['Show model in Civitai Browser', true],
-                ['Show LoRA detail in Model Manager', false], ['Show LoRA gone in Model Manager', true]]);
-check('the greyed one says why', menuEl()?.querySelectorAll('button')[4]?.getAttribute('title'),
+                ['Show model in Civitai Images', true], ['Show LoRA detail in Model Manager', false],
+                ['Show LoRA detail in Civitai Images', true], ['Show LoRA gone in Model Manager', true]]);
+check('the greyed one says why', menuEl()?.querySelectorAll('button')[6]?.getAttribute('title'),
       'gone is not in the library: deleted, moved, or never scanned');
-click(menuEl()?.querySelectorAll('button')[4]);
+click(menuEl()?.querySelectorAll('button')[6]);
 check('and does nothing', [menuEl() !== null, shownVersions, shownFiles], [true, [], []]);
 key('Escape');
 check('Esc closes it', menuEl(), null);
@@ -348,7 +349,7 @@ click(menuEl()?.querySelectorAll('button')[2]);
 await waitFor('the Civitai Browser to be asked', () => civitaiAsked.length);
 check('and in the Civitai Browser by its model and version', civitaiAsked, ['model:70 version:701']);
 act('generations.menu', { tile: 0 });
-click(menuEl()?.querySelectorAll('button')[3]);
+click(menuEl()?.querySelectorAll('button')[4]);
 await waitFor('the LoRA to be asked for', () => shownVersions.length > 1);
 check('a LoRA by its own version', shownVersions, [701, 801]);
 

@@ -1367,9 +1367,11 @@ function renderModelDetails() {
     // Only offer the jump for models the Model Manager lists - the other
     // WebUI's files too, which are not held here (#188).
     // Lives on the header row so it stays reachable while scrolling the
-    // details panel, rather than only at the very bottom.
+    // details panel, rather than only at the very bottom. Its Civitai images
+    // beside it (#501): the Civitai Images tab shows those of the same models.
     const showInManagerBtn = (model.listed_locally ?? model.owned_locally)
-        ? `<button class="mm-btn secondary mm-btn-small header-action" data-action="civitaiBrowser.showInModelManager"${dataAttributes({ modelId: safeId(model.id) })}${linkTo('modelManager', 'Open this model in the Model Manager tab')}>Show in Model Manager</button>`
+        ? `<div class="mm-show-in"><button class="mm-btn secondary mm-btn-small header-action" data-action="civitaiBrowser.showInModelManager"${dataAttributes({ modelId: safeId(model.id) })}${linkTo('modelManager', 'Open this model in the Model Manager tab')}>Show in Model Manager</button>
+                <button class="mm-btn secondary mm-btn-small header-action" data-action="civitaiBrowser.showInCivitaiImages"${dataAttributes({ modelId: safeId(model.id) })}${linkTo('gallery', 'Show the Civitai images stored for this model, every version, in the Civitai Images tab')}>Show in Civitai Images</button></div>`
         : '';
 
     container.innerHTML = `
@@ -2781,6 +2783,12 @@ function showInModelManager(modelId) {
     return open('modelManager', 'showModel', 'model:' + modelId);
 }
 
+// Its stored images in the Civitai Images tab (#501), through the loading module (#184).
+function showInCivitaiImages(modelId) {
+    previousPlace.remember();
+    return open('gallery', 'showSearch', 'model:' + modelId);
+}
+
 
 // ---------------------------------------------------------------- markup
 // What this tab's markup does, by name: a card, a button or a field says it
@@ -2811,6 +2819,7 @@ work.provide('civitaiBrowser.sendImageAs', ({ index }) => sendImage(Number(index
 work.provide('civitaiBrowser.selectVersion', ({ index }) => selectVersion(Number(index)));
 work.provide('civitaiBrowser.toggleDescription', () => toggleDescription());
 work.provide('civitaiBrowser.showInModelManager', ({ modelId }) => showInModelManager(safeId(modelId)));
+work.provide('civitaiBrowser.showInCivitaiImages', ({ modelId }) => showInCivitaiImages(safeId(modelId)));
 work.provide('civitaiBrowser.restoreScrollPosition', () => previousPlace.restore());
 work.provide('civitaiBrowser.closeDetails', () => closeDetails());
 work.provide('civitaiBrowser.selecting', (data, box) => setSelecting(box.checked));
