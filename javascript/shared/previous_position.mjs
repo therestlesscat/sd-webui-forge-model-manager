@@ -1,7 +1,7 @@
 /**
  * Previous Position (#250): where a tab's page was when one of its actions
- * took the page to another tab - a Send, a link to the Model Manager or the
- * Civitai Browser - and a button to go back there.
+ * took the page to another tab - a Send, a link to the Model Manager, the
+ * Civitai Browser or the Civitai Images tab - and a button to go back there.
  *
  * The whole WebUI is one page with one scroll. Another tab is shorter, and to
  * come back the person scrolls up to the tab bar, which is not sticky: back in

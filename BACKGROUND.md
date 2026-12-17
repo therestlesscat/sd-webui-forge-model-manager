@@ -1006,6 +1006,13 @@ was asked to reselect them; the owner chose to leave them.
 
 ### The environment
 
+**env.1**
+
+#501's probe fetched the 7 stylesheets of 7870's page in a `while read` loop.
+`curl.exe` took the rest of the list as its input: 1 came, and the page was
+measured without the extension's own stylesheet. The buttons read 21 px high,
+where they are 28. With `</dev/null`, all 7 came (2026-12-17).
+
 **env.2**
 
 *Learned on #471, 2026-12-03:*

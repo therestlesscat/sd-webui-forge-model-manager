@@ -437,6 +437,12 @@ git-ignored: a probe is local, and written again when needed.
   of its own: one chained before a full run hung for seven minutes, and the
   run then overlapped a second one. If one hangs, find it by its command line
   and stop only that process - other programs run `node.exe` too.
+- **A narrow window is an `<iframe>` of that width.** A `@media (max-width)`
+  rule reads the window, not the box the markup sits in: in a 420 px box on a
+  wide page it never applies. An iframe 420 px wide is a 420 px window, and one
+  page holds several, old markup beside new. Measure a row a change adds to at
+  a phone's width too: #501's second button left a model's name 27 px in a
+  420 px panel, one letter a line, where nothing was wrong at 700 or 1,200.
 - **Radios on one page share their pressed state by name.** A probe that draws
   several copies of one radio group shows only the last copy pressed: #363's
   bar, drawn once per tab and mode, measured right as each copy was added,

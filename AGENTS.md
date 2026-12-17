@@ -551,7 +551,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
 
 - **env.1** **Windows Python's printed lines end in `\r`.** A `while read` loop handed
   them to `curl.exe` with it, and the request broke: `tr -d '\r'` first
-  (#230).
+  (#230). And `curl.exe` in such a loop reads the rest of the list as its own
+  input, so only the first line is fetched, with no error: give it
+  `</dev/null`, and count what came.
 - **env.2** **This is Windows: paths are case-insensitive.** `claude.md` and
   `CLAUDE.md` are one file, and deleting the "duplicate" deletes the
   original - which is how `CLAUDE.md` once had to be written twice. And
