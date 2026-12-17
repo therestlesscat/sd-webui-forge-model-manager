@@ -75,6 +75,18 @@ while the opening one was still out. An answer to a question asked before
 the latest press is dropped and asked again (`presses` in
 `javascript/repairs/comfy_fill.mjs`).
 
+**An answer that swaps a card finds the page as it is then, not as it was at
+the press.** #257's rating answers with the card, and the page puts it in
+place of the old one. Two presses made while the answer was on its way broke
+it, both found by its build review: the gallery's Civitai images tab, since
+`redrawGenerationCard` draws the whole list where it does not find the card,
+and drew your generations over it; and the viewer's Delete, which changed the
+card it was handed at the press, replaced by then. After an await, the tab
+showing is read again and the card is found again by its id
+(`drawnGeneration`). A plan whose answer changes the page lists what else can
+be pressed before it comes: another tab, model or switch, Show images, Delete,
+Load More.
+
 ## The WebUI's rules, which are not obvious
 
 - **Both WebUIs tell their page to send no Referer**

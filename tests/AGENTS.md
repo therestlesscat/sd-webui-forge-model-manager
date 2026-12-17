@@ -50,6 +50,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   both of #497's startup draws in the Model Manager removed, 13 suites
   passed, as the saved search drew the buttons right after (a build review's
   break, 2026-12-15).
+- **A switch every check sends the same way is not checked.** #257's first
+  server checks all sent `hide_promptless_images=false`, from the checkpoint's
+  gallery, which holds every image of the generation: breaks that ignored the
+  prompt switch, or the gallery's files, passed them all (its build review). A
+  check sends each switch both ways, on data where the two differ, and asks
+  from a gallery that holds a part: a LoRA's.
 - **A check of a race holds the step before the lock it races for.** #168's
   check of two Run next writes landing out of order first held the first
   write inside its write lock. The second press then waited on the lock,
