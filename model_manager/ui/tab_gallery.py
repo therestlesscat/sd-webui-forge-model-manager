@@ -34,8 +34,9 @@ def create_gallery_ui():
                         <strong>Only the images already stored for your library</strong>
                         <span class="mm-banner-note">This tab shows the Civitai images stored for the models in your
                             library: those a Sync with Civitai stored, and those loaded in a model's gallery in the
-                            Model Manager. It asks Civitai for nothing new. To see more of a model's images, open it
-                            in the Model Manager and press Load More Images.</span>
+                            Model Manager. It asks Civitai for more only when you press Load more from Civitai:
+                            search for a model or a version, such as model:12345, and the button is at the end of
+                            its images.</span>
                     </span>
                     <span class="mm-note-buttons">
                         <button type="button" class="mm-btn secondary mm-btn-small mm-note-dismiss"
@@ -191,6 +192,17 @@ def create_gallery_ui():
                 </div>
                 <div id="gal_grid" class="gen-grid"></div>
                 <div id="gal_status" class="gen-status"></div>
+                <!-- Load more from Civitai (#502): at the grid's end, where the search names
+                     models or versions that have more there; drawn by gallery.mjs -->
+                <div id="gal_more" class="mm-load-more" hidden>
+                    <span class="gal-more-row">
+                        <button type="button" class="mm-btn secondary" id="gal_more_btn"
+                                data-action="gallery.more">Load more from Civitai</button>
+                        <button type="button" class="mm-btn secondary" id="gal_more_stop" data-action="gallery.stopMore"
+                                title="Ask for no other version" hidden>Stop</button>
+                    </span>
+                    <span id="gal_more_said" class="mm-load-more-info" role="status"></span>
+                </div>
                 <!-- Scrolled near, it loads the next part -->
                 <div id="gal_sentinel" class="gen-sentinel"></div>
             </div>

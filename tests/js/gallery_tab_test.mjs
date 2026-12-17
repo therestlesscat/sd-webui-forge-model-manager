@@ -221,11 +221,11 @@ check('each image\'s copy as wide as its tile draws it: a tall one 320, a wide o
 
 // ------------------------------------------------------------- what it shows
 // A message on top says the tab shows only what is stored, and asks Civitai
-// for nothing; closed, it stays closed in this browser.
+// for more only at a press (#502); closed, it stays closed in this browser.
 const about = () => $('gal_about');
 check('the message shows, saying where the images come from and how to get more',
-      [about()?.hidden, /stored/.test(about()?.textContent || ''), /asks Civitai for nothing new/.test(about()?.textContent || ''),
-       /Load More Images/.test(about()?.textContent || '')], [false, true, true, true]);
+      [about()?.hidden, /stored/.test(about()?.textContent || ''), /asks Civitai for more only when you press Load more from Civitai/
+          .test((about()?.textContent || '').replace(/\s+/g, ' ')), /model:12345/.test(about()?.textContent || '')], [false, true, true, true]);
 // Pressed only where it is drawn: without it, the checks fail rather than the suite.
 if (document.querySelector('[data-action="gallery.closeAbout"]')) act('gallery.closeAbout');
 check('Close hides it, and the browser remembers', [about()?.hidden, localStorage.getItem('mm_gallery_about_closed')],

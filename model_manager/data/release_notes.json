@@ -1,5 +1,16 @@
 [
     {
+        "id": "more-from-civitai-0-108-1",
+        "version": "0.108.1",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "gallery"
+        ],
+        "title": "More images of a model, from this tab",
+        "text": "Search for a model or a version, such as model:12345, or come by Show in Civitai Images. At the end of its images, Load more from Civitai fetches more of each version that has more, and adds them to the grid. How many it fetches for each version is the setting Civitai images per page. The button is there only while Civitai has more."
+    },
+    {
         "id": "sync-never-synced-0-106-2",
         "version": "0.106.2",
         "kind": "feature",

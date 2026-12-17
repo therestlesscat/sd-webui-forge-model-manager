@@ -213,6 +213,16 @@ function render() {
     element.querySelector('.mm-viewer-where').textContent = source.where?.(index) || '';
     element.querySelector('.mm-viewer-info').innerHTML = source.details(index) || '';
     element.querySelector('.mm-viewer-prev').disabled = index === 0;
+    refreshNext();
+}
+
+/**
+ * Next, as the source's list now is: images that join it past the one shown
+ * enable it (#502). Nothing else is drawn again, so a video plays on.
+ */
+export function refreshNext() {
+    if (!current) return;
+    const { source, index, element } = current;
     element.querySelector('.mm-viewer-next').disabled = index >= source.count() - 1 && !source.more();
 }
 

@@ -11,7 +11,9 @@
  * opens the viewer every gallery uses: Send, Resources, Show model, and its
  * text beside it. An image's ⋯ lists the checkpoints and LoRAs it was made
  * with, each in the Model Manager or the Civitai Browser (#298). The grid
- * scrolls: the next part loads as its end comes near.
+ * scrolls: the next part loads as its end comes near. At its end, where the
+ * search names models or versions that have more on Civitai, a button loads
+ * more of them from there (#502): the one way this mode asks Civitai.
  * The NSFW switch hides, and so do you. Rate draws a row of levels under each
  * image's tile, and the viewer always has it (#361): a rating takes the place
  * of the level judged from Civitai's, and the tile is drawn again as the
@@ -82,7 +84,7 @@ await shared('update_notice.mjs');
 await shared('feedback.mjs');
 
 // The image viewer every gallery opens.
-const { openViewer, closeViewer, viewerIsOpen, viewerIndex, refreshViewer } = await shared('viewer.mjs');
+const { openViewer, closeViewer, viewerIsOpen, viewerIndex, refreshViewer, refreshNext } = await shared('viewer.mjs');
 const { dialogShowing } = await shared('dialog.mjs');
 // The ⋯ menu, as the Generations tab opens it too (#298).
 const { openMenu, closeMenu, closeMenuOf, tabItem } = await shared('menu.mjs');
@@ -235,6 +237,13 @@ const levels = [];
 let loading = false;
 let request = 0;            // a newer load drops an older one's answer
 let views = 0;              // a new grid - a reload, Back - ends Previous Position's search
+
+// Load more from Civitai (#502): how many of the versions the search names
+// have more there, as the server last said; the press running, or null; and
+// what the line under the button says.
+let onCivitai = 0;
+let morePress = null;
+let moreSaid = '';
 
 // Civitai mode (#481): every page load opens on Library mode.
 let civitai = false;
@@ -836,6 +845,7 @@ async function reload() {
     removed = 0;
     loading = false;
     request += 1;
+    clearMore();
     // Civitai mode's draw from the seed's start; a part running is dropped, and stops on the server.
     drawAbort?.abort();
     drawAbort = null;
@@ -876,6 +886,7 @@ async function loadNext() {
         more = !!data.more;
         state = data.state;
         scope = data.scope;
+        onCivitai = Number(data.on_civitai) || 0;
         showSeed(data.seed);
         const first = tiles.length;
         tiles = tiles.concat(data.tiles || []);
@@ -883,12 +894,163 @@ async function loadNext() {
         renderBanner();
         renderPath();
         setStatus(tiles.length ? '' : emptyText());
+        drawMore();
     } catch (error) {
         if (asked === request) setStatus(`Could not load the gallery: ${error.message}`);
     } finally {
         if (asked === request) loading = false;
     }
     if (asked === request) loadIfNearEnd();
+}
+
+// ------------------------------------------------------------- Load more from Civitai (#502)
+/**
+ * The button, at the grid's end alone - every stored tile drawn - while a
+ * version searched has more on Civitai, or a press runs; Stop beside it
+ * while another version waits its turn; and the line of what a press did,
+ * which stays once the button is gone. Civitai mode has none: a new grid
+ * clears them, and its draw's answer names no version.
+ */
+function drawMore() {
+    const foot = byId('gal_more');
+    if (!foot) return;
+    const button = byId('gal_more_btn');
+    foot.hidden = more || !(onCivitai || morePress || moreSaid);
+    button.hidden = !onCivitai && !morePress;
+    button.disabled = Boolean(morePress);
+    button.textContent = morePress ? 'Loading...' : 'Load more from Civitai';
+    button.title = !onCivitai ? '' : `Asks Civitai for more images of ${onCivitai === 1 ? 'the version searched that has more'
+        : `each of the ${onCivitai} versions searched that have more`}: as many as Civitai images per page says, in the settings`;
+    byId('gal_more_stop').hidden = !morePress || morePress.number >= morePress.of;
+    byId('gal_more_said').textContent = moreSaid;
+}
+
+/** The press running, if any, dropped: the server asks for no other batch, and what it still says is not heard. */
+function dropPress() {
+    const press = morePress;
+    morePress = null;
+    press?.abort.abort();
+    return press;
+}
+
+/** A new grid: no press, no button and no line until its answer. */
+function clearMore() {
+    dropPress();
+    onCivitai = 0;
+    moreSaid = '';
+    drawMore();
+}
+
+/** "1 image", "2 images". */
+const howMany = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** What a press's line says once it ends: what came and where it is, and why it ended early. */
+function pressText(press, answer) {
+    const said = [];
+    if (answer.stopped) {
+        said.push(`Stopped after ${press.number - 1} of ${howMany(press.of, 'version')}. `
+            + 'The one being asked may still be stored: Refresh shows it.');
+    }
+    const hidden = press.came - press.shown;
+    if (press.came) {
+        const parts = press.groups ? [press.shown && `${press.shown} ${press.shown === 1 ? 'is' : 'are'} in the groups`]
+            : [press.shown > press.here && `${press.shown - press.here} added at the end of the grid`,
+               press.here && `${press.here} ${press.here === 1 ? 'was' : 'were'} in ${press.shown > press.here ? 'it' : 'the grid'} already`];
+        said.push(`${howMany(press.came, 'image')} came from Civitai: `
+            + `${[...parts, hidden && `${hidden} not shown here`].filter(Boolean).join(', ')}.`);
+        if (hidden) {
+            said.push('The NSFW switch or the level picks, Filters, the search or your Hide leaves them out'
+                + `${levels.length ? ', or they belong to another group' : ''}.`);
+        }
+    } else if (answer.success && !answer.ended && !answer.failed?.length && onCivitai) {
+        said.push('Civitai sent only images already stored: press again to go on.');
+    }
+    if (answer.failed?.length) {
+        const reasons = [...new Set(answer.failed)].map((why) => why.replace(/\.$/, '')).join('; ');
+        said.push(`${howMany(answer.failed.length, 'version')} could not be loaded: ${reasons}.`);
+    }
+    if (answer.ended === 'rate') {
+        said.push(answer.wait == null ? 'Civitai is limiting requests and gave no wait time: press again in a minute.'
+            : `Civitai asks to wait ${answer.wait} s: press again after that.`);
+    } else if (!answer.stopped && (answer.ended || !answer.success)) {
+        said.push(`Could not load more: ${String(answer.error || 'no answer').replace(/\.$/, '')}.`);
+    }
+    if (!onCivitai && !answer.stopped && answer.success) said.push('Civitai has no more.');
+    return said.join(' ');
+}
+
+/** A batch stored: the counts, and - where the grid is of images - its tiles the grid has not, at its end. */
+function addFetched(press, batch) {
+    state = batch.state;
+    onCivitai = batch.on_civitai;
+    press.came = batch.came;
+    press.shown = batch.shown;
+    if (batch.tiles) {
+        scope = { ...scope, ...batch.scope };
+        const held = new Set(tileImageIds());
+        const fresh = batch.tiles.filter((tile) => !held.has(tile.image.id));
+        press.here += batch.tiles.filter((tile) => press.before.has(tile.image.id) && press.before.delete(tile.image.id)).length;
+        if (fresh.length) {
+            const first = tiles.length;
+            tiles = tiles.concat(fresh);
+            appendTiles(first);
+            refreshNext();
+        }
+        setStatus(tiles.length ? '' : emptyText());
+    }
+    renderBanner();
+    renderPath();
+}
+
+/**
+ * Load more from Civitai: one press, for every version the search names that
+ * has more. The server works out which, and sends each batch as it has
+ * stored it. Images join the grid's end in the tab's order, and are put in
+ * their places as the grid next loads; a grid of groups loads again once the
+ * press ends, at its place, as a batch's images go to any of them. It does
+ * not hold `loading`: a rating waits on that, and a press takes a while.
+ */
+async function moreFromCivitai() {
+    if (morePress || more || !onCivitai) return undefined;
+    const press = { abort: new AbortController(), number: 1, of: onCivitai, came: 0, shown: 0, here: 0,
+                    groups: groupChain(groupBy).length > levels.length, before: new Set(tileImageIds()) };
+    const say = (text) => {
+        moreSaid = press.of > 1 ? `Version ${press.number} of ${press.of}: ${text}` : text;
+        drawMore();
+    };
+    morePress = press;
+    // What comes can belong to any group above this level: Back asks them again.
+    markAboveChanged();
+    say('Asking Civitai for images...');
+    let answer;
+    try {
+        answer = await apiCallTelling({
+            endpoint: '/model-manager/gallery/more', signal: press.abort.signal,
+            form: { nsfw_images: nsfwMode, group: groupBy, in_group: at.in_group ?? '', in_subgroup: at.in_subgroup ?? '',
+                    search, ...pickParams(), ...filterParams(), ...(order === 'shuffled' ? {} : { order }) },
+            onStatus: (status) => { if (morePress === press && status?.text) say(status.text); },
+            onEvent: (event) => {
+                if (morePress !== press) return;
+                if (event.type === 'version') {
+                    Object.assign(press, { number: event.number, of: event.of });
+                    say('Asking Civitai for images...');
+                } else if (event.type === 'images') addFetched(press, event);
+            },
+        });
+    } catch (error) {
+        answer = { success: false, error: error.message };
+    }
+    if (morePress !== press) return undefined;
+    morePress = null;
+    if ('on_civitai' in answer) onCivitai = answer.on_civitai;
+    return endPress(press, answer);
+}
+
+/** A press over, by itself or by Stop: its line, and a grid of groups loaded again. */
+function endPress(press, answer) {
+    moreSaid = pressText(press, answer);
+    drawMore();
+    return press.groups && press.came ? reloadKeepingPlace() : undefined;
 }
 
 // ------------------------------------------------------------- Civitai mode (#481)
@@ -1200,7 +1362,9 @@ function toTop() {
 async function openTile(index) {
     const tile = tiles[index];
     if (!tile || tile.kind !== 'group') return;
-    levels.push({ tiles, state, scope, part, more, at, title, scrollY: currentScroll(), opened: tileIds(tile) });
+    // Groups left while a press of Load more from Civitai runs are asked again on Back: its images went to some.
+    levels.push({ tiles, state, scope, part, more, onCivitai, at, title, scrollY: currentScroll(), opened: tileIds(tile),
+                  dirty: Boolean(morePress) });
     // A group of the first grouping opens onto the second's groups, when there is one.
     const key = String(tile.group.key ?? '');
     at = at.in_group !== undefined ? { in_group: at.in_group, in_subgroup: key } : { in_group: key };
@@ -1222,8 +1386,9 @@ async function goBack() {
     kept.clear();
     request += 1;
     loading = false;
+    clearMore();
     const above = levels.pop();
-    ({ tiles, state, scope, part, more, at, title } = above);
+    ({ tiles, state, scope, part, more, onCivitai, at, title } = above);
     if (above.dirty) {
         renderPath();
         await reloadKeepingPlace(above.scrollY);
@@ -1236,6 +1401,7 @@ async function goBack() {
     renderBanner();
     renderPath();
     setStatus(tiles.length ? '' : emptyText());
+    drawMore();
     window.scrollTo?.(0, above.scrollY);
 }
 
@@ -1258,10 +1424,13 @@ async function reloadKeepingPlace(y = currentScroll()) {
     kept.clear();
     request += 1;
     loading = false;
+    // A press running goes on adding to the grid this empties.
+    if (dropPress()) moreSaid = '';
     tiles = [];
     part = 0;
     more = true;
     removed = 0;
+    drawMore();
     const grid = byId('gal_grid');
     if (grid) grid.innerHTML = '';
     placed?.reset();
@@ -2060,6 +2229,11 @@ export const entries = { showSearch };
 work.provide('gallery.seed', (data, box) => typedSeed(box));
 work.provide('gallery.newSeed', () => keepSeed(null));
 work.provide('gallery.refresh', () => reload());
+work.provide('gallery.more', () => moreFromCivitai());
+work.provide('gallery.stopMore', () => {
+    const press = dropPress();
+    return press ? endPress(press, { stopped: true, success: true }) : undefined;
+});
 work.provide('gallery.order', ({ order: value }) => setOrder(value));
 work.provide('gallery.period', ({ days }) => setPeriod(days));
 work.provide('gallery.filter', ({ filter, value }, box) => setFilter(filter, value ?? '', Boolean(box?.checked)));
@@ -2107,6 +2281,8 @@ export async function start(startScope) {
     tabScope.onStop(() => closeMenu(tabScope));
     // A part still drawing stops with the tab, on the server too.
     tabScope.onStop(() => drawAbort?.abort());
+    // So does a press of Load more from Civitai.
+    tabScope.onStop(() => dropPress());
     showMode();
     showNotes('gallery', 'gal_notes');
     showAbout();

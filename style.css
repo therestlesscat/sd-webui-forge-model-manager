@@ -1802,6 +1802,44 @@ body.mm-modal-open {
     color: var(--body-text-color-subdued, #9ca3af);
 }
 
+/* Load more from Civitai, at the end of the Civitai Images tab's grid (#502):
+   the displays here and above would outweigh [hidden]. */
+.mm-load-more[hidden],
+.gal-more-row > .mm-btn[hidden] {
+    display: none;
+}
+
+#gal_more {
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* Stop hangs beside the button, which stays centred and as wide, idle or loading. */
+.gal-more-row {
+    position: relative;
+}
+
+#gal_more_btn {
+    min-width: 190px;
+}
+
+#gal_more_stop {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 8px);
+}
+
+/* A line's room kept, so the first words move nothing; a grey weighed on white. */
+#gal_more_said {
+    min-height: 1.5em;
+    text-align: center;
+    color: var(--neutral-500, #6b7280) !important;
+}
+
+.dark #gal_more_said {
+    color: var(--body-text-color-subdued, #9ca3af) !important;
+}
+
 /* The gallery's two tabs, which are its title: Civitai's example images, and
    your own generations - in the type the title had, a bold heading at the
    body's size. Gradio's preflight resets a button's margin and background

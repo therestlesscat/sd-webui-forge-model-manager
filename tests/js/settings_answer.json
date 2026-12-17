@@ -549,7 +549,7 @@
   },
   "model_manager_mm_images_per_page": {
    "label": "Civitai images per page in a model's gallery",
-   "info": "How many images each press of Load More adds to a model's Civitai images. The count includes the images the NSFW and prompt switches then hide.",
+   "info": "How many images each press of Load More adds to a model's Civitai images, and each press of Load more from Civitai fetches for each version in the Civitai Images tab. The count includes the images the NSFW and prompt switches then hide.",
    "kind": "number",
    "default": 100,
    "minimum": 5,
@@ -557,15 +557,18 @@
    "step": 5,
    "name": "Civitai images per page",
    "group": "pages_and_cards",
-   "heading": "Model Manager Tab",
+   "heading": "Shared across tabs",
    "tags": [
-    "model_manager"
+    "model_manager",
+    "gallery"
    ],
    "listed_in": [
+    "gallery",
     "model_manager"
    ],
    "shown_with": [
-    "model_manager"
+    "model_manager",
+    "gallery"
    ],
    "under": null,
    "badges": [],

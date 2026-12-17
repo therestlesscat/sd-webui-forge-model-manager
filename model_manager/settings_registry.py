@@ -270,8 +270,9 @@ SETTINGS: Tuple[Setting, ...] = (
             (MM,), args={"minimum": 5, "maximum": 50, "step": 5}),
     Setting("model_manager_mm_images_per_page", "pages_and_cards", "slider", "Civitai images per page",
             "Civitai images per page in a model's gallery",
-            "How many images each press of Load More adds to a model's Civitai images. The count includes the "
-            "images the NSFW and prompt switches then hide.", (MM,), args=_PAGE),
+            "How many images each press of Load More adds to a model's Civitai images, and each press of Load more "
+            "from Civitai fetches for each version in the Civitai Images tab. The count includes the images the NSFW "
+            "and prompt switches then hide.", (MM, CI), args=_PAGE),
     Setting("model_manager_mm_generations_per_page", "pages_and_cards", "slider", "Generations per page",
             "Generations per page in a model's Your generations",
             "How many images each press of Load More adds to a model's Your generations. The Generations tab does "

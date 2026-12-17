@@ -270,6 +270,8 @@ window's Tabs group.
 - **Search** the prompts, as in the Generations tab. **Show in Civitai Images**, in a
   model's details in the Model Manager and the Civitai Browser, opens the tab on that
   model's images
+- **Load more from Civitai**, at the end of what a search for a model or a version finds,
+  such as `model:12345`: more images of each version you have, stored and added to the grid
 - **Group by** model, base model, type, size, prompt, LoRAs or day - or two at once
 - **Filters**: models by name, base models, commercial uses, types, and images or videos,
   each by the model whose gallery an image is shown under; the counts, the groups and the
