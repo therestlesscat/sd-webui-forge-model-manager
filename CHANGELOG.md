@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.109 - Hide on-site-only models, in the Civitai Browser
+
+*17 December 2026*
+
+Some creators allow a version only for generating on Civitai's site, and Civitai refuses to download it. A box in the Civitai Browser's Options menu leaves those models out of a search and fills the page from the rest.
+
+- **0.109.0** (build 1030) - The server can leave out of a Civitai Browser search every model whose card's version Civitai allows only for generating on its site - the version the card shows and Download takes - and fill the page from the rest; nothing in the tab changes yet, as the box comes with the next version. Civitai's search does not say which those are, so the search asks Civitai's lookup by hash about the models it will show next, once, after the library, paid and size checks and before the SFW and prompt checks. A version Civitai does not answer about stays, and is counted. A 429 on that lookup stops the page, for Next to ask again, while the searches still wait theirs out (#228).
+
 ## 0.108 - More images of a model, from the Civitai Images tab
 
 *17 December 2026*

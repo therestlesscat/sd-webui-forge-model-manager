@@ -307,6 +307,22 @@ class CivitaiClient:
         finally:
             local.steps = before
 
+    @contextlib.contextmanager
+    def no_rate_waiting(self) -> Iterator["CivitaiClient"]:
+        """
+        Requests made inside it, on this thread, raise a 429 as it comes,
+        whatever `wait_on_rate_limit` says: the on-site lookup of a search's
+        page (#228), which stops the page there for Next to ask again, while
+        the search's own requests wait a 429 out as before.
+        """
+        local = self.__dict__.setdefault("_local", threading.local())
+        before = getattr(local, "no_rate_wait", False)
+        local.no_rate_wait = True
+        try:
+            yield self
+        finally:
+            local.no_rate_wait = before
+
     def _backoff_steps(self) -> Tuple[float, ...]:
         """The waits between this thread's tries, in RETRY_BACKOFF_BASE: none inside once()."""
         steps = getattr(getattr(self, "_local", None), "steps", None)

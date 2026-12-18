@@ -85,6 +85,7 @@ def search_models_with_usable_prompts(
     leave_out: Iterable[int] = (),
     paid: Optional[Callable[[Dict[str, Any]], bool]] = None,
     keep_held: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    on_site: Optional[Callable[[List[Dict[str, Any]]], List[Optional[bool]]]] = None,
 ) -> Dict[str, Any]:
     """
     Collect a full page of models with usable prompts.
@@ -99,7 +100,7 @@ def search_models_with_usable_prompts(
         min_usable=min_usable, start_token=start_token, max_checks=max_checks,
         batch_size=batch_size, workers=workers, accept=accept, max_searches=max_searches,
         inspect=inspect, inspect_many=inspect_many, leave_out=leave_out, paid=paid,
-        keep_held=keep_held,
+        keep_held=keep_held, on_site=on_site,
     ):
         if kind == "done":
             summary = payload
@@ -124,6 +125,7 @@ def iter_models_with_usable_prompts(
     leave_out: Iterable[int] = (),
     paid: Optional[Callable[[Dict[str, Any]], bool]] = None,
     keep_held: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    on_site: Optional[Callable[[List[Dict[str, Any]]], List[Optional[bool]]]] = None,
 ):
     """
     Search models, keeping only those with enough usable-prompt images.
@@ -171,6 +173,18 @@ def iter_models_with_usable_prompts(
     after `leave_out` and before `accept`, and a model it names is counted as
     `paid` - under Only, the free models passed over - never as `rejected`.
 
+    `on_site` answers, for a list of models, whether each card's version is
+    one Civitai allows only for generating on its site (#228): True, False,
+    or None when not known. It asks Civitai once for the whole list, so the
+    loop hands it every model it will need next: those the free checks keep,
+    from its place on, as many as the page still needs - the rest of the
+    batch with a costly check, whose chunks must not reach a model with no
+    answer. Every model handed to it gets an answer, kept for the request;
+    one on-site only is passed over like a free check's, counted as
+    `on_site`, and one not known is kept, counted as `on_site_unknown` once
+    on the page. A 429 it raises stops the page as a search's does; any other
+    failure leaves its models not known.
+
     If Civitai rate-limits a search or a check (CivitaiRateLimitError), the
     page stops there with `rate_limited` set, and the token points at the
     model that was not checked, so Next retries it rather than skipping it.
@@ -196,7 +210,7 @@ def iter_models_with_usable_prompts(
     Yields events as the work happens, so a caller can show results while the
     rest are still being checked:
         ("progress", {"checked", "dropped", "unsafe", "failed", "rejected",
-                          "in_library", "paid", "found"})
+                          "in_library", "paid", "on_site", "found"})
             after each search and before each chunk of costly checks
         ("model", model) as each qualifying model is found
         ("done", summary) once, last, with nextCursor and final counts
@@ -213,7 +227,10 @@ def iter_models_with_usable_prompts(
     cursor, index = decode_filter_token(start_token)
     leave_out = set(leave_out or ())
 
-    def passed_over(model):
+    costly = inspect is not None or inspect_many is not None
+    site: Dict[Any, Optional[bool]] = {}    # model id -> on_site's answer, for this request
+
+    def free_reason(model):
         """Why a free check passes this model over - "library", "paid" or "rejected" - or None."""
         if model.get("id") in leave_out and not (keep_held is not None and keep_held(model)):
             return "library"
@@ -222,6 +239,40 @@ def iter_models_with_usable_prompts(
         if accept is not None and not accept(model):
             return "rejected"
         return None
+
+    def passed_over(model):
+        """free_reason(), or "on_site" for a model whose card's version on_site answered as on-site only."""
+        reason = free_reason(model)
+        if reason is None and on_site is not None and site.get(model.get("id")) is True:
+            return "on_site"
+        return reason
+
+    def unasked(model):
+        # A model with no id cannot keep an answer of its own: not asked, so not known.
+        return (on_site is not None and model.get("id") is not None and model.get("id") not in site
+                and free_reason(model) is None)
+
+    def ask_on_site(start):
+        """
+        Ask on_site about the models from `start` on that need an answer:
+        the rest of the batch with a costly check, else as many as the page
+        still needs. Raises CivitaiRateLimitError, asking nothing kept.
+        """
+        want = len(batch) if costly else max(1, min(100, page_size - len(models)))
+        asking = [m for m in batch[start:] if unasked(m)][:want]
+        try:
+            said = list(on_site(asking))
+        except CivitaiRateLimitError:
+            raise
+        except Exception as e:
+            say(f"Could not ask Civitai which of {len(asking)} models allow downloads: {e}")
+            said = []
+        said += [None] * (len(asking) - len(said))
+        for model, answer in zip(asking, said):
+            site[model.get("id")] = answer if isinstance(answer, bool) else None
+
+    def kept_unknown(model):
+        return on_site is not None and site.get(model.get("id")) is None
 
     models: List[Dict[str, Any]] = []
     batch: Optional[List[Dict[str, Any]]] = None
@@ -233,6 +284,8 @@ def iter_models_with_usable_prompts(
     rejected = 0      # failed accept(), never given a costly check
     in_library = 0    # in leave_out, never given any other check
     paywalled = 0     # paid() said so, never given accept() or a costly check
+    on_site_n = 0     # on_site() said on-site only, never given a costly check
+    unknown = 0       # on the page with on_site() not knowing
     searches = 0
     exhausted = False
     budget_reached = False
@@ -241,7 +294,7 @@ def iter_models_with_usable_prompts(
     def counts():
         return {"checked": checked, "dropped": dropped, "unsafe": unsafe,
                 "failed": failed, "rejected": rejected, "in_library": in_library,
-                "paid": paywalled, "found": len(models)}
+                "paid": paywalled, "on_site": on_site_n, "found": len(models)}
 
     while len(models) < page_size:
         if max_checks is not None and checked >= max_checks:
@@ -293,9 +346,16 @@ def iter_models_with_usable_prompts(
 
         # Pass over what the free checks rule out before any prompt check is
         # spent on it. Consumed in order, so the resume token stays exact.
-        if accept is not None or leave_out or paid is not None:
+        if accept is not None or leave_out or paid is not None or on_site is not None:
             passed = 0
             while index < len(batch):
+                if unasked(batch[index]):
+                    try:
+                        ask_on_site(index)
+                    except CivitaiRateLimitError:
+                        # Not consumed: the token points here, so Next asks again.
+                        rate_limited = budget_reached = True
+                        break
                 reason = passed_over(batch[index])
                 if reason is None:
                     break
@@ -305,8 +365,14 @@ def iter_models_with_usable_prompts(
                     in_library += 1
                 elif reason == "paid":
                     paywalled += 1
+                elif reason == "on_site":
+                    on_site_n += 1
                 else:
                     rejected += 1
+            if rate_limited:
+                if passed:
+                    yield "progress", counts()
+                break
             # Said at once: progress after a search alone counted only the
             # batches before this one, and a page filled from one said 0.
             if passed:
@@ -318,6 +384,7 @@ def iter_models_with_usable_prompts(
         if inspect is None and inspect_many is None:
             model = batch[index]
             index += 1
+            unknown += kept_unknown(model)
             models.append(model)
             yield "model", model
             continue
@@ -382,9 +449,12 @@ def iter_models_with_usable_prompts(
                     in_library += 1
                 elif reason == "paid":
                     paywalled += 1
+                elif reason == "on_site":
+                    on_site_n += 1
                 else:
                     rejected += 1
             elif verdict is KEEP:
+                unknown += kept_unknown(model)
                 models.append(model)
                 yield "model", model
             elif verdict == "nsfw":
@@ -416,6 +486,8 @@ def iter_models_with_usable_prompts(
         "rejected": rejected,
         "in_library": in_library,
         "paid": paywalled,
+        "on_site": on_site_n,
+        "on_site_unknown": unknown,
         "budget_reached": budget_reached,
         "rate_limited": rate_limited,
         "exhausted": exhausted,

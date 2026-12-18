@@ -94,6 +94,63 @@ def _paid_any(model) -> bool:
     return any(paid_access_info(version) is not None for version in model.get("modelVersions") or [])
 
 
+def _card_version(model, paid: str = "") -> Optional[Dict[str, Any]]:
+    """
+    The version a card shows and its Download takes (#228): under the paid
+    switch's Only, the model's first Paid or Early Access version in Civitai's
+    order, as the page's markPaidCard picks it (#437); else the newest
+    published (#463, `newest_first`). None for a model with no versions.
+    """
+    versions = model.get("modelVersions") or []
+    if paid == "only":
+        for version in versions:
+            if paid_access_info(version) is not None:
+                return version
+    return newest_first(versions)[0] if versions else None
+
+
+def _version_sha256(version: Dict[str, Any]) -> Optional[str]:
+    """A version's primary file's SHA-256, else any of its files', as the page's marks ask (versionSha256)."""
+    files = [f for f in version.get("files") or [] if isinstance(f, dict)]
+    def sha(f):
+        value = (f.get("hashes") or {}).get("SHA256")
+        return value if isinstance(value, str) and len(value) == 64 else None
+    primary = next((f for f in files if f.get("primary")), files[0] if files else None)
+    return (sha(primary) if primary else None) or next((sha(f) for f in files if sha(f)), None)
+
+
+def _on_site_check(client, paid: str = ""):
+    """
+    The filter loop's on-site check, for Hide on-site-only models (#228): for
+    a list of models, whether each card's version is one Civitai allows only
+    for generating on its site - True, False, or None when not known: not
+    answered, or no SHA-256 to ask with, which costs no request. One lookup
+    by hash for the list, 100 a request; a 429 is raised as it comes
+    (no_rate_waiting), so the page stops there and the searches still wait
+    theirs out. Each answer is written on its version as `on_site_only`, so
+    the page's marks need not ask it again.
+    """
+    def check(models: List[Dict[str, Any]]) -> List[Optional[bool]]:
+        versions = [_card_version(model, paid) for model in models]
+        hashes = {version["id"]: sha for version in versions
+                  if version and isinstance(version.get("id"), int)
+                  for sha in [_version_sha256(version)] if sha}
+        answer: Dict[int, bool] = {}
+        if hashes:
+            with client.no_rate_waiting():
+                answer = versions_on_site_only(client, hashes)
+            say(f"A search asked Civitai which of {len(hashes)} versions allow downloads: "
+                f"{sum(answer.values())} on-site only")
+        said: List[Optional[bool]] = []
+        for version in versions:
+            word = answer.get(version.get("id")) if version else None
+            if word is not None:
+                version["on_site_only"] = word
+            said.append(word)
+        return said
+    return check
+
+
 def _paid_mode(paid: str, hide_paid: bool) -> str:
     """
     The paid switch's part a search was sent with (#437): `paid`, "hide" or
@@ -120,7 +177,7 @@ def _passed_over_as_paid(paid: str) -> Optional[Callable[[Dict[str, Any]], bool]
 
 def _filter_options(client, *, require_prompt, sfw_only, nsfw, size_check,
                     limit, min_usable, fill_page=False, leave_out=(), keep_held=None, paid="",
-                    paid_fill_page=False):
+                    paid_fill_page=False, on_site=None):
     """
     The filter loop's arguments for the filters asked for.
 
@@ -150,6 +207,12 @@ def _filter_options(client, *, require_prompt, sfw_only, nsfw, size_check,
     whose shown version is paid, Only one with no paid version; free too,
     and asked next.
 
+    `on_site` is Hide on-site-only models' check (#228, `_on_site_check`):
+    asked after the free checks and before the costly ones. It passes over
+    few models, so with no other box narrowing the search a batch is the
+    page's size, not SIZE_FILTER_BATCH: 100 would ask Civitai for five
+    times the page to keep it.
+
     Returns:
         (whether the SFW check is on, the loop's keyword arguments)
     """
@@ -165,17 +228,19 @@ def _filter_options(client, *, require_prompt, sfw_only, nsfw, size_check,
         if costly else None
     )
     unbounded = sfw and fill_page
+    on_site_alone = on_site is not None and not costly and size_check is None and not leave_out and not paid
     return sfw, dict(
         inspect_many=inspect_many,
         page_size=limit,
         max_checks=None if unbounded else max(limit * 4, 20),
-        batch_size=max(limit * 2, 20) if costly else SIZE_FILTER_BATCH,
+        batch_size=max(limit * 2, 20) if costly else (limit if on_site_alone else SIZE_FILTER_BATCH),
         workers=PROMPT_CHECK_WORKERS,
         accept=size_check,
         max_searches=None if unbounded or paid_unbounded else MAX_FILTER_SEARCHES,
         leave_out=leave_out,
         keep_held=keep_held,
         paid=_passed_over_as_paid(paid),
+        on_site=on_site,
     )
 
 
@@ -215,7 +280,7 @@ class _KeepsRateLimit:
 
 
 def _filter_stats(summary, *, require_prompt, sfw, size_check, min_usable, hide_owned=False,
-                  paid=""):
+                  paid="", hide_on_site=False):
     """What a filtered page passed over, for the browser's status line."""
     return {
         "checked": summary["checked"],
@@ -225,11 +290,14 @@ def _filter_stats(summary, *, require_prompt, sfw, size_check, min_usable, hide_
         "rejected": summary["rejected"],
         "inLibrary": summary["in_library"],
         "paid": summary["paid"],
+        "onSite": summary.get("on_site", 0),
+        "onSiteUnknown": summary.get("on_site_unknown", 0),
         "promptFilter": require_prompt,
         "sfwFilter": sfw,
         "sizeFilter": size_check is not None,
         "libraryFilter": hide_owned,
         "paidFilter": bool(paid),
+        "onSiteFilter": bool(hide_on_site),
         "budgetReached": summary["budget_reached"],
         "rateLimited": summary["rate_limited"],
         "minUsable": min_usable,
@@ -250,6 +318,7 @@ class _Search:
     size_check: Optional[Callable]          # None: no size filter
     hide_owned: bool = False                # Hide models in my library (#217)
     paid: str = ""                          # the paid switch's part, "hide" or "only"; "" is Show (#385, #437)
+    hide_on_site: bool = False              # Hide on-site-only models (#228)
 
     def options(self, client, *, require_prompt: bool, sfw_only: bool):
         """
@@ -271,17 +340,18 @@ class _Search:
                                leave_out=set(held),
                                keep_held=(lambda model: has_newer_version(model, held_of(model, held, every_held),
                                                                          base_models)) if held else None,
-                               paid=self.paid, paid_fill_page=_paid_fill_page_setting())
+                               paid=self.paid, paid_fill_page=_paid_fill_page_setting(),
+                               on_site=_on_site_check(client, self.paid) if self.hide_on_site else None)
 
     def stats(self, summary, *, require_prompt: bool, sfw: bool):
         """What a filtered page passed over - _filter_stats()."""
         return _filter_stats(summary, require_prompt=require_prompt, sfw=sfw,
                              size_check=self.size_check, min_usable=self.min_usable,
-                             hide_owned=self.hide_owned, paid=self.paid)
+                             hide_owned=self.hide_owned, paid=self.paid, hide_on_site=self.hide_on_site)
 
 
 def _search(*, query, types, base_models, nsfw, sort, period, tag, checkpoint_type,
-            min_size_gb, max_size_gb, limit, hide_owned=False, paid="") -> _Search:
+            min_size_gb, max_size_gb, limit, hide_owned=False, paid="", hide_on_site=False) -> _Search:
     """A search as both endpoints read it: the page size the setting gives when
     none is asked for, the card size, and the comma-separated lists split."""
     def split(values):
@@ -297,6 +367,7 @@ def _search(*, query, types, base_models, nsfw, sort, period, tag, checkpoint_ty
         size_check=size_range_check(min_size_gb, max_size_gb),
         hide_owned=hide_owned,
         paid=paid,
+        hide_on_site=hide_on_site,
     )
 
 
@@ -379,6 +450,7 @@ def register(app: FastAPI):
         max_size_gb: float = 0,
         limit: int = 0,  # 0 = use setting
         hide_owned: bool = False,  # leave out the models the library holds (#217)
+        hide_on_site: bool = False,  # leave out models whose card's version is on-site only (#228)
         paid: str = "",           # the paid switch: "hide" or "only"; anything else is Show (#437)
         hide_paid: bool = False,   # Hide, from a page loaded before the switch (#385); `paid` outranks it
     ):
@@ -392,12 +464,12 @@ def register(app: FastAPI):
             search = _search(query=query, types=types, base_models=base_models, nsfw=nsfw, sort=sort,
                              period=period, tag=tag, checkpoint_type=checkpoint_type,
                              min_size_gb=min_size_gb, max_size_gb=max_size_gb, limit=limit,
-                             hide_owned=hide_owned, paid=_paid_mode(paid, hide_paid))
+                             hide_owned=hide_owned, paid=_paid_mode(paid, hide_paid), hide_on_site=hide_on_site)
             client = CivitaiClient.from_settings()
             filter_stats = None
             try:
                 sfw, options = search.options(client, require_prompt=require_prompt, sfw_only=sfw_only)
-                if require_prompt or sfw or search.size_check or search.hide_owned or search.paid:
+                if require_prompt or sfw or search.size_check or search.hide_owned or search.paid or search.hide_on_site:
                     # Civitai can filter on none of these, so models are
                     # checked locally and the page is filled from what
                     # survives.
@@ -467,6 +539,7 @@ def register(app: FastAPI):
         max_size_gb: float = 0,
         limit: int = 0,
         hide_owned: bool = False,
+        hide_on_site: bool = False,
         paid: str = "",
         hide_paid: bool = False,
     ):
@@ -490,7 +563,7 @@ def register(app: FastAPI):
         search = _search(query=query, types=types, base_models=base_models, nsfw=nsfw, sort=sort,
                          period=period, tag=tag, checkpoint_type=checkpoint_type,
                          min_size_gb=min_size_gb, max_size_gb=max_size_gb, limit=limit,
-                         hide_owned=hide_owned, paid=_paid_mode(paid, hide_paid))
+                         hide_owned=hide_owned, paid=_paid_mode(paid, hide_paid), hide_on_site=hide_on_site)
 
         def generate():
             client = CivitaiClient.from_settings()
