@@ -67,11 +67,12 @@ await waitFor('the saved search to finish', () => status().startsWith('Showing')
 // In the toolbar's Options list since #497, under the heading of what is
 // checked here, after the search.
 const optionsPanel = $('cb_require_prompt')?.closest('#cb_options_panel');
-check('the box sits under Checked here, after the search, after the other two, the paid switch after it (#385, #437)',
+check('the box sits under Checked here, after the search, after the other two, Hide on-site-only models after it (#228)',
       [$('cb_sfw_only_label')?.previousElementSibling?.textContent,
        Array.from(optionsPanel?.querySelectorAll('input[type="checkbox"]') || []).map((box) => box.id).slice(1),
        $('cb_hide_owned_label')?.nextElementSibling?.id],
-      ['Checked here, after the search', ['cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned'], 'cb_paid_switch']);
+      ['Checked here, after the search', ['cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned', 'cb_hide_on_site'],
+       'cb_hide_on_site_label']);
 check('saying what it does', $('cb_hide_owned_label')?.textContent.replace(/\s+/g, ' ').trim(),
       'Hide models in my library');
 check('and, held over, that owned means the library here', $('cb_hide_owned_label')?.title.includes('not a paid version'),

@@ -370,8 +370,8 @@ SETTINGS: Tuple[Setting, ...] = (
             "Used when Paid and Early Access is set to Only in the Civitai Browser, paid and Early Access models "
             "alike. Normally a page stops after 5 searches, and can come back with fewer than a full page where those"
             " models are rare - about 2 in 100 LoRAs sorted by Highest Rated. When this is on, it keeps searching "
-            "until the page is full or Civitai has no more models for the search; Hide models in my library and the "
-            "file size range, ticked beside it, search as far. With Only with usable prompts ticked too, a page still"
+            "until the page is full or Civitai has no more models for the search; Hide models in my library, Hide "
+            "on-site-only models and the file size range, ticked beside it, search as far. With Only with usable prompts ticked too, a page still"
             " stops after checking a few dozen models; so does one with Only Show Models with SFW images, unless that"
             " filter's own Fill each page setting is on. Where those models are rare, a page can take many searches "
             "and minutes - hundreds of searches where there are almost none - and Search, Next and Prev do nothing "
@@ -381,8 +381,11 @@ SETTINGS: Tuple[Setting, ...] = (
             "Mark versions Civitai allows only on its site",
             "Some creators allow a version only for generating on Civitai's site, and Civitai refuses to download "
             "it. When this is on, the Civitai Browser marks those versions on its cards and in a model's panel. To "
-            "know them, it asks Civitai once per page and once per model you open; the answer is often under a "
-            "megabyte, sometimes a few. The Model Manager marks them whatever this says, from what a sync stored.",
+            "know them, it asks Civitai once per page and once per model you open; a page's answer is about 2 to 4 MB "
+            "for 20 models. With Hide on-site-only models ticked, the search has already asked about the versions "
+            "the cards show, and the marks ask again only about those it got no answer for, and about a model's "
+            "other versions as you open it. The Model Manager marks them whatever this says, from what a sync "
+            "stored.",
             (CB,)),
 
     # -------------------------------------------------------------- Send

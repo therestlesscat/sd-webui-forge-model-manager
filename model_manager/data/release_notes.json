@@ -1,5 +1,16 @@
 [
     {
+        "id": "hide-on-site-0-109-1",
+        "version": "0.109.1",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "civitai_browser"
+        ],
+        "title": "Hide on-site-only models",
+        "text": "New: Hide on-site-only models, in the Civitai Browser's Options menu. Ticked, a search leaves out models whose card shows a version its creator allows only for generating on Civitai's site, which Civitai refuses to download, and fills the page from the rest. Each page asks Civitai once more to know them, about three times with the SFW or prompt filter ticked."
+    },
+    {
         "id": "more-from-civitai-0-108-1",
         "version": "0.108.1",
         "kind": "feature",

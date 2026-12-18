@@ -99,10 +99,10 @@ await waitFor('the saved search to finish', () => status().startsWith('Showing')
 // ---------------------------------------------------------------- the markup
 // In the toolbar's Options list since #497, its last section.
 const switchEl = $('cb_paid_switch');
-check('the switch sits last in the Options list, after the Hide box',
+check('the switch sits last in the Options list, after Hide on-site-only models (#228)',
       [Boolean(switchEl?.closest('#cb_options_panel')), switchEl?.parentElement?.lastElementChild === switchEl,
        switchEl?.previousElementSibling?.id],
-      [true, true, 'cb_hide_owned_label']);
+      [true, true, 'cb_hide_on_site_label']);
 check('named, with its three parts in a radio group',
       [switchEl?.querySelector('.filter-seg-name')?.textContent, switchEl?.querySelector('[role="radiogroup"]')
           ?.getAttribute('aria-label'), Array.from(switchEl?.querySelectorAll('input[type="radio"]') || [])

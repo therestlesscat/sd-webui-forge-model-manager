@@ -445,6 +445,8 @@ check('the options in one list, a section each: Include NSFW models, the three c
       [cb_options.find('id="%s"' % i) >= 0 for i in ('cb_nsfw', 'cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned',
                                                      'cb_paid_switch')]
       + [cb_options.count('class="filter-pick-head"')], [True] * 5 + [2])
+check('the boxes checked here in order, Hide on-site-only models after Hide models in my library, the paid switch last (#228)',
+      ids_in_order(cb_options, 'cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned', 'cb_hide_on_site', 'cb_paid_switch'))
 # Both tabs caption the trained/merged filter the same way; the browser's
 # used to say just "Checkpoint", which reads like the Type filter beside it.
 # Searched, not indexed: a filter missing from where it is looked for

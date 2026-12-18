@@ -682,7 +682,7 @@ check('497. Civitai Browser, Options: its button opens a list of three sections,
       [isOpen('cb_options_panel'), [...document.querySelectorAll('#cb_options_panel .filter-pick-head')].map((h) => h.textContent),
        [...document.querySelectorAll('#cb_options_panel input[type="checkbox"]')].map((b) => b.id)],
       [true, ['Asked of Civitai', 'Checked here, after the search', 'Paid and Early Access'],
-       ['cb_nsfw', 'cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned']]);
+       ['cb_nsfw', 'cb_sfw_only', 'cb_require_prompt', 'cb_hide_owned', 'cb_hide_on_site']]);
 cbTick('cb_sfw_only', true);
 check('497.     Only Show Models with SFW images ticked: Options (1), marked', cbOptions(), ['(1)', true]);
 cbTick('cb_nsfw', true);
@@ -697,6 +697,11 @@ cbTick('cb_hide_owned', true);
 check('497.     the paid switch on Hide, usable prompts and Hide models in my library ticked: Options (3), the switch named',
       [...cbOptions(), $('cb_options_btn')?.getAttribute('title')],
       ['(3)', true, 'Options (3)\nTicked: Only with usable prompts; Hide models in my library; Paid and Early Access: Hide']);
+cbTick('cb_hide_on_site', true);
+check('228.     Hide on-site-only models ticked too: Options (4), named',
+      [...cbOptions(), $('cb_options_btn')?.getAttribute('title')],
+      ['(4)', true, 'Options (4)\nTicked: Only with usable prompts; Hide models in my library; Hide on-site-only models; '
+          + 'Paid and Early Access: Hide']);
 cbTick('cb_paid_only', true);
 check('497.     on Only, the switch named so', $('cb_options_btn')?.getAttribute('title')?.split('; ').at(-1),
       'Paid and Early Access: Only');
@@ -706,8 +711,9 @@ tick('civitaiBrowser.feelingLucky', true);
 check('497.     I\'m feeling lucky ticked: none counted, every choice set aside, the button still pressable',
       [...cbOptions(), $('cb_options_btn')?.disabled], ['(none)', false, false]);
 tick('civitaiBrowser.feelingLucky', false);
-check('497.     unticked: counted again', cbOptions(), ['(3)', true]);
+check('497.     unticked: counted again', cbOptions(), ['(4)', true]);
 cbTick('cb_hide_owned', false);
+cbTick('cb_hide_on_site', false);
 // A jump from another tab ticks Include NSFW models and unticks usable prompts, with no change event.
 await (await tabEntries('civitai_browser.mjs')).showModel('model:7');
 check('497. Civitai Browser, a jump from another tab: Options says what it left, the switch still on Hide',

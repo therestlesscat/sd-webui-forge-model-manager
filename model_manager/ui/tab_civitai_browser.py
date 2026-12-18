@@ -121,6 +121,10 @@ def create_civitai_browser_ui():
                                     <label class="cb-multiselect-item" id="cb_hide_owned_label" title="Leaves out the models you have a file of in this WebUI's folders, the ones marked Owned, and fills the page from the rest - except one Civitai has a newer version of, which stays, marked New version. Pick a Base Model to keep only those with a newer version for it: newer than the versions you have for that base model, or, where you have none for it, newer than every version you have. Owned means your library here, not a paid version bought on Civitai. Free: no extra requests, though a search that is mostly owned may need more searches to fill a page.">
                                         <input type="checkbox" id="cb_hide_owned"> Hide models in my library
                                     </label>
+                                    <!-- #228: asked of Civitai's lookup by hash, as its search cannot say. -->
+                                    <label class="cb-multiselect-item" id="cb_hide_on_site_label" title="Leaves out models whose card shows a version its creator allows only for generating on Civitai's site - Civitai refuses to download it - and fills the page from the rest. Civitai's search does not say which those are, so each page asks Civitai about the versions its cards show: one more request a page, about three with Only Show Models with SFW images or Only with usable prompts ticked, each answer about 2 to 4 MB for 20 models. A version Civitai does not answer about stays, and the status line counts it.">
+                                        <input type="checkbox" id="cb_hide_on_site"> Hide on-site-only models
+                                    </label>
                                     <!-- The paid switch (#385, #437): Show, Hide, Only, the
                                          galleries' segmented control. Each part has its own
                                          tooltip, as the pointer shows the part's, not the holder's. -->

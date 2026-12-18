@@ -294,6 +294,7 @@ function getFilters() {
         min_size_gb: sizeBound('cb_min_size'),
         max_size_gb: sizeBound('cb_max_size'),
         hide_owned: hideOwnedEnabled(),
+        hide_on_site: hideOnSiteEnabled(),
         paid: paidMode(),
     };
 }
@@ -306,6 +307,7 @@ function describeFilterStats(stats) {
     const skipped = [];
     if (stats.libraryFilter) skipped.push(`${stats.inLibrary || 0} in your library`);
     if (stats.paidFilter) skipped.push(paidPassedOver(stats.paid || 0));
+    if (stats.onSiteFilter) skipped.push(`${stats.onSite || 0} on-site only`);
     if (stats.sfwFilter) skipped.push(`${stats.unsafe || 0} with NSFW images`);
     if (stats.promptFilter !== false) skipped.push(`${stats.dropped || 0} without usable prompts`);
     if (stats.sizeFilter) skipped.push(`${stats.rejected || 0} outside the size range`);
@@ -313,6 +315,10 @@ function describeFilterStats(stats) {
     const costly = stats.promptFilter !== false || stats.sfwFilter;
     const checked = costly ? `checked ${stats.checked}, ` : '';
     let text = ` - ${checked}skipped ${skipped.join(', ')}`;
+    // Hide on-site-only models keeps what Civitai did not answer about (#228).
+    if (stats.onSiteFilter && stats.onSiteUnknown) {
+        text += `. Civitai did not say whether ${stats.onSiteUnknown} of the models shown can be downloaded`;
+    }
     if (stats.rateLimited) {
         text += '. Civitai is limiting requests, so this page stopped early; '
             + 'wait a moment, then press Next.';
@@ -336,6 +342,7 @@ function filteringMessage() {
         if (hideOwnedEnabled()) return 'Leaving out models in your library...';
         if (searchPaid === 'hide') return 'Leaving out paid and Early Access models...';
         if (searchPaid === 'only') return 'Keeping only paid and Early Access models...';
+        if (hideOnSiteEnabled()) return 'Leaving out on-site-only models...';
     }
     return 'Looking for models in the size range...';
 }
@@ -397,6 +404,13 @@ function hideOwnedEnabled() {
     return !feelingLucky() && (document.getElementById('cb_hide_owned')?.checked || false);
 }
 
+// Is "Hide on-site-only models" ticked and in force (#228)? A draw picks its
+// page from every match, and dropping some after would leave it short, so the
+// box is set aside while drawing, as the paid switch is.
+function hideOnSiteEnabled() {
+    return !feelingLucky() && (document.getElementById('cb_hide_on_site')?.checked || false);
+}
+
 // The paid switch (#385, #437): which part is pressed - 'show', 'hide' or
 // 'only' - read from each radio by its id.
 function pressedPaid() {
@@ -420,7 +434,7 @@ let searchPaid = '';
 /**
  * The Options button (#497): it counts what narrows the results and is in
  * force - Only Show Models with SFW images while Include NSFW models is
- * unticked, the two checks made here, and the paid switch on Hide or Only -
+ * unticked, the other three checks made here, and the paid switch on Hide or Only -
  * none of them while I'm feeling lucky sets them aside, and never Include
  * NSFW models, which widens the search. Drawn on a tick or a press, wherever
  * code sets a box - a saved search, a jump, lucky (syncLucky) - and after
@@ -435,6 +449,7 @@ function drawOptions() {
         { box: box('cb_sfw_only'), counts: sfwOnlyEnabled() },
         { box: box('cb_require_prompt'), counts: !lucky },
         { box: box('cb_hide_owned'), counts: !lucky },
+        { box: box('cb_hide_on_site'), counts: !lucky },
         { name: `Paid and Early Access: ${paid === 'only' ? 'Only' : 'Hide'}`, on: paid !== 'show', counts: !lucky },
     ]);
 }
@@ -489,6 +504,7 @@ function syncLucky() {
     setAside(byId('cb_require_prompt')?.closest('label'), [byId('cb_require_prompt')], lucky);
     setAside(byId('cb_hide_owned_label'), [byId('cb_hide_owned')], lucky,
              'A draw always leaves out the models in your library.');
+    setAside(byId('cb_hide_on_site_label'), [byId('cb_hide_on_site')], lucky);
     // Each part on its own label: a browser shows the tooltip of the part
     // under the pointer, not the holder's.
     byId('cb_paid_switch')?.classList.toggle('filter-disabled', lucky);
@@ -590,10 +606,11 @@ async function searchModelsStreaming(page, cursor) {
                 updateStatus(`Found ${currentModels.length} of ${pageSize}...`);
             } else if (evt.type === 'progress') {
                 // Every model looked at was taken or passed over by one filter.
-                const seen = evt.found + (evt.dropped || 0) + (evt.unsafe || 0)
-                    + (evt.failed || 0) + (evt.rejected || 0) + (evt.in_library || 0) + (evt.paid || 0);
+                const seen = evt.found + (evt.dropped || 0) + (evt.unsafe || 0) + (evt.failed || 0)
+                    + (evt.rejected || 0) + (evt.in_library || 0) + (evt.paid || 0) + (evt.on_site || 0);
                 const passed = [evt.in_library ? `${evt.in_library} in your library` : '',
                                 evt.paid ? paidPassedOver(evt.paid) : '',
+                                evt.on_site ? `${evt.on_site} on-site only` : '',
                                 evt.unsafe ? `${evt.unsafe} with NSFW images` : '',
                                 evt.dropped ? `${evt.dropped} without usable prompts` : '',
                                 evt.rejected ? `${evt.rejected} outside the size range` : '',
@@ -1010,7 +1027,7 @@ async function searchModels(page = 1) {
     // A range nothing can be in would spend every search it is allowed on
     // finding that out.
     const { min_size_gb: minSize, max_size_gb: maxSize, sfw_only: sfwOnly, hide_owned: hideOwned,
-            paid } = getFilters();
+            hide_on_site: hideOnSite, paid } = getFilters();
     searchPaid = paid;
     if (minSize !== '' && maxSize !== '' && minSize > maxSize) {
         updateStatus('File size: Min is larger than Max.');
@@ -1019,9 +1036,9 @@ async function searchModels(page = 1) {
 
     // A filtered page is filled from as many models as it takes - checked one
     // by one for prompts, searched through for a size or past the library's
-    // or paid models - so stream results in as they are found instead of
-    // blocking on the whole page.
-    if (requirePromptEnabled() || sfwOnly || minSize !== '' || maxSize !== '' || hideOwned || paid) {
+    // or paid models, or asked about on-site-only ones - so stream results in
+    // as they are found instead of blocking on the whole page.
+    if (requirePromptEnabled() || sfwOnly || minSize !== '' || maxSize !== '' || hideOwned || hideOnSite || paid) {
         isLoading = true;
         try {
             await searchModelsStreaming(page, cursors[cursorIndex] || "");
@@ -2586,7 +2603,7 @@ function currentSearch() {
         base_models: value('cb_base_model'), sort: value('cb_sort'), period: value('cb_period'),
         nsfw: ticked('cb_nsfw'), tag: selectedTag, require_prompt: ticked('cb_require_prompt'),
         sfw_only: ticked('cb_sfw_only'), min_size: value('cb_min_size'), max_size: value('cb_max_size'),
-        hide_owned: ticked('cb_hide_owned'), paid: pressedPaid(),
+        hide_owned: ticked('cb_hide_owned'), hide_on_site: ticked('cb_hide_on_site'), paid: pressedPaid(),
     };
 }
 
@@ -2625,6 +2642,7 @@ function applySearch(filters) {
     tick('cb_require_prompt', 'require_prompt');
     tick('cb_sfw_only', 'sfw_only');
     tick('cb_hide_owned', 'hide_owned');
+    tick('cb_hide_on_site', 'hide_on_site');
     const paid = savedPaidPart(filters);
     if (paid) {
         const radio = document.getElementById(`cb_paid_${paid}`);

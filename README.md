@@ -194,6 +194,9 @@ Search Civitai without leaving the WebUI, and download into the right model fold
   - **Hide models in my library** leaves out the models marked Owned, but for those with a
     newer version, and fills the page from the rest; pick a Base Model to keep only those
     with a newer version for it
+  - **Hide on-site-only models** leaves out the models whose card shows a version its creator
+    allows only for generating on Civitai's site, which Civitai refuses to download, and fills
+    the page from the rest
   - **Paid and Early Access**: **Show** lists every model; **Hide** leaves out the models
     whose card shows a version that costs Buzz, and fills the page from the rest; **Only**
     keeps just the models with such a version. Under Only a card stands for its model's
