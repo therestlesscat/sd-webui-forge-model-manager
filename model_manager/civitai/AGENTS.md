@@ -93,7 +93,10 @@ because that would mean the assumption no longer holds.
   data; the 5 largest of 100 carried 43 to 47% of the bytes, the largest 1.6
   MB. Say the median and the spread: "77 KB a version" was a mean, and made
   one panel sound like megabytes. 2 of the 50 newest versions had no SHA-256
-  on any file, and cannot be asked.
+  on any file, and cannot be asked. A page's worth of it, the card's version
+  of each of a search's models: 1.8 to 3.9 MB for 20 versions and 5.8 MB for
+  50, in 0.3 to 0.6 s without a key; a search's own answer is 1.1 MB for 20
+  LoRAs and 4.4 MB for 100 (2026-12-17, #228).
 - **On-site only is per version, not in the licence.** The model's licence
   fields (`allowCommercialUse` and the rest) are the model's, and set apart;
   `usageControl` is each version's. Setting it takes a Gold membership or a

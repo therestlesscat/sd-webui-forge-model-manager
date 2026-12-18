@@ -650,7 +650,10 @@ LoRAs from); anything that shows one says whose it is (a whole path).
   (`download_service.py`, since 2220995) blamed a missing API key whatever
   Civitai said (#224). A sample of about 2,000 versions found none; one
   library's sync of 4,496 found 3 `Generation` and 5 `ExternalGeneration`
-  (#226), kept in `version_records` (`model_manager/db/AGENTS.md`).
+  (#226), kept in `version_records` (`model_manager/db/AGENTS.md`). A lookup
+  of the 20 shown versions of Civitai's Highest Rated checkpoints of the
+  month found 1 `Generation` (2026-12-17); the 20 Most Downloaded LoRAs of
+  the month and the 50 newest found none.
 - **A generation's stored data is Forge's reading of its infotext, not the
   infotext.** `infotext_meta` stores what Forge's `parse_generation_parameters`
   hands back: the infotext's Seed, Steps, Sampler and CFG scale renamed to

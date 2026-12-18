@@ -221,7 +221,15 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   is not touched - #285's server suite failed 12 of 19 checks there. A fake
   that calls through to the real function calls it as HEAD's is called:
   #285's passed a third argument HEAD's v42 did not take, and its thread
-  crashed instead of failing a check.
+  crashed instead of failing a check. A page suite that stops at its markup
+  checks where the old markup lacks the control (`if (!$(id)) done()`) shows
+  only those failing there: run HEAD's page script over the new markup, and
+  its other checks fail on what they read. #228's box suite failed 3 checks
+  on HEAD's tree and 15, with one wait timing out, on HEAD's script over the
+  new markup. And a stand-in that takes a method the change adds to the real
+  class (`no_rate_waiting = CivitaiClient.no_rate_waiting`) crashes the
+  suite on HEAD at import: `getattr(CivitaiClient, 'no_rate_waiting', None)`
+  lets its checks run and fail.
 - **A break must fail a check, not crash the suite.** `ORDER BY 0` is an
   SQLite error, not an order, and a check that sliced a list by what it
   assumed raised a `ValueError`: both "failed" without showing which check the
