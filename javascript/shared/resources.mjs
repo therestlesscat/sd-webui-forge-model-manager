@@ -304,14 +304,19 @@ let resourcesRequest = 0;
  * duplicate, so while any is outstanding the count is a floor: "Resources
  * (2+)", or just "Resources" with none known yet. Opening the panel looks
  * them up, and the button becomes exact.
+ *
+ * `gallery`: the gallery's own model as a row (withGalleryRow), counted where
+ * the image's data does not name it - for an image that names some resource:
+ * one naming none still has no button.
  */
-export function resourceButtonLabel(img) {
+export function resourceButtonLabel(img, gallery = null) {
     const meta = img.meta || {};
     if (!(meta.civitaiResources || []).length && !(meta.resources || []).length) return '';
 
     const pending = imageResourceHashes(img)
         .some(hash => !Object.prototype.hasOwnProperty.call(knownHashes, hash));
-    const { known, unknown } = mergeImageResources(img, knownHashes, false);
+    // The gallery's own model, where the image's data does not name it, as the dialog lists it.
+    const { known, unknown } = withGalleryRow(mergeImageResources(img, knownHashes, false), gallery);
     const count = known.length + unknown.length;
 
     if (pending) return count ? `Resources (${count}+)` : 'Resources';
@@ -321,12 +326,13 @@ export function resourceButtonLabel(img) {
 /**
  * Resources as an item of a tile's ⋯ menu (#362): labelled as the viewer's
  * button, opening the same dialog. Where the viewer draws no button, greyed,
- * saying why - a press that would do nothing. `own`: the gallery's version.
+ * saying why - a press that would do nothing. `own`: the gallery's version;
+ * `gallery`, its model as a row (withGalleryRow).
  */
-export function resourcesMenuItem(img, own, { leaving = null, send = null } = {}) {
-    const label = resourceButtonLabel(img);
+export function resourcesMenuItem(img, own, { leaving = null, send = null, gallery = null } = {}) {
+    const label = resourceButtonLabel(img, gallery);
     // `send`: the Send line's, made when pressed (send.mjs resourcesSendLine, #377).
-    if (label) return { label, run: () => showImageResources(img, own, { leaving, send: send?.() || null }) };
+    if (label) return { label, run: () => showImageResources(img, own, { leaving, send: send?.() || null, gallery }) };
     return { label: 'Resources', disabled: true, title: 'This image\'s data names no resources' };
 }
 
@@ -411,12 +417,14 @@ const reaskedVersions = new Set();
  * line at the bottom (#377): a box that shows your checkpoints to pick from,
  * and Send. `recheck` asks at once whether the image's own can be loaded,
  * as a download landing does. `leaving`, if given, is called as View leaves
- * for the Civitai Browser: the opener notes its place.
+ * for the Civitai Browser: the opener notes its place. `gallery`: the
+ * gallery's own model as a row, listed where the image's data does not name
+ * it (withGalleryRow) - by the tabs whose Send uses that model.
  *
  * @returns {Promise<boolean>} whether there was anything to show
  */
 export async function showImageResources(img, own, { note = '', send = null, recheck = false,
-                                                         leaving = null } = {}) {
+                                                         leaving = null, gallery = null } = {}) {
     if (!img || !img.meta) return false;
 
     const civitai = img.meta.civitaiResources || [];
@@ -438,7 +446,7 @@ export async function showImageResources(img, own, { note = '', send = null, rec
     // Up straight away, with whatever needs no lookup, because an uncached
     // hash takes a moment and a dialog that opens late reads as a dead button.
     const hashes = imageResourceHashes(img);
-    const first = withNamedCheckpoint(img, mergeImageResources(img, knownHashes, !hashes.length));
+    const first = withGalleryRow(withNamedCheckpoint(img, mergeImageResources(img, knownHashes, !hashes.length)), gallery);
     renderResourcesModal(first, hashes.length);
     checkInstalledResources(first.known, first.unknown);
     askCivitaiModels(first.known);
@@ -452,14 +460,15 @@ export async function showImageResources(img, own, { note = '', send = null, rec
         Object.assign(knownHashes, partial);
         announceHashes();
         if (stillWanted()) {
-            renderResourcesModal(withNamedCheckpoint(img, mergeImageResources(img, partial, false)), remaining);
+            renderResourcesModal(withGalleryRow(withNamedCheckpoint(img, mergeImageResources(img, partial, false)), gallery),
+                                 remaining);
         }
     });
     Object.assign(knownHashes, resolved);
     announceHashes();
 
     if (stillWanted()) {
-        const merged = withNamedCheckpoint(img, mergeImageResources(img, resolved, true));
+        const merged = withGalleryRow(withNamedCheckpoint(img, mergeImageResources(img, resolved, true)), gallery);
         renderResourcesModal(merged, 0);
         checkInstalledResources(merged.known, merged.unknown);
         askCivitaiModels(merged.known);
@@ -491,6 +500,34 @@ function withNamedCheckpoint(img, resources) {
     return { known: resources.known,
              unknown: [...resources.unknown, { type: 'Checkpoint', name, reason: 'Named only by its name' }] };
 }
+
+/**
+ * The rows, with the gallery's own model where no row the image's data gives
+ * has its version (#479's follow-up): Send uses that model in a gallery whose
+ * Send sets it up, and the list left it out. `gallery`: { versionId, modelId,
+ * name, versionName, type }, built by the tab that knows its shapes; null for
+ * none. Marked `fromGallery`. Compared as numbers, as the order's `isOwn`
+ * compares: an image can name its version as text. A hash still being looked
+ * up may turn out to be it: the row the data names then takes its place.
+ */
+function withGalleryRow(resources, gallery) {
+    const id = Number(gallery?.versionId);
+    if (!id || resources.known.some((r) => Number(r.versionId) === id)) return resources;
+    return { ...resources,
+             known: [...resources.known, { versionId: id, modelId: gallery.modelId ?? null, type: gallery.type || 'Unknown',
+                                           name: gallery.name || 'Unknown', versionName: gallery.versionName || '',
+                                           fromGallery: true }] };
+}
+
+/**
+ * The rows the image's data gives, as Send's line reads them: never the gallery's added row, which
+ * the image does not name - read as the image's checkpoint, a pick of another version of the
+ * gallery's model would be sent as the image's model's (`pick_kind`).
+ */
+const imageRows = () => resourcesRows.filter((r) => !r.fromGallery);
+
+/** The image's checkpoint row, as Send's line reads it: the first checkpoint row the image's data gives. */
+const imageCheckpointRow = () => imageRows().find((r) => isCheckpoint(r.type));
 
 /**
  * The Send line's state as a dialog opens: the box ticked when the dialog
@@ -594,7 +631,7 @@ function startBox(line = resourcesSend) {
 function checkpointInstalled() {
     // A checkpoint's gallery sends its own file.
     if (resourcesSend?.galleryOwn) return true;
-    const row = resourcesRows.find((r) => isCheckpoint(r.type));
+    const row = imageCheckpointRow();
     if (!row) {
         // Its hash not answered yet, it may still turn out a found row.
         if (!installedAsked || checkpointPending) return null;
@@ -634,8 +671,10 @@ function renderResourcesModal(resources, pending = 0) {
                 <div class="mm-res-actions"></div>
                 <div class="mm-res-open"></div>
             </div>`;
-    const checkpoints = [...resources.known.filter((r) => isCheckpoint(r.type)).map(knownRow),
-                         ...resources.unknown.filter((r) => isCheckpoint(r.type)).map(unknownRow)];
+    // The gallery's added checkpoint row after every checkpoint the image gives, found or not.
+    const checkpoints = [...resources.known.filter((r) => isCheckpoint(r.type) && !r.fromGallery).map(knownRow),
+                         ...resources.unknown.filter((r) => isCheckpoint(r.type)).map(unknownRow),
+                         ...resources.known.filter((r) => isCheckpoint(r.type) && r.fromGallery).map(knownRow)];
     // An image can name its version as text: compared as numbers.
     const isOwn = (r) => resourcesOwn !== null && Number(r.versionId) === Number(resourcesOwn);
     const rest = resources.known.filter((r) => !isCheckpoint(r.type));
@@ -744,16 +783,16 @@ function sendLineStatus() {
         // An image that names no checkpoint (#455): nothing is missing from the library.
         if (line.named === false) return { text: 'This image names no checkpoint: pick one of yours.' };
         // In the library, not there (#418): said so, as its row says it.
-        const away = resourcesRows.filter((r) => isCheckpoint(r.type)).map(rowAway).find(Boolean);
+        const away = imageRows().filter((r) => isCheckpoint(r.type)).map(rowAway).find(Boolean);
         if (away) {
             return { text: away === 'unseen' ? 'The checkpoint\'s drive or folder is not there now: pick one of yours.'
                                              : 'The checkpoint is no longer on disk: pick one of yours.' };
         }
         // Deleted from Civitai, its newest in the library in its place (#402): said of the newest.
-        const stand = resourcesRows.filter((r) => isCheckpoint(r.type)).map(standIn).find(Boolean);
+        const stand = imageRows().filter((r) => isCheckpoint(r.type)).map(standIn).find(Boolean);
         if (stand) return { text: standInSendText(stand) };
         // "Download it above" only where a Download is drawn: a checkpoint Civitai does not know has none.
-        const offered = resourcesRows.some((r) => isCheckpoint(r.type)
+        const offered = imageRows().some((r) => isCheckpoint(r.type)
                                                 && resourceDownloadCell(r).includes('data-action="resources.download"'));
         return { text: offered ? 'The checkpoint is not in your library yet: download it above, or pick one of yours.'
                                : 'The checkpoint is not in your library: pick one of yours.' };
@@ -770,7 +809,7 @@ function sendLineStatus() {
  */
 function sendStatus() {
     const { reason, why, gaveUp } = resourcesSend;
-    const checkpoint = resourcesRows.find((r) => isCheckpoint(r.type));
+    const checkpoint = imageCheckpointRow();
     const job = checkpoint && resourceDownload(checkpoint.versionId);
     if (job && ON_ITS_WAY.has(job.status)) return { text: 'Waiting for the checkpoint\'s download to finish…' };
     // Landed, and the check it set off not answered yet: Forge is next. The
@@ -1208,7 +1247,7 @@ function sortValueHtml(holder, row) {
 
 /** The model the image's checkpoint is of, as the dialog has learnt it - its row's, or Civitai's answer. */
 function imageModel() {
-    const row = resourcesRows.find((r) => isCheckpoint(r.type));
+    const row = imageCheckpointRow();
     if (!row) return null;
     return row.modelId || civitaiModels.get(row.versionId)?.modelId || null;
 }
@@ -1220,7 +1259,7 @@ function imageModel() {
  * The dialog writes nothing into the image: Send completes it.
  */
 function rowCheckpointId() {
-    return resourcesRows.find((r) => isCheckpoint(r.type))?.versionId || null;
+    return imageCheckpointRow()?.versionId || null;
 }
 
 /** The line's ids, or - where the image's copy names none - the dialog's checkpoint row's, read when asked. */
@@ -1244,7 +1283,7 @@ function rowsTyped() {
 
 /** What the list is asked with: the image's checkpoint as the dialog's lookup learnt it. */
 function pickListParams(line) {
-    const row = resourcesRows.find((r) => isCheckpoint(r.type));
+    const row = imageCheckpointRow();
     const civitai = row ? civitaiModels.get(row.versionId) : null;
     return { ...withRowCheckpoint(line.list), model_id: imageModel() || '', base_model: civitai?.baseModel || '',
              same_file: civitai?.sameFile?.version_id || '' };
@@ -1877,6 +1916,9 @@ const DOWNLOADS_OFF = 'Downloads run while the Model Manager or the Civitai Brow
     + 'turn one on to download what is not in your library.';
 
 // Each kind of fact on a row's status line, and the mark before its words (#451).
+// The gallery's added row (withGalleryRow): why a model the image's data does not name is listed.
+const GALLERY_FACT = 'The image\'s data does not name this model; the image is in its gallery.';
+
 const FACT_MARKS = { info: '↑', ok: '✓', warn: '!', err: '✕', muted: '?' };
 
 /**
@@ -1967,7 +2009,8 @@ function resourceRowState(resource) {
     const job = resourceDownload(id);
     const hash = resource.hash || resourceDownloads[id]?.hash || '';
     const civitai = civitaiModels.get(id);
-    const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false };
+    const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false,
+                    galleryFact: resource.fromGallery ? { kind: 'muted', text: GALLERY_FACT } : null };
     // Named by a hash, it is not installed while the library provably holds
     // another file of its version (ownHeld).
     const other = Boolean(hash) && otherFileHashes.has(hash) && !installedResourceHashes.has(hash);
@@ -2060,7 +2103,7 @@ function resourceDownloadCell(resource) {
 
 /** A row's status line: its facts, each marked and coloured by its kind; empty when there are none. */
 function resourceStatusHtml(state) {
-    return [state.rowFact, state.civitaiFact].filter(Boolean)
+    return [state.rowFact, state.civitaiFact, state.galleryFact].filter(Boolean)
         .map(({ kind, text }) => `<span class="mm-res-fact mm-res-fact-${kind}"><span class="mm-res-mark" aria-hidden="true">`
                                  + `${FACT_MARKS[kind]}</span>${escapeHtml(text)}</span>`).join(' · ');
 }

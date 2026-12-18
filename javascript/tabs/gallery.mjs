@@ -73,7 +73,7 @@ const { showImageMeta } = await shared('image_card.mjs');
 // The viewer's panel, the same in every gallery (#495).
 const { imageInfoHtml } = await shared('image_info.mjs');
 const { showImageResources, resourceButtonLabel, resourcesMenuItem } = await shared('resources.mjs');
-const { sendGalleryImage, cannotSend, gallerySendLine, IMG2IMG_SENDS } = await shared('send.mjs');
+const { sendGalleryImage, cannotSend, gallerySendLine, galleryKind, IMG2IMG_SENDS } = await shared('send.mjs');
 const { wide, aspect, layoutTiles, pathHtml, endIsNear, watchEnd: watchGridEnd, currentScroll, topOf, MAX_SPAN,
     placedGrid, showTile } = await shared('tiles.mjs');
 
@@ -1768,7 +1768,7 @@ function sendTile(tile, mode = null) {
     // Once it has closed: closing brought the image it showed last into
     // view, so the place is the image sent.
     previousPlace.remember(placeOf(tile, tile.image));
-    return sendGalleryImage({ img: tile.image, ...sendContext(tile),
+    return sendGalleryImage({ img: tile.image, ...sendContext(tile), gallery: galleryRowOf(tile),
                               into: mode === null ? null : { mode }, choose: chooseCheckpoint });
 }
 
@@ -1782,9 +1782,24 @@ function sendContext(tile) {
     return { model: tile?.model, version: tile?.version };
 }
 
+/**
+ * The gallery's own model as the Resources dialog's row (#479's follow-up),
+ * listed where the image's data does not name it: the model Send sets up for
+ * a tile's image. None for a drawn image, which has no gallery, nor for a
+ * version the library holds no file of, whose file Send cannot load. The
+ * tile's `model.id` is the model's, `version.id` the version's.
+ */
+function galleryRowOf(tile) {
+    if (!tile || tile.kind !== 'image' || tile.drawn) return null;
+    const { model, version } = tile;
+    if (!version?.id || !version.file_path) return null;
+    return { versionId: Number(version.id), modelId: model?.id ?? null, name: model?.name || '',
+             versionName: version.name || '', type: galleryKind(model, version) };
+}
+
 /** The Resources dialog's Send line for a tile's image (#377): Send's, with the list a box away. */
 function sendLineOf(tile, image) {
-    return tile?.kind === 'image' ? gallerySendLine({ img: image, ...sendContext(tile) }) : null;
+    return tile?.kind === 'image' ? gallerySendLine({ img: image, ...sendContext(tile), gallery: galleryRowOf(tile) }) : null;
 }
 
 /** The toolbar's box, set: as pressed, or as the setting starts or changes it. */
@@ -1985,7 +2000,7 @@ async function openTileMenu(index, button) {
     const top = [{ label: 'Show All', run: () => showImageMeta(image) },
                  resourcesMenuItem(image, tile.version?.id,
                                    { leaving: () => previousPlace.remember(placeOf(tile, image)),
-                                     send: () => sendLineOf(tile, image) }),
+                                     send: () => sendLineOf(tile, image), gallery: galleryRowOf(tile) }),
                  ...(save ? [{ label: 'Save image', run: () => saveFile(save) }] : [])];
     const first = [...top, ...(isVideoUrl({ url: image.url, type: image.type }) ? []
         : IMG2IMG_SENDS.map(({ mode, label }) => ({ label, run: () => sendTile(tile, mode) })))];
@@ -2070,7 +2085,7 @@ const viewerSource = {
         const blocked = tile ? cannotSend(place.image) : 'Open the group to send its images';
         // What a Civitai image's card offers in the other tabs' viewers, in its order (#267).
         const image = place.image;
-        const resources = resourceButtonLabel(image);
+        const resources = resourceButtonLabel(image, galleryRowOf(tile));
         return `${tile?.drawn ? '' : ratingRowHtml(image, 'gallery.rateInViewer', {}, { hide: 'gallery.hideInViewer' })}
             <button type="button" class="mm-btn primary mm-btn-small" data-gal-send
                         ${blocked ? `disabled title="${escapeHtml(blocked)}"` : ''}>Send to txt2img</button>
@@ -2124,7 +2139,7 @@ const viewerSource = {
         if (event.target.closest?.('[data-gal-resources]')) {
             showImageResources(place.image, tile?.version?.id,
                                { leaving: () => previousPlace.remember(placeOf(place.tile, place.image)),
-                                 send: sendLineOf(tile, place.image) });
+                                 send: sendLineOf(tile, place.image), gallery: galleryRowOf(tile) });
             return true;
         }
         if (event.target.closest?.('[data-gal-model]')) {

@@ -870,6 +870,16 @@ export function galleryIsCheckpoint(model, version) {
 }
 
 /**
+ * What a gallery's own model is, as Send reads it: its file's kind, else
+ * Civitai's type meanwhile; null for no version. The tabs type the gallery's
+ * row in the Resources dialog by it (#479's follow-up), so a VAE Civitai
+ * files as a Checkpoint is listed as the VAE Send treats it as.
+ */
+export function galleryKind(model, version) {
+    return version ? fileTypeOf(version, model) : null;
+}
+
+/**
  * Why a Civitai image cannot be sent, or '': one Civitai gave no generation
  * data has nothing to send from any gallery - a checkpoint's let it through,
  * and its send threw (#266). Its Send is drawn disabled. One that names no
@@ -1596,14 +1606,14 @@ function checkpointNote(problem) {
     }[problem.reason];
 }
 
-async function stopForCheckpoint(img, model, version, problem, live = false) {
+async function stopForCheckpoint(img, model, version, problem, live = false, gallery = null) {
     const note = checkpointNote(problem);
     if (!note) return;
     console.log('[ModelManager] Not sent:', note);
-    const send = civitaiSendLine({ img, model, version, live }, { opened: 'stop', problem });
+    const send = civitaiSendLine({ img, model, version, live, gallery }, { opened: 'stop', problem });
     const listing = problem.reason === 'not_listed';
     if (listing) refreshWebUiModelList();
-    if (!await showImageResources(img, version?.id, { note, send, recheck: listing })) showNotice(note);
+    if (!await showImageResources(img, version?.id, { note, send, recheck: listing, gallery })) showNotice(note);
 }
 
 /** The dialog's Send button, as the press that opened it: "Send to txt2img", or the img2img mode's. */
@@ -1639,7 +1649,8 @@ const checkable = (problem) => Boolean(problem) && !['not_checkpoint', 'unsuppor
  * checkpoint row. Its Send sends as this tab's Send would, with the image's
  * own checkpoint or the one picked, and never opens the dialog again.
  */
-function civitaiSendLine({ img, model, version, into = null, live = false }, { opened, problem = null, goesOn = false } = {}) {
+function civitaiSendLine({ img, model, version, into = null, live = false, gallery = null },
+                         { opened, problem = null, goesOn = false } = {}) {
     let last = problem?.reason;
     const named = imageCheckpoint(img);
     return {
@@ -1663,12 +1674,13 @@ function civitaiSendLine({ img, model, version, into = null, live = false }, { o
                 return waitReason(asked);
             }
             : null,
-        run: () => sendGalleryImage({ img, model, version, into, live }),
+        // The gallery's row goes on with them: a Send that stops again opens the dialog with it (#479's follow-up).
+        run: () => sendGalleryImage({ img, model, version, into, live, gallery }),
         pick: (name, imageModel, usual = null) => sendGalleryImage({ img, model, version, into, useCheckpoint: name,
-                                                                     imageModel, usual, live }),
+                                                                     imageModel, usual, live, gallery }),
         // Several ticked (#400): sent with the first, then several mode with them all.
         pickSeveral: (names, imageModel, entering) => sendThenSeveral(
-            () => sendGalleryImage({ img, model, version, into, useCheckpoint: names[0], imageModel, live }), names,
+            () => sendGalleryImage({ img, model, version, into, useCheckpoint: names[0], imageModel, live, gallery }), names,
             entering),
         // What send/usual is asked with for a pick (#378): the image, as send/plan takes it.
         usualSource: { kind: 'civitai', image: img.id, version_ids: named.versionIds.join(','),
@@ -1750,9 +1762,9 @@ async function sendThenSeveral(send, names, { source = null, labels = null, list
  * image in a gallery - or null where its Send is disabled, for an image
  * Civitai gave no data: Send as… and the line go with Send.
  */
-export function gallerySendLine({ img, model, version, live = false }) {
+export function gallerySendLine({ img, model, version, live = false, gallery = null }) {
     if (cannotSend(img)) return null;
-    return civitaiSendLine({ img, model, version, live }, { opened: 'resources' });
+    return civitaiSendLine({ img, model, version, live, gallery }, { opened: 'resources' });
 }
 
 /** The same for one of your generations' images; null for one with nothing to send. */
@@ -2124,16 +2136,18 @@ async function pasteWithButton(tab, promptTextarea, text) {
  * back here. `live`: a Civitai Browser image (#458), never stored - the
  * server fetches it from Civitai for the plan and again for the paste, each
  * under the progress popup, and `model` is null: the gallery is `version`,
- * its Civitai version's id and base model alone.
+ * its Civitai version's id and base model alone. `gallery`: the gallery's
+ * own model as a row, as the tab built it, for the dialog a stop or Send as…
+ * opens (resources.mjs withGalleryRow): this module reads neither tab's shapes.
  */
 export async function sendGalleryImage({ img, model, version, useCheckpoint = null, imageModel = null, into = null,
-                                         choose = false, usual = null, live = false }) {
+                                         choose = false, usual = null, live = false, gallery = null }) {
     // Into img2img (#299), its original with it: any image goes, whatever
     // its data lacks, under the progress popup while the server fetches it.
     const sending = into ? { mode: Number(into.mode), picture: { url: originalMediaUrl(img.url || '') },
                              width: img.width ?? null, height: img.height ?? null } : null;
     const pick = useCheckpoint ? { checkpoint: useCheckpoint, imageModel, usual } : null;
-    const args = { img, model, version, into, live };
+    const args = { img, model, version, into, live, gallery };
     // Asked to choose, nothing is fetched until the dialog's Send: no popup -
     // but a Browser image's plan is fetched from Civitai, Send as… too.
     if (!live && (!sending || (choose && !pick))) return sendGalleryImageTo({ ...args, pick, choose, sending });
@@ -2162,7 +2176,7 @@ async function underPopup(progress, fetching) {
 }
 
 async function sendGalleryImageTo({ img, model, version, into = null, pick = null, choose = false, sending = null,
-                                    progress = null, live = false }) {
+                                    progress = null, live = false, gallery = null }) {
     // An image Civitai gave no data has its Send disabled; pressed regardless
     // - the viewer's copy of a card drawn before - it is said, and nothing is
     // asked. Before anything reads the image's data: one with none threw on
@@ -2209,10 +2223,10 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
         if (choose && !pick) {
             // Asked to choose (#377): the dialog opens with the list, whatever the plan said.
             const note = problem ? checkpointNote(problem) || '' : '';
-            const send = civitaiSendLine({ img, model, version, into, live },
+            const send = civitaiSendLine({ img, model, version, into, live, gallery },
                                          { opened: 'choose', problem, goesOn: Boolean(problem && sending && !problem.own) });
             if (problem?.reason === 'not_listed' && !problem.own) refreshWebUiModelList();
-            await showImageResources(img, version?.id, { note, send, recheck: problem?.reason === 'not_listed' });
+            await showImageResources(img, version?.id, { note, send, recheck: problem?.reason === 'not_listed', gallery });
             return;
         }
         // Into img2img a checkpoint problem is said, not a stop: said once the
@@ -2224,7 +2238,7 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
             showNotice(note);
             return;
         } else if (!kept && problem) {
-            await stopForCheckpoint(img, model, version, problem, live);
+            await stopForCheckpoint(img, model, version, problem, live, gallery);
             return;
         }
         // A weight Forge's paste cannot read (#315): asked before anything in Forge changes.

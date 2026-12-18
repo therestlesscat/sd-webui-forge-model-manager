@@ -228,6 +228,14 @@ const resourceLines = () => Array.from(document.querySelectorAll('.mm-resources-
 check('which opens the Resources dialog on them, as a Civitai image\'s does, the gallery\'s own first',
       resourceLines(), ['A Model v1', 'Add Detail v1']);
 document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
+// Your generations are sent as recorded, not with the gallery's model: one not naming it has no
+// row added for it, as a Civitai image of the gallery has (#479's follow-up).
+const usedBoth = CARDS[0].images[0].meta.resources;
+CARDS[0].images[0].meta.resources = usedBoth.slice(0, 1);
+await act('modelManager.showGenerationResources', { generation: 1 });
+check('11. a generation not naming the gallery\'s model: no row added for it', resourceLines(), ['Add Detail v1']);
+document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
+CARDS[0].images[0].meta.resources = usedBoth;
 
 // The viewer: a click on an image opens it on the images the cards show, each
 // with its own Send, Resources, Delete and rating.

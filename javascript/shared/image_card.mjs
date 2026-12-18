@@ -159,16 +159,18 @@ export function imageDetailsHtml(img) {
  * (shared/calls.mjs), each reading data-index - `send` and `sendAs` (the
  * Model Manager's alone: Send as… opens the Resources dialog with your
  * checkpoints to pick from, #377), `showAll`, `resources`; `sendBlocked`, why
- * Send is disabled, if it is - Send as… with it.
+ * Send is disabled, if it is - Send as… with it. `gallery`: the gallery's own
+ * model as a row, which its Resources button counts where the image's data
+ * does not name it (resources.mjs withGalleryRow).
  */
-export function renderImageCard(img, index, { width, actions, sendBlocked = '', asUploaded = false }) {
+export function renderImageCard(img, index, { width, actions, sendBlocked = '', asUploaded = false, gallery = null }) {
     const src = img.url || '';
 
     const meta = img.meta || {};
     const prompt = meta.prompt || '';
 
     // The Resources button's label
-    const resourcesLabel = resourceButtonLabel(img);
+    const resourcesLabel = resourceButtonLabel(img, gallery);
 
     const nsfwLevel = nsfwBadge(img);
 

@@ -40,6 +40,8 @@ const IMAGE = {
 // A second image, so a viewer shows each image's own panel, not the first's.
 const SECOND = { ...IMAGE, id: 4343, url: 'https://example.invalid/4343.jpeg',
                  meta: { prompt: 'a harbour at dawn', steps: 30, sampler: 'Euler' } };
+// The images both galleries show: a check changes them, the galleries then opened again.
+let galleryImages = [IMAGE, SECOND];
 const MODEL = { id: 1, model_id: 7, version_id: 70, name: 'Lighthouse', model_type: 'Checkpoint',
                 file_path: 'C:/models/Stable-diffusion/lighthouse.safetensors' };
 
@@ -63,15 +65,15 @@ globalThis.fetch = async (url) => {
     }
     if (href.includes('/model-manager/models')) return reply({ success: true, total: 1, page: 1, page_size: 20, models: [MODEL] });
     if (href.includes('/model-manager/images/gallery-page')) {
-        return reply({ success: true, images: [IMAGE, SECOND], page: { number: 1, shown: 2 },
-                       images_state: { version_id: 70, total_count: 2, filtered_count: 2 } });
+        return reply({ success: true, images: galleryImages, page: { number: 1, shown: galleryImages.length },
+                       images_state: { version_id: 70, total_count: galleryImages.length, filtered_count: galleryImages.length } });
     }
     // The Civitai Browser, showing the same model's gallery.
-    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [IMAGE, SECOND]));
+    if (href.includes('/images')) return reply(browserGalleryAnswer(href, galleryImages));
     if (href.includes('/model-manager/civitai/models')) {
         return reply({ success: true, nextCursor: null, pageSize: 20,
             models: [{ id: 7, name: 'Lighthouse', type: 'Checkpoint', stats: {}, creator: {},
-                       modelVersions: [{ id: 70, images: [IMAGE, SECOND], files: [] }] }] });
+                       modelVersions: [{ id: 70, images: galleryImages, files: [] }] }] });
     }
     return reply({ success: true });
 };
@@ -291,5 +293,20 @@ shown()?.remove();
 check('Show All opens the same window in both', inBrowser, inManager);
 check('a table of every field, with a Copy JSON of the image\'s generation data',
       [inManager.table, inManager.rows > 5, inManager.copy], [true, true, IMAGE.meta]);
+
+// ------------- the gallery's own model on the card's Resources button (#479's follow-up)
+// The Model Manager's gallery hands its checkpoint to the card, which counts it where the image's
+// data does not name it; the Civitai Browser's Send does not use the gallery's version, nor its card.
+const resourcesOn = (card) => Array.from(card?.querySelectorAll('.mm-image-actions button') || [])
+    .find((b) => b.textContent.trim().startsWith('Resources'))?.textContent.trim();
+galleryImages = [{ ...SECOND, id: 4545, url: 'https://example.invalid/4545.jpeg', meta: { prompt: 'a lighthouse at noon',
+    civitaiResources: [{ type: 'LORA', name: 'Sea Spray', modelVersionId: 9001, modelId: 900 }] } }];
+await act('modelManager.selectModel', { index: 0 });
+await waitFor('the Model Manager\'s gallery again', () => managerCard()?.innerHTML.includes('4545'), 40);
+await act('civitaiBrowser.openModel', { index: 0 });
+await waitFor('the browser\'s gallery again', () => browserCard()?.innerHTML.includes('4545'), 40);
+check('13. an image naming a LoRA, not the gallery\'s checkpoint: the Model Manager\'s card counts the checkpoint too, '
+      + 'the Civitai Browser\'s what the image names alone',
+      [resourcesOn(managerCard()), resourcesOn(browserCard())], ['Resources (2)', 'Resources (1)']);
 
 done();

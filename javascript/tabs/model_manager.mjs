@@ -78,7 +78,7 @@ const { renderImageCard: sharedImageCard, showImageMeta, imageTextHtml } = await
 const { imageInfoHtml } = await shared('image_info.mjs');
 const { showImageResources, resourceButtonLabel, learnResourceHashes } = await shared('resources.mjs');
 const {
-    sendInfotext, sendTab, sendGalleryImage, cannotSend, gallerySendLine, generationResourcesLine,
+    sendInfotext, sendTab, sendGalleryImage, cannotSend, gallerySendLine, galleryKind, generationResourcesLine,
     generationSendRefusal,
 } = await shared('send.mjs');
 
@@ -3128,7 +3128,22 @@ const IMAGE_ACTIONS = { send: 'modelManager.sendImage', sendAs: 'modelManager.se
 function renderImageCard(img, index) {
     const sendBlocked = cannotSend(img);
     return sharedImageCard(img, index, { width: galleryWidth, actions: IMAGE_ACTIONS,
-                                         sendBlocked, asUploaded: asUploaded().gallery });
+                                         sendBlocked, asUploaded: asUploaded().gallery, gallery: galleryRow() });
+}
+
+/**
+ * The open model's version as the Resources dialog's row (#479's follow-up),
+ * listed where a gallery image's data does not name it: the file Send sets
+ * up for the gallery's images. The library row's `id` is the version's, its
+ * `model_id` the model's. None for a version with no Civitai id, nor one with
+ * no file, whose file Send cannot load.
+ */
+function galleryRow() {
+    const model = openModel;
+    const version = model ? sentFile(shownVersion(model)) : null;
+    if (!currentVersionId || !version?.file_path) return null;
+    return { versionId: Number(currentVersionId), modelId: version.model_id ?? model.model_id ?? null,
+             name: model.display_name || '', versionName: version.version_name || '', type: galleryKind(model, version) };
 }
 
 // Show All, the same window in both tabs.
@@ -3139,7 +3154,7 @@ const showImageMetaAt = (imageIndex) => showImageMeta(imageGallery.images[imageI
 function updateResourceButtons() {
     document.querySelectorAll('#mm_images [data-resources-index]').forEach((button) => {
         const img = imageGallery.images[Number(button.dataset.resourcesIndex)];
-        const label = img ? resourceButtonLabel(img) : '';
+        const label = img ? resourceButtonLabel(img, galleryRow()) : '';
         if (label) button.textContent = label;
         else button.remove();
     });
@@ -3166,9 +3181,10 @@ function refreshResourceButtons(images = [...imageGallery.images, ...generationC
 function showResources(imageIndex) {
     const img = imageGallery.images[imageIndex];
     const model = openModel;
-    const send = img ? gallerySendLine({ img, model, version: model ? sentFile(shownVersion(model)) : null }) : null;
+    const send = img ? gallerySendLine({ img, model, version: model ? sentFile(shownVersion(model)) : null,
+                                         gallery: galleryRow() }) : null;
     return showImageResources(img, currentVersionId, { leaving: () => previousPlace.remember(
-        `#mm_images .mm-image-card[data-index="${Number(imageIndex)}"]`), send });
+        `#mm_images .mm-image-card[data-index="${Number(imageIndex)}"]`), send, gallery: galleryRow() });
 }
 
 /**
@@ -3237,7 +3253,8 @@ async function sendToTxt2img(imageIndex, { choose = false } = {}) {
     previousPlace.remember(`#mm_images .mm-image-card[data-index="${Number(imageIndex)}"]`);
 
     const model = openModel;
-    await sendGalleryImage({ img, model, version: model ? sentFile(shownVersion(model)) : null, choose });
+    await sendGalleryImage({ img, model, version: model ? sentFile(shownVersion(model)) : null, choose,
+                             gallery: galleryRow() });
 }
 
 // Close details panel

@@ -72,7 +72,9 @@ globalThis.fetch = async (url, init = {}) => {
         await civitaiHeld;
         const wanted = JSON.parse(new URLSearchParams(String(init.body)).get('versions'));
         // 8005: a version Civitai deleted, its model's newest v3; 8006: deleted, no version left.
-        const answer = (id) => (id === 8005 ? { model_id: 81, version_gone: true,
+        // 900: the gallery's own checkpoint below, its base model and a file of it held (#479's follow-up).
+        const answer = (id) => (id === 900 ? { model_id: 90, base_model: 'SDXL 1.0', same_file: { version_id: 900 } }
+                                : id === 8005 ? { model_id: 81, version_gone: true,
                                                 newest: { version_id: 8009, version_name: 'v3', file_stem: 'a_checkpoint_v3' } }
                                 : id === 8006 ? { model_id: 81, version_gone: true, newest: null }
                                 : { model_id: 81 });
@@ -305,6 +307,42 @@ box().checked = false;
 press(box());
 check('    and not held: ticked; unticked, the line offers no download, as none is drawn',
       [tickedAtOpen, sendButton()?.disabled, status()], [true, true, 'The checkpoint is not in your library: pick one of yours.']);
+close();
+
+// ------------- the gallery's own checkpoint, added to the rows (#479's follow-up)
+// In a checkpoint's gallery the dialog lists the gallery's checkpoint where the image names none.
+// The Send line does not read that row as the image's: the list is asked, and a pick sent, as
+// before - by what the image names alone. Read as the image's, a pick of another version of the
+// gallery's model would go as another version of the image's model, its VAE and text encoders with it.
+const river = { id: 90, name: 'River Base', civitai_type: 'Checkpoint', model_type: 'Checkpoint', base_model: 'SDXL 1.0' };
+const riverShown = { id: 900, name: 'v3', file_path: 'C:/models/Stable-diffusion/river.safetensors', file_type: 'Checkpoint',
+                     base_model: 'SDXL 1.0' };
+const riverRow = { versionId: 900, modelId: 90, name: 'River Base', versionName: 'v3', type: 'Checkpoint' };
+const loraOnly = { id: 7950, meta: { prompt: 'a river', civitaiResources: [
+    { type: 'lora', modelVersionId: 8101, modelId: 82, name: 'A Style', modelVersionName: 'v1' }] } };
+asked.length = 0;
+await showImageResources(loraOnly, 900, { send: gallerySendLine({ img: loraOnly, model: river, version: riverShown }),
+                                          gallery: riverRow });
+await waitFor('the box set', () => status());
+check('8. a checkpoint\'s gallery, the image naming no checkpoint: its checkpoint listed, the Send line as before',
+      [[...(modal()?.querySelectorAll('[data-res-name]') || [])].map((c) => c.dataset.resName), box()?.checked, status()],
+      [['900', '8101'], false, 'Sends with the image\'s own checkpoint.']);
+box().checked = true;
+press(box());
+await waitFor('the list', () => rows().length);
+const listAsked = new URL(asked.filter((h) => h.includes('/send/checkpoints')).at(-1), 'http://x').searchParams;
+check('    Choose ticked: the list asked with no version, model, base model or file of the image\'s',
+      ['version_ids', 'model_id', 'base_model', 'same_file'].map((key) => listAsked.get(key) || ''), ['', '', '', '']);
+pickTab('all');
+const riverPick = rows().map((r) => r.querySelector('input')).find((input) => input?.value === XL2.name);
+riverPick.checked = true;
+riverPick.dispatchEvent(new window.Event('change', { bubbles: true }));
+press(sendButton());
+await waitFor('the pick sent', () => asked.some((h) => h.includes('/send/plan') && h.includes('use_checkpoint')));
+const pickPlan = new URL(asked.find((h) => h.includes('/send/plan') && h.includes('use_checkpoint')), 'http://x').searchParams;
+check('    a pick sent with no image model: as another model\'s, as before',
+      [pickPlan.get('use_checkpoint'), pickPlan.has('image_model'), pickPlan.get('version_ids') || ''], [XL2.name, false, '']);
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
 close();
 
 // ------------------------------------- a list drawn from what it is handed

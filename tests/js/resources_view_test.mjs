@@ -62,6 +62,8 @@ const ANSWERS = {
     6003: { gone: true },
     6004: { gone: true },
     6005: { version_gone: true, model_id: 605, name: 'Version Gone', file_type: 'LORA' },
+    // The gallery's own version, which the image does not name: its added row is asked too (#479's follow-up).
+    [VERSION_ID]: { file_stem: 'a', file_type: 'LORA', model_id: 4001, name: 'A Model', version_name: 'v1' },
 };
 // What a hash is of (resources.resolve_hashes).
 const HASHES = { abcdef1234: { version_id: 7201, model_id: 720, name: 'Found by hash', version_name: 'v1',
@@ -157,10 +159,11 @@ let release;
 hold = new Promise((resolve) => { release = resolve; });
 const opening = act('modelManager.showResources', { index: 0 });
 await waitFor('the dialog', () => view(6001));
-check('the dialog asks the server about every row, once, each with the model id it has',
+check('the dialog asks the server about every row, once, each with the model id it has - the gallery\'s added one too',
       asked, [[{ version_id: 6001, model_id: 600 }, { version_id: 6002, model_id: null },
                { version_id: 6003, model_id: 603 }, { version_id: 6004, model_id: 604 },
-               { version_id: 6005, model_id: 605 }, { version_id: 6006, model_id: null }]]);
+               { version_id: 6005, model_id: 605 }, { version_id: 6006, model_id: null },
+               { version_id: VERSION_ID, model_id: 4001 }]]);
 check('View says where it goes: the Civitai Browser', view(6001)?.title, 'Show this model in the Civitai Browser tab');
 check('View is a button again, in a cell of its own at the row\'s right, after the Download cell (#377, R4)',
       [viewButton(6001)?.textContent.trim(), viewButton(6001)?.title,

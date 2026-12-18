@@ -280,5 +280,61 @@ check('    the image\'s own version held as well: the stopped Send\'s words, not
 installed.delete(NEWEST_AWAY);
 close();
 
+// ------------- the gallery's own checkpoint, added to the rows (#479's follow-up)
+// Where Send does not go by the gallery's own file, the line reads the rows: the gallery's added
+// checkpoint row is never the image's - not Installed for it, not away for it, not offered for it.
+const loraAlone = { meta: { civitaiResources: [{ type: 'lora', modelVersionId: 222, modelId: 22, name: 'A LoRA', modelVersionName: 'v1' }] } };
+const galleryRow = (versionId) => ({ versionId, modelId: 66, name: 'River Base', versionName: 'v3', type: 'Checkpoint' });
+installed.add(666);
+await showImageResources(loraAlone, 666, { gallery: galleryRow(666),
+                                          send: { opened: 'resources', named: false, waits: WAITS, run: () => sent.push('box') } });
+await tick('resources.chooseTick', false);
+await waitFor('the line', () => line());
+check('14. the gallery\'s checkpoint Installed, the image naming none: the line says the image names none',
+      line(), 'This image names no checkpoint: pick one of yours.');
+close();
+installed.delete(666);
+away = { 667: 'gone' };
+await showImageResources(image(777), 667, { gallery: galleryRow(667),
+                                           send: { opened: 'resources', named: true, waits: WAITS, run: () => sent.push('box') } });
+await tick('resources.chooseTick', false);
+await waitFor('the line', () => line().includes('library'));
+check('    the gallery\'s checkpoint no longer on disk: the line speaks of the image\'s own, offered for download',
+      line(), 'The checkpoint is not in your library yet: download it above, or pick one of yours.');
+close();
+away = {};
+answer = 'missing';
+await showImageResources(loraAlone, 668, { note: 'Not in your library.', gallery: galleryRow(668), send: stoppedSend('missing') });
+await tick('resources.chooseTick', false);
+await waitFor('the library\'s answer', () => (modal()?.querySelector('[data-res-download="222"]')?.textContent || '').includes('Installed'));
+await waitFor('the line', () => line());
+check('    a stopped Send: the gallery\'s checkpoint, offered for download, is not the one the line points at',
+      line(), WAITS.missing);
+close();
+// The image's checkpoint gone from Civitai, nothing to download: the gallery's Download is not offered as its.
+await showImageResources(image(GONE), 669, { gallery: galleryRow(669),
+                                            send: { opened: 'resources', named: true, waits: WAITS, run: () => sent.push('box') } });
+await tick('resources.chooseTick', false);
+// The image's row answered gone (its cell empty); the gallery's, where drawn, offering its Download.
+await waitFor('the rows answered', () => modal()?.querySelector(`[data-res-download="${GONE}"]`)
+    && !modal().querySelector(`[data-res-download="${GONE}"]`).textContent.trim()
+    && (!modal().querySelector('[data-res-download="669"]') || modal().querySelector('[data-action="resources.download"][data-version-id="669"]')));
+await waitFor('the line', () => line().includes('library'));
+check('    the image\'s checkpoint with no Download, the gallery\'s offered: the line offers none',
+      line(), 'The checkpoint is not in your library: pick one of yours.');
+close();
+// The gallery's version deleted, its newest held: no stand-in is named for the image's checkpoint.
+goneAnswers[670] = { model_id: 11, version_gone: true, newest: { version_id: 671, version_name: 'v2', file_stem: 'a_v2',
+    file: { version_id: 671, file_stem: 'a_v2', file_type: 'Checkpoint', architecture: 'sd', in_prompt: true } } };
+await showImageResources(image(777), 670, { gallery: galleryRow(670),
+                                           send: { opened: 'resources', named: true, waits: WAITS, run: () => sent.push('box') } });
+await tick('resources.chooseTick', false);
+await waitFor('the gallery\'s row, where drawn, Installed', () => !modal()?.querySelector('[data-res-download="670"]')
+    || (modal().querySelector('[data-res-download="670"]').textContent || '').includes('Installed'));
+await waitFor('the line', () => line().includes('library'));
+check('    the gallery\'s version deleted, its newest held: the line speaks of the image\'s own',
+      line(), 'The checkpoint is not in your library yet: download it above, or pick one of yours.');
+close();
+
 check('nothing was sent', sent, []);
 done();

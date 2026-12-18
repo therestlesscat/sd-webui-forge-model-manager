@@ -39,6 +39,10 @@ const LORA_IMAGE = { ...IMAGE, id: 2, url: 'https://example.invalid/2.jpeg', met
     civitaiResources: [{ type: 'LORA', name: 'Grain Remover', modelVersionId: 6002, modelId: 601 },
                        { type: 'Checkpoint', name: 'The Model Itself', modelVersionId: GALLERY_VERSION },
                        { type: 'LORA', name: 'Sea Spray', modelVersionId: 6001, modelId: 600 }] } };
+// An image of a checkpoint's gallery that does not name it (#479's follow-up): the browser's Send
+// does not use the gallery's version, so the dialog adds no row for it.
+const ALONE_IMAGE = { ...IMAGE, id: 3, url: 'https://example.invalid/3.jpeg', meta: { prompt: 'a lighthouse at noon',
+    civitaiResources: [{ type: 'LORA', name: 'Grain Remover', modelVersionId: 6002, modelId: 601 }] } };
 const RESOLVED = {
     aaaaaaaaaa: { version_id: 6001, model_id: 600, name: 'Sea Spray', version_name: 'v1', model_type: 'LORA' },
     cccccccccc: { version_id: 7001, model_id: 700, name: 'VAE ft MSE', version_name: '840000', model_type: 'VAE' },
@@ -80,13 +84,17 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/images/gallery-page')) {
         return reply({ success: true, images: [], images_state: { version_id: 6001 } });
     }
-    if (href.includes('/images')) return reply(browserGalleryAnswer(href, [href.includes('6001') ? LORA_IMAGE : IMAGE]));
+    if (href.includes('/images')) {
+        return reply(browserGalleryAnswer(href, [href.includes('6001') ? LORA_IMAGE : href.includes('8100') ? ALONE_IMAGE : IMAGE]));
+    }
     if (href.includes('/model-manager/civitai/models')) {
         return reply({ success: true, nextCursor: null, pageSize: 20,
             models: [{ id: 7, name: 'Model 7', type: 'Checkpoint', stats: {}, creator: {},
                        modelVersions: [{ id: GALLERY_VERSION, images: [IMAGE], files: [] }] },
                      { id: 600, name: 'Sea Spray', type: 'LORA', stats: {}, creator: {},
-                       modelVersions: [{ id: 6001, images: [LORA_IMAGE], files: [] }] }] });
+                       modelVersions: [{ id: 6001, images: [LORA_IMAGE], files: [] }] },
+                     { id: 810, name: 'River Base', type: 'Checkpoint', stats: {}, creator: {},
+                       modelVersions: [{ id: 8100, images: [ALONE_IMAGE], files: [] }] }] });
     }
     return reply({ success: true });
 };
@@ -157,5 +165,16 @@ press(button());
 await waitFor('its dialog', () => rows().length > 0);
 check('    and the dialog lists it first under the checkpoint, though the image names it last',
       rows().map(([, name]) => name), ['The Model Itself', 'Sea Spray', 'Grain Remover']);
+
+// A checkpoint's gallery whose image does not name it: the browser's Send goes by the image's data
+// alone (#458), so the gallery's version is no row here - in the other galleries it is (#479's follow-up).
+document.querySelector('#mm_meta_modal')?.close();
+await act('civitaiBrowser.openModel', { index: 2 });
+await waitFor('the checkpoint\'s gallery', () => card()?.innerHTML.includes('/3.jpeg'));
+check('10. a gallery\'s image not naming the shown version: the button counts what it names alone',
+      button()?.textContent.trim(), 'Resources (1)');
+press(button());
+await waitFor('its dialog', () => rows().length > 0);
+check('    and the dialog lists that alone, no row for the shown version', rows(), [['LoRA', 'Grain Remover']]);
 
 done();

@@ -81,7 +81,8 @@ const resolveCalls = [];
 // in RESOLVED and answers it all at once. `cap` makes it answer only that many
 // per request and defer the rest, as the real one does for Civitai lookups.
 // `hold` makes it wait for a promise first, to stand for a slow Civitai.
-const resolver = { cap: null, hold: null, answers: RESOLVED };
+// `holdFrom`: only the requests from that one on wait for `hold` - a round answered, the next held.
+const resolver = { cap: null, hold: null, holdFrom: null, answers: RESOLVED };
 // What the server already knows without asking Civitai - its library and
 // earlier lookups - which is all a local_only request is answered from. The
 // gallery asks it once, to label the Resources buttons.
@@ -108,7 +109,7 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
                 deferred: asked.split(',').filter((h) => !(h in localAnswers)) }) };
         }
         resolveCalls.push(asked);
-        if (resolver.hold) await resolver.hold;
+        if (resolver.hold && (!resolver.holdFrom || resolveCalls.length >= resolver.holdFrom)) await resolver.hold;
         const wanted = asked.split(',').filter(Boolean);
         const now = resolver.cap ? wanted.slice(0, resolver.cap) : wanted;
         const resolved = {};
@@ -734,6 +735,106 @@ check('a resource the image names keeps its own names',
        (panel()?.querySelector('[data-res-name="6104"]')?.textContent || '').includes('v9')],
       ['Its Own Name', true, false]);
 document.querySelector('#mm_meta_modal')?.close();
+
+// ------------- the gallery's own model, where the image's data does not name it (#479's follow-up)
+// Send in a gallery sets up the gallery's model whatever the image lists; the list showed only what
+// the image's data named, so a model Send used was missing from it. The Model Manager's gallery
+// here is a LoRA's: version 5001 of model 4001, the library row's `id` being the version's.
+const GALLERY_FACT = ['muted', 'The image\'s data does not name this model; the image is in its gallery.'];
+const rowOf = (id) => panel()?.querySelector(`[data-res-name="${id}"]`)?.closest('.mm-res-row');
+const marked = (id) => rowFacts(rowOf(id)).some(([kind, text]) => kind === GALLERY_FACT[0] && text === GALLERY_FACT[1]);
+const cardLabel = () => {
+    window.dispatchEvent(new window.Event('mm-resource-hashes'));
+    return document.querySelector('[data-resources-index="0"]')?.textContent.trim();
+};
+const kept479 = { civitai: IMAGE.meta.civitaiResources, resources: IMAGE.meta.resources };
+document.querySelector('#mm_meta_modal')?.close();
+IMAGE.meta.civitaiResources = [{ type: 'Checkpoint', name: 'Anime Base', modelVersionId: 8800 },
+                               { type: 'LORA', name: 'Sci-fi Environments', modelVersionId: 6001 }];
+IMAGE.meta.resources = [];
+await act('modelManager.showResources', { index: 0 });
+await waitFor('the dialog of an image not naming the gallery', () => !!rowOf(5001));
+check('3. a LoRA\'s gallery, the image naming a checkpoint and another LoRA: this LoRA added, first under Other resources',
+      [heads(), names('.mm-res-row')], [['Checkpoint', 'Other resources 2'], ['Anime Base', 'A Model', 'Sci-fi Environments']]);
+check('    marked as the gallery\'s, the image\'s own rows not',
+      [marked(5001), marked(8800), marked(6001)], [true, false, false]);
+check('    its model id the model\'s, not the library row\'s `id` (the version\'s)',
+      rowOf(5001)?.querySelector('.mm-res-view')?.dataset.modelId, '4001');
+check('    and the card\'s Resources button counts it', cardLabel(), 'Resources (3)');
+document.querySelector('#mm_meta_modal')?.close();
+act('modelManager.sendImageAs', { index: 0 });
+await waitFor('Send as…\'s dialog', () => !!rowOf(5001) && !!panel()?.querySelector('[data-action="resources.chooseTick"]'));
+check('    its Send as…: the same rows, this LoRA marked', [names('.mm-res-row'), marked(5001)],
+      [['Anime Base', 'A Model', 'Sci-fi Environments'], true]);
+document.querySelector('#mm_meta_modal')?.close();
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+
+// The image names the gallery's version: no second row, no mark, the count unchanged (#479's case).
+IMAGE.meta.civitaiResources = [{ type: 'LORA', name: 'A Model', modelVersionId: '5001' },
+                               { type: 'LORA', name: 'Sci-fi Environments', modelVersionId: 6001 }];
+await act('modelManager.showResources', { index: 0 });
+await waitFor('the dialog of an image naming it as text', () => !!rowOf(6001));
+check('4. the gallery\'s version named by the image, its id as text: one row, first, unmarked, counted once',
+      [names('.mm-res-row'), marked(5001), cardLabel()], [['A Model', 'Sci-fi Environments'], false, 'Resources (2)']);
+document.querySelector('#mm_meta_modal')?.close();
+
+// Named by a hash: while the lookup is held the added row stands in, then the hash's row takes its place.
+IMAGE.meta.civitaiResources = [{ type: 'LORA', name: 'Sci-fi Environments', modelVersionId: 6001 }];
+IMAGE.meta.resources = [{ type: 'lora', name: 'a_model_v1', hash: 'aaaa500100' }];
+resolver.answers = { ...resolver.answers, aaaa500100: { version_id: 5001, name: 'A Model', version_name: 'v1', model_type: 'LORA' } };
+let letGalleryHashGo;
+resolver.hold = new Promise((resolve) => { letGalleryHashGo = resolve; });
+const heldOpen = act('modelManager.showResources', { index: 0 });
+await waitFor('the dialog, its hash held', () => !!rowOf(6001));
+check('5. a hash still being looked up: the added row meanwhile, marked, the button a floor',
+      [names('.mm-res-row'), marked(5001), cardLabel()], [['A Model', 'Sci-fi Environments'], true, 'Resources (2+)']);
+letGalleryHashGo();
+resolver.hold = null;
+await heldOpen;
+await waitFor('the hash answered', () => !panel()?.textContent.includes('Looking up'));
+check('    once it answers with the gallery\'s version: its row, unmarked, never two, the button exact',
+      [names('.mm-res-row'), panel()?.querySelectorAll('[data-res-name="5001"]').length, marked(5001), cardLabel()],
+      [['A Model', 'Sci-fi Environments'], 1, false, 'Resources (2)']);
+document.querySelector('#mm_meta_modal')?.close();
+check('4. named by that hash, answered: the same, once more opened',
+      [await act('modelManager.showResources', { index: 0 }), names('.mm-res-row'), marked(5001)],
+      [true, ['A Model', 'Sci-fi Environments'], false]);
+document.querySelector('#mm_meta_modal')?.close();
+
+// In rounds, the server answering one hash a request: the added row is drawn between them too.
+IMAGE.meta.resources = [{ type: 'lora', name: 'round_one', hash: 'aaaa500201' }, { type: 'lora', name: 'round_two', hash: 'aaaa500202' }];
+resolver.answers = { ...resolver.answers,
+                     aaaa500201: { version_id: 6201, name: 'Round One', version_name: 'v1', model_type: 'LORA' },
+                     aaaa500202: { version_id: 6202, name: 'Round Two', version_name: 'v1', model_type: 'LORA' } };
+let letRoundGo;
+Object.assign(resolver, { cap: 1, holdFrom: 2, hold: new Promise((resolve) => { letRoundGo = resolve; }) });
+resolveCalls.length = 0;
+const inRounds = act('modelManager.showResources', { index: 0 });
+await waitFor('a round answered, the next held', () => resolveCalls.length === 2 && (rowOf(6201) || rowOf(6202)));
+check('5. between two rounds of lookups: the added row drawn, marked',
+      [Boolean(rowOf(5001)), marked(5001), panel()?.textContent.includes('Looking up 1 more')], [true, true, true]);
+letRoundGo();
+Object.assign(resolver, { cap: null, holdFrom: null, hold: null });
+await inRounds;
+document.querySelector('#mm_meta_modal')?.close();
+
+// A VAE Civitai files as a Checkpoint: the row is the VAE Send treats it as, not a checkpoint.
+Object.assign(MODEL, { file_type: 'VAE', model_type: 'Checkpoint' });
+await act('modelManager.selectModel', { index: 0 });
+await waitFor('the VAE\'s gallery', () => document.querySelectorAll('#mm_images .mm-image-card').length > 0);
+IMAGE.meta.civitaiResources = [{ type: 'Checkpoint', name: 'Anime Base', modelVersionId: 8800 },
+                               { type: 'LORA', name: 'Sci-fi Environments', modelVersionId: 6001 }];
+IMAGE.meta.resources = [];
+await act('modelManager.showResources', { index: 0 });
+await waitFor('the VAE\'s dialog', () => !!rowOf(5001));
+check('6. a gallery of a VAE Civitai files as a Checkpoint: the added row under Other resources, typed VAE',
+      [heads(), names('.mm-res-row'), rowOf(5001)?.querySelector('.mm-res-type')?.textContent],
+      [['Checkpoint', 'Other resources 2'], ['Anime Base', 'A Model', 'Sci-fi Environments'], 'VAE']);
+document.querySelector('#mm_meta_modal')?.close();
+delete MODEL.file_type;
+MODEL.model_type = 'LORA';
+IMAGE.meta.civitaiResources = kept479.civitai;
+IMAGE.meta.resources = kept479.resources;
 
 check('every Download cell the dialogs drew held a short state, a button or nothing (#451)', [...longCells], []);
 done();

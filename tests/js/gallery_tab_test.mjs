@@ -38,6 +38,29 @@ const STATE = { total: 30, filtered: 24, hidden_nsfw: 6, nsfw_count: 6 };
 let withVideo = false;    // a video among the first part's tiles (#299)
 let withVideoGroup = false;    // two videos among the first model group's preview (#438)
 let withResources = false;    // two images whose data names resources (#362)
+// A checkpoint's gallery, its file in the library (#479's follow-up): `version` overrides its version.
+const riverTile = (id, meta, version = {}) => ({
+    kind: 'image', image: image(id, { meta: { prompt: `a river ${id}`, ...meta } }),
+    model: { id: 90, name: 'River Base', civitai_type: 'Checkpoint', model_type: 'Checkpoint', base_model: 'SDXL 1.0' },
+    version: { id: 900, name: 'v3', file_path: 'C:/models/Stable-diffusion/river.safetensors', file_type: 'Checkpoint',
+               base_model: 'SDXL 1.0', ...version },
+});
+const ANOTHER = { type: 'lora', modelVersionId: 702, name: 'Another', modelVersionName: 'v2' };
+const GALLERY_CASES = [
+    riverTile(21, { civitaiResources: [ANOTHER, { type: 'lora', modelVersionId: 703, name: 'Detail', modelVersionName: 'v1' }] }),
+    riverTile(22, { civitaiResources: [{ type: 'checkpoint', modelVersionId: 701, name: 'Base', modelVersionName: 'v7' }, ANOTHER] }),
+    riverTile(23, { Model: 'otherCheckpoint', civitaiResources: [ANOTHER] }),
+    riverTile(24, { civitaiResources: [ANOTHER], resources: [{ type: 'model', name: 'mystery_merge', hash: 'abcd000024' }] }),
+    riverTile(25, {}),
+    riverTile(26, { civitaiResources: [ANOTHER] }, { file_path: null }),
+    { kind: 'image', drawn: true, image: image(27, { meta: { prompt: 'a river 27', civitaiResources: [ANOTHER] } }) },
+    imageTile(28, { meta: { prompt: 'a cat 28', civitaiResources: [{ type: 'lora', modelVersionId: '400', name: 'A LoRA' }, ANOTHER] } }),
+    // A VAE Civitai files as a Checkpoint: its row is the VAE Send treats it as.
+    { ...riverTile(29, { civitaiResources: [ANOTHER] }, { id: 950, name: 'fp16', file_type: 'VAE' }),
+      model: { id: 95, name: 'Clear VAE', civitai_type: 'Checkpoint', model_type: 'VAE', base_model: 'SDXL 1.0' } },
+    // A LoRA's gallery, the image's checkpoint not in the library: its Send stops for it (CHECKPOINT_MISSING).
+    imageTile(30, { meta: { prompt: 'a cat 30', civitaiResources: [{ type: 'checkpoint', modelVersionId: 701, name: 'Base' }, ANOTHER] } }),
+];
 
 // An image's ⋯ menu, as api/gallery.image_menu answers it (#298): a held
 // checkpoint, a LoRA the library lacks, and one whose record names no model.
@@ -94,6 +117,11 @@ globalThis.fetch = async (url, init = {}) => {
         if (params.get('search') === 'shown hidden') {
             return reply({ success: true, seed, more: false, state: STATE, scope: { count: 1 },
                            tiles: [imageTile(9, { mm_hidden: true })] });
+        }
+        // The gallery's own model where the image's data does not name it (#479's follow-up).
+        if (params.get('search') === 'gallery cases') {
+            return reply({ success: true, seed, more: false, state: STATE, scope: { count: GALLERY_CASES.length },
+                           tiles: GALLERY_CASES });
         }
         if (params.get('search') === 'nothing') {
             return reply({ success: true, seed, more: false, state: { total: 0, filtered: 0, hidden_nsfw: 0, nsfw_count: 0 },
@@ -179,6 +207,10 @@ globalThis.fetch = async (url, init = {}) => {
         return reply({ success: true, samplers: [], schedulers: [], gallery_hide_nsfw: true });
     }
     if (href.includes('/model-manager/send/plan')) planHrefs.push(href);
+    // The image naming a checkpoint the library lacks: the plan stops it (#479's follow-up).
+    if (href.includes('/model-manager/send/plan') && new URL(href, 'http://webui').searchParams.get('image') === '30') {
+        return reply({ success: true, checkpoint: null, checkpoint_problem: { reason: 'missing', name: 'Base' } });
+    }
     // The image naming no checkpoint: the server's plan stops it for a pick (#455).
     if (href.includes('/model-manager/send/plan') && new URL(href, 'http://webui').searchParams.get('image') === '3') {
         return reply({ success: true, checkpoint: null, checkpoint_problem: { reason: 'not_named' } });
@@ -1280,6 +1312,146 @@ check('Show All: that image\'s metadata window, the menu closed',
       ['Image Metadata', true, null]);
 document.querySelectorAll('#mm_meta_modal').forEach((m) => { m.close?.(); m.remove(); });
 withResources = false;
+
+// ------------- the gallery's own model, where the image's data does not name it (#479's follow-up)
+// Send in a checkpoint's gallery sends with that checkpoint whatever the image lists; the dialog
+// listed only what the image's data named: no Checkpoint row, and no word that it names none.
+const GALLERY_FACT = 'The image\'s data does not name this model; the image is in its gallery.';
+const resDialog = () => document.querySelector('.mm-resources-modal');
+const resHeads = () => [...(resDialog()?.querySelectorAll('.mm-res-head') || [])].map((h) => h.textContent.replace(/\s+/g, ' ').trim());
+const resNames = () => [...(resDialog()?.querySelectorAll('.mm-res-row') || [])]
+    .map((row) => row.querySelector('.mm-res-view, .mm-res-title')?.textContent.trim());
+const resMarked = () => [...(resDialog()?.querySelectorAll('.mm-res-row') || [])]
+    .filter((row) => [...row.querySelectorAll('.mm-res-fact-muted')].some((f) => f.textContent.includes(GALLERY_FACT)))
+    .map((row) => row.querySelector('.mm-res-view, .mm-res-title')?.textContent.trim());
+const closeRes = () => document.querySelectorAll('#mm_meta_modal').forEach((m) => { m.close?.(); m.remove(); });
+const caseTile = (id) => tileEls().findIndex((el) => el.innerHTML.includes(`/${id}.jpeg`));
+const menuResources = async (id) => {
+    act('gallery.menu', { tile: caseTile(id) });
+    await waitFor(`the menu of image ${id}`, () => menuEl());
+    const item = buttons()[1];
+    const said = [item?.textContent.trim(), item?.disabled];
+    if (!item?.disabled) {
+        item?.dispatchEvent(new window.Event('click', { bubbles: true }));
+        await waitFor(`the dialog of image ${id}`, () => resDialog() && !resDialog().textContent.includes('Looking up'));
+    } else {
+        document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
+    }
+    return said;
+};
+$('gal_search').value = 'gallery cases';
+press($('gal_search'));
+await waitFor('the gallery cases', () => caseTile(21) >= 0 && caseTile(28) >= 0, 20);
+check('1. a checkpoint\'s gallery, an image naming LoRAs and no checkpoint: ⋯ Resources counts the checkpoint too',
+      await menuResources(21), ['Resources (3)', false]);
+check('    a Checkpoint row for the gallery\'s model, marked as the gallery\'s; the LoRAs under Other resources',
+      [resHeads(), resNames(), resMarked()], [['Checkpoint', 'Other resources 2'], ['River Base', 'Another', 'Detail'], ['River Base']]);
+closeRes();
+act('gallery.view', { tile: caseTile(21) });
+await waitFor('the viewer on image 21', () => document.querySelector('[data-gal-resources]'));
+check('    the viewer\'s Resources counts it too', document.querySelector('[data-gal-resources]')?.textContent.trim(), 'Resources (3)');
+document.querySelector('[data-gal-resources]').dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the dialog from the viewer', () => resDialog() && resNames().length === 3);
+check('    and its dialog lists it the same way', [resNames(), resMarked()], [['River Base', 'Another', 'Detail'], ['River Base']]);
+closeRes();
+(await sharedModule('viewer.mjs')).closeViewer();
+
+check('4. a LoRA\'s gallery, its version named by the image as text: one row, first, unmarked, counted once',
+      [await menuResources(28), resNames(), resMarked()], [['Resources (2)', false], ['A LoRA', 'Another'], []]);
+closeRes();
+
+check('7. a checkpoint\'s gallery, the image naming another checkpoint by its version: the image\'s first, the added one last',
+      [await menuResources(22), resHeads(), resNames(), resMarked()],
+      [['Resources (3)', false], ['Checkpoint', 'Other resources 1'], ['Base', 'River Base', 'Another'], ['River Base']]);
+await waitFor('the Send line', () => !!resDialog()?.querySelector('.mm-res-send-status')?.textContent.trim());
+check('    the Send line as before: the gallery\'s own checkpoint, by its file',
+      resDialog()?.querySelector('.mm-res-send-status')?.textContent.trim(), 'Sends with the image\'s own checkpoint.');
+closeRes();
+await menuResources(23);
+check('    named by `Model` alone: its row as text first, the added one after it',
+      [resHeads(), resNames(), resMarked()], [['Checkpoint', 'Other resources 1'], ['otherCheckpoint', 'River Base', 'Another'], ['River Base']]);
+closeRes();
+await menuResources(24);
+check('    named by a hash Civitai could not answer: that row first, the added one after it',
+      [resNames(), resMarked()], [['mystery_merge', 'River Base', 'Another'], ['River Base']]);
+closeRes();
+
+check('6. a gallery of a VAE Civitai files as a Checkpoint: the added row under Other resources, typed VAE',
+      [await menuResources(29), resHeads(), resNames(),
+       [...(resDialog()?.querySelectorAll('.mm-res-row') || [])].map((row) => row.querySelector('.mm-res-type')?.textContent)],
+      [['Resources (2)', false], [], ['Clear VAE', 'Another'], ['VAE', 'LoRA']]);
+closeRes();
+act('gallery.send', { tile: caseTile(30) });
+await waitFor('the stop for image 30', () => resDialog() && resNames().length === 3);
+check('    a Send stopped for the image\'s checkpoint, in a LoRA\'s gallery: its dialog lists the LoRA, marked',
+      [resHeads(), resNames(), resMarked()], [['Checkpoint', 'Other resources 2'], ['Base', 'A LoRA', 'Another'], ['A LoRA']]);
+closeRes();
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+check('9. an image naming no resource, in a checkpoint\'s gallery: still no Resources button',
+      await menuResources(25), ['Resources', true]);
+check('12. a gallery whose version has no file in the library: no added row',
+      [await menuResources(26), resNames()], [['Resources (1)', false], ['Another']]);
+closeRes();
+act('gallery.view', { tile: caseTile(27) });
+await waitFor('the viewer on a drawn image', () => document.querySelector('[data-gal-resources]'));
+document.querySelector('[data-gal-resources]').dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the drawn image\'s dialog', () => resDialog() && resNames().length >= 1);
+check('11. an image drawn from Civitai (Civitai mode): no gallery, no added row', resNames(), ['Another']);
+closeRes();
+(await sharedModule('viewer.mjs')).closeViewer();
+
+// Send as… - the toolbar's box ticked - opens the dialog with the list: the same row, and the
+// list asked as before, by what the image names alone (Question 4's B).
+const listAsks = [];
+const fetchBeforeCases = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/model-manager/send/checkpoints')) {
+        listAsks.push(new URL(String(url), 'http://webui').searchParams);
+        return { ok: true, status: 200, json: async () => ({ success: true, checkpoints: [OWN], picked: OWN.name, loaded: null,
+                                                            suggested: [], same_base: { base_model: null, names: [] }, family: 'xl' }) };
+    }
+    return fetchBeforeCases(url, init);
+};
+await tick('gallery.chooseCheckpoint', true);
+act('gallery.send', { tile: caseTile(21) });
+await waitFor('Send as… on image 21', () => resDialog()?.querySelector('.mm-pick-row') && resNames().length === 3);
+check('2. that image\'s Send as…: the same added row, marked', [resNames(), resMarked()],
+      [['River Base', 'Another', 'Detail'], ['River Base']]);
+closeRes();
+act('gallery.send', { tile: caseTile(25) });
+await waitFor('Send as… on image 25', () => resDialog()?.querySelector('.mm-pick-row') && listAsks.length);
+check('9. Send as… on the image naming no resource: the dialog, the added row alone',
+      [resNames(), resMarked()], [['River Base'], ['River Base']]);
+check('8. its list asked as before: no version of the image\'s, no model of the image\'s',
+      [listAsks.at(-1)?.get('version_ids') || '', listAsks.at(-1)?.get('model_id') || ''], ['', '']);
+closeRes();
+// The dialog's own Send, its pick stopped again for the image's checkpoint: the dialog it opens keeps the row.
+act('gallery.send', { tile: caseTile(30) });
+await waitFor('Send as… on image 30, its pick made', () => resDialog()?.querySelector('.mm-pick-row input:checked')
+    && !resDialog().querySelector('[data-action="resources.sendAgain"]')?.disabled);
+const firstDialog = resDialog();
+press(resDialog().querySelector('[data-action="resources.sendAgain"]'));
+await waitFor('the pick stopped again', () => resDialog() && resDialog() !== firstDialog && resNames().length === 3);
+check('    the dialog\'s own Send stopped again: the dialog it opens still lists the LoRA, marked',
+      [resNames(), resMarked()], [['Base', 'A LoRA', 'Another'], ['A LoRA']]);
+closeRes();
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+await tick('gallery.chooseCheckpoint', false);
+// The same from ⋯ Resources: its Send line hands the row on too.
+await menuResources(30);
+await waitFor('its pick made', () => resDialog()?.querySelector('.mm-pick-row input:checked')
+    && !resDialog().querySelector('[data-action="resources.sendAgain"]')?.disabled);
+const menuDialog = resDialog();
+press(resDialog().querySelector('[data-action="resources.sendAgain"]'));
+await waitFor('its pick stopped again', () => resDialog() && resDialog() !== menuDialog && resNames().length === 3);
+check('    and from ⋯ Resources: the dialog its stopped Send opens still lists the LoRA, marked',
+      [resNames(), resMarked()], [['Base', 'A LoRA', 'Another'], ['A LoRA']]);
+closeRes();
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+globalThis.fetch = fetchBeforeCases;
+$('gal_search').value = '';
+press($('gal_search'));
+await waitFor('the grid again', () => caseTile(21) < 0 && tileEls()[0]?.innerHTML.includes('/1.jpeg'), 20);
 
 // The tab switched off while it asks: its answer opens nothing.
 menuHeld = new Promise((resolve) => { release = resolve; });
