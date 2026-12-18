@@ -881,6 +881,11 @@ the previous stylesheet.
   stored and Civitai has more (`gallery_page`, `api/images.py`). A read-only
   live check opens a version with a page stored: #363's opened one with 784
   at a page of 100, and pressed no Load More.
+- #479's follow-up (2026-12-17): the live check on 7880 opened a LoRA's
+  gallery whose version a read-only query found with 30 images stored, taken
+  for a page; that WebUI's page was 100, and the opening stored 100 more from
+  Civitai (30 to 130), after the ask had said the check would write nothing
+  there.
 
 **prove.28**
 

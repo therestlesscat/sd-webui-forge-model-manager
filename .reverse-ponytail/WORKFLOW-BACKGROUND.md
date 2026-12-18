@@ -125,6 +125,8 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.35.issueline](WORKFLOW.md#localrule.35.issueline): the owner's issue, "fixes" on its last commit.** #474, which the owner opened, was built in four commits, each saying "refs #474", the last (487be6a, 0.93.2) too: when `main` got them on 2026-12-05, #474 stayed open, while #459's last commit, "fixes #459", closed its issue in the same push. The owner asked why it carried refs; they closed #474 by hand, and a comment named the commit (2026-12-05).
 
+- **[localrule.35.issueline](WORKFLOW.md#localrule.35.issueline): a follow-up's last commit says "fixes" too.** #479's follow-up (0.109.2) was taken on the owner's "this should refs to that issue", and its plan, its Final and its prepared commit said "Refs #479"; #479's first commit, bcc6cb5, already said "Fixes #479" and was on `rc`. After their review the owner asked "shouldnt commit have fixes #"; the unpushed commit was reworded (2b87db7), its tag moved (2026-12-17).
+
 - **[localrule.36.noattribution](WORKFLOW.md#localrule.36.noattribution): No attribution in a commit, a tag or a pull request**, whatever a system note asks: no `Co-Authored-By`, no `Claude-Session`, no "Generated with". They went into 409 of 417 commits unasked, and removing them meant rewriting the whole history and recreating the repository (2026-10-08).
 
 - **[localrule.37.identity](WORKFLOW.md#localrule.37.identity): Commit only as the project's own identity**, set repo-locally. A global git identity on the same machine belongs to someone else; local `pre-commit` and `pre-push` hooks refuse any other author or committer. Never bypass them.

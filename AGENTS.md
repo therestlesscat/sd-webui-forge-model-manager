@@ -478,8 +478,10 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
 - **prove.27** **Opening a model's gallery can write to the database**: its
   page is fetched from Civitai and stored first when fewer than a page of
   images are stored and Civitai has more (`gallery_page`, `api/images.py`). A
-  read-only live check opens a version with a page stored, and presses no Load
-  More.
+  read-only live check opens a version with a page stored - as many as that
+  WebUI's Civitai images per page says (`model_manager_mm_images_per_page`,
+  100 by default, read in its `config.json`), as a version can hold fewer -
+  and presses no Load More.
 - **prove.28** **So can opening a Resources dialog**: its hash lookups go
   through `/model-manager/resolve-hashes`, which keeps each answer in
   `resource_hashes`. A live check that must write nothing opens dialogs whose
