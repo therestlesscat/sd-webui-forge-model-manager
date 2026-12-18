@@ -1980,9 +1980,15 @@ function switchRating(checked) {
 // (#299), its original into the mode's canvas; then its checkpoints and LoRAs, each in the Model Manager when the
 // library holds it, in the Civitai Browser when it does not (#298). Those are
 // asked of the server when ⋯ is pressed, and only when the tile's `menu`
-// says it has any: what the library holds is as of the press.
+// says it has any: what the library holds is as of the press. The gallery's
+// own model and each of those also open this tab at their version's images
+// (#501's follow-up), as the Generations tab's ⋯ does.
 
 const ROLE_NAMES = { checkpoint: 'checkpoint', lora: 'LoRA' };
+// The gallery's own model named by its kind, as Send reads it (`galleryKind`):
+// the LoRA family (file_identity.LORA_FAMILY) as one, a kind no one can read as "model".
+const KIND_WORDS = { Checkpoint: 'checkpoint', LORA: 'LoRA', LoCon: 'LoRA', LoHa: 'LoRA', LoKr: 'LoRA', DoRA: 'LoRA',
+                     'LyCORIS Full': 'LoRA', TextualInversion: 'embedding', Unknown: 'model', Other: 'model' };
 // The press whose answer is wanted: one that comes after another, or after
 // the tab stopped, opens nothing.
 let menuAsked = 0;
@@ -2002,8 +2008,10 @@ async function openTileMenu(index, button) {
                                    { leaving: () => previousPlace.remember(placeOf(tile, image)),
                                      send: () => sendLineOf(tile, image), gallery: galleryRowOf(tile) }),
                  ...(save ? [{ label: 'Save image', run: () => saveFile(save) }] : [])];
+    const own = ownImagesItem(tile);
     const first = [...top, ...(isVideoUrl({ url: image.url, type: image.type }) ? []
-        : IMG2IMG_SENDS.map(({ mode, label }) => ({ label, run: () => sendTile(tile, mode) })))];
+        : IMG2IMG_SENDS.map(({ mode, label }) => ({ label, run: () => sendTile(tile, mode) }))),
+                   ...(own ? [own] : [])];
     if (!tile.menu) {
         openMenu(tabScope, button, first);
         return;
@@ -2022,7 +2030,7 @@ async function openTileMenu(index, button) {
     button.setAttribute('title', 'More');
     if (asked !== menuAsked || !tabScope?.live || !button.isConnected) return;
     const items = answer?.success
-        ? (answer.items || []).map((resource) => resourceItem(resource, tile))
+        ? (answer.items || []).flatMap((resource) => [resourceItem(resource, tile), resourceImagesItem(resource, tile)])
         : [{ label: 'Could not read its resources', disabled: true, title: answer?.error || 'No answer' }];
     openMenu(tabScope, button, [...first, ...items]);
 }
@@ -2040,6 +2048,29 @@ function resourceItem(resource, tile) {
     }
     return tabItem('civitaiBrowser', { label: `${what} in Civitai Browser`, title,
                                        run: () => showResource('civitaiBrowser', resource, tile) });
+}
+
+/** The gallery's own model in this tab, at its version's images; none for a tile with no gallery. */
+function ownImagesItem(tile) {
+    if (tile.drawn || !tile.version?.id) return null;
+    const type = galleryKind(tile.model, tile.version);
+    const kind = KIND_WORDS[type] || TYPE_NAMES[type] || type || 'model';
+    return { label: `Show ${kind} ${tile.model?.name || `version ${tile.version.id}`} in Civitai Images`,
+             title: tile.version.name || '', run: () => showVersionImages(tile.version.id, tile) };
+}
+
+/** A resource in this tab, at its version's images: by version, so one Civitai names no model for is offered too. */
+function resourceImagesItem(resource, tile) {
+    const what = `Show ${ROLE_NAMES[resource.role] || resource.role} ${resource.name || `version ${resource.version_id}`}`;
+    return { label: `${what} in Civitai Images`, title: resource.version_name || '',
+             run: () => showVersionImages(resource.version_id, tile) };
+}
+
+/** This tab at one version's images, the place noted first for ↓ Back to image, as a jump from another tab does. */
+function showVersionImages(versionId, tile) {
+    closeViewer();
+    previousPlace.remember(placeOf(tile, tile.image));
+    return showSearch(`version:${versionId}`);
 }
 
 /** A resource in the Model Manager at its version and file, or in the Civitai Browser at its model and version. */

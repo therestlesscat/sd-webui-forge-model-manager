@@ -951,13 +951,16 @@ check('its × empties it, and shows everything again: no search asked', lastBrow
 // when it does not. Each block reports what is missing as a failure.
 const menuEl = () => document.querySelector('.gen-menu');
 const menuButton = (index) => tileEls()[index]?.querySelector('.gen-menu-btn');
-// Show All and Resources first (#362), Save image (#130), then the five sends into img2img (#299), then the Show items.
+// Show All and Resources first (#362), Save image (#130), then the five sends into img2img (#299), then the
+// gallery's own model in this tab (#501's follow-up), then the Show items of the models the server names.
 const TOP = 3;
 const SENDS = 5;
+const OWN_ITEMS = 1;
 const buttons = () => [...(menuEl()?.querySelectorAll('button') || [])];
-const items = () => buttons().slice(TOP + SENDS).map((b) => [b.textContent.trim(), b.disabled]);
-const titles = () => buttons().slice(TOP + SENDS).map((b) => b.getAttribute('title'));
-const showItem = (index) => buttons()[TOP + SENDS + index];
+const items = () => buttons().slice(TOP + SENDS + OWN_ITEMS).map((b) => [b.textContent.trim(), b.disabled]);
+const titles = () => buttons().slice(TOP + SENDS + OWN_ITEMS).map((b) => b.getAttribute('title'));
+const showItem = (index) => buttons()[TOP + SENDS + OWN_ITEMS + index];
+const ownItem = () => buttons()[TOP + SENDS];
 try {
 check('every image tile has ⋯ - its sends into img2img (#299) - whether the server says it has Show items or not',
       [0, 1, 2].map((i) => !!menuButton(i)), [true, true, true]);
@@ -975,11 +978,17 @@ release();
 menuHeld = null;
 await waitFor('the menu', () => menuEl());
 check('then the menu: a held checkpoint in the Model Manager; a LoRA it lacks in the Civitai Browser, greyed '
-      + 'while that tab has not started; one with no model, greyed',
-      items(), [['Show checkpoint Base 1 in Model Manager', false], ['Show LoRA Style in Civitai Browser', true],
-                ['Show LoRA Nameless in Civitai Browser', true]]);
+      + 'while that tab has not started; one with no model, greyed; each followed by its version\'s images in this '
+      + 'tab, enabled, the one with no model too (#501\'s follow-up)',
+      items(), [['Show checkpoint Base 1 in Model Manager', false], ['Show checkpoint Base 1 in Civitai Images', false],
+                ['Show LoRA Style in Civitai Browser', true], ['Show LoRA Style in Civitai Images', false],
+                ['Show LoRA Nameless in Civitai Browser', true], ['Show LoRA Nameless in Civitai Images', false]]);
 check('each saying why, and an item its version\'s name',
-      titles(), ['v7', 'The Civitai Browser tab has not started yet', 'Civitai\'s record names no model for it']);
+      titles(), ['v7', 'v7', 'The Civitai Browser tab has not started yet', 'v8', 'Civitai\'s record names no model for it',
+                 null]);
+check('before them, the gallery\'s own model in this tab, by its kind and name, its version\'s name its title (#501\'s follow-up)',
+      [ownItem()?.textContent.trim(), ownItem()?.disabled, ownItem()?.getAttribute('title')],
+      ['Show LoRA A LoRA in Civitai Images', false, 'v1']);
 check('and ⋯ ready again', [menuButton(0)?.disabled, menuButton(0)?.getAttribute('title')], [false, 'More']);
 check('first in it, Show All and Resources (#362): Resources greyed for an image whose data names none, saying so; then Save image (#130)',
       [buttons().slice(0, TOP).map((b) => [b.textContent.trim(), b.disabled]), buttons()[1]?.getAttribute('title')],
@@ -1001,7 +1010,7 @@ const civitaiAsked = [];
 (await tabEntries('civitai_browser.mjs')).showModel = (query) => { civitaiAsked.push(query); };
 act('gallery.menu', { tile: 0 });
 await waitFor('the menu again', () => menuEl());
-showItem(1).dispatchEvent(new window.Event('click', { bubbles: true }));
+showItem(2).dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the Civitai Browser asked', () => civitaiAsked.length);
 check('the LoRA the library lacks opens in the Civitai Browser at its model and version',
       civitaiAsked, ['model:80 version:801']);
@@ -1064,6 +1073,54 @@ check('the request failed: one greyed item, saying what failed',
 menuFails = false;
 document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
 
+// This tab at a version's images (#501's follow-up), as the Generations tab's
+// ⋯ opens it: the gallery's own model, and each model the server names.
+const ownAsks = menuAsks.length;
+act('gallery.menu', { tile: 2 });
+await waitFor('the menu of a tile naming no models', () => menuEl());
+check('a tile whose data names no models: the gallery\'s own model alone, nothing asked',
+      [ownItem()?.textContent.trim(), items(), menuAsks.length - ownAsks], ['Show LoRA A LoRA in Civitai Images', [], 0]);
+document.body.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'Escape' }));
+const jump = async (tile, press, what) => {
+    await waitFor(`the tile, for ${what}`, () => menuButton(tile));
+    act('gallery.menu', { tile });
+    await waitFor(`the menu, for ${what}`, () => menuEl() && buttons().length >= TOP + SENDS + OWN_ITEMS);
+    localStorage.removeItem('gal_scroll_target');
+    const asked = browses.length;
+    press().dispatchEvent(new window.Event('click', { bubbles: true }));
+    const noted = localStorage.getItem('gal_scroll_target') || '';
+    await waitFor(`the grid asked, for ${what}`, () => browses.length > asked);
+    const last = lastBrowse();
+    return [last?.get('search'), last?.get('group') || '', $('gallery_app')?.classList.contains('gal-civitai'),
+            $('gal_search')?.value, menuEl(), noted];
+};
+const [styleSearch, styleGroup, styleCivitai, styleBox, styleMenu, styleNoted] =
+    await jump(1, () => showItem(3), 'a LoRA the library lacks');
+check('a LoRA the library lacks, in this tab: the grid asked for its version, ungrouped, in Library mode, '
+      + 'the search in the box, the menu closed',
+      [styleSearch, styleGroup, styleCivitai, styleBox, styleMenu], ['version:801', '', false, 'version:801', null]);
+check('the place left noted first: the pressed image, for ↓ Back to image', /image:2\b/.test(styleNoted), true);
+check('one Civitai names no model for: by its version all the same',
+      (await jump(0, () => showItem(5), 'one with no model'))[0], 'version:901');
+check('the gallery\'s own model: its own version',
+      (await jump(0, ownItem, 'the gallery\'s own model'))[0], 'version:400');
+// From inside a group: the place names the group opened to reach the image,
+// noted before the search's start empties the groups opened.
+call('gallery.groupBy', 'model');
+await waitFor('the groups, for a press inside one', () => tileEls().length === 2 && lastBrowse()?.get('group') === 'model');
+act('gallery.open', { tile: 0 });
+await waitFor('the group, for a press inside it', () => tileEls().length === 3 && lastBrowse()?.get('in_group') === '40');
+const [inSearch, inGroup, , , , inNoted] = await jump(1, ownItem, 'the own model, from inside a group');
+check('pressed inside an opened group: the grid asked for the version ungrouped, the button saying so, and the place '
+      + 'the image and the group opened to reach it',
+      [inSearch, inGroup, $('gal_group_by')?.textContent, /image:2\b/.test(inNoted), /group:model:40\b/.test(inNoted)],
+      ['version:400', '', 'Group by', true, true]);
+call('gallery.groupBy', '');
+const searchBox = $('gal_search');
+searchBox.value = '';
+searchBox.dispatchEvent(new window.Event('search'));
+await waitFor('everything again, after the jumps', () => (lastBrowse()?.get('search') || '') === '' && tileEls().length >= 3);
+
 // ------------------------------------------------- into img2img's modes (#299)
 // An image tile's ⋯ sends its original into one of img2img's modes: the
 // loader asked with the mode and the original's address, under the progress
@@ -1107,8 +1164,9 @@ check('under the progress popup while it fetched, closed once the send ended', p
 const asksBefore299 = menuAsks.length;
 act('gallery.menu', { tile: 2 });
 await waitFor('the menu of an image with no Show items', () => menuEl());
-check('an image the server says has no Show items: Show All, Resources, Save image and its five sends at once, nothing asked',
-      [buttons().length, menuAsks.length - asksBefore299], [TOP + SENDS, 0]);
+check('an image the server says has no Show items: Show All, Resources, Save image, its five sends and its '
+      + 'gallery\'s own model in this tab at once, nothing asked',
+      [buttons().length, menuAsks.length - asksBefore299], [TOP + SENDS + OWN_ITEMS, 0]);
 loaded = loads.length;
 sendItem('Send to Inpaint').dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the send of an image naming no checkpoint', () => canvasLoads(loaded).length);
@@ -1240,8 +1298,8 @@ const videoTile = tileEls().findIndex((el) => el.querySelector('video'));
 check('a video\'s tile has ⋯', [videoTile >= 0, !!menuButton(videoTile)], [true, true]);
 act('gallery.menu', { tile: videoTile });
 await waitFor('the video\'s menu', () => menuEl());
-check('with Show All, Resources and Save image, and no sends into img2img', buttons().map((b) => b.textContent.trim()),
-      ['Show All', 'Resources', 'Save image']);
+check('with Show All, Resources and Save image, and no sends into img2img: then its gallery\'s own model in this tab',
+      buttons().map((b) => b.textContent.trim()), ['Show All', 'Resources', 'Save image', 'Show LoRA A LoRA in Civitai Images']);
 // Save image (#130): the browser's own download of this server's route, by the image's id alone.
 const savedBefore = saves.length;
 buttons().find((b) => b.textContent.trim() === 'Save image')?.dispatchEvent(new window.Event('click', { bubbles: true }));
