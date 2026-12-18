@@ -109,6 +109,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.34.factual](WORKFLOW.md#localrule.34.factual): public comments stay factual.** The draft summary for sd-webui-forge-model-manager#214 opened with a line thanking the reporter; the owner had that line removed and the rest of the summary reworded to match (2026-10-11).
 
+*Learned on #501's follow-up, 2026-12-18:*
+
+- **[localrule.46.placeholders](WORKFLOW.md#localrule.46.placeholders): a changelog line's placeholders dropped on GitHub.** #501's follow-up (0.109.3, 2026-12-18): the changelog line wrote `Show <kind> <name> in Civitai Images` outside code (backticks added here), and the build review said GitHub would drop both; they were put in backticks before the commit. GitHub's markdown endpoint (`gh api markdown`, gfm) rendered `Download to <name>.partial` as "Download to .partial": 0.20.9's line, written so in 4231549 (2026-09-27), read that way on GitHub until it was put in code on 2026-12-18.
+
 <a id="background.preparecommit"></a>
 
 ## 6. Prepare the commit
