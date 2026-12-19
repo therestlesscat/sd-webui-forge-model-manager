@@ -681,10 +681,14 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
 - **branch.3** **`rc`** is for trying a release before it goes out; it is
   pushed first. GitHub acts on "Fixes #N" only on `main`, so a push to `rc`
   labels each open issue a commit there fixes `fixed-in-rc`, with a comment
-  naming the commit (`.github/workflows/fixed-in-rc.yml`): an open issue with
-  the label is done and waiting for a release, and closes when it reaches
-  `main`. "Refs #N" names an issue without either. Each issue needs its own
-  word - `Fixes #84, fixes #85` - and a fix for two issues names both.
+  naming the commit (`.github/workflows/fixed-in-rc.yml`), and sets its Status
+  on the project to Fixed in RC - with the `PROJECT_TOKEN` secret, a classic
+  token with the `project` scope, as the workflow's own token cannot reach a
+  project of the account; without it the Status is skipped with a warning. An
+  open issue with the label is done and waiting for a release, and closes when
+  it reaches `main`. "Refs #N" names an issue without any of these. Each issue
+  needs its own word - `Fixes #84, fixes #85` - and a fix for two issues
+  names both.
 - **branch.6** **The history was rewritten on 2026-10-08**, without its
   attribution lines, and every hash changed: hashes from before - the
   `fixed-in-rc` comments, older notes - name the old history, kept in the
