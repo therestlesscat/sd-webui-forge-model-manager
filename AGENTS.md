@@ -683,8 +683,9 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   labels each open issue a commit there fixes `fixed-in-rc`, with a comment
   naming the commit (`.github/workflows/fixed-in-rc.yml`), and sets its Status
   on the project to Fixed in RC - with the `PROJECT_TOKEN` secret, a classic
-  token with the `project` scope, as the workflow's own token cannot reach a
-  project of the account; without it the Status is skipped with a warning. An
+  token with the `project`, `read:org` and `read:discussion` scopes, as the
+  workflow's own token cannot reach a project of the account and gh's project
+  commands need all three; without it the Status is skipped with a warning. An
   open issue with the label is done and waiting for a release, and closes when
   it reaches `main`. "Refs #N" names an issue without any of these. Each issue
   needs its own word - `Fixes #84, fixes #85` - and a fix for two issues

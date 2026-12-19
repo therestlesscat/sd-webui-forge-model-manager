@@ -23,6 +23,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           # The project is the account's, out of github.token's reach: a
-          # classic token with the project scope. Unset, the Status is skipped.
+          # classic token with the project, read:org and read:discussion
+          # scopes, as gh's project commands need all three. Unset, the
+          # Status is skipped.
           PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
         run: python3 .github/scripts/fixed_in_rc.py

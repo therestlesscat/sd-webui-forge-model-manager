@@ -13,8 +13,11 @@ has the label already, or is closed, is left alone; pull requests too.
 Its Status on the project is set to STATUS whenever it is not that already,
 so an issue labelled before the Status was set catches up too. The project
 belongs to the account, which the workflow's own token cannot reach: the
-Status needs PROJECT_TOKEN, a token with the project scope. Without it the
-labels and comments still go on, and the run says the Status was skipped.
+Status needs PROJECT_TOKEN, a classic token with the project, read:org and
+read:discussion scopes - gh's project commands ask for organization and team
+fields even on a user's project, and fail without the last two. Without the
+token the labels and comments still go on, and the run says the Status was
+skipped.
 
     python .github/scripts/fixed_in_rc.py            # label (needs gh, GH_TOKEN)
     python .github/scripts/fixed_in_rc.py --dry-run  # say what it would label and set
