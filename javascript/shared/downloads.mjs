@@ -448,6 +448,16 @@ function createDownloads(scope) {
     const running = (dl) => dl.status === 'downloading' || dl.status === 'pending'
         || dl.status === 'finishing' || (dl.status === 'complete' && !dl.synced);
     const starting = new Set();  // clicked, and the server has not answered yet
+    /** The files in the list's order: the server's, then any it has not ordered yet. */
+    const listOrder = () => {
+        const ordered = new Set(sequence);
+        return [...sequence.filter((id) => items[id]), ...Object.keys(items).map(Number).filter((id) => !ordered.has(id))];
+    };
+    /** A file's state as a Download button reads it (downloadState): landed, not yet in the library, is finishing. */
+    const comingStatus = (id) => {
+        const status = store.status(id);
+        return status === 'complete' && !items[id]?.synced ? 'finishing' : status;
+    };
 
     /** Every Download button on the page, as its file's download stands. */
     function renderButtons() {
@@ -587,6 +597,19 @@ function createDownloads(scope) {
         onQuickLook: (shows, draw) => { quickRows.push({ shows, draw }); },
         /** A file's download as the server last said, or undefined. */
         progress: (fileId) => items[fileId],
+        /**
+         * The file of a download of this version on its way, the first in the
+         * list's order, or null: one started elsewhere - the Civitai Browser,
+         * say - that a chip or a Resources row then follows (#206). The list's
+         * version ids are numbers; the page's records are kept under strings.
+         */
+        comingFile: (versionId) => {
+            const found = listOrder().find((id) => String(items[id].version_id) === String(versionId)
+                                                   && ON_ITS_WAY.has(comingStatus(id)));
+            return found === undefined ? null : found;
+        },
+        /** The files of every download on its way, in the list's order (#206). */
+        comingFiles: () => listOrder().filter((id) => ON_ITS_WAY.has(comingStatus(id))),
         /** Whether a download in the list still runs: Forge is told of a batch once none does (#504). */
         busy: () => Object.values(items).some(running),
 
@@ -697,6 +720,9 @@ function createDownloads(scope) {
                 delete items[id];
             }
             render();
+            // The chips and the Resources dialog too: a dismissed download's
+            // chip kept "download failed" under it, no poll left to redraw it (#206).
+            told();
             try {
                 const form = new FormData();
                 form.append('file_id', asked);

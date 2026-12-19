@@ -149,23 +149,68 @@ const rowKindName = (type) => KIND_NAMES[String(type || '').toLowerCase()] || St
 // way; `ready`: they have ended and the list has answered, so its row reads
 // Installed, not Setting up... (#504). How it is going is the list's (resourceDownload).
 export const resourceDownloads = {};
+// The downloads on their way at the downloads list's last look (followResourceDownloads, #206).
+let comingBefore = new Set();
 
 /**
  * Where a resource's download stands, for its chip and its row in the
  * dialog: the record's own word where the list has none, else the list's,
  * as a Download button reads it (downloadState) - with the record's
- * versionName and substituted. Null when nothing was asked, or the list has
- * forgotten the download: a Download again, as the button.
+ * versionName and substituted. Null when nothing was asked and nothing of
+ * the version is on its way, or the list has forgotten the download: a
+ * Download again, as the button. `hash`, the image's file, and `newest`, a
+ * deleted version's newest, say which download started elsewhere is this
+ * one's (elsewhereDownload): a read can make a record.
  */
-export function resourceDownload(versionId) {
-    const job = resourceDownloads[versionId];
+export function resourceDownload(versionId, { hash = '', newest = null } = {}) {
+    let job = resourceDownloads[versionId];
+    // One started elsewhere - the Civitai Browser's Download, say - is followed
+    // as a press's own once something draws its version (#206): the chips and
+    // the rows read only what a press recorded, and stayed on Download.
+    // Looked for again once the file a record follows has failed, been
+    // cancelled or been forgotten - a press's record too - and once one made
+    // from the list has landed and the library has answered.
+    if (!job || (job.elsewhere && job.settled) || lostFile(job)) {
+        const made = elsewhereDownload(versionId, hash, newest);
+        if (made) job = resourceDownloads[versionId] = made;
+        else if (job?.elsewhere && job.settled) return null;
+    }
     if (!job) return null;
     if (job.refused) return { ...job, ...job.refused };
     if (job.asking) return { ...job, status: 'starting', percent: 0 };
     if (job.held) return { ...job, status: 'complete', percent: 100 };
     // Followed by its file (#374): the one its press was answered with.
     const state = job.file != null ? downloadState(job.file) : null;
-    return state && { ...job, ...state };
+    if (!state) return null;
+    // Landed, it is the library's to say whether it is the image's file - another
+    // file of its version may have come (#374): never Installed by the record alone.
+    if (job.elsewhere && !job.substituted) return { ...job, ...state, ready: false };
+    return { ...job, ...state };
+}
+
+/** Whether a record's file has failed, been cancelled, or gone from the downloads list: one asked for and answered. */
+function lostFile(job) {
+    if (job.asking || job.refused || job.held || job.file == null) return false;
+    const state = downloadState(job.file);
+    return !state || state.status === 'error' || state.status === 'cancelled';
+}
+
+/**
+ * A record for a download of the version on its way that nothing here asked
+ * for, or null (#206): never for a version the library holds - its row reads
+ * Installed while the Browser fetches its other file. A deleted version's
+ * newest (`newest`: { versionId, versionName }) is followed as the stand-in
+ * its own button would fetch (#205).
+ */
+function elsewhereDownload(versionId, hash, newest) {
+    const list = downloads();
+    if (!list || ownHeld({ versionId: Number(versionId), hash })) return null;
+    const file = list.comingFile(versionId);
+    if (file !== null) return { target: Number(versionId), file, elsewhere: true };
+    const standIn = newest?.versionId ? list.comingFile(newest.versionId) : null;
+    if (standIn === null) return null;
+    return { target: Number(newest.versionId), file: standIn, elsewhere: true, substituted: true,
+             versionName: newest.versionName || '' };
 }
 
 // What the tabs and the chips are told, as page events: they import this
@@ -812,7 +857,7 @@ function sendLineStatus() {
 function sendStatus() {
     const { reason, why, gaveUp } = resourcesSend;
     const checkpoint = imageCheckpointRow();
-    const job = checkpoint && resourceDownload(checkpoint.versionId);
+    const job = checkpoint && rowDownload(checkpoint);
     if (job && ON_ITS_WAY.has(job.status)) return { text: 'Waiting for the checkpoint\'s download to finish…' };
     // Landed, and the check it set off not answered yet: Forge is next. The
     // reason was still the last answer's, and on 7880 the line said "not in
@@ -1957,9 +2002,22 @@ function ownHeld(resource) {
 
 /** The row's own version in the library: held with no press, or a press that brought that version itself. */
 function heldAsItself(resource) {
-    const job = resourceDownload(resource.versionId);
-    if (job) return job.status === 'complete' && !job.substituted;
+    const job = rowDownload(resource);
+    // One started elsewhere is the library's to say: another file of the version may have come (#206).
+    if (job && !(job.elsewhere && !job.substituted)) return job.status === 'complete' && !job.substituted;
     return ownHeld(resource);
+}
+
+/**
+ * A row's download, as `resourceDownload` reads it, handed what draws a download started
+ * elsewhere (#206): the image's file by its hash, and a deleted version's newest where the
+ * library does not hold it - the stand-in its own button would fetch.
+ */
+function rowDownload(resource) {
+    const civitai = civitaiModels.get(resource.versionId);
+    const newest = civitai?.versionGone && civitai.newest && !civitai.newest.file
+        ? { versionId: civitai.newest.version_id, versionName: civitai.newest.version_name || '' } : null;
+    return resourceDownload(resource.versionId, { hash: resource.hash || '', newest });
 }
 
 /**
@@ -1971,7 +2029,7 @@ function heldAsItself(resource) {
 function standIn(resource) {
     const civitai = civitaiModels.get(resource.versionId);
     if (!civitai?.versionGone || !civitai.newest) return null;
-    const job = resourceDownload(resource.versionId);
+    const job = rowDownload(resource);
     if (job) {
         return job.status === 'complete' && job.substituted
             ? { name: job.versionName || civitai.newest.version_name || '' } : null;
@@ -2008,7 +2066,7 @@ function standInSendText({ name, away }) {
  */
 function resourceRowState(resource) {
     const id = resource.versionId;
-    const job = resourceDownload(id);
+    const job = rowDownload(resource);
     const hash = resource.hash || resourceDownloads[id]?.hash || '';
     const civitai = civitaiModels.get(id);
     const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false,
@@ -2147,12 +2205,12 @@ function drawResourcePercents() {
 
 /** Redraw one row's download cell, if the dialog is showing it - and Send's line, which says what the checkpoint's row does. */
 function redrawResourceDownload(versionId, resource) {
-    const cell = downloadCell(versionId);
-    if (cell) cell.innerHTML = resourceDownloadCell(resource || { versionId, modelId: null });
-    // The status line from the row as the dialog holds it: a download's progress hands over the
-    // version alone, and a row away is found by its hash (#451).
-    const status = document.querySelector(`.mm-resources-modal [data-res-status="${versionId}"]`);
+    // The row as the dialog holds it: a download's progress hands over the version alone, and a
+    // row away is found by its hash (#451) - as is one whose version's other file is held (#206).
     const row = resourcesRows.find((r) => String(r.versionId) === String(versionId)) || resource;
+    const cell = downloadCell(versionId);
+    if (cell) cell.innerHTML = resourceDownloadCell(resource || row || { versionId, modelId: null });
+    const status = document.querySelector(`.mm-resources-modal [data-res-status="${versionId}"]`);
     if (status && row) status.innerHTML = resourceStatusHtml(resourceRowState(row));
     redrawDownloadsOff();
     redrawSendBar();
@@ -2300,8 +2358,9 @@ function finishResourceDownload(versionId) {
     const job = resourceDownloads[versionId];
     job.announced = true;
     // A substitute is the newest, not the image's version: held as it, the row would read Installed
-    // as the image's own once the downloads list forgets the download (#402).
-    if (!job.substituted) installedResourceVersions.add(versionId);
+    // as the image's own once the downloads list forgets the download (#402). One started elsewhere
+    // may be another file of the version: the library is asked once Forge is told (settle, #206).
+    if (!job.substituted && !job.elsewhere) installedResourceVersions.add(versionId);
     if (job.hash) installedResourceHashes.add(job.hash);
     // Which resource landed, whether a chip asked for it, and whether it is
     // the newest in its place: the chips rename by it (#205).
@@ -2335,6 +2394,17 @@ async function settle(ids, refresh = null) {
             redrawResourceDownload(Number(id));
         }
     }
+    // Started elsewhere, landed: whether the image's own file came is the library's to say (#206).
+    // Asked about the open dialog's rows, then the record answers no more - the library does.
+    const elsewhere = ids.filter((id) => resourceDownloads[id]?.elsewhere && !resourceDownloads[id].substituted);
+    if (!elsewhere.length) return;
+    if (resourcesRows.length) await checkInstalledResources(resourcesRows, resourcesUnresolved);
+    for (const id of elsewhere) {
+        if (resourceDownloads[id]) resourceDownloads[id].settled = true;
+        redrawResourceDownload(Number(id));
+    }
+    startBox();
+    announceDownloads();
 }
 
 /**
@@ -2362,6 +2432,15 @@ async function listAfterDownloads() {
  * reached the library is announced, once.
  */
 function followResourceDownloads() {
+    // A download come on its way since the last look - new, or the same file queued again by a
+    // Retry: the rows and chips are drawn again, so one showing its version follows it (#206).
+    const coming = downloads()?.comingFiles() || [];
+    const arrived = coming.some((id) => !comingBefore.has(id));
+    comingBefore = new Set(coming);
+    if (arrived) {
+        for (const row of resourcesRows) redrawResourceDownload(row.versionId, row);
+        announceDownloads();
+    }
     const followed = Object.entries(resourceDownloads).filter(([, job]) => job.target && !job.refused);
     if (!followed.length) return;
     for (const [id, job] of followed) {

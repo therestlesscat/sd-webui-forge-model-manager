@@ -204,6 +204,7 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
             known.hash = known.hash || hash || null;
             known.notOnCivitai = known.notOnCivitai && notOnCivitai;
             known.newest = known.newest ?? (newest ? newest.version_name || '' : null);
+            known.newestId = known.newestId ?? (newest ? newest.version_id || null : null);
             known.imageVersion = known.imageVersion || imageVersion || null;
             known.substitute = known.substitute || (file && file.substitute) || null;
             known.said = known.said || (!file && alias) || null;
@@ -213,7 +214,8 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
                              versionId: versionId || (file && file.version_id) || null,
                              modelId: modelId || null, hash: hash || null, byName: !!file && named,
                              notOnCivitai, architecture: (file && file.architecture) || null,
-                             newest: newest ? newest.version_name || '' : null, imageVersion: imageVersion || null,
+                             newest: newest ? newest.version_name || '' : null,
+                             newestId: newest ? newest.version_id || null : null, imageVersion: imageVersion || null,
                              substitute: (file && file.substitute) || null,
                              said: (!file && alias) || null });
         }
@@ -394,7 +396,10 @@ function missingChipState(chip) {
     }
     // Its download as the downloads list says, as a Download button reads
     // it (#111) - or, before a version is known, what asking Civitai found.
-    const job = chip.versionId ? resourceDownload(chip.versionId) : chip.lookup;
+    // A deleted version's newest, which a press would fetch: a download of it started
+    // elsewhere is followed too (#206).
+    const newest = chip.newestId ? { versionId: chip.newestId, versionName: chip.newest || '' } : null;
+    const job = chip.versionId ? resourceDownload(chip.versionId, { hash: chip.hash || '', newest }) : chip.lookup;
     // Downloads run with the Model Manager or the Civitai Browser (#182).
     if (!downloads() && !job) {
         return { busy: true, unavailable: true, note: 'not in the library',
@@ -427,6 +432,11 @@ function missingChipState(chip) {
     if (job && job.status === 'complete' && job.substituted) {
         return { busy: true, mark: CHIP_MARKS.have, note: `got ${job.versionName || 'a newer version'} instead`,
                  title: `The image's version of ${chip.title} is gone from Civitai; the newest was downloaded` };
+    }
+    // Started elsewhere, landed: green only once the library says it holds the image's file (#206).
+    if (job && job.status === 'complete' && job.elsewhere) {
+        return { busy: true, mark: CHIP_MARKS.busy, progress: 100, note: 'adding to library...',
+                 title: `Downloading the missing ${what} ${chip.title}` };
     }
     if (job && job.status === 'complete') {
         return { busy: true, mark: CHIP_MARKS.have, progress: 100, note: 'downloaded',
