@@ -587,6 +587,8 @@ function createDownloads(scope) {
         onQuickLook: (shows, draw) => { quickRows.push({ shows, draw }); },
         /** A file's download as the server last said, or undefined. */
         progress: (fileId) => items[fileId],
+        /** Whether a download in the list still runs: Forge is told of a batch once none does (#504). */
+        busy: () => Object.values(items).some(running),
 
         /** Follow a download the server has accepted. */
         track: (progress) => {

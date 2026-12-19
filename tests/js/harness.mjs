@@ -583,11 +583,18 @@ export function sendLoaders(document, { tabs = ['txt2img', 'img2img'], onAsk = n
  * events are entered in window.gradio_config as Gradio's config names them.
  * Returns the presses, in order: 'checkpoints', 'extra networks'. A suite
  * that replaces fetch after the page started takes the watcher off with it.
+ * With `hold`, neither answer comes by itself (#504): each waits in
+ * `pressed.held` until the suite calls `pressed.release()` - every one held,
+ * or with `false` the oldest alone.
  */
 export const FORGE_REFRESH_EVENTS = { checkpoints: 9100, extraNetworks: 9101, chained: 9102 };
 
-export function forgeRefreshButtons(document, window, { delay = 5, answer = true, chained = true } = {}) {
+export function forgeRefreshButtons(document, window, { delay = 5, answer = true, chained = true, hold = false } = {}) {
     const pressed = [];
+    const held = [];
+    pressed.held = held;
+    pressed.release = (all = true) => { for (const send of held.splice(0, all ? held.length : 1)) send(); };
+    const later = (send) => (hold ? held.push(send) : setTimeout(send, delay));
     const config = window.gradio_config || (window.gradio_config = {});
     config.components = [...(config.components || []),
         { id: 9001, props: { elem_id: 'forge_refresh_checkpoint' } },
@@ -606,11 +613,11 @@ export function forgeRefreshButtons(document, window, { delay = 5, answer = true
         button.addEventListener('click', () => {
             pressed.push(name);
             if (name === 'checkpoints') {
-                if (answer) setTimeout(() => post('/run/predict', checkpoints), delay);
+                if (answer) later(() => post('/run/predict', checkpoints));
                 return;
             }
             post('/queue/join', extraNetworks);
-            if (chained) setTimeout(() => post('/queue/join', next), delay);
+            if (chained) later(() => post('/queue/join', next));
         });
         document.body.appendChild(button);
     }

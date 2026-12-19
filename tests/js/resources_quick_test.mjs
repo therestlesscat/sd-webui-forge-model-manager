@@ -118,17 +118,17 @@ await afterLook();
 answer = () => [dl(6001, 100, { status: 'complete', synced: true })];
 await pause(150);
 check('ended between two looks: the row waits for the look', [words(6001), landed], ['90%', []]);
-await waitFor('the landing', () => words(6001) === 'Downloaded', 200);
+await waitFor('the landing', () => words(6001) === 'Installed', 200);
 await pause(30);
 check('    which says it landed, once', [landed, batches.length], [[6001], 1]);
 const atEnd = asks;
 await pause(500);
 check('    nothing running: nothing asked', asks - atEnd, 0);
 
-// Its row reads Downloaded, and another file comes from elsewhere: no row of that one to draw.
+// Its row reads Installed, and another file comes from elsewhere: no row of that one to draw.
 answer = () => [dl(6001, 100, { status: 'complete', synced: true }), dl(6010, 20)];
 downloads().track(dl(6010, 20));
-check('another file coming, with no row here: not asked about between two looks', [words(6001), await askedBetween()], ['Downloaded', 0]);
+check('another file coming, with no row here: not asked about between two looks', [words(6001), await askedBetween()], ['Installed', 0]);
 
 // Closed, the dialog has no row to draw.
 answer = () => [dl(6003, 50)];

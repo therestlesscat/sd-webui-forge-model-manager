@@ -147,7 +147,7 @@ const rowFacts = (row) => Array.from(row?.querySelectorAll('.mm-res-status .mm-r
 // Every Download cell a dialog draws holds a short state, a button or nothing (#451): any other
 // words a cell takes, at any moment, are kept here, and checked at the end (shortCells).
 function shortCells() {
-    const SHORT = /^(|Installed|Downloaded|Queued|Starting\.\.\.|Downloading\.\.\.|\d+%|Paused, \d+%|Adding to library\.\.\.|Not on Civitai|Download|Download newest|Retry)$/;
+    const SHORT = /^(|Installed|Setting up\.\.\.|Queued|Starting\.\.\.|Downloading\.\.\.|\d+%|Paused, \d+%|Adding to library\.\.\.|Not on Civitai|Download|Download newest|Retry)$/;
     const long = new Set();
     new window.MutationObserver(() => document.querySelectorAll('.mm-resources-modal .mm-res-actions').forEach((c) => {
         const words = c.textContent.replace(/\s+/g, ' ').trim();
@@ -378,9 +378,9 @@ check('it asks the server for that very version, never a newer one (#372)',
 await waitFor('progress', () => cell(6001)?.textContent.includes('40%'));
 check('and shows how far it has got', cell(6001).textContent.trim(), '40%');
 server.progress[60011] = { version_id: 6001, file_id: 60011, percent: 100, status: 'complete', synced: true };
-await waitFor('the finish', () => cell(6001)?.textContent.includes('Downloaded'), 200);
+await waitFor('the finish', () => cell(6001)?.textContent.includes('Installed'), 200);
 // The Download button's word, from the same downloads list (#111).
-check('in the library, it says Downloaded, as a Download button does', cell(6001).textContent.trim(), 'Downloaded');
+check('in the library and Forge told of it, it says Installed (#504)', cell(6001).textContent.trim(), 'Installed');
 
 // A version Civitai deleted, its model there (#372): drawn apart, and the
 // newest offered, named before the press. Its name is on the row's status
@@ -437,13 +437,13 @@ await reopened('the dialog again, the newest on its way', () => cell(7001)?.text
 check('    and so it does in a dialog drawn afresh', [cell(7001).textContent.trim(), facts(7001)], ['30%', newestOffered]);
 const landed = [['ok', 'deleted from Civitai · the newest, v3.1, downloaded in its place']];
 server.progress[70091] = { version_id: 7009, file_id: 70091, percent: 100, status: 'complete', synced: true };
-await waitFor('the newer version', () => cell(7001)?.textContent.includes('Downloaded'), 200);
+await waitFor('the newer version', () => cell(7001)?.textContent.includes('Installed'), 200);
 check('that button asks for the newest, the version being gone',
       [downloadsAsked.at(-1).version_id, downloadsAsked.at(-1).newer_if_gone], ['7001', 'true']);
-check('landed: the cell says Downloaded, the status line what came in its place - without reopening',
-      [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)], ['Downloaded', landed]);
-await reopened('the dialog again, the newest downloaded', () => cell(7001)?.textContent.includes('Downloaded'));
-check('    and in a dialog drawn afresh', [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)], ['Downloaded', landed]);
+check('landed: the cell says Installed, the status line what came in its place - without reopening',
+      [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)], ['Installed', landed]);
+await reopened('the dialog again, the newest downloaded', () => cell(7001)?.textContent.includes('Installed'));
+check('    and in a dialog drawn afresh', [cell(7001).textContent.replace(/\s+/g, ' ').trim(), facts(7001)], ['Installed', landed]);
 // A newest no one named: the fact says what came, without a name.
 IMAGE.meta.resources.push({ type: 'lora', name: 'nameless_style', hash: 'eeeeeeeeee' });
 RESOLVED.eeeeeeeeee = { version_id: 7002, name: 'Nameless Style', version_name: 'v1', model_type: 'LORA' };
@@ -457,7 +457,7 @@ await act('modelManager.showResources', { index: 0 });
 await waitFor('the nameless newest offered', () => facts(7002).length && cell(7002)?.textContent.includes('Download newest'));
 check('a newest Civitai names no name: the deletion alone said', facts(7002), [['info', 'this version is deleted from Civitai']]);
 download(7002);
-await waitFor('the nameless newest downloaded', () => cell(7002)?.textContent.includes('Downloaded'), 200);
+await waitFor('the nameless newest downloaded', () => cell(7002)?.textContent.includes('Installed'), 200);
 check('    and once it lands, what came, unnamed', facts(7002), [['ok', 'deleted from Civitai · its newest downloaded in its place']]);
 
 // One poller: the dialog follows its downloads in the downloads list, which

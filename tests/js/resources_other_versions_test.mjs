@@ -387,11 +387,11 @@ close();
     await waitFor('Download newest', () => cellOf(119) === 'Download newest' && rows().length);
     const newestPress = modal()?.querySelector('[data-action="resources.download"][data-version-id="119"]');
     if (newestPress) press(newestPress);
-    await waitFor('Downloaded', () => cellOf(119) === 'Downloaded');
+    await waitFor('Installed', () => cellOf(119) === 'Installed');
     await new Promise((resolve) => setTimeout(resolve, 30));
-    check('402. a press that found the newest held: Downloaded, and the box stays ticked, Send waiting for a pick',
+    check('402. a press that found the newest held: Installed, and the box stays ticked, Send waiting for a pick',
           [cellOf(119), box()?.checked, sendButton()?.disabled, status()],
-          ['Downloaded', true, true, 'Pick a checkpoint to send with.']);
+          ['Installed', true, true, 'Pick a checkpoint to send with.']);
     await tick('resources.chooseTick', false);
     check('    unticked by hand: the stand-in\'s line, not the image\'s own', [status(), sendButton()?.disabled],
           [STAND_IN_LINE, true]);
@@ -410,10 +410,10 @@ close();
     const landPress = modal()?.querySelector('[data-action="resources.download"][data-version-id="120"]');
     if (landPress) press(landPress);
     progress = [{ version_id: 118, file_id: 1180, status: 'complete', percent: 100, synced: true }];
-    await waitFor('landed', () => cellOf(120) === 'Downloaded', 100);
+    await waitFor('landed', () => cellOf(120) === 'Installed', 100);
     globalThis.fetch = plainFetch;
     progress = [];
-    // Dismissed from the downloads list (its x, or Clear finished): the record no longer says Downloaded.
+    // Dismissed from the downloads list (its x, or Clear finished): the row no longer reads from its download.
     (await sharedModule('downloads.mjs')).downloads().dismiss(1180);
     await waitFor('the downloads list forgets it', () => !resourceDownload(120), 100);
     close();

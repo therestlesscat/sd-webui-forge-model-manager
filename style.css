@@ -3461,7 +3461,7 @@ body.mm-modal-open {
 .mm-resource-chip-status[data-state="unavailable"] { color: var(--mm-chip-unavailable); }
 
 /* A Resources row's state in its Download cell: Installed, a download's progress,
-   Downloaded, or Not on Civitai with the reason on hover. */
+   Setting up... while Forge is told of it (#504), or Not on Civitai with the reason on hover. */
 .mm-res-state {
     font-size: 0.85em;
     white-space: nowrap;

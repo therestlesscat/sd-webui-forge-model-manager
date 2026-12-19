@@ -18,7 +18,7 @@ const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
 // Every Download cell a dialog draws holds a short state, a button or nothing (#451): any other
 // words a cell takes, at any moment, are kept here, and checked at the end (shortCells).
 function shortCells() {
-    const SHORT = /^(|Installed|Downloaded|Queued|Starting\.\.\.|Downloading\.\.\.|\d+%|Paused, \d+%|Adding to library\.\.\.|Not on Civitai|Download|Download newest|Retry)$/;
+    const SHORT = /^(|Installed|Setting up\.\.\.|Queued|Starting\.\.\.|Downloading\.\.\.|\d+%|Paused, \d+%|Adding to library\.\.\.|Not on Civitai|Download|Download newest|Retry)$/;
     const long = new Set();
     new window.MutationObserver(() => document.querySelectorAll('.mm-resources-modal .mm-res-actions').forEach((c) => {
         const words = c.textContent.replace(/\s+/g, ' ').trim();

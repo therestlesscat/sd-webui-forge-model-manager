@@ -29,7 +29,7 @@ const { ON_ITS_WAY, downloads, downloadState, onItsWay, whenDownloading } = awai
 const { openMetaModal, closeMetaModal, closeViewer } = await shared('viewer.mjs');
 const { available, open } = await shared('loading.mjs');
 const { familyName, fetchUiOptions } = await shared('ui_options.mjs');
-const { afterRefreshes } = await shared('forge.mjs');
+const { afterRefreshes, refreshWebUiModelLists } = await shared('forge.mjs');
 const { USUAL_NAMES, askRuns, dropAsk, newAsk, runsHtml, shownValue } = await shared('several_runs.mjs');
 
 // ------------------------------------------- an image's resources, looked up
@@ -142,10 +142,12 @@ const rowKindName = (type) => KIND_NAMES[String(type || '').toLowerCase()] || St
 
 // Version id (as the image names it) -> what the downloads list cannot say
 // of its download: { modelId, asking, target, versionName, substituted,
-// refused, held, announced, warned }. `target` is the version downloaded - another,
+// refused, held, announced, warned, batched, ready }. `target` is the version downloaded - another,
 // when the image's is gone - `refused` the server's no ({ status, error })
 // before the list had it, `held` its answer that the library has a
-// substitute already. How it is going is the list's (resourceDownload).
+// substitute already. `batched`: Forge's refreshes for its landing are under
+// way; `ready`: they have ended and the list has answered, so its row reads
+// Installed, not Setting up... (#504). How it is going is the list's (resourceDownload).
 export const resourceDownloads = {};
 
 /**
@@ -2051,8 +2053,11 @@ function resourceRowState(resource) {
         state.cell = newestButton(id, resource.modelId || civitai.modelId, civitai, 'Download newest');
         return state;
     }
+    // In the library, and Forge not yet told: a LoRA is loaded by no prompt and the list lacks a
+    // checkpoint until Forge's refreshes end, so the row says Setting up... until then (#504).
     if (job && job.status === 'complete') {
-        state.cell = '<span class="mm-res-state installed">Downloaded</span>';
+        state.cell = job.ready ? '<span class="mm-res-state installed">Installed</span>'
+                               : '<span class="mm-res-state">Setting up...</span>';
         return state;
     }
     if (job && job.status === 'unavailable') {
@@ -2281,7 +2286,8 @@ export async function downloadResource(versionId, modelId, hash = '', { chip = f
                              substituted: !!data.substituted });
         // A substitute the library has already: nothing is downloaded.
         if (data.already_installed) {
-            job.held = true;
+            // Nothing landed: Forge lists it already, so nothing to set up (#504).
+            Object.assign(job, { held: true, ready: true });
             finishResourceDownload(versionId);
         }
     }
@@ -2303,6 +2309,32 @@ function finishResourceDownload(versionId) {
                         landed: { versionId, chip: Boolean(job.chip), substituted: Boolean(job.substituted) } });
     recheckSend();
     startBox();
+    // Landed while another download still runs: Forge would be told only once that one ends,
+    // minutes later behind a large file, so it is told now, for this one (#504).
+    if (!job.ready && !job.batched && downloads()?.busy?.()) {
+        job.batched = true;
+        settle([versionId], refreshWebUiModelLists);
+    }
+}
+
+/**
+ * Landed downloads made ready (#504): Forge's refreshes for them - `refresh`,
+ * pressed for them alone, or those the batch's end pressed - then the list
+ * asked again where it shows; then their rows read Installed. Marked in a
+ * `finally`: a failure on the way cannot leave a row on Setting up...
+ */
+async function settle(ids, refresh = null) {
+    try {
+        if (refresh) await refresh();
+        await listAfterDownloads();
+    } catch (error) {
+        console.warn('[ModelManager] Could not wait for Forge after a download:', error);
+    } finally {
+        for (const id of ids) {
+            if (resourceDownloads[id]) resourceDownloads[id].ready = true;
+            redrawResourceDownload(Number(id));
+        }
+    }
 }
 
 /**
@@ -2310,13 +2342,17 @@ function finishResourceDownload(versionId) {
  * asked again, so a deleted version's newest, once here, shows as "same
  * model" (#372, #377) - only now, as Forge lists it only after its refresh.
  * Unticked, the answer it holds is dropped, and the box ticked asks afresh.
+ * Resolves once Forge's refreshes in line have ended and the list's answer
+ * is drawn: a row reads Installed only then (#504). It waited for nothing
+ * where no list was shown, and a row would have read Installed before Forge
+ * was told. The ask's own wait for the refreshes stays (#425).
  */
 async function listAfterDownloads() {
     const line = resourcesSend;
-    if (!line?.pickList) return;
+    const listed = Boolean(line?.pickList);
     await afterRefreshes();
-    if (resourcesSend !== line) return;
-    if (line.choosing) askPickList({ again: true });
+    if (!listed || resourcesSend !== line) return;
+    if (line.choosing) await askPickList({ again: true });
     else line.pickList = null;
 }
 
@@ -2460,9 +2496,15 @@ export function start(scope) {
     whenDownloading((list) => {
         // Downloads landed, and Forge's list refreshed (downloads.mjs): the
         // checkpoint may be one of them.
+        // The landings this batch's refreshes are for, taken now: one that lands while they
+        // run starts a batch of its own, whose refreshes it waits for (#504).
         list.onBatchDone(() => {
+            const landed = Object.keys(resourceDownloads)
+                .filter((id) => resourceDownloads[id].announced && !resourceDownloads[id].ready
+                                && !resourceDownloads[id].batched);
+            landed.forEach((id) => { resourceDownloads[id].batched = true; });
             recheckSend();
-            listAfterDownloads();
+            settle(landed);
         });
         list.onChange(followResourceDownloads);
         list.onQuickLook((fileId) => Object.entries(resourceDownloads)

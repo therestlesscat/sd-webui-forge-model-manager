@@ -107,8 +107,8 @@ let release;
 holding = new Promise((resolve) => { release = resolve; });
 answer = 'not_listed';
 listed = [{ ...listed[0], status: 'complete', percent: 100, synced: true }];
-await waitFor('the row to say Downloaded', () => (modal()?.querySelector(`[data-res-download="${CHECKPOINT}"]`)
-    ?.textContent || '').includes('Downloaded'));
+await waitFor('the row to say Installed', () => (modal()?.querySelector(`[data-res-download="${CHECKPOINT}"]`)
+    ?.textContent || '').includes('Installed'));
 check('landed, the server not answered yet: the line already says Send waits for Forge',
       line(), 'Waiting for Forge to list the checkpoint…');
 holding = null;

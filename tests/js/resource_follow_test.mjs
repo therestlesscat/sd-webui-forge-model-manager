@@ -108,8 +108,8 @@ check('a substitute held here is complete at once, and the library is asked',
 await showImageResources({ meta: { civitaiResources: [{ type: 'LORA', name: 'Gone', modelId: 4005, modelVersionId: 6005 }] } }, null);
 const status = () => document.querySelector('.mm-resources-modal [data-res-status="6005"]')?.textContent.replace(/[✓↑]/g, '').trim();
 for (let i = 0; i < 50 && !status()?.includes('deleted'); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
-check('402. its row: Downloaded, the newest said to be in the library in its place, not downloaded',
+check('402. its row: Installed, the newest said to be in the library in its place, not downloaded',
       [document.querySelector('.mm-resources-modal [data-res-download="6005"]')?.textContent.trim(), status()],
-      ['Downloaded', 'deleted from Civitai · the newest, v9, is in your library in its place']);
+      ['Installed', 'deleted from Civitai · the newest, v9, is in your library in its place']);
 
 done();
