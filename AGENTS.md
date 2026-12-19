@@ -694,6 +694,10 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   attribution lines, and every hash changed: hashes from before - the
   `fixed-in-rc` comments, older notes - name the old history, kept in the
   private `sd-webui-forge-model-manager-old`.
+- **branch.7** **A change to the `PROJECT_TOKEN` secret is tried by rerunning
+  the run it failed** (`gh.exe run rerun <id> --repo
+  therestlesscat/sd-webui-forge-model-manager`): a rerun takes the same commit
+  and the secrets as they are now, so it needs no push and no commit.
 
 How `dev` and `main` are pushed, with every tag, and what "push to dev/main"
 means: the local workflow's Branches setting (setting.branches).
