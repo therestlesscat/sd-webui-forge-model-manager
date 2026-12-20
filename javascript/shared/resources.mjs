@@ -123,6 +123,27 @@ export function resourceHash(meta, resource) {
     return '';
 }
 
+// A <lora:...> tag as Forge reads one (modules/extra_networks.py): `lora` in
+// lower case - <LORA:...> is no tag - its name to the first : or >, then its
+// weight, 1 where it gives none (extra_networks_lora.py).
+const LORA_TAG = /<lora:([^:>]+)(?::([^:>]*))?[^>]*>/g;
+
+/**
+ * The LoRAs an image's prompts name in a <lora:...> tag: [{ name, weight }],
+ * once each. A chip is made for one no resource lists (#179).
+ */
+export function promptLoras(meta) {
+    const found = new Map();
+    for (const text of [meta && meta.prompt, meta && meta.negativePrompt]) {
+        for (const tag of String(text || '').matchAll(LORA_TAG)) {
+            const name = tag[1];
+            const weight = Number.parseFloat(tag[2]);
+            if (!found.has(name.toLowerCase())) found.set(name.toLowerCase(), { name, weight: Number.isFinite(weight) ? weight : 1 });
+        }
+    }
+    return [...found.values()];
+}
+
 /** How the prompt names a legacy resource: a LoRA's tag with its weight, an embedding's word. */
 function promptTag(resource) {
     const name = String(resource.name || '');

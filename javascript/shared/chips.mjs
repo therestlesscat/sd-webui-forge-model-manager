@@ -26,7 +26,7 @@ const shared = (name) => {
 const { apiCall, escapeHtml } = await shared('core.mjs');
 const {
     resolveResourceHashes, knownHashes, imageResourceHashes, resourceDownload, downloadResource, substituteOf,
-    resourceKind, resourceHash,
+    resourceKind, resourceHash, promptLoras,
 } = await shared('resources.mjs');
 const { downloads } = await shared('downloads.mjs');
 const { familyName, fetchUiOptions, uiOptions } = await shared('ui_options.mjs');
@@ -68,27 +68,6 @@ export function toggleChip(prompt, chip) {
     return text
         .replace(new RegExp(`\\s*,\\s*${tag}`, 'gi'), '')
         .replace(new RegExp(`${tag}\\s*,?\\s*`, 'gi'), '');
-}
-
-// A <lora:...> tag as Forge reads one (modules/extra_networks.py): `lora` in
-// lower case - <LORA:...> is no tag - its name to the first : or >, then its
-// weight, 1 where it gives none (extra_networks_lora.py).
-const LORA_TAG = /<lora:([^:>]+)(?::([^:>]*))?[^>]*>/g;
-
-/**
- * The LoRAs an image's prompts name in a <lora:...> tag: [{ name, weight }],
- * once each. A chip is made for one no resource lists (#179).
- */
-export function promptLoras(meta) {
-    const found = new Map();
-    for (const text of [meta && meta.prompt, meta && meta.negativePrompt]) {
-        for (const tag of String(text || '').matchAll(LORA_TAG)) {
-            const name = tag[1];
-            const weight = Number.parseFloat(tag[2]);
-            if (!found.has(name.toLowerCase())) found.set(name.toLowerCase(), { name, weight: Number.isFinite(weight) ? weight : 1 });
-        }
-    }
-    return [...found.values()];
 }
 
 /** A prompt with <lora:from...> tags naming the same file as <lora:to...>. */

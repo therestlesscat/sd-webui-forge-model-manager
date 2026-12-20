@@ -9,7 +9,8 @@ import { ROOT, checker } from './harness.mjs';
 
 const { check, done } = checker();
 const { collectResourceChips, toggleChip, promptHasChip, renameLoraTags, chipTag,
-        DEFAULT_LORA_WEIGHT, resourceNames, promptLoras, renderResource } = await import(`file:///${ROOT}/javascript/shared/chips.mjs`);
+        DEFAULT_LORA_WEIGHT, resourceNames, renderResource } = await import(`file:///${ROOT}/javascript/shared/chips.mjs`);
+const { promptLoras } = await import(`file:///${ROOT}/javascript/shared/resources.mjs`);
 
 const lora = { kind: 'lora', name: 'add_detail', weight: 0.5 };
 const embedding = { kind: 'embedding', name: 'easynegative' };

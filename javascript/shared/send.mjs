@@ -37,11 +37,11 @@ const { TIMING, apiCall, escapeHtml, settingLink } = await shared('core.mjs');
 const { goToTab, showTab, IMG2IMG_MODES, IMG2IMG_NAMES } = await shared('tabs.mjs');
 const { originalMediaUrl, isVideoUrl, videoCopyUrl } = await shared('media.mjs');
 const {
-    collectResourceChips, renameLoraTags, resourceChipSources, fetchImageFiles, arrangeChips, promptLoras,
+    collectResourceChips, renameLoraTags, resourceChipSources, fetchImageFiles, arrangeChips,
     showResourceChips, lookUpMissingChips, updateResourceChipStates,
 } = await shared('chips.mjs');
 const { videoFrames } = await shared('wan.mjs');
-const { showImageResources, isAway, isCheckpoint } = await shared('resources.mjs');
+const { showImageResources, isAway, isCheckpoint, promptLoras } = await shared('resources.mjs');
 const { refreshWebUiModelList, forgeCalls, eventsOf, stepsAfter, idle, answered } = await shared('forge.mjs');
 const { ask, showProgress } = await shared('dialog.mjs');
 const { ready, call } = await shared('calls.mjs');
