@@ -637,6 +637,34 @@ check('    one Civitai does not know: a greyed row, its tag and why', [unfound()
       panel().querySelector('.mm-res-unresolved .mm-res-tag')?.textContent], [[['LoRA', 'goodhands', 'Not on Civitai']], '<lora:goodhands:1>']);
 check('    and the Resources button counts it once', resourceButtonLabel(kept), 'Resources (2)');
 document.querySelector('#mm_meta_modal')?.close();
+// A row's tag is the prompt's own, as written (#202): the list can name a
+// LoRA with no weight, or with the tag's first number alone - on each of the
+// three rows that show one: a Civitai row the infotext's hash leads to, a
+// version only that hash names, and one Civitai does not know. The prompt
+// spells the second otherwise than the list does.
+RESOLVED.eeee000003 = { version_id: 9103, name: 'Film Grain', version_name: 'v1', model_type: 'LORA' };
+const asWritten = { meta: { prompt: 'a lighthouse <lora:grainremover_v090:0.6:lbw=X> <lora:goodhands:1.25@0,0@0.5> <lora:FilmGrain:0.7:1.2>',
+                            civitaiResources: kept.meta.civitaiResources,
+                            hashes: { ...kept.meta.hashes, 'lora:filmgrain': 'eeee000003' },
+                            resources: [{ type: 'lora', name: 'grainremover_v090' }, { type: 'lora', name: 'goodhands', weight: 1.25 },
+                                        { type: 'lora', name: 'filmgrain' }] } };
+await showImageResources(asWritten, null);
+await waitFor('the lookups', () => !!panel() && !panel().textContent.includes('Looking up'));
+check('    the same rows, each tag as the prompt wrote it (#202): Civitai\'s, the hash\'s own version\'s, and one not known',
+      [subLine(9101), subLine(9103), panel().querySelector('.mm-res-unresolved .mm-res-tag')?.textContent],
+      ['LoRA · <lora:grainremover_v090:0.6:lbw=X>', 'LoRA · <lora:FilmGrain:0.7:1.2>', '<lora:goodhands:1.25@0,0@0.5>']);
+document.querySelector('#mm_meta_modal')?.close();
+// One tagged in both prompts shows the negative prompt's tag, the prompt its
+// chip goes back into; one tagged in the negative alone, its own; one tagged
+// with nothing after its name, as it is, not at the list's weight (#202).
+await showImageResources({ meta: { prompt: 'a lighthouse <lora:bothlora:0.8> <lora:barelora>',
+    negativePrompt: 'blurry <lora:bothlora:-0.5:lbw=Y> <lora:neglora:-1>',
+    resources: [{ type: 'lora', name: 'bothlora' }, { type: 'lora', name: 'neglora' }, { type: 'lora', name: 'barelora', weight: 0.7 }] } }, null);
+await waitFor('the rows', () => !!panel() && !panel().textContent.includes('Looking up'));
+check('    rows Civitai does not know: a tag in both prompts the negative\'s, one in the negative alone, one with nothing after its name',
+      Array.from(panel().querySelectorAll('.mm-res-unresolved .mm-res-tag')).map((t) => t.textContent),
+      ['<lora:bothlora:-0.5:lbw=Y>', '<lora:neglora:-1>', '<lora:barelora>']);
+document.querySelector('#mm_meta_modal')?.close();
 await showImageResources({ meta: { prompt: 'a lighthouse', civitaiResources: [
     { type: 'LORA', name: 'Grain Remover', modelVersionId: 9101 }, { type: 'Checkpoint', name: 'Anime Base', modelVersionId: 9102 }] } }, null);
 check('37. the image\'s checkpoint first, under its heading, then the rest in the image\'s order',

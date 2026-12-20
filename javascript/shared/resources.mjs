@@ -124,32 +124,47 @@ export function resourceHash(meta, resource) {
 }
 
 // A <lora:...> tag as Forge reads one (modules/extra_networks.py): `lora` in
-// lower case - <LORA:...> is no tag - its name to the first : or >, then its
-// weight, 1 where it gives none (extra_networks_lora.py).
-const LORA_TAG = /<lora:([^:>]+)(?::([^:>]*))?[^>]*>/g;
+// lower case - <LORA:...> is no tag - its name to the first : or >, then all
+// it holds after the name: its weight first, 1 where it gives none
+// (extra_networks_lora.py), then whatever else - a second weight for the
+// UNet, a schedule, an extension's own fields (#202).
+const LORA_TAG = /<lora:([^:>]+)(?::([^>]*))?>/g;
 
 /**
- * The LoRAs an image's prompts name in a <lora:...> tag: [{ name, weight }],
- * once each. A chip is made for one no resource lists (#179).
+ * The LoRAs an image's prompts name in a <lora:...> tag: [{ name, weight,
+ * written }], once each, the first tag of a name winning. `written` is what
+ * the tag holds after its name, as the prompt has it - '' for nothing: a chip
+ * and the Resources dialog give the tag back so, never its first number alone
+ * (#202). A chip is made for one no resource lists (#179).
  */
 export function promptLoras(meta) {
     const found = new Map();
     for (const text of [meta && meta.prompt, meta && meta.negativePrompt]) {
         for (const tag of String(text || '').matchAll(LORA_TAG)) {
             const name = tag[1];
-            const weight = Number.parseFloat(tag[2]);
-            if (!found.has(name.toLowerCase())) found.set(name.toLowerCase(), { name, weight: Number.isFinite(weight) ? weight : 1 });
+            const written = tag[2] || '';
+            const weight = Number.parseFloat(written.split(':')[0]);
+            if (!found.has(name.toLowerCase())) {
+                found.set(name.toLowerCase(), { name, weight: Number.isFinite(weight) ? weight : 1, written });
+            }
         }
     }
     return [...found.values()];
 }
 
-/** How the prompt names a legacy resource: a LoRA's tag with its weight, an embedding's word. */
-function promptTag(resource) {
+/**
+ * How the prompt names a legacy resource: an embedding's word; a LoRA's tag
+ * as the prompt's own tag of that name has it (`tags`, promptLoras()) - the
+ * list can give no weight, or its first number alone (#202) - else with the
+ * list's weight.
+ */
+function promptTag(resource, tags) {
     const name = String(resource.name || '');
     const kind = resourceKind(resource.type);
     if (!name || !kind) return '';
     if (kind === 'embedding') return name;
+    const tag = tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (tag) return `<lora:${tag.name}${tag.written ? `:${tag.written}` : ''}>`;
     const weight = resource.weight === undefined || resource.weight === null ? '' : `:${resource.weight}`;
     return `<lora:${name}${weight}>`;
 }
@@ -286,6 +301,9 @@ export function mergeImageResources(img, resolved, finished) {
     const meta = img.meta || {};
     const civitai = meta.civitaiResources || [];
     const legacy = meta.resources || [];
+    // A LoRA tagged in both prompts: the negative prompt's tag, as its chip
+    // goes back into the negative prompt (#202).
+    const tags = [...promptLoras({ prompt: meta.negativePrompt }), ...promptLoras({ prompt: meta.prompt })];
 
     const byVersion = new Map();
     // Whether a checkpoint's hash has no answer yet: the dialog draws no row for it as text
@@ -313,7 +331,7 @@ export function mergeImageResources(img, resolved, finished) {
         if (match && match.version_id) {
             if (byVersion.has(match.version_id)) {   // Civitai named it already: its row takes the prompt's tag
                 const row = byVersion.get(match.version_id);
-                if (!row.tag) row.tag = promptTag(resource);
+                if (!row.tag) row.tag = promptTag(resource, tags);
                 continue;
             }
             byVersion.set(match.version_id, {
@@ -325,7 +343,7 @@ export function mergeImageResources(img, resolved, finished) {
                 // The file it names, not only its version: a version can hold
                 // an fp16 and an fp32 file, and only one made the image (#233).
                 hash,
-                tag: promptTag(resource),
+                tag: promptTag(resource, tags),
             });
             continue;
         }
@@ -346,7 +364,7 @@ export function mergeImageResources(img, resolved, finished) {
             type: resource.type || 'Unknown',
             name: resource.name || 'Unknown',
             hash: hash || null,
-            tag: promptTag(resource),
+            tag: promptTag(resource, tags),
             reason: !hash ? 'No hash recorded'
                 : answered ? 'Not on Civitai'
                 : 'Could not be checked',

@@ -362,8 +362,10 @@ image again.
 - **LoRA and embedding chips**: after a Send, the image's LoRAs, LoCons and embeddings
   appear under the negative prompt, named as your files are - one chip per LoRA, however
   many ways the image names it, and one for a LoRA named only in a `<lora:...>` tag. A
-  click puts one in at the image's weight (0.5 when it gives none) or takes it out at any
-  weight; an embedding goes to the prompt the image used it in. A LoRA the prompt names
+  click puts one in - as the image's prompt tagged it, with everything its tag held
+  after the name, or, where the prompt has no tag for it, at the weight the image's
+  resources give, 0.5 when they give none - or takes it out at any weight; an
+  embedding goes to the prompt the image used it in. A LoRA the prompt names
   differently from your file is renamed to it, unless *Update LoRA tags in the prompt to
   your file names* is off. An embedding Forge would skip with the checkpoint being sent -
   an SD 1.x one under an SDXL checkpoint - says so. **Clear** removes the chips and leaves

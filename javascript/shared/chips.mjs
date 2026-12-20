@@ -37,9 +37,14 @@ export const DEFAULT_LORA_WEIGHT = 0.5;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The text a chip puts in a prompt. */
+/**
+ * The text a chip puts in a prompt: a LoRA's tag as the image's prompt wrote
+ * it after the name, where it did (`written`, #202) - else at its weight.
+ */
 export function chipTag(chip) {
-    return chip.kind === 'lora' ? `<lora:${chip.name}:${chip.weight}>` : chip.name;
+    if (chip.kind !== 'lora') return chip.name;
+    if (chip.written === undefined || chip.written === null) return `<lora:${chip.name}:${chip.weight}>`;
+    return chip.written ? `<lora:${chip.name}:${chip.written}>` : `<lora:${chip.name}>`;
 }
 
 // A LoRA's tag at any weight - one edited by hand is still that LoRA's - and
@@ -102,13 +107,17 @@ function sameNameNote(missing, listed) {
  * server's answer for both (/model-manager/image-resources); a resource with
  * no file there is shown, but cannot be put in. `gallery` is the file whose
  * gallery the image is in: an image often does not list the LoRA it was
- * posted to show. One chip per file, whichever list named it, with the
- * image's weight where either gives one.
+ * posted to show. One chip per file, whichever list named it, at the weight
+ * a prompt's tag gives it, else either list's.
  *
- * Returns { chips, renames }: a chip is { key, kind, name, weight,
+ * Returns { chips, renames }: a chip is { key, kind, name, weight, written,
  * installed, where, title, versionId, modelId, hash }, `name` being what goes
  * in the prompt - the file's stem, which Forge always knows it by. `where` is
- * the prompt the image had it in, else the positive one. versionId, modelId
+ * the prompt the image had it in, else the positive one. `written`, on a
+ * LoRA a prompt's tag names - by the file's name or one the image used for it,
+ * in the prompt it goes to - is what that tag holds after the name, and
+ * its weight is the tag's: a resource list can give none, or the first number
+ * alone (#202). versionId, modelId
  * and hash are what the image names it by, for downloading one that is not
  * installed; any may be null. `sameName`, on an installed one, is what it says
  * of a missing one of its name (sameNameNote). renames: [{ from, to }].
@@ -280,10 +289,21 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
 
     let negative = (meta && meta.negativePrompt) || '';
     for (const { from, to } of renames) negative = renameLoraTags(negative, from, to);
+    const tagsIn = { positive: promptLoras({ prompt: meta && meta.prompt }),
+                     negative: promptLoras({ prompt: meta && meta.negativePrompt }) };
     const result = [...chips.values()].map(({ aliases, said, ...chip }) => {
+        // The prompt the image had it in, by any name the image used for it -
+        // a LoRA's infotext name too - and, for a LoRA, its tag there (#202).
+        const known = [chip.name, ...aliases, ...(chip.kind === 'lora' && said ? [said] : [])];
+        const named = known.some((n) => promptHasChip(negative, { ...chip, name: n }));
+        const where = named ? 'negative' : 'positive';
+        if (chip.kind === 'lora') {
+            const names = known.map((n) => String(n).toLowerCase());
+            const tag = tagsIn[where].find((t) => names.includes(t.name.toLowerCase()));
+            if (tag) Object.assign(chip, { weight: tag.weight, written: tag.written });
+        }
         chip.weight = chip.weight ?? (chip.kind === 'lora' ? DEFAULT_LORA_WEIGHT : null);
-        const named = [chip.name, ...aliases].some((n) => promptHasChip(negative, { ...chip, name: n }));
-        chip.where = named ? 'negative' : 'positive';
+        chip.where = where;
         return chip;
     });
     return { chips: result, renames };
@@ -723,7 +743,7 @@ export function showResourceChips(tab, chips) {
         : missingChipState(chip));
     const chipsHtml = resourceChips[tab].map((chip, index) => {
         if (pending && !chip.installed) return '';
-        const notes = [chip.kind === 'lora' ? `weight ${chip.weight}` : 'embedding',
+        const notes = [chip.kind === 'lora' ? `weight ${chip.written || chip.weight}` : 'embedding',
                        chip.where === 'negative' ? 'negative prompt' : ''].filter(Boolean);
         const missing = stateOf(chip);
         const title = missing ? missing.title : `${chip.title} (${notes.join(', ')})`

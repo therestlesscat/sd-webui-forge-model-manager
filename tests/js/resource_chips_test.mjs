@@ -202,14 +202,17 @@ const DETAIL = { prompt: 'a cat, <lora:detail:0.8>',
 const detailFiles = { versions: { 5: detail }, hashes: {}, names: {} };
 const weighed = (chips) => chips.map((c) => [c.name, c.installed, c.weight, c.sameName ?? null]);
 const ALSO = 'the image also names another file of this name, Paper Lantern - v1; Forge loads yours';
+// The prompt names no `detail` here: its tag would give the weight, not the merge (#202).
 check('a LoRA the image lists beside a missing one of its file\'s name: one chip, naming the other, at its weight',
-      weighed(collectResourceChips(DETAIL, detailFiles, null, named2('detail', 'LORA')).chips), [['detail', true, 0.8, ALSO]]);
+      weighed(collectResourceChips({ ...DETAIL, prompt: 'a cat' }, detailFiles, null, named2('detail', 'LORA')).chips),
+      [['detail', true, 0.8, ALSO]]);
+// The prompt names no `detail` here: a tag of it would give its own weight (#202).
 check('a weight of its own is kept', weighed(collectResourceChips(
-      { ...DETAIL, civitaiResources: [{ ...DETAIL.civitaiResources[0], weight: 0.3 }, DETAIL.civitaiResources[1]] },
+      { ...DETAIL, prompt: 'a cat', civitaiResources: [{ ...DETAIL.civitaiResources[0], weight: 0.3 }, DETAIL.civitaiResources[1]] },
       detailFiles, null, named2('detail', 'LORA')).chips), [['detail', true, 0.3, ALSO]]);
 check('two LoRAs of different file names keep a chip each', weighed(
       collectResourceChips(DETAIL, detailFiles, null, named2('lantern', 'LORA')).chips),
-      [['detail', true, 0.5, null], ['lantern', false, 0.8, null]]);
+      [['detail', true, 0.8, null], ['lantern', false, 0.8, null]]);
 check('a missing LoRA and an embedding here of one name are two things, and two chips', collectResourceChips(
       { ...DETAIL, negativePrompt: 'detail', civitaiResources: [DETAIL.civitaiResources[1]] },
       { versions: {}, hashes: {}, embeddings: [{ ...detail, file_type: 'TextualInversion' }] }, null, named2('detail', 'LORA'))
@@ -250,10 +253,11 @@ check('a hash not answered yet keeps its own chip, before any answer and in one 
           HASH_ONLY, { versions: {}, hashes: {} }, detail, answer).chips.map((c) => c.installed)), [[true, false], [true, false]]);
 
 // ------------------------------------------------ named only in the prompt (#179)
-check('a prompt\'s LoRA tags as Forge reads them: lower-case tags, the name, the weight or 1, once each',
+check('a prompt\'s LoRA tags as Forge reads them: lower-case tags, the name, the weight or 1, all after the name, once each',
       promptLoras && promptLoras({ prompt: 'a, <lora:one:0.6>, <lora:two>, <LORA:three:1>, <lora:one:0.2>',
                     negativePrompt: '<lora:four:-1:0.5>' }),
-      [{ name: 'one', weight: 0.6 }, { name: 'two', weight: 1 }, { name: 'four', weight: -1 }]);
+      [{ name: 'one', weight: 0.6, written: '0.6' }, { name: 'two', weight: 1, written: '' },
+       { name: 'four', weight: -1, written: '-1:0.5' }]);
 check('asked of the library by name, after what the resources name, with none named twice',
       resourceNames({ prompt: '<lora:Listed:1>, <lora:tagged:0.5>',
                       resources: [{ type: 'lora', name: 'listed', hash: 'abcd' }] }),
@@ -278,6 +282,64 @@ check('inside a longer word it is no embedding to Forge, and no chip',
 check('a tag naming the LoRA a resource lists is that resource: one chip',
       collectResourceChips(META, FILES).chips.filter((c) => c.kind === 'lora').map((c) => c.name),
       ['add_detail', 'style_locon', 'Not Here - v1']);
+
+// ------------------------------------------------ a tag given back as written (#202)
+// A press takes a LoRA's tag out at any weight; the next puts back all the
+// image's prompt held after the name - a second weight, a schedule, an
+// extension's fields - where the chip gave its first number alone, or 0.5 for
+// a LoRA a resource list named with no weight.
+const heldX = { versions: {}, hashes: {}, names: { x: { version_id: 1, file_stem: 'x', file_type: 'LORA' } } };
+const outAndBack = (meta) => {
+    const chip = collectResourceChips(meta, heldX).chips.find((c) => c.name === 'x');
+    const out = toggleChip(meta.prompt, chip);
+    return [out, toggleChip(out, chip)];
+};
+for (const written of ['1.0:2', '0.8:lbw=POSE', '1.25@0,0@0.5', '[1.25@0,0@0.5]', '1@0:0.7@0.4']) {
+    check(`a tag holding ${written}: out, then back as the image wrote it`,
+          outAndBack({ prompt: `a cat, <lora:x:${written}>` }), ['a cat', `a cat, <lora:x:${written}>`]);
+}
+check('a LoRA a resource list names with no weight: back at the prompt\'s weight, not 0.5',
+      outAndBack({ prompt: 'a cat, <lora:x:0.8>', resources: [{ type: 'lora', name: 'x' }] }), ['a cat', 'a cat, <lora:x:0.8>']);
+check('one the list names at another weight: back as the prompt has it',
+      outAndBack({ prompt: 'a cat, <lora:x:0.6:lbw=X>', resources: [{ type: 'lora', name: 'x', weight: 0.8 }] }),
+      ['a cat', 'a cat, <lora:x:0.6:lbw=X>']);
+check('a tag with nothing after its name, listed with no weight: back so, at Forge\'s 1, not 0.5',
+      outAndBack({ prompt: 'a cat, <lora:x>', resources: [{ type: 'lora', name: 'x' }] }), ['a cat', 'a cat, <lora:x>']);
+check('    and its weight is the tag\'s, Forge\'s 1, where it was 0.5',
+      collectResourceChips({ prompt: 'a cat, <lora:x>', resources: [{ type: 'lora', name: 'x' }] }, heldX).chips[0].weight, 1);
+// The infotext names it by a hash Civitai answers with the version its own
+// list names: one chip, by the file here, and the prompt's tag is under the
+// infotext's name.
+check('a LoRA held under another name than the infotext\'s: its tag found by the infotext\'s name',
+      chipTag(collectResourceChips(
+          { prompt: 'a cat, <lora:UploaderName:0.6:lbw=X>',
+            civitaiResources: [{ type: 'lora', modelVersionId: 11, name: 'Detail Tweaker' }],
+            resources: [{ type: 'lora', name: 'UploaderName', hash: 'abcd' }] },
+          { versions: { 11: { version_id: 11, file_stem: 'add_detail', file_type: 'LORA' } }, hashes: {}, names: {} },
+          null, { hashes: { abcd: 11 }, versions: {} }).chips[0]),
+      '<lora:add_detail:0.6:lbw=X>');
+check('a LoRA renamed to the file here keeps the image\'s text under the file\'s name',
+      chipTag(collectResourceChips({ prompt: 'a, <lora:tagged:1:0.5>', hashes: { 'lora:tagged': 'FFFF00' } },
+          { versions: {}, hashes: { ffff00: { version_id: 7, file_stem: 'local_name', file_type: 'LORA' } } }).chips[0]),
+      '<lora:local_name:1:0.5>');
+check('a LoRA in both prompts goes back to the negative one, with the negative\'s tag',
+      (({ where, written }) => [where, written])(collectResourceChips(
+          { prompt: 'a cat, <lora:x:0.8>', negativePrompt: 'blurry, <lora:x:-0.5:lbw=Y>' }, heldX).chips[0]),
+      ['negative', '-0.5:lbw=Y']);
+const negativeOnly = collectResourceChips(
+    { prompt: 'a cat', negativePrompt: 'blurry, <lora:UploaderName:-1>',
+      civitaiResources: [{ type: 'lora', modelVersionId: 11, name: 'Detail Tweaker' }],
+      resources: [{ type: 'lora', name: 'UploaderName', hash: 'abcd' }] },
+    { versions: { 11: { version_id: 11, file_stem: 'add_detail', file_type: 'LORA' } }, hashes: {}, names: {} },
+    null, { hashes: { abcd: 11 }, versions: {} }).chips[0];
+check('a LoRA only the negative prompt tags, under the infotext\'s name: back into the negative, with its tag',
+      [negativeOnly.where, chipTag(negativeOnly)], ['negative', '<lora:add_detail:-1>']);
+check('a LoRA tagged under two of its names: the prompt\'s first tag of either',
+      chipTag(collectResourceChips({ prompt: 'a, <lora:tagged:0.9:lbw=Y>, <lora:local_name:0.3>', hashes: { 'lora:tagged': 'FFFF00' } },
+          { versions: {}, hashes: { ffff00: { version_id: 7, file_stem: 'local_name', file_type: 'LORA' } } }).chips[0]),
+      '<lora:local_name:0.9:lbw=Y>');
+check('a LoRA no tag names still goes in at its list\'s weight', chipTag(collectResourceChips(
+      { prompt: 'a cat', resources: [{ type: 'lora', name: 'x', weight: 0.7 }] }, heldX).chips[0]), '<lora:x:0.7>');
 
 // An image asked with withMeta=true names an embedding as Civitai's public meta
 // does, 'embed': its card draws it as one, as the website route's 'embedding'.

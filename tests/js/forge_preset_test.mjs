@@ -3133,6 +3133,19 @@ check('a checkpoint whose embeddings are not known: the embedding\'s kind, and t
       [['unavailable', '?'], 'made for SD 1.x, may be skipped with this checkpoint', 'made for an unknown model, may be skipped']);
 await promptOnly('none');
 check('with one that loads none, each says it is not used', note('negativeXL_D'), 'not used with this model');
+// A tag holding more than a number (#202): its chip says it, and a press out
+// and back puts it in whole, where its first number alone went back.
+plan = { success: true, preset: 'xl', model_class: 'SDXL', embeddings: 'xl', manage_modules: false, select: [], missing: [] };
+IMAGE.meta = { prompt: 'a cat, <lora:prompt_only:1.25@0,0@0.5>', steps: 20 };
+await send();
+await waitFor('the chips', () => row() && !row().querySelector('.mm-resource-chips-loading'));
+check('a scheduled tag\'s chip says its weight as the image wrote it',
+      /weight 1\.25@0,0@0\.5/.test(chip('prompt_only')?.title || ''), true);
+click(chip('prompt_only'));
+const scheduledOut = positiveBox.value;
+click(chip('prompt_only'));
+check('a press takes it out, the next puts it back whole', [scheduledOut, positiveBox.value],
+      ['a cat', 'a cat, <lora:prompt_only:1.25@0,0@0.5>']);
 
 // The image's version of an embedding here is missing, its file of the same
 // name (#503): a green chip and a yellow one were drawn for one word.
