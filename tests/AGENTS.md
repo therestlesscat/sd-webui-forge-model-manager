@@ -249,6 +249,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   with no FAIL line. After a check whose failure would stall what follows,
   the suite puts the state back itself (the boxes ticked by hand), or ends
   with `done()` when it cannot (a window Esc closed).
+  A break tree's copy of the suite may shorten its waits to stay inside the
+  minute - #206's "no record" break ran past 55 s at 25 tries a wait and in
+  15 s at 6 - but only once the unbroken code passes with them: at 6 tries
+  #206's guard 7, whose Forge answer is held 300 ms, failed on the unbroken
+  code in 3 runs of 3 (2026-12-19).
   A break of a step every earlier check goes through - #315's `sendImage`
   not calling `sendInfotext` - stalls the suite's waits before the guard it
   is meant for: past 60 s, no FAIL line, the guard never reached. It is
@@ -270,6 +275,14 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   positional arguments but 4 were given"), hiding the check it was meant
   for; widened to `*named`, the break failed that check alone (a build
   review's run, 2026-12-05).
+- **A suite's leftover state picks the path its checks take.** #206's suite
+  left three downloads running from earlier checks, so every later landing
+  went through #504's "tell Forge at once" branch (`busy()` true) and none
+  through the batch's end, which is how a lone download lands: a break that
+  kept records made from the list out of the batch's end passed. With those
+  downloads cancelled before check 8, the later landings went alone and the
+  break failed check 8 and guards 4 and 7 (a build review, 2026-12-19). A
+  check names the state its path needs, and sets it.
 - **A download's check reads the finished file.** Its SHA-256 is of the bytes
   as they came: a resume that wrote over what was kept, and a new download
   added after a leftover's bytes, both had the right SHA-256 and a wrong file
@@ -282,6 +295,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   And a check can sit where the break draws the same thing: #240's hidden-tab
   check hid the grid while it was at the top, where a wrong redraw draws the
   same rows. Scrolled 20,000 px first, it failed on the break.
+  And another path can draw what the break drops: #206's `settle` ends by
+  redrawing the chips, and a break that removed that redraw passed while any
+  Resources dialog had opened earlier in the suite - a closed dialog's rows
+  are asked about again at a landing (`resourcesRows` outlives the dialog),
+  and that redraws the chips too. Moved before the suite's first dialog, the
+  check failed on the break (a build review's break, 2026-12-19).
   So is one an existing check already fails: it shows nothing the new check
   adds. #397's "no trim" break failed the old "nor is a box of spaces alone"
   too; a break in Test's request failed the new check alone. A break for a
