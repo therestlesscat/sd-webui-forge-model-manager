@@ -402,6 +402,12 @@ does not yet look at `gen-` rules.
   (#321). And reading the box a few times does not clear a race: three such
   tries called #321 not reproduced, until the owner asked "are you sure way
   you check it is correct?".
+- **A Gradio box emptied through its DOM value alone still holds its old
+  value in Gradio.** A Send that then sets the same text changes nothing
+  Gradio draws, and the box stays empty: #236's live check read "nothing
+  pasted" after the card's Resources Send, which had pasted. Fill the box
+  with other text through an input event first (Playwright's `fill`), then
+  wait for the Send's text (2026-12-21).
 - **The settings window hides the settings of tabs that are off.** On 7870
   it showed 30 of 62, the Send group disabled, and a first measurement of
   name wrapping missed the longest name, 62 characters. Each name written

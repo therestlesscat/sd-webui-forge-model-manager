@@ -472,6 +472,17 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   `component-<n>`; #489's stand-in left the id out and passed 0.100.1's
   lookup of a block with no id (`javascript/shared/AGENTS.md`, "The
   Checkpoint box").
+  And it changes the page as the real one does: `generations_tab_test`'s
+  paste button counted its presses and left the prompt as written, and Send
+  waits until Forge's paste rewrites it (`pasteWithButton`, up to 20 s). Its
+  img2img notice check passed only because a later Send wrote other text
+  into the same box, which ended an earlier Send's wait; once both Sends
+  pasted the same image's text (#236), it timed out. The stand-in now takes
+  the settings line out, as Forge's paste does; `forge_preset_test`'s does
+  so when asked (`pasteRewrites`); `generations_send_test`'s and
+  `generations_view_test`'s do not, and the other suites with a paste
+  button hand the paste to a stand-in loader or cut the wait (`pasteMax`)
+  (2026-12-21).
 - **A stand-in for a failure fails as the system does.** #388's check of a
   move failing partway raised before anything moved. A file another program
   holds does not fail that way on Windows: `shutil.move`'s rename is
