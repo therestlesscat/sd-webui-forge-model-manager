@@ -519,7 +519,16 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
   `config.json` holds; and the copy is kept until each key that changed is
   read from it and put back. The copy holds each key's value, kept in
   git-ignored `tests/work/`: a hash of each shows that a key changed, not
-  what to put back.
+  what to put back. During a queued run - `/model-manager/queue/status`
+  answers `running` - neither `config.json` nor
+  `/model-manager/forge-modules/current` says what Forge holds: the runner
+  hands Forge the task's checkpoint and modules at each call, unsaved, so
+  `config.json` holds whichever was saved last, and `forge-modules/current`
+  answers the selection the run found (`forge_host.selected`, #168);
+  ui-options' `checkpoint_pick.checkpoint` names the checkpoint Forge holds. A
+  Send's checkpoint press then writes the image's over the run's (Neo's
+  `_load_presets`, saved): a live check that sends reads the queue's status
+  first, and waits for the run or asks.
 
 - **prove.34** **A shortened text is read against its source for meaning, not
   only for survival.** A proof that every word of the source is still

@@ -961,6 +961,20 @@ and pressed nothing: `sd_model_checkpoint`, `forge_checkpoint_xl` and
 of each value, so what they had been could not be read back, and the owner
 was asked to reselect them; the owner chose to leave them.
 
+#202's live check on 7870 (2026-12-21) sent two stored images whose
+checkpoint and VAE were the `xl` preset's saved ones, picked so that the
+Sends would change nothing, while a queued task of 31 checkpoints had been
+on its second for eight hours, Forge showing its call at 0%. `config.json`
+read at the check's start held the selection the run had found; a copy taken
+minutes later held the run's first checkpoint and its two modules, saved
+meanwhile, and ui-options' `checkpoint_pick.checkpoint` named that
+checkpoint too, and was passed over. The check's guard compared each Send's
+plan with `forge-modules/current`, which answered the VAE the run had found,
+and compared no checkpoint: the Sends set the SDXL checkpoint and its VAE in
+Forge's settings, saved. Nothing reached the database. The runner's override
+at each call keeps the run's images on the task's checkpoint, and its
+put-back keeps what the Sends left, the selection it had found.
+
 **prove.33**
 
 - **A whole-tab fingerprint is not stable across a restart.** ADetailer's
