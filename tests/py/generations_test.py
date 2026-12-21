@@ -994,10 +994,10 @@ if has_fastapi:
             check('315. a generation\'s plan names the weight Forge cannot read in the picked image\'s text',
                   [asked(pasted, image=image_of(pasted, 1)), asked(pasted, image=image_of(pasted, 0))],
                   [problem(['(sky:.1.1)'], '.1.1'), problem(['(own:.2.2)'], '.2.2')])
-            check('    with whole, its own text\'s, by its first image\'s reading of the same text - not the '
-                  'prompt as typed', asked(pasted, whole='true'), problem(['(own:.2.2)'], '.2.2'))
-            check('    with whole and a first image of another text: a refusal, none named, by no prompt as typed',
-                  asked(other_text, whole='true'), problem([], '.2.2'))
+            check('236.    `whole`, as a page loaded before the update sends it: no meaning, the first image\'s '
+                  'own text, whatever the generation\'s own says',
+                  [asked(pasted, whole='true'), asked(other_text, whole='true')],
+                  [asked(pasted, image=image_of(pasted, 0)), asked(other_text, image=image_of(other_text, 0))])
             check('    none where its kept press is set back, which no paste reads (guard)',
                   asked(kept_press, image=image_of(kept_press, 1)), None)
             check('    named where that press is sent into img2img: a txt2img press is not set back there, '

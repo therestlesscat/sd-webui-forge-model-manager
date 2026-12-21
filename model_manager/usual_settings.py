@@ -120,7 +120,7 @@ def _image_own(db, source: Dict[str, Any], samplers: List[Any], schedulers: List
         image = next((i for i in images if i.get("id") == source.get("image")), images[0] if images else {})
         meta = image.get("meta")
         meta = meta if isinstance(meta, dict) else {}
-        text = (generation.get("infotext") if source.get("whole") else None) or image.get("infotext")
+        text = image.get("infotext")
         row = generation_params_row(text, None if text else meta)
     else:
         if record is None:

@@ -73,7 +73,7 @@ def register(app: FastAPI):
                   denoise: Optional[float] = None,
                   video: str = "", frames: int = 0, prompt: Optional[str] = None,
                   negative_prompt: Optional[str] = None, renames: str = "", into: int = 0, usual: str = "",
-                  whole: str = "", mend: str = "", gallery_file: str = "", live: str = ""):
+                  mend: str = "", gallery_file: str = "", live: str = ""):
         """
         How to set Forge up before a Send, for any source (#302): see
         send.plan(). `kind` is civitai - the image's id, the gallery's
@@ -95,8 +95,9 @@ def register(app: FastAPI):
         page writes a source's flag (fetchSendText); `mend` where the person
         chose to send a weight Forge cannot read as its closest number (#315);
         `gallery_file`, the checkpoint gallery a pick was made in (#455).
-        A generation's plan takes `image`, `whole` and `into` as its loader
-        is handed them, to build the same text (send.plan).
+        A generation's plan takes `image` and `into` as its loader is handed
+        them, to build the same text (send.plan). A page loaded before 0.109.8
+        still sends `whole`, which no route declares: it is ignored (#236).
         """
         from ..db import get_models_db
         from ..send import plan, settings
@@ -138,7 +139,7 @@ def register(app: FastAPI):
                                            "hashes": hashes, "model_name": model_name,
                                            "generation": generation, "task": task,
                                            "use_checkpoint": use_checkpoint, "image_model": image_model,
-                                           "into": bool(into), "whole": whole in ("true", "1"),
+                                           "into": bool(into),
                                            "live": live in ("true", "1")})
         except ValueError as e:
             return JSONResponse({"success": False, "error": str(e)}, status_code=400)
@@ -171,7 +172,7 @@ def register(app: FastAPI):
     @app.get("/model-manager/send/usual")
     @gate("send")
     def send_usual(checkpoint: str, kind: str = "civitai", image: int = 0, version_ids: str = "",
-                   hashes: str = "", image_model: int = 0, generation: int = 0, whole: int = 0,
+                   hashes: str = "", image_model: int = 0, generation: int = 0,
                    gallery_file: str = "", live: str = ""):
         """
         What a checkpoint picked in the Resources dialog is usually run with
@@ -192,7 +193,7 @@ def register(app: FastAPI):
         try:
             return JSONResponse({"success": True, **usual(get_models_db(), checkpoint, {
                 "kind": kind, "image": image, "version_ids": version_ids, "hashes": hashes,
-                "image_model": image_model, "generation": generation, "whole": bool(whole),
+                "image_model": image_model, "generation": generation,
                 "gallery_file": gallery_file, "live": live in ("true", "1")})})
         except Exception as e:
             say_failure(f"Send usual settings error: {e}")

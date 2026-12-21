@@ -42,7 +42,7 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                     Civitai Browser image, fetched from Civitai (#458): one
                     Civitai could not give answers `image_problem` alone
         generation  `generation`, and a pick: `use_checkpoint`, `image_model`;
-                    `image`, `whole` and `into` as the loader is handed them
+                    `image` and `into` as the loader is handed them
         task        `task`
 
     A Civitai image's or a generation's plan names a weight Forge's paste
@@ -104,8 +104,7 @@ def plan(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         # Not where its kept press is set back: that never goes through Forge's paste.
         if generation and not replays(generation, bool(source.get("into"))):
             problem = prompt_problem(generation_settings(db, {"generation": source.get("generation"),
-                                                              "image": source.get("image"),
-                                                              "whole": source.get("whole")}))
+                                                              "image": source.get("image")}))
             if problem:
                 answer["prompt_problem"] = problem
     elif kind == "task":
@@ -1861,12 +1860,10 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
     after the paste, read from the image's data as it read them; and whether
     its kept press is replayed instead (`replays`).
 
-    `source`: `generation`, `image` (its id; else the first image),
-    `renames`, the page's `{from, to}`, and `whole` for the Model Manager's
-    card, which sends the generation's own infotext - its first image's
-    where it has none - as the page did (`card.infotext || first.infotext`:
-    2 of one library's 7,174 differ), and `mend` as civitai_settings() takes
-    it (#315). `usual`: the pick's usual settings,
+    `source`: `generation`, `image` (its id; else the first image) - the
+    image's own text is sent, from every place, the Model Manager's card
+    included, which sends the first image it shows (#236) - `renames`, the
+    page's `{from, to}`, and `mend` as civitai_settings() takes it (#315). `usual`: the pick's usual settings,
     ticked (usual_settings.chosen), in its settings line and handed on for the
     replay. A prompts-only image's text is built from its data
     (prompts_only_text), the renames applied to it. None for no such
@@ -1878,7 +1875,7 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
     images = generation.get("images") or []
     image = next((i for i in images if i.get("id") == source.get("image")), images[0] if images else {})
     meta = image.get("meta") or {}
-    infotext = (generation.get("infotext") if source.get("whole") else None) or image.get("infotext") or ""
+    infotext = image.get("infotext") or ""
     samplers, schedulers = forge_lists()
     if not infotext and _truthy(meta.get("prompt")):
         # Another tool's prompts (#408): built, the usual settings in it; the
@@ -1893,17 +1890,9 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
     # the text has no settings line to give the usual ones to.
     pasted = (usual or {}).get("schedule_type") if settings_line(text) else None
     # The two prompts as Forge's reader takes them out of the text (#315):
-    # the image's stored reading; where the generation's own text is sent,
-    # its first image's, only if that image's text is the same - the
-    # generation's prompt columns are the prompts as typed, before styles and
-    # wildcards. Else none: no weight is named. The chips' renames applied.
-    if source.get("whole") and generation.get("infotext"):
-        first = images[0] if images else {}
-        read = (first.get("meta") or {}) if first.get("infotext") == generation.get("infotext") else {}
-    else:
-        read = meta
-    prompts = [renamed(read.get("prompt"), source.get("renames")),
-               renamed(read.get("negativePrompt"), source.get("renames"))]
+    # the image's stored reading. The chips' renames applied.
+    prompts = [renamed(meta.get("prompt"), source.get("renames")),
+               renamed(meta.get("negativePrompt"), source.get("renames"))]
     sent = with_adetailer_switches(without_lora_hashes(text)) if infotext else ""
     return {
         "text": _mended(sent, *prompts) if sent and source.get("mend") else sent,

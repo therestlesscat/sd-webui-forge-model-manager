@@ -904,8 +904,8 @@ send_module.forge_lists = lists_before
 check('408. into img2img, the prompts go with the picture',
       send_module.settings(db, {'kind': 'generation', 'generation': gen[po_free]}, into=True)['text'].split('\n')[0],
       'a free <lora:alias_x:0.5> scene')
-check('408. a whole generation\'s Send - a model\'s gallery card - builds the same way',
-      send_module.settings(db, {'kind': 'generation', 'generation': gen[po_known], 'whole': True})['text'].split('\n')[0],
+check('408. a model\'s gallery card\'s Send - its first image\'s - builds the same way',
+      send_module.settings(db, {'kind': 'generation', 'generation': gen[po_known]})['text'].split('\n')[0],
       'a known scene')
 opts.samples_filename_pattern = pattern_before
 

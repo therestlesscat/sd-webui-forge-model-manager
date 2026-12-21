@@ -363,7 +363,8 @@ check('its schedule type and Hires fix set in the same event, as the page read t
       after[-1:], [('Karras', False)])
 pasted.clear()
 values, answer = asked(source={'kind': 'generation', 'generation': 13, 'image': 5, 'whole': True})
-check('the Model Manager\'s card: the generation\'s own text', pasted, ['the generation\'s own text\nSteps: 20'])
+check('236. `whole`, as a page loaded before the update sends it from a card: no meaning, the image\'s own text',
+      pasted, ['a <lora:alias_x:0.8> tower\nSteps: 20'])
 
 pasted.clear()
 values, answer = asked(source={'kind': 'generation', 'generation': 15, 'image': 5,

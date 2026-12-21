@@ -827,8 +827,6 @@ check('    its plan asked with the image the loader is handed, and no whole or i
       [skipped.plan?.image, skipped.plan?.whole, skipped.plan?.into], ['11', undefined, undefined]);
 const sentWith = await sendRefused('send');
 check('    Send with these: sent, with mend in its source', [sentWith.sent, sentWith.sources.at(-1)?.mend], [true, true]);
-const wholeSent = await sendRefused('skip', { whole: true });
-check('    the Model Manager card\'s Send (whole): its plan asked with whole', wholeSent.plan?.whole, 'true');
 const intoSent = await sendRefused('skip', { into: { mode: 0 } });
 check('    into img2img: its plan asked with into, and the question names img2img',
       [intoSent.plan?.into, intoSent.seen.tab?.includes('in what it sends to img2img')], ['1', true]);

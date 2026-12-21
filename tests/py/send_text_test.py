@@ -390,11 +390,11 @@ check('an image\'s own text, renamed, its Lora hashes left out; no schedule type
 second = s(db, {'generation': 7, 'image': 71})
 check('another image of it: its own text, its schedule type, its Hires fix',
       [second['text'].split('\n')[0], second['scheduler'], second['hires']], ['second', 'Karras', True])
-check('the Model Manager\'s card (`whole`): the generation\'s own text',
-      s(db, {'generation': 7, 'image': 70, 'whole': True})['text'], 'the generation\'s own\nSteps: 20')
+check('236. `whole`, as a page loaded before the update sends it from a card: no meaning, the image\'s own text',
+      s(db, {'generation': 7, 'image': 70, 'whole': True})['text'], 'first <lora:alias:1>\nSteps: 20')
 check('no image named: the first', s(db, {'generation': 7})['text'].split('\n')[0], 'first <lora:alias:1>')
 check('no text at all: nothing to paste; no such generation: None',
-      [s(db, {'generation': 8, 'whole': True})['text'], s(db, {'generation': 9})], ['', None])
+      [s(db, {'generation': 8})['text'], s(db, {'generation': 9})], ['', None])
 check('settings() takes a generation\'s source to it', send.settings(db, {'kind': 'generation', 'generation': 7,
                                                                          'image': 71})['scheduler'], 'Karras')
 

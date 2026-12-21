@@ -3000,8 +3000,8 @@ function renderGenerationCard(card, index) {
     const images = card.all || card.images || [];
     const first = (card.images || [])[0] || {};
     const prompt = first.meta?.prompt || '';
-    // What the card's Send sends, as sendGeneration takes it: nothing to send, and both say why (#410).
-    const sendWhy = generationSendRefusal(first, { generation: card });
+    // The card's Send sends this image, the one its text shows (#236): nothing to send, and both say why (#410).
+    const sendWhy = generationSendRefusal(first);
     const when = card.created_at
         ? new Date(card.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
         : '';
@@ -3051,22 +3051,23 @@ function renderGenerationCard(card, index) {
 
 /**
  * Send a generation back to the tab it was made in: Forge set up as it was
- * made with (sendInfotext), then its own infotext, pasted as Forge's PNG
- * Info sends one, and the scheduler and hires fix as every send sets them.
- * An img2img generation's source image is not kept, so img2img gets its
- * settings and a word to add an image.
+ * made with (sendInfotext), then the infotext of the first image the card
+ * shows - the one its prompt and Copy Prompt are of, which the switches and
+ * the gallery's files decide (#236) - pasted as Forge's PNG Info sends one,
+ * and the scheduler and hires fix as every send sets them. An img2img
+ * generation's source image is not kept, so img2img gets its settings and a
+ * word to add an image.
  */
 async function sendGeneration(id, { choose = false } = {}) {
     const { card } = drawnGeneration(id);
     const first = card?.images?.[0];
-    const infotext = card?.infotext || first?.infotext;
-    if (generationSendRefusal(first, { generation: card })) {
+    if (generationSendRefusal(first)) {
         console.error('[ModelManager] No infotext to send for generation', card?.id);
         return;
     }
     previousPlace.remember(`#mm_images .mm-generation-card[data-generation="${Number(card.id)}"]`);
-    if (await sendInfotext({ infotext, mode: card.mode, meta: first?.meta, generationId: card.id,
-                             imageId: first?.id, whole: true, choose, own: currentVersionId })) {
+    if (await sendInfotext({ infotext: first.infotext, mode: card.mode, meta: first.meta, generationId: card.id,
+                             imageId: first.id, choose, own: currentVersionId })) {
         console.log(`[ModelManager] Sent generation ${card.id} to ${sendTab(card)}`);
     }
 }
@@ -3194,10 +3195,11 @@ function showResources(imageIndex) {
 function showGenerationResources(id) {
     const { card } = drawnGeneration(id);
     if (!card) return undefined;
-    // Its Send line sends the generation, as its card's Send does (#377): by its id, which the image the dialog lists drops.
+    // Its Send line sends what its card's Send does (#377): the first image the card shows (#236), by the
+    // generation's id, which the image the dialog lists drops.
     const first = card.images?.[0];
-    const send = generationResourcesLine({ infotext: card.infotext || first?.infotext, mode: card.mode, meta: first?.meta,
-                                          generationId: card.id, imageId: first?.id, whole: true, own: currentVersionId });
+    const send = generationResourcesLine({ infotext: first?.infotext, mode: card.mode, meta: first?.meta,
+                                          generationId: card.id, imageId: first?.id, own: currentVersionId });
     return showImageResources(generationResourcesImage(card), currentVersionId, { leaving: () => previousPlace.remember(
         `#mm_images .mm-generation-card[data-generation="${Number(card.id)}"]`), send });
 }

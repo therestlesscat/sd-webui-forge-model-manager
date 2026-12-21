@@ -4,8 +4,8 @@
 // generations there are, and opened, shows a card per generation - one image
 // filling the card's image column, as most are, two to four sharing it, and
 // "Show images (N)" for the rest. An image opens full size by its record's address;
-// one whose file is gone says so and opens nothing. Send pastes the
-// generation's own infotext, as Forge's PNG Info does, and Delete removes the
+// one whose file is gone says so and opens nothing. Send pastes the infotext
+// of the first image the card shows (#236), as Forge's PNG Info does, and Delete removes the
 // record - and the files only with the box beside it ticked.
 import { ROOT, act, checker, mountTab, saves, startTab, tick, withGalleryPages } from './harness.mjs';
 
@@ -44,10 +44,11 @@ const image = (id, generation, extra = {}) => ({
 const CARDS = [
     { id: 1, created_at: '2026-09-28T15:30:13', mode: 'txt2img', image_count: 1, matching_count: 1,
       infotext: 'a lighthouse 1\nSteps: 30, Sampler: DPM++ 2M, Schedule type: Karras',
-      images: [image(11, 1)] },
+      images: [image(11, 1, { infotext: 'a lighthouse 11\nSteps: 30, Sampler: DPM++ 2M, Schedule type: Karras' })] },
     { id: 2, created_at: '2026-09-28T15:40:00', mode: 'img2img', image_count: 6, matching_count: 6,
       infotext: 'a harbour\nSteps: 30',
-      images: [image(21, 2), image(22, 2, { exists: false }), image(23, 2), image(24, 2)] },
+      images: [image(21, 2, { infotext: 'a lighthouse 21\nSteps: 30' }), image(22, 2, { exists: false }),
+               image(23, 2), image(24, 2)] },
 ];
 // The first generation used two LoRAs: its images list them, as a Civitai image lists its resources.
 // The second is the version whose gallery this is (#479).
@@ -78,14 +79,13 @@ globalThis.fetch = withGalleryPages(async (url, init = {}) => {
                        image_browsing: 'continuous', generations_delete_files: deleteFilesSetting });
     }
     // Send's text where the tab has no loader, as the server builds it (#302):
-    // the card's own infotext for the Model Manager's card (`whole`), else its image's.
+    // the image's own infotext, the first image where none is named.
     if (href.includes('/model-manager/send/plan') && href.includes('text=1')) {
         const params = new URL(href, 'http://webui').searchParams;
         const card = CARDS.find((c) => c.id === Number(params.get('generation')));
         const first = card?.images.find((i) => i.id === Number(params.get('image'))) || card?.images[0];
         // A prompts-only image's is built from its data (#408): its prompt, here.
-        return reply({ success: true, text: (params.get('whole') === 'true' && card?.infotext) || first?.infotext
-                                            || first?.meta?.prompt,
+        return reply({ success: true, text: first?.infotext || first?.meta?.prompt,
                        scheduler: 'Automatic', hires: false });
     }
     if (planStops && href.includes('/model-manager/send/plan')) {
@@ -161,8 +161,16 @@ document.body.insertAdjacentHTML('beforeend', `
     <div id="img2img_prompt"><textarea></textarea></div>
     <div id="img2img_tools"><button id="paste"></button></div>`);
 const pasted = { txt2img: 0, img2img: 0 };
+const pastedText = { txt2img: null, img2img: null };
 for (const tab of ['txt2img', 'img2img']) {
-    document.querySelector(`#${tab}_tools #paste`).addEventListener('click', () => { pasted[tab] += 1; });
+    document.querySelector(`#${tab}_tools #paste`).addEventListener('click', () => {
+        pasted[tab] += 1;
+        // As Forge's paste does: the text read, its settings line taken out of the prompt box.
+        const box = document.querySelector(`#${tab}_prompt textarea`);
+        pastedText[tab] = box.value;
+        const lines = box.value.split('\n');
+        if (lines.length > 1) box.value = lines.slice(0, -1).join('\n');
+    });
 }
 
 await startTab('modelManager');
@@ -292,7 +300,8 @@ check('its details, as the Generations tab draws them: when it was made, its id,
       ['Sep 28, 2026, 3:30 PM · txt2img', '11', 'Euler a', 'Exponential', false]);
 check('Copy infotext copies the image\'s infotext',
       Array.from(viewer().querySelectorAll('.mm-viewer-info .mm-dialog-buttons > *'))
-          .find((e) => e.textContent.trim() === 'Copy infotext')?.getAttribute('data-copy'), 'a lighthouse 11');
+          .find((e) => e.textContent.trim() === 'Copy infotext')?.getAttribute('data-copy'),
+      'a lighthouse 11\nSteps: 30, Sampler: DPM++ 2M, Schedule type: Karras');
 check('a field\'s name and value holding markup read as text, nothing built',
       [panelField('<b>Field</b>'), viewer().querySelectorAll('.mm-viewer-info b, .mm-viewer-info img').length], ['<img src=x>', 0]);
 const fullSize = Array.from(viewer().querySelectorAll('.mm-viewer-info .mm-dialog-buttons > *'))
@@ -342,13 +351,18 @@ chooseSetting = true;
 await act('modelManager.sendGeneration', { generation: 1 });
 // The text is the server's now (#302): the paste button waits for it.
 await waitFor('the paste into txt2img', () => pasted.txt2img > 0);
-check('Send pastes the generation\'s own infotext, and presses paste',
-      [document.querySelector('#txt2img_prompt textarea').value, pasted.txt2img],
-      ['a lighthouse 1\nSteps: 30, Sampler: DPM++ 2M, Schedule type: Karras', 1]);
+// Each card's generation has a text of its own other than its first image's,
+// as a batch whose first image the switches or the gallery's files leave out
+// has (#236): the card shows its first image, and sends that.
+const planOf = () => new URL(asked.filter((href) => href.includes('/send/plan') && href.includes('text=1')).at(-1)
+                             || 'http://webui', 'http://webui').searchParams;
+check('Send pastes the infotext of the first image the card shows, not its generation\'s own; presses paste',
+      [pastedText.txt2img, pasted.txt2img], ['a lighthouse 11\nSteps: 30, Sampler: DPM++ 2M, Schedule type: Karras', 1]);
+check('236.    the text asked for that image, with no `whole`', [planOf().get('image'), planOf().has('whole')], ['11', false]);
 await act('modelManager.sendGeneration', { generation: 2 });
 await waitFor('the paste into img2img', () => pasted.img2img > 0);
-check('an img2img generation\'s goes to img2img', [document.querySelector('#img2img_prompt textarea').value,
-      pasted.img2img], ['a harbour\nSteps: 30', 1]);
+check('an img2img generation\'s goes to img2img, its first image\'s too',
+      [pastedText.img2img, pasted.img2img], ['a lighthouse 21\nSteps: 30', 1]);
 check('31. the tabs\' boxes\' setting on: the Model Manager\'s Send went at once, no dialog',
       !!document.querySelector('.mm-resources-modal'), false);
 chooseSetting = false;
@@ -399,6 +413,14 @@ for (const from of ['card', 'viewer']) {
     if (choosing() && !choosing().checked) tick('resources.chooseTick', true);
     await sendWithPick();
     check(`    the Send of the ${from}'s Resources, its pick refused: the same`, resourceLines(), ['A Model v1', 'Add Detail v1']);
+    const lastPlan = new URL(asked.filter((href) => href.includes('/send/plan')).at(-1) || 'http://webui', 'http://webui')
+        .searchParams;
+    check(`236.    its Send asked for the image the ${from} shows, with no \`whole\``,
+          [lastPlan.get('image'), lastPlan.has('whole')], ['11', false]);
+    const lastUsual = new URL(asked.filter((href) => href.includes('/send/usual')).at(-1) || 'http://webui', 'http://webui')
+        .searchParams;
+    check(`236.    and its pick's usual settings asked for that image, with no \`whole\``,
+          [lastUsual.get('image'), lastUsual.has('whole')], ['11', false]);
     document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
 }
 planStops = false;
@@ -490,9 +512,9 @@ check('the next model opens on its Civitai images again', tabs(),
 // #410: an image Sync images added without infotext has nothing to send. Its
 // card's and its viewer's Send and Send as… are disabled, saying why, as the
 // Generations tab's Send is - they were enabled, and pressing one sent nothing.
-// A card sends its generation's own text, and when the generation has none,
-// its first image's: card 5 has no text of its own, its first image has, and
-// it can still be sent.
+// A card sends the first image it shows (#236): card 5 has no text of its
+// own, its first image has, and it can be sent; card 7 has a text of its own,
+// its first image none, and has nothing to send.
 const NO_TEXT = 'This image has no infotext - Sync images found none in the file - so there is nothing to send.';
 CARDS.push({ id: 4, created_at: '2026-09-28T17:00:00', mode: 'txt2img', image_count: 1, matching_count: 1,
              infotext: null, images: [image(41, 4, { infotext: null, meta: { Size: '832x1216' } })] },
@@ -501,12 +523,15 @@ CARDS.push({ id: 4, created_at: '2026-09-28T17:00:00', mode: 'txt2img', image_co
            // #408: another tool's prompts in its data, no infotext.
            { id: 6, created_at: '2026-09-28T17:20:00', mode: 'txt2img', image_count: 1, matching_count: 1,
              infotext: null, images: [image(61, 6, { infotext: null,
-                                                      meta: { prompt: 'a red fox', 'Made with': 'SwarmUI', Size: '832x1216' } })] });
+                                                      meta: { prompt: 'a red fox', 'Made with': 'SwarmUI', Size: '832x1216' } })] },
+           { id: 7, created_at: '2026-09-28T17:30:00', mode: 'txt2img', image_count: 1, matching_count: 1,
+             infotext: 'a pier\nSteps: 20', images: [image(71, 7, { infotext: null, meta: { Size: '832x1216',
+                 resources: [{ type: 'lora', name: 'add_detail', weight: 0.6, hash: 'aaaa1111' }] } })] });
 await act('modelManager.selectModel', { index: 0 });
 await waitFor('the first model again, with its generations counted',
               () => tabs().length === 2 && tabs()[1][0] !== 'Your generations (0)');
 await act('modelManager.showGalleryTab', { tab: 'generations' });
-await waitFor('its cards, with the three new ones', () => cards().length === 4);
+await waitFor('its cards, with the four new ones', () => cards().length === 5);
 const cardOf = (id) => Array.from(cards()).find((c) => c.dataset.generation === String(id));
 const sendState = (root, selectors) => selectors.map((s) => {
     const button = root?.querySelector(s);
@@ -517,6 +542,22 @@ check('410. a generation with no infotext: its card\'s Send and Send as… disab
       sendState(cardOf(4), CARD_SENDS), [[true, NO_TEXT], [true, NO_TEXT]]);
 check('410. one with no text of its own but its first image\'s: both enabled',
       sendState(cardOf(5), CARD_SENDS).map(([disabled]) => disabled), [false, false]);
+check('236. one with a text of its own and none in the first image it shows: both disabled, saying why',
+      sendState(cardOf(7), CARD_SENDS), [[true, NO_TEXT], [true, NO_TEXT]]);
+const plansBefore7 = asked.filter((href) => href.includes('/send/plan')).length;
+Object.defineProperty(window, 'scrollY', { value: 777, configurable: true });
+localStorage.removeItem('mm_scroll_position');
+await act('modelManager.sendGeneration', { generation: 7 });
+await new Promise((resolve) => setTimeout(resolve, 50));
+check('236.    its Send pressed anyway: no place noted for Previous Position, nothing asked',
+      [localStorage.getItem('mm_scroll_position'), asked.filter((href) => href.includes('/send/plan')).length - plansBefore7],
+      [null, 0]);
+Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+press(cardOf(7).querySelector('[data-resources-generation]'));
+await waitFor('card 7\'s Resources dialog', () => document.querySelector('.mm-resources-modal'));
+check('236.    its Resources dialog draws no Send line', [!!document.querySelector('.mm-resources-modal'),
+      !!document.querySelector('.mm-resources-modal [data-action="resources.sendAgain"]')], [true, false]);
+document.querySelectorAll('#mm_meta_modal').forEach((overlay) => overlay.close());
 cardOf(4).querySelector('img[data-view-generation-image]').dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the viewer on it', () => viewer()?.querySelector('[data-gen-send]'));
 check('410. in the viewer, the image\'s Send and Send as… disabled, saying why',

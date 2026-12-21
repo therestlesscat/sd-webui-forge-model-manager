@@ -89,15 +89,14 @@ export function sendTab(card) {
  * ones too, the hires checkpoint, the refiner, with the image's own seed and
  * prompts - or pastes its infotext, corrected from the paths its record
  * kept, a replay that fails pasted too; the chips' renames applied to
- * either, from the pairs sent with it. `whole`: the generation's own
- * infotext, not its image's - the Model Manager's card sends that. `own`:
- * the version whose gallery it is sent from, for the Resources dialog it
- * opens (#479).
+ * either, from the pairs sent with it - always the image's own text (#236).
+ * `own`: the version whose gallery it is sent from, for the Resources dialog
+ * it opens (#479).
  *
  * @returns {Promise<boolean>} whether it could be sent
  */
 export async function sendInfotext({ infotext, mode, meta = {}, generationId = null, imageId = null,
-                                     useCheckpoint = null, imageModel = null, into = null, whole = false,
+                                     useCheckpoint = null, imageModel = null, into = null,
                                      choose = false, usual = null, own = null }) {
     // Into img2img (#299), the image's own file with it: any image goes,
     // with no infotext too.
@@ -107,7 +106,7 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
     meta = meta || {};
     // `usual`: the pick's usual settings, ticked in the Resources dialog (#378) - `{ name }`, the pick as it says it.
     const pick = useCheckpoint ? { checkpoint: useCheckpoint, imageModel, usual } : null;
-    const askPlan = () => fetchGenerationPlan(generationId, pick, { imageId, whole, into: Boolean(sending) });
+    const askPlan = () => fetchGenerationPlan(generationId, pick, { imageId, into: Boolean(sending) });
     const plan = await whenListed(await askPlan(), askPlan);
     // The server builds what is set (#302): with no plan, there is nothing to send.
     if (!plan) {
@@ -120,7 +119,7 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
     // Civitai image's does (#134), or to pick one of yours (#377).
     const problem = plan.checkpoint_problem
         || (plan.checkpoint_missing ? { reason: 'missing', name: plan.checkpoint_missing } : null);
-    const again = { infotext, mode, meta, generationId, imageId, into, whole, own };
+    const again = { infotext, mode, meta, generationId, imageId, into, own };
     if (choose && !pick) {
         // Asked to choose (#377): the dialog opens with the list, whatever the plan said.
         const note = problem ? checkpointNote(problem) || checkpointNote({ ...problem, reason: 'missing' }) : '';
@@ -188,7 +187,7 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
     };
     const source = { kind: 'generation', generation: Number(generationId),
                      image: imageId === null || imageId === undefined ? null : Number(imageId),
-                     renames: resources?.renames || [], ...(whole ? { whole: true } : {}),
+                     renames: resources?.renames || [],
                      // A pick (#377): the loader leaves the image's Hires fix and refiner out for another model's.
                      ...(pick ? { use_checkpoint: pick.checkpoint, image_model: pick.imageModel || null } : {}),
                      // Ticked (#378): the server works the values out again at the Send.
@@ -222,13 +221,12 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
 }
 
 /** A generation's plan (send.generation_plan) - with a checkpoint picked (#377) - or null if the server cannot say. */
-async function fetchGenerationPlan(generationId, pick = null, { imageId = null, whole = false, into = false } = {}) {
+async function fetchGenerationPlan(generationId, pick = null, { imageId = null, into = false } = {}) {
     try {
         const params = { kind: 'generation', generation: Number(generationId) };
         if (pick) Object.assign(params, { use_checkpoint: pick.checkpoint, image_model: pick.imageModel || '' });
         // What the loader is handed, for the plan to read the same text (#315).
         if (imageId !== null && imageId !== undefined) params.image = Number(imageId);
-        if (whole) params.whole = 'true';
         if (into) params.into = 1;
         const answer = await apiCall({ endpoint: '/model-manager/send/plan', params });
         return answer && answer.success ? answer : null;
@@ -903,14 +901,14 @@ const NO_TEXT = 'This image has no infotext - Sync images found none in the file
  * Why one of your generations' images cannot be sent back, or '' (#410): the
  * one rule every Send of a generation asks - the buttons both tabs draw and
  * the stops behind them - so a change to what can be sent is made here once.
- * It is handed the image, or the `{ infotext, meta }` a send carries, and for
- * a whole-generation Send (a model gallery's card) the generation, whose own
- * text goes before its image's. A prompts-only image - another tool's
+ * It is handed the image, or the `{ infotext, meta }` a send carries - a
+ * model gallery's card its first image shown, which it sends (#236). A
+ * prompts-only image - another tool's
  * prompts, read by Sync images (#408) - is sent too: the server builds its
  * text from its data.
  */
-export function generationSendRefusal(image, { generation = null } = {}) {
-    return (generation?.infotext || image?.infotext || promptsOnly(image)) ? '' : NO_TEXT;
+export function generationSendRefusal(image) {
+    return (image?.infotext || promptsOnly(image)) ? '' : NO_TEXT;
 }
 
 /** Whether an image is a prompts-only one (#408): no infotext, and a prompt in its data. */
@@ -1721,8 +1719,7 @@ function generationSendLine(args, { opened, problem = null, goesOn = false } = {
         pickSeveral: (names, imageModel, entering) => sendThenSeveral(
             () => sendInfotext({ ...args, useCheckpoint: names[0], imageModel }), names, entering),
         usualSource: { kind: 'generation', generation: Number(args.generationId),
-                       ...(args.imageId === null || args.imageId === undefined ? {} : { image: Number(args.imageId) }),
-                       ...(args.whole ? { whole: 1 } : {}) },
+                       ...(args.imageId === null || args.imageId === undefined ? {} : { image: Number(args.imageId) }) },
         button: sendButtonLabel(args.into, sendTab({ mode: args.mode })),
         tab: args.into ? 'img2img' : sendTab({ mode: args.mode }),
         list: { generation: Number(args.generationId) },
@@ -1768,9 +1765,9 @@ export function gallerySendLine({ img, model, version, live = false, gallery = n
 }
 
 /** The same for one of your generations' images; null for one with nothing to send. */
-export function generationResourcesLine({ infotext, mode, meta, generationId, imageId = null, whole = false, own = null }) {
+export function generationResourcesLine({ infotext, mode, meta, generationId, imageId = null, own = null }) {
     if (generationSendRefusal({ infotext, meta }) || generationId === null || generationId === undefined) return null;
-    return generationSendLine({ infotext, mode, meta, generationId, imageId, whole, own }, { opened: 'resources' });
+    return generationSendLine({ infotext, mode, meta, generationId, imageId, own }, { opened: 'resources' });
 }
 
 /** "a", "a and b", "a, b and c". */

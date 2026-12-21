@@ -418,8 +418,8 @@ check('27. a pick reads the settings rows, and only the source\'s own record or 
 # ------------------------------------- the image's own, and no file read
 W = record(generation(X, line('DPM++ 2M', 'Karras', 22, 6), own=line('Euler', 'Simple', 11, 3)))[0]
 whole = {'kind': 'generation', 'generation': W, 'image_model': 999}
-check('the Model Manager\'s card sends the generation\'s own text: its values are the image\'s',
-      [(usual('ck_b', {**whole, 'whole': w}).get('image') or {}).get('steps') for w in (True, False)], [11, 22])
+check('236. the image\'s own values, with `whole` as a page loaded before the update sends it from a card or not',
+      [(usual('ck_b', {**whole, 'whole': w}).get('image') or {}).get('steps') for w in (True, False)], [22, 22])
 # The pick's own file. (Telling the pick's kind reads, as Send's plan does,
 # a file of the image's own version no sync has read - not this image's.)
 files_read.clear()
