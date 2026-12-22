@@ -262,8 +262,12 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   And a break runner that lists FAIL lines alone reads a crash as nothing
   failing: #433's showed 0 for a break that had crashed its suite with a
   `TypeError`. It says also where a suite did not end with "All checks
-  passed", and gives each the runner's own time: its 22 s cut short two
-  suites that fail in 24 and 34 s, and they were reported as hangs.
+  passed" - or, for the twelve Python suites that end with a line of their
+  own ("ok", "image_sync: 0 failure(s)", "thumbnails_test: all checks
+  passed"), with that line: #379's runner called image_sync_test "not
+  passed" on a break that failed none of its checks (2026-12-21) - and gives
+  each the runner's own time: its 22 s cut short two suites that fail in 24
+  and 34 s, and they were reported as hangs.
   And FastAPI's TestClient raises a route's own exception
   (`raise_server_exceptions=True`): a break that made #456's lookup route
   fail crashed `browser_api_test`, its FAIL lines lost. A check of a route's
@@ -301,6 +305,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   are asked about again at a landing (`resourcesRows` outlives the dialog),
   and that redraws the chips too. Moved before the suite's first dialog, the
   check failed on the break (a build review's break, 2026-12-19).
+  So do its kept answers: #379's break that asked Civitai with the image's
+  hash alone passed, as a dialog earlier in the same check had stored that
+  file's size (`civitaiSizes`); with that dialog's question to Civitai
+  failing, the break failed the check (2026-12-21).
   So is one an existing check already fails: it shows nothing the new check
   adds. #397's "no trim" break failed the old "nor is a box of spaces alone"
   too; a break in Test's request failed the new check alone. A break for a
