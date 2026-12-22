@@ -80,7 +80,9 @@ folder's file is written as that file's others are.
 - **ask.6** **Stop guessing after the second try.** Ask for a screenshot, a
   console line, a number.
 - **ask.7** When showing an edit, name the enclosing method or class so it can be found.
-- **ask.8** **"mm" means the Model Manager tab**, not the `model_manager/` package.
+- **ask.8** **"mm" means the Model Manager tab**, not the `model_manager/` package;
+  **"ci" the Civitai Images tab**, "ci->library" and "ci->civitai" its two modes;
+  **"cb" the Civitai Browser**.
 - **ask.9** **"dev" on its own is GitHub's `dev`**, not the local branch,
   which may hold commits not yet pushed.
 
@@ -120,8 +122,9 @@ folder's file is written as that file's others are.
   deleted after; the live database, which the WebUI holds open with its own
   `-wal`, is still read with `mode=ro`: `immutable=1` would skip what the WAL
   holds.
-- **live.3** **`config.json` holds the Civitai API key.** Read it by key,
-  never its first lines.
+- **live.3** **`config.json` holds the Civitai API key.** Read it by a key's
+  whole name, never its first lines, nor through a filter on part of a name:
+  `model_manager_civitai_api_key` holds "mode", "model" and "civitai".
 - **live.4** **The owner restarts the WebUI on the working tree, mid-task.**
   Neo loads this folder and the live database, so a migration not yet
   committed runs on it at the next restart: say so before a schema change.
@@ -548,6 +551,14 @@ data"; `model_manager/civitai/AGENTS.md`, "The data".
 - **prove.37** **A live check's Generate writes an image per batch item and
   the recorder's generation row with them** (`generations`,
   `generation_images`): the ask names both, counted from the batch size.
+- **prove.38** **A live check on 7870 shares the WebUI with the owner's own
+  use.** What the owner generates, downloads or switches meanwhile lands in
+  the database and `config.json` beside anything the check writes - and
+  prove.32's putting back would undo the owner's own switch. A claim that the
+  check wrote nothing compares the rows that existed before it: each digest
+  again with the rows added since left out, and every version of a model
+  downloaded meanwhile; and it reads the times of what moved against the
+  check's presses.
 
 ### The code
 

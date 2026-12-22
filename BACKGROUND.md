@@ -138,6 +138,9 @@ from there.
 
 - **`config.json` holds the Civitai API key.** Read it by key, never its
   first lines: a `head` of it printed the key into a session (#441).
+- A filter for the settings whose names held "mode" matched every
+  `model_manager_*` key, the API key's among them, and printed it into a
+  session, where it was masked afterwards (#505's investigation, 2026-12-22).
 
 **live.4**
 
@@ -1018,6 +1021,19 @@ put-back keeps what the Sends left, the selection it had found.
   then generated an SD 1.5 batch of 4 to keep Forge busy: 4 images in its
   outputs, and generation 200 with 4 `generation_images` rows in its
   database, which the ask had not named. The owner: "keep".
+
+**prove.38**
+
+- #505's live check (2026-12-22) pressed four Sends with Choose checkpoint
+  ticked, every POST to the extension stopped in the test browser. Between
+  its snapshot and its comparison, the row counts of 20 tables moved and 5
+  keys of `config.json` changed: generations recorded at 13:24:58, 13:25:56
+  and 13:27:26, `config.json` written at 13:27:17 with another checkpoint,
+  its preset and its modules, and downloads landing from 13:28:27, against
+  presses at 13:28:08-09 and 13:28:29-30. With the added rows, and the
+  versions of the 16 downloaded or recorded meanwhile and their models', left
+  out, the files' read marks, `resource_hashes`, `versions` and
+  `version_records` matched the snapshot.
 
 ### The code
 
