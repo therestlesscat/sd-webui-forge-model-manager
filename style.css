@@ -2282,6 +2282,19 @@ body.mm-modal-open {
     max-width: min(80%, 1200px);
 }
 
+/* Download all (#222): in the header, between the title and the close button, so nothing under
+   the header moves as it shows and goes. Empty, it takes no room and the header is as before. */
+.mm-res-all {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+    margin-right: 8px;
+}
+
+.mm-res-all:empty {
+    display: none;
+}
+
 /* The dialog's rows (#377, R4): two lines a row, as the list of your
    checkpoints - the name, which opens the model, and the version; under them
    the kind, a checkpoint's family and base model, the prompt's tag and the row's

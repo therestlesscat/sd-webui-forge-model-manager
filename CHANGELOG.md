@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.110 - Download every missing resource in one press
+
+*21 December 2026*
+
+An image's Resources dialog lists each checkpoint, LoRA and embedding the image names, and one your library lacks has its own Download. A Download all button in the dialog's header now asks for all of them in one press, the checkpoint first.
+
+- **0.110.0** (build 1051) - The Resources dialog's header has a Download all button while any of its rows offers a download, a single row included. One press presses each row's own Download, Download newest or Retry in turn, top to bottom, the next once the one before is answered, and each row then shows its download as after its own press. While it runs the button reads "Queuing 2 of 4...". Its tooltip says how many resources are not in your library and how many come as their model's newest version, Civitai having deleted the one the image names. A row pressed by hand meanwhile is not asked again, and the dialog opened for another image meanwhile shows its own count. The button shows once every row's answer is in, so its count does not change as the dialog fills, and nothing under the header moves as it shows and goes (#222).
+
 ## 0.109 - Hide on-site-only models, in the Civitai Browser
 
 *17 December 2026*

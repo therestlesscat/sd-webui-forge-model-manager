@@ -485,6 +485,10 @@ let resourcesUnresolved = [];
 let checkpointPending = false;
 // Send's bar as last drawn, so a redraw that would change nothing writes nothing.
 let drawnSendBar = '';
+// Download all as last drawn, the same way (#222); and how many of the image's hashes the dialog
+// still waits on, as its last draw said: a round can add rows, so Download all waits for none.
+let drawnDownloadAll = '';
+let resourcesPending = 0;
 // Whether the library has said which of this dialog's resources it holds:
 // the Resources button's box waits on it (startBox).
 let installedAsked = false;
@@ -742,6 +746,7 @@ function renderResourcesModal(resources, pending = 0) {
     resourcesRows = resources.known;
     resourcesUnresolved = resources.unknown;
     checkpointPending = Boolean(resources.checkpointAside);
+    resourcesPending = pending;
     const knownRow = (resource) => `
             <div class="mm-res-row">
                 <div class="mm-res-name" data-res-name="${safeId(resource.versionId)}">${resourceNameHtml(resource)}</div>
@@ -782,11 +787,13 @@ function renderResourcesModal(resources, pending = 0) {
         : '';
 
     drawnSendBar = sendAgainButton();
+    drawnDownloadAll = downloadAllHtml();
     const modalHtml = `
         <dialog class="mm-window" id="mm_meta_modal">
             <div class="mm-modal mm-resources-modal">
                 <div class="mm-modal-header">
                     <h3>Resources</h3>
+                    <div class="mm-res-all" data-res-download-all>${drawnDownloadAll}</div>
                     <button class="mm-modal-close">&times;</button>
                 </div>
                 <div class="mm-modal-body">
@@ -2101,14 +2108,16 @@ function standInSendText({ name, away }) {
 /**
  * A row of the dialog, decided once (#451): its Download cell - short states and buttons - the
  * facts of its status line, and whether it would offer a download were downloads running, which
- * the line at the top asks of every row. One tree, so the cell and the status line never disagree.
+ * the line at the top asks of every row - and, where its cell is a download button, what that
+ * button's press asks for (`press`, which Download all presses, #222). One tree, so the cell, the
+ * status line and Download all never disagree.
  */
 function resourceRowState(resource) {
     const id = resource.versionId;
     const job = rowDownload(resource);
     const hash = resource.hash || resourceDownloads[id]?.hash || '';
     const civitai = civitaiModels.get(id);
-    const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false,
+    const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false, press: null,
                     galleryFact: resource.fromGallery ? { kind: 'muted', text: GALLERY_FACT } : null };
     // Named by a hash, it is not installed while the library provably holds
     // another file of its version (ownHeld).
@@ -2148,6 +2157,7 @@ function resourceRowState(resource) {
         state.offers = true;
         if (!downloads()) return state;
         state.cell = newestButton(id, resource.modelId || civitai.modelId, civitai, 'Download newest');
+        state.press = pressOf(id, resource.modelId || civitai.modelId, '', true);
         return state;
     }
     // In the library, and Forge not yet told: a LoRA is loaded by no prompt and the list lacks a
@@ -2183,12 +2193,24 @@ function resourceRowState(resource) {
     // its own button named it - the image's version is gone (#451).
     if (failed && civitai?.versionGone && civitai.newest) {
         state.cell = newestButton(id, modelId, civitai, retry ? 'Retry' : 'Download newest');
+        state.press = pressOf(id, modelId, '', true);
         return state;
     }
     state.cell = `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
         + `${dataAttributes({ versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, hash: hash || null })}`
         + `${other ? ' title="Download the file this image was made with"' : ''}>${retry ? 'Retry' : 'Download'}</button>`;
+    state.press = pressOf(id, modelId, hash, false);
     return state;
+}
+
+/**
+ * What a row's download button hands the action `resources.download`, as that action reads it
+ * (#222): the ids through `safeId`, the hash in lower case. Download all presses the same. A
+ * newest's press carries no hash, as its button carries none: the image's file would be asked
+ * for, and marked held when the newest came in its place (finishResourceDownload).
+ */
+function pressOf(versionId, modelId, hash, newest) {
+    return { versionId: safeId(versionId), modelId: safeId(modelId), hash: String(hash || '').toLowerCase(), newest };
 }
 
 /** The button that downloads a deleted version's newest, the newest named in its tooltip (#372, #451). */
@@ -2223,11 +2245,109 @@ function downloadsOffHtml() {
         + `<span>${escapeHtml(DOWNLOADS_OFF)}</span></div>`;
 }
 
-/** Draw the line at the top again, where the dialog shows it - written only when it differs. */
+/**
+ * Draw the line at the top again, where the dialog shows it - written only when it differs - and
+ * Download all with it (#222): this runs after every row's redraw and at the end of Civitai's
+ * answer, which redraws only the rows it changed.
+ */
 function redrawDownloadsOff() {
     const top = document.querySelector('.mm-resources-modal [data-res-downloads-off]');
     const html = top ? downloadsOffHtml() : '';
     if (top && top.innerHTML !== html) top.innerHTML = html;
+    redrawDownloadAll();
+}
+
+// ------------------------------------------- Download all (#222)
+// Every row's own download button pressed for the person, top to bottom, one after another: the
+// same press each button makes (`press`, resourceRowState), so the rows and Download all never
+// disagree about what is offered. Shown while any row offers one, a single row included, so the
+// press is in the same place whatever the image lacks. In the header, beside the close button, so
+// nothing under it moves as it shows and goes.
+
+// The passes running, by the dialog they were pressed in (`resourcesRequest`): a dialog opened since
+// draws its own count, and a press there runs beside the first.
+const downloadAllPasses = new Map();
+
+/** The rows of the dialog showing whose download button Download all would press. */
+const downloadAllRows = () => resourcesRows.filter((row) => resourceRowState(row).press);
+
+/**
+ * Download all: its button, or nothing - while no row offers a download (none does while
+ * downloads are off: a row's `press` is its drawn button's), and until every answer the rows wait on
+ * is in (the library's for each row - a row a hash round adds is drawn before the library is asked
+ * about it - Civitai's, and the image's last hash round, which can add rows): drawn sooner, it
+ * counted 4, then nothing, then 5. While a pass pressed in this dialog runs, how
+ * far it has come.
+ */
+function downloadAllHtml() {
+    const pass = downloadAllPasses.get(resourcesRequest);
+    if (pass) {
+        return '<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.downloadAll" disabled>'
+            + `Queuing ${pass.at} of ${pass.total}...</button>`;
+    }
+    if (askingVersions.size || resourcesPending) return '';
+    if (!resourcesRows.every((row) => answeredVersions.has(Number(row.versionId)))) return '';
+    const rows = downloadAllRows();
+    if (!rows.length) return '';
+    const newest = rows.filter((row) => resourceRowState(row).press.newest).length;
+    const sentence = rows.length === 1
+        ? `1 resource is not in your library.${newest
+            ? ' It comes as its model\'s newest version: Civitai deleted the one the image names.' : ''}`
+        : `${rows.length} resources are not in your library.${newest === 1
+            ? ' One comes as its model\'s newest version: Civitai deleted the one the image names.'
+            : newest ? ` ${newest} come as their models' newest versions: Civitai deleted the ones the image names.` : ''}`;
+    return `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.downloadAll"`
+        + ` title="${escapeHtml(sentence)}">Download all ${rows.length}</button>`;
+}
+
+/**
+ * Draw Download all again, where the dialog shows it - written only when it differs from what was
+ * drawn last, as the browser writes a drawn button's markup back otherwise than it was handed.
+ */
+function redrawDownloadAll() {
+    const holder = document.querySelector('.mm-resources-modal [data-res-download-all]');
+    if (!holder) return;
+    const html = downloadAllHtml();
+    if (html === drawnDownloadAll) return;
+    drawnDownloadAll = html;
+    holder.innerHTML = html;
+}
+
+/**
+ * The pass: the rows offering a press at the press, in the order the dialog draws them, each
+ * pressed in turn as its own button presses it, the next once its press has been answered - so
+ * the downloads queue in that order and Civitai is asked one question at a time. A row pressed
+ * meanwhile - by hand, or from a chip - is skipped, whatever came of that press: its record has
+ * changed since the pass took the rows. Closing the dialog, or opening it for another image, does
+ * not stop it: the press asked for these.
+ */
+async function downloadAll() {
+    const request = resourcesRequest;
+    if (downloadAllPasses.has(request)) return;
+    const order = [...new Set([...document.querySelectorAll('.mm-resources-modal [data-res-download]')]
+        .map((cell) => safeId(cell.dataset.resDownload)))];
+    const offered = downloadAllRows();
+    const rows = order.map((id) => offered.find((row) => safeId(row.versionId) === id)).filter(Boolean);
+    const records = new Map(rows.map((row) => [row, resourceDownloads[row.versionId]]));
+    const pass = { total: rows.length, at: 0 };
+    downloadAllPasses.set(request, pass);
+    try {
+        for (const row of rows) {
+            pass.at += 1;
+            redrawDownloadAll();
+            if (resourceDownloads[row.versionId] !== records.get(row)) continue;
+            // A dialog opened meanwhile asks Civitai again about a deleted version with a newest
+            // (askCivitaiModels), and while it asks the row offers nothing: read then, a row both
+            // images name was asked by neither pass. The answer is waited out first.
+            if (askingVersions.size) await modelsAsked;
+            const press = resourceRowState(row).press;
+            if (!press) continue;
+            await downloadResource(press.versionId, press.modelId, press.hash, { newest: press.newest });
+        }
+    } finally {
+        downloadAllPasses.delete(request);
+        redrawDownloadAll();
+    }
 }
 
 /** A row's Download cell in the open dialog, or null. */
@@ -2507,6 +2627,7 @@ export function start(scope) {
     scope.provide('resources.download', ({ versionId, modelId, hash, newest }) =>
         downloadResource(safeId(versionId), safeId(modelId), String(hash || '').toLowerCase(),
                          { newest: Boolean(newest) }));
+    scope.provide('resources.downloadAll', () => downloadAll());
     // The box: ticked, the list; unticked, the image's own. Pressed, it stays so.
     scope.provide('resources.chooseTick', (data, box) => {
         if (!resourcesSend) return;
