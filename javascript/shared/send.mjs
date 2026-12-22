@@ -107,7 +107,9 @@ export async function sendInfotext({ infotext, mode, meta = {}, generationId = n
     // `usual`: the pick's usual settings, ticked in the Resources dialog (#378) - `{ name }`, the pick as it says it.
     const pick = useCheckpoint ? { checkpoint: useCheckpoint, imageModel, usual } : null;
     const askPlan = () => fetchGenerationPlan(generationId, pick, { imageId, into: Boolean(sending) });
-    const plan = await whenListed(await askPlan(), askPlan);
+    // Under the popup while the plan is asked (#505), closed before the
+    // dialog, a question or Forge's switch (#493).
+    const plan = await underPopup(PLANNING, async () => whenListed(await askPlan(), askPlan));
     // The server builds what is set (#302): with no plan, there is nothing to send.
     if (!plan) {
         showNotice('Could not send: the server did not answer.');
@@ -2145,14 +2147,23 @@ export async function sendGalleryImage({ img, model, version, useCheckpoint = nu
                              width: img.width ?? null, height: img.height ?? null } : null;
     const pick = useCheckpoint ? { checkpoint: useCheckpoint, imageModel, usual } : null;
     const args = { img, model, version, into, live, gallery };
-    // Asked to choose, nothing is fetched until the dialog's Send: no popup -
-    // but a Browser image's plan is fetched from Civitai, Send as… too.
-    if (!live && (!sending || (choose && !pick))) return sendGalleryImageTo({ ...args, pick, choose, sending });
+    // A stored image's - and any asked to choose, whose picture is fetched
+    // only at the dialog's Send: the popup covers its plan alone (#505), as
+    // the dialog waits on it. A Browser image's plan is fetched from Civitai,
+    // Send as… too.
+    if (!live && (!sending || (choose && !pick))) {
+        return sendGalleryImageTo({ ...args, pick, choose, sending, planProgress: PLANNING });
+    }
     // Opened over each fetch alone (underPopup), never over Forge's controls (#493).
     const progress = { open: () => showProgress('Fetching the image from Civitai\u2026') };
     await sendGalleryImageTo({ ...args, pick, choose, sending, progress });
     await sendSettled;
 }
+
+// Every Send waits on its plan before a dialog, a question or Forge is
+// touched; a stored image's or a generation's showed nothing meanwhile, and
+// read as a dead button (#505).
+const PLANNING = { open: () => showProgress('Getting the image ready to send\u2026') };
 
 /**
  * One fetch under the progress popup, closed as it answers: what `fetching`
@@ -2173,7 +2184,7 @@ async function underPopup(progress, fetching) {
 }
 
 async function sendGalleryImageTo({ img, model, version, into = null, pick = null, choose = false, sending = null,
-                                    progress = null, live = false, gallery = null }) {
+                                    progress = null, planProgress = progress, live = false, gallery = null }) {
     // An image Civitai gave no data has its Send disabled; pressed regardless
     // - the viewer's copy of a card drawn before - it is said, and nothing is
     // asked. Before anything reads the image's data: one with none threw on
@@ -2195,9 +2206,11 @@ async function sendGalleryImageTo({ img, model, version, into = null, pick = nul
         const filesAsked = fetchImageFiles(img);
         // Each answer completes the image before anything reads it (#481's follow-up).
         const askPlan = async () => completedBy(img, await fetchSendPlan(model, version, img, pick, live));
-        // Under the popup, a Browser image's or one sent into img2img: closed
-        // before the dialog, a question or Forge's switch (#458, #493).
-        const plan = await underPopup(progress, async () => whenListed(await askPlan(), askPlan));
+        // Under the popup, every Send's (#458, #505): closed before the
+        // dialog, a question or Forge's switch (#493). `planProgress` covers
+        // the plan alone; `progress`, a Browser image's or one sent into
+        // img2img, covers the paste's fetches too.
+        const plan = await underPopup(planProgress, async () => whenListed(await askPlan(), askPlan));
         // The server builds what is pasted (#302): with no plan, there is
         // nothing to send - where the page once built a text of its own.
         if (!plan) {

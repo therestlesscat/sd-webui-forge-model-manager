@@ -1216,6 +1216,29 @@ check('27. the toolbar\'s box, unticked as the setting is', $('gal_choose_checkp
 await tick('gallery.chooseCheckpoint', true);
 check('    ticked, kept nowhere in the browser: the setting starts it at the next page load (#383)',
       localStorage.getItem('mm_gallery_choose_checkpoint'), null);
+// The progress popup from the press until the plan answers (#505): a stored
+// image's Send showed nothing while the dialog waited on it. The plan held.
+const popupShown = () => document.querySelector('.mm-progress');
+const fetchBeforeHeld = globalThis.fetch;
+let releasePlan;
+const heldPlan = new Promise((resolve) => { releasePlan = resolve; });
+let planHeldAsks = 0;
+globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/model-manager/send/plan')) { planHeldAsks += 1; await heldPlan; }
+    return fetchBeforeHeld(url, init);
+};
+loaded = loads.length;
+act('gallery.send', { tile: 0 });
+await waitFor('the plan asked, held', () => planHeldAsks > 0);
+await waitFor('the popup', () => popupShown(), 5);
+check('505. ticked, a tile\'s Send: the progress popup while the plan is asked, in its words; no dialog yet',
+      [popupShown()?.textContent.includes('Getting the image ready to send'), !!dialog()], [true, false]);
+releasePlan();
+await waitFor('the dialog, the plan answered', () => dialog()?.querySelector('.mm-pick-row'));
+check('    the plan answered: the dialog open, the popup gone, nothing sent',
+      [!!dialog(), !!popupShown(), loads.length - loaded], [true, false, 0]);
+globalThis.fetch = fetchBeforeHeld;
+closeDialog();
 loaded = loads.length;
 act('gallery.send', { tile: 0 });
 await waitFor('the dialog', () => dialog()?.querySelector('.mm-pick-row'));

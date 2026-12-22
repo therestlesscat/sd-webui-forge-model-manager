@@ -86,6 +86,7 @@ function dropdown(id, options, multi, onCommit = null) {
                 } else {
                     input.value = label;
                     events.push(`preset:${label}`);
+                    popupAtPreset.push(Boolean(document.querySelector('.mm-progress')));
                     forgeAnswersPreset?.(label);
                 }
                 list.innerHTML = '';
@@ -220,6 +221,13 @@ const sourceText = (tab, { source }) => {
 let loaderAnswer = () => ({ pasted: true });
 let loaderDelay = 0;                     // the loader's answer, so late
 const popupAtAsk = [];
+// Whether Send's progress popup was up as a Civitai image's plan was asked,
+// a generation's, and as Forge's UI preset was switched or a checkpoint
+// pressed (#505, #493).
+const popupAtPlan = [];
+const popupAtGenPlan = [];
+const popupAtPreset = [];
+const popupAtCheckpoint = [];
 const loaderAsked = sendLoaders(document, { sourceText, answer: (tab, request) => loaderAnswer(tab, request),
                                             delay: () => loaderDelay,
                                             onAsk: (tab, request) => {
@@ -232,6 +240,7 @@ const loaderAsked = sendLoaders(document, { sourceText, answer: (tab, request) =
 const checkpointModules = [];
 window.selectCheckpoint = globalThis.selectCheckpoint = (name, modules) => {
     events.push(`checkpoint:${name}`);
+    popupAtCheckpoint.push(Boolean(document.querySelector('.mm-progress')));
     checkpointModules.push(modules);
     neoBox?.checkpoint?.({}, name);
 };
@@ -289,10 +298,12 @@ globalThis.fetch = withGalleryPages(async (url, init) => {
     }
     // A generation's plan, on Send's one route (#302).
     if (href.includes('/model-manager/send/plan') && href.includes('kind=generation')) {
+        popupAtGenPlan.push(Boolean(document.querySelector('.mm-progress')));
         return { ok: true, json: async () => generationPlan };
     }
     if (href.includes('/model-manager/send/plan')) {
         planAsked.push(new URL(href, 'http://webui').searchParams);
+        popupAtPlan.push(Boolean(document.querySelector('.mm-progress')));
         if (plan === 'fail') throw new Error('server down');
         return { ok: true, json: async () => plan };
     }
@@ -335,6 +346,9 @@ async function send() {
 // ------------------------------------------------------ a Flux checkpoint
 plan = { success: true, preset: 'flux', manage_modules: true, source: 'file',
          select: ['clip_l.safetensors', 't5xxl_fp16.safetensors', 'ae.safetensors'], missing: [] };
+const plansFrom505 = popupAtPlan.length;
+const presetsFrom505 = popupAtPreset.length;
+const asksFrom505 = popupAtAsk.length;
 await send();
 check('the plan is asked for by the checkpoint\'s own file',
       [planAsked[0]?.get('file_path'), planAsked[0]?.get('base_model')],
@@ -344,6 +358,13 @@ check('Forge\'s preset is switched before anything of the image is pasted',
       events.filter((e) => /^(preset|checkpoint|paste)/.test(e)).map((e) => e.split(':')[0])
           .filter((e) => e !== 'checkpoint'), ['preset', 'paste']);
 check('to the model\'s', events[0], 'preset:flux');
+// The progress popup over the plan alone (#505): a stored image's Send
+// showed nothing while it waited; closed before Forge's UI preset is switched
+// and the loader asked, as under it Gradio's lists cannot open (#493).
+check('505. a gallery image\'s Send: the progress popup up as the plan is asked',
+      popupAtPlan.slice(plansFrom505), [true]);
+check('    and none as Forge\'s UI preset is switched or the loader asked',
+      [popupAtPreset.slice(presetsFrom505), popupAtAsk.slice(asksFrom505).map((a) => a.popup)], [[false], [false]]);
 check('and the modules it needs are selected, in place of the leftover VAE',
       selected(), ['clip_l.safetensors', 't5xxl_fp16.safetensors', 'ae.safetensors']);
 check('nothing is missing, so nothing is said', document.querySelector('.mm-notice'), null);
@@ -1601,7 +1622,8 @@ unnote.forEach((put) => put());
 preset.querySelector('input').value = 'sd';
 
 // A modal the person opened - the settings window, a question - up through a
-// Model Manager Send, which has no popup: the focus is refused, and Send hands
+// Model Manager Send, whose own popup is closed before Forge's controls are
+// touched (#505): the focus is refused, and Send hands
 // Gradio's handler the event itself, so the preset is switched and the files
 // go in; each list it opens is closed again.
 const trail = [];
@@ -1652,6 +1674,9 @@ await send();
 check('with no plan, nothing is sent, and it is said',
       [events.includes('paste'), events.some((e) => e.startsWith('preset')),
        document.querySelector('.mm-notice')?.textContent], [false, false, 'Could not send: the server did not answer.']);
+check('505. and the progress popup over its plan closed with it', Boolean(document.querySelector('.mm-progress')), false);
+// A popup left up holds every later focus Send needs: what follows could not run (#493).
+if (document.querySelector('.mm-progress')) done();
 document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
 
 // ---------------------------------------------------------- a LoRA's gallery
@@ -1791,8 +1816,11 @@ const notListed = { ...plan, checkpoint: null, checkpoint_problem: { reason: 'no
 const listedNow = { ...plan, checkpoint: 'anima.safetensors [635cf338]', checkpoint_problem: null };
 plan = notListed;
 let planNow = onceRefreshed(notListed, listedNow);
+const notListedPlansFrom = popupAtPlan.length;
 await send();
 clearInterval(planNow);
+check('505. a gallery image\'s: both asks of its plan, before Forge\'s refresh and after it, under the progress popup',
+      popupAtPlan.slice(notListedPlansFrom), [true, true]);
 check('an image\'s checkpoint Forge does not list yet: Forge\'s refresh pressed first, then sent with it, no dialog',
       [events.filter((e) => /^(refresh|preset|checkpoint|paste)/.test(e))[0],
        events.filter((e) => /^(checkpoint|paste)/.test(e)), document.querySelector('.mm-resources-modal')],
@@ -2862,7 +2890,17 @@ check('a generation\'s schedule type is the loader\'s: the page chooses none', c
 generationPlan = { success: true, preset: 'sd', checkpoint: '_SD_1.5/cyberrealistic.safetensors [bdfc5bafd3]',
                    checkpoint_missing: null, target: [], modules_missing: [] };
 modulesFrom = checkpointModules.length;
+const genPlansFrom = popupAtGenPlan.length;
+const genPresetsFrom = popupAtPreset.length;
+const genCheckpointsFrom = popupAtCheckpoint.length;
 await sendGeneration(263);
+check('505. a generation\'s Send: the progress popup up as its plan is asked, and none as Forge\'s UI preset is '
+      + 'switched or its checkpoint pressed',
+      [popupAtGenPlan.slice(genPlansFrom), popupAtPreset.slice(genPresetsFrom), popupAtCheckpoint.slice(genCheckpointsFrom)],
+      [[true], [false], [false]]);
+// A popup over Forge's controls is one a stop or a choice can leave up, holding every later
+// focus Send needs: what follows would crash before this check's failure is said (#493).
+if ([...popupAtPreset.slice(genPresetsFrom), ...popupAtCheckpoint.slice(genCheckpointsFrom)].some(Boolean)) done();
 check('one made with another model switches the preset, then the checkpoint, before the paste',
       events.filter((e) => /^(preset|checkpoint|paste)/.test(e)),
       ['preset:sd', 'checkpoint:_SD_1.5/cyberrealistic.safetensors [bdfc5bafd3]', 'paste']);
@@ -2906,6 +2944,7 @@ const genNotListed = { success: true, preset: null, checkpoint: null, checkpoint
 const genListed = { success: true, preset: null, checkpoint: 'mine.safetensors [1ce84e0c8c]', checkpoint_missing: null,
                     target: [], modules_missing: [] };
 generationPlan = genNotListed;
+const genNotListedFrom = popupAtGenPlan.length;
 const genNow = setInterval(() => {
     generationPlan = genRefreshes.includes('checkpoints') ? genListed : genNotListed;
 }, 5);
@@ -2914,6 +2953,8 @@ clearInterval(genNow);
 check('a generation whose checkpoint Forge does not list yet: Forge\'s refresh pressed, then sent with it, no dialog',
       [events.filter((e) => /^(refresh|checkpoint|paste)/.test(e)), document.querySelector('.mm-resources-modal')],
       [['refresh', 'checkpoint:mine.safetensors [1ce84e0c8c]', 'paste'], null]);
+check('505. a generation\'s: both asks of its plan, before Forge\'s refresh and after it, under the progress popup',
+      popupAtGenPlan.slice(genNotListedFrom), [true, true]);
 document.getElementById('forge_refresh_checkpoint')?.remove();
 document.getElementById('txt2img_lora_extra_refresh_internal')?.remove();
 generationPlan = { success: true, preset: null, checkpoint: null, checkpoint_missing: null,

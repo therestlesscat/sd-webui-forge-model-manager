@@ -36,8 +36,11 @@ let loaderAnswer = () => ({ pasted: true });
 let loaderDelay = 0;
 const loaderAsked = [];
 const timeline = [];
+// Whether Send's progress popup was up as the loader was asked (#505, #493).
+const popupAtLoader = [];
 sendLoaders(document, { onAsk: (tab, request) => {
     loaderAsked.push({ tab, ...request });
+    popupAtLoader.push(Boolean(document.querySelector('.mm-progress')));
     if (request.source !== undefined) pasted[tab] += 1;
     timeline.push(['answered', performance.now() + loaderDelay]);
 }, answer: (tab, request) => loaderAnswer(tab, request), delay: () => loaderDelay,
@@ -187,6 +190,31 @@ check('a replay the server turned into a paste: the page asks once, and says not
       [loaderAsked.slice(before).length, document.querySelector('.mm-notice')], [1, null]);
 loaderAnswer = () => ({ pasted: true });
 
+// The progress popup from the press until the plan answers (#505): a
+// generation's Send showed nothing while it waited. Closed before the loader
+// is asked (#493). The plan held.
+const popupShown = () => document.querySelector('.mm-progress');
+const fetchBeforeHeld = globalThis.fetch;
+let releasePlan;
+const heldPlan = new Promise((resolve) => { releasePlan = resolve; });
+let planHeldAsks = 0;
+globalThis.fetch = async (url, ...rest) => {
+    if (String(url).includes('/model-manager/send/plan')) { planHeldAsks += 1; await heldPlan; }
+    return fetchBeforeHeld(url, ...rest);
+};
+before = loaderAsked.length;
+const heldSend = act('generations.send', { tile: 0 });
+await waitFor('the plan asked, held', () => planHeldAsks > 0);
+await waitFor('the popup', () => popupShown(), 5);
+check('505. a generation\'s Send: the progress popup while the plan is asked, in its words; nothing sent yet',
+      [popupShown()?.textContent.includes('Getting the image ready to send'), loaderAsked.length - before], [true, 0]);
+releasePlan();
+await heldSend;
+await waitFor('the send, the plan answered', () => loaderAsked.length > before);
+check('    the plan answered: sent, no popup as the loader was asked, none left',
+      [loaderAsked.length - before, popupAtLoader.at(-1), !!popupShown()], [1, false, false]);
+globalThis.fetch = fetchBeforeHeld;
+
 // A plan the server cannot give stops the Send, saying so (#302) - it sent
 // the infotext as it was before.
 planAnswer = { success: false };
@@ -196,6 +224,7 @@ await waitFor('the notice', () => document.querySelector('.mm-notice'));
 check('no plan: nothing sent, and said',
       [loaderAsked.length - before, document.querySelector('.mm-notice')?.textContent],
       [0, 'Could not send: the server did not answer.']);
+check('505. and the progress popup closed with it', !!popupShown(), false);
 document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
 
 // Files this WebUI lacks - the hires checkpoint an infotext names - are said.
@@ -557,6 +586,7 @@ await waitFor('the dialog', () => dialog()?.querySelector('.mm-pick-row input:ch
 check('    Send opens the dialog, the image\'s own picked, nothing sent yet',
       [dialog()?.querySelector('[data-action="resources.chooseTick"]')?.checked, dialogSend()?.disabled,
        loaderAsked.length - at], [true, false, 0]);
+check('505.     the progress popup over its plan gone once the dialog opened', !!document.querySelector('.mm-progress'), false);
 dialogSend()?.dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the send', () => loaderAsked.length > at);
 check('    its Send sends, and opens no dialog again', !!dialog(), false);
