@@ -25,6 +25,12 @@ const server = {
     holdLibrary: null,              // a promise the library's answer waits on
     holdCivitai: null,              // a promise Civitai's answer waits on
     holdHashes: null,               // a promise the hash lookup waits on
+    sizes: {},                      // "version:hash" or version -> the size in KB Civitai gives (#379)
+    otherFiles: {},                 // image hash -> the other file of its version the library holds
+    away: {},                       // version id -> why the library's file is not there
+    asked: [],                      // every item the missing-resources route was asked about
+    noSizeFiles: new Set(),         // image hashes whose file Civitai lists with no size
+    civitaiFails: false,            // the missing-resources route failing, as when Civitai cannot be asked
 };
 const posts = [];                   // { version, model, file, newest }, in the order asked
 let inFlight = 0;
@@ -39,7 +45,8 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/civitai/download/progress')) return reply({ success: true, downloads: [...listed.values()] });
     if (href.includes('/civitai/file-by-hash')) {
         const versionId = Number(params.get('hash').replace('hash', ''));
-        return reply({ success: true, file: { file_id: FILE(versionId) + 5, name: 'own.safetensors', size_kb: 1 } });
+        return reply({ success: true, file: { file_id: FILE(versionId) + 5, name: 'own.safetensors',
+                                              ...(server.noSizeFiles.has(params.get('hash')) ? {} : { size_kb: 1 }) } });
     }
     if (href.includes('/civitai/download')) {
         const body = init.body;
@@ -64,15 +71,23 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/image-resources')) {
         if (server.holdLibrary) await server.holdLibrary;
         const ids = (params.get('version_ids') || '').split(',').filter(Boolean);
-        return reply({ success: true, hashes: {},
+        return reply({ success: true, hashes: {}, other_files: server.otherFiles,
+                       away: Object.fromEntries(ids.filter((id) => server.away[id]).map((id) => [id, server.away[id]])),
                        versions: Object.fromEntries(ids.filter((id) => server.installed.has(Number(id)))
                            .map((id) => [id, { version_id: Number(id) }])) });
     }
     if (href.includes('/missing-resources')) {
         if (server.holdCivitai) await server.holdCivitai;
+        if (server.civitaiFails) return reply({ success: false, error: 'Civitai is down' }, 500);
         const asked = JSON.parse(init.body?.get?.('versions') || '[]');
-        return reply({ success: true, versions: Object.fromEntries(asked.map(({ version_id: id }) =>
-            [id, server.civitai[id] || { model_id: id - 3000 }])) });
+        server.asked.push(...asked);
+        // As the server: a version's size is of the file its first item's hash names, else the default's.
+        const hashOf = {};
+        for (const item of asked) if (!(item.version_id in hashOf)) hashOf[item.version_id] = item.hash || '';
+        return reply({ success: true, versions: Object.fromEntries(asked.map(({ version_id: id }) => {
+            const size = server.sizes[`${id}:${hashOf[id]}`] ?? server.sizes[id];
+            return [id, server.civitai[id] || { model_id: id - 3000, ...(size !== undefined ? { size_kb: size } : {}) }];
+        })) });
     }
     if (href.includes('/resolve-hashes')) {
         if (server.holdHashes) await server.holdHashes;
@@ -409,6 +424,141 @@ for (const refused of [false, true]) {
     server.postHold = 0;
     check('8c. a row the library holds by its turn is not asked, and the pass ends without an error',
           [posted(from), error], [[7321, 7322], '']);
+}
+
+// ------------------------------------------------------------ 379. what a row's file comes to
+// A row offering a download, or whose download is on its way, says its file's size at the end of
+// its second line; Download all says what they come to, once every one is known.
+const sizeText = (id) => document.querySelector(`.mm-resources-modal [data-res-size="${id}"]`)?.textContent ?? null;
+{
+    server.sizes = { 7401: 102400, 7402: 200, 7403: 50000, 7404: 60000, 7405: 70000 };
+    server.installed.add(7403);
+    server.away[7404] = 'gone';
+    server.civitai[7405] = { model_id: 4405, version_gone: true, newest: { version_id: 7409, version_name: 'v9', file_stem: 'held',
+                                                                           size_kb: 80000, file: { version_id: 7409, file_stem: 'held' } } };
+    server.civitai[7406] = { model_id: 4406, version_gone: true, newest: { version_id: 7408, version_name: 'v3', file_stem: 'n3',
+                                                                           size_kb: 150000 } };
+    await open(image(30, [lora(7401), lora(7402), lora(7403), lora(7404), lora(7405), lora(7406)]));
+    await waitFor('379. Download all 3 with its total', () => allText().startsWith('Download all 3'), BUTTON_TRIES);
+    check('8. a size on each row offering a download; none Installed, away, or with its newest held',
+          [7401, 7402, 7403, 7404, 7405, 7406].map(sizeText), [' · 100.00 MB', ' · 200.00 KB', '', '', '', ' · 146.48 MB']);
+    check('11. a deleted version\'s row: the newest\'s size', sizeText(7406), ' · 146.48 MB');
+    check('12. Download all says what the rows it counts come to, in its label and its sentence',
+          [allText(), allButton()?.getAttribute('title')],
+          ['Download all 3 · 246.68 MB', '3 resources are not in your library, 246.68 MB in all. '
+           + 'One comes as its model\'s newest version: Civitai deleted the one the image names.']);
+    const pressed = pressRow(7402, '8. the row pressed');
+    await pressed;
+    await waitFor('8. the row on its way', () => /Queued|%|Downloading|Starting/.test(cell(7402)?.textContent || ''));
+    check('8. on its way, the size stays', sizeText(7402), ' · 200.00 KB');
+    listed.set(FILE(7402), { ...listed.get(FILE(7402)), status: 'complete', percent: 100, synced: true });
+    await waitFor('8. the landing', () => /Installed|Setting up/.test(cell(7402)?.textContent || ''), 40);
+    check('8. landed, the size goes', sizeText(7402), '');
+}
+{
+    // A deleted version whose newest's download failed: Retry asks for the newest again, its size the newest's.
+    server.civitai[7407] = { model_id: 4407, version_gone: true, newest: { version_id: 7410, version_name: 'v4', file_stem: 'n4',
+                                                                           size_kb: 40000 } };
+    server.refuse[7407] = 403;
+    await open(image(35, [lora(7407)]));
+    await waitFor('11. Download newest', () => cell(7407)?.textContent.trim() === 'Download newest');
+    await waitFor('12. Download all 1 with its size', () => allText().startsWith('Download all 1'), BUTTON_TRIES);
+    check('12. one row: its size in the label, and in the sentence in the singular', [allText(), allButton()?.getAttribute('title')],
+          ['Download all 1 · 39.06 MB', '1 resource is not in your library, 39.06 MB. '
+           + 'It comes as its model\'s newest version: Civitai deleted the one the image names.']);
+    await pressRow(7407, '11. the newest pressed');
+    await waitFor('11. Retry', () => cell(7407)?.textContent.trim() === 'Retry');
+    check('11. the newest\'s Retry: the newest\'s size', sizeText(7407), ' · 39.06 MB');
+    delete server.refuse[7407];
+}
+{
+    server.sizes = { 7411: 1000 };
+    await open(image(31, [lora(7411), lora(7412)]));
+    await waitFor('12. Download all 2', () => allText().startsWith('Download all 2'), BUTTON_TRIES);
+    check('12. one size not known: no total, and that row says no size, never "Unknown"',
+          [allText(), allButton()?.getAttribute('title'), sizeText(7412)],
+          ['Download all 2', '2 resources are not in your library.', '']);
+}
+{
+    // 9. The image's own file named on the first line - the library holds another file of its
+    // version - says its size there, and not again; another row named by hash says it, and so
+    // does one whose named file Civitai lists with no size (looked up first, so done by 7431's).
+    server.hashes = { hash7431: { version_id: 7431, model_id: 4431, name: 'Other Held', version_name: 'v1', model_type: 'LORA' },
+                      hash7432: { version_id: 7432, model_id: 4432, name: 'By Hash', version_name: 'v1', model_type: 'LORA' },
+                      hash7433: { version_id: 7433, model_id: 4433, name: 'No Size Named', version_name: 'v1', model_type: 'LORA' } };
+    server.otherFiles = { hash7431: { name: 'other.safetensors', file_size: 2048 }, hash7433: { name: 'other3.safetensors', file_size: 2048 } };
+    server.noSizeFiles.add('hash7433');
+    server.sizes = { '7431:hash7431': 1, '7432:hash7432': 5000, '7433:hash7433': 6000, 7431: 999, 7432: 999, 7433: 999 };
+    await open(image(32, [], [{ type: 'lora', name: 'no size named', hash: 'hash7433' }, { type: 'lora', name: 'other held', hash: 'hash7431' },
+                              { type: 'lora', name: 'by hash', hash: 'hash7432' }]));
+    await waitFor('9. the image\'s file named on the first line', () => (document.querySelector('.mm-resources-modal [data-res-name="7431"]')
+        ?.textContent || '').includes('1.00 KB'), 40);
+    check('9. no second size where the first line names the image\'s file; the size on the other row',
+          [sizeText(7431), sizeText(7432)], ['', ' · 4.88 MB']);
+    check('9. the first line names the image\'s file with no size: the size on the second line', sizeText(7433), ' · 5.86 MB');
+    server.otherFiles = {};
+}
+{
+    // 10. A row named by hash: its hash sent with its version, its file's size drawn. A later row of
+    // the same version with no hash is asked again, and shows the default file's size.
+    server.hashes = { hash7441: { version_id: 7441, model_id: 4441, name: 'Own File', version_name: 'v1', model_type: 'LORA' } };
+    server.sizes = { '7441:hash7441': 3000, '7441:': 1000 };
+    server.asked = [];
+    await open(image(33, [], [{ type: 'lora', name: 'own file', hash: 'hash7441' }]));
+    await waitFor('10. the hash row\'s size', () => sizeText(7441) === ' · 2.93 MB', 40);
+    check('10. the hash sent with its version', server.asked.filter((item) => item.version_id === 7441),
+          [{ version_id: 7441, model_id: 4441, hash: 'hash7441' }]);
+    server.asked = [];
+    await open(image(34, [lora(7441)]));
+    await waitFor('10. the later row\'s size', () => sizeText(7441) === ' · 1000.00 KB', 40);
+    check('10. a later row with no hash: asked again, the default file\'s size',
+          [server.asked.filter((item) => item.version_id === 7441), sizeText(7441)],
+          [[{ version_id: 7441, model_id: 4441 }], ' · 1000.00 KB']);
+}
+
+{
+    // A row a later image names by version alone, whose download was pressed under the image's file
+    // hash and refused: its Retry asks for that file again, and the size is that file's.
+    server.hashes = { hash7451: { version_id: 7451, model_id: 4451, name: 'Pressed By Hash', version_name: 'v1', model_type: 'LORA' } };
+    server.sizes = { '7451:hash7451': 4000, 7451: 2000 };
+    server.refuse[7451] = 403;
+    await open(image(36, [], [{ type: 'lora', name: 'pressed by hash', hash: 'hash7451' }]));
+    await waitFor('8. the hash row offers Download', () => cell(7451)?.textContent.trim() === 'Download', 40);
+    await pressRow(7451, '8. the hash row pressed');
+    await waitFor('8. the hash row refused', () => cell(7451)?.textContent.trim() === 'Retry');
+    delete server.refuse[7451];
+    await open(image(37, [lora(7451)]));
+    await waitFor('8. Download all 1 for the Retry', () => allText().startsWith('Download all 1'), BUTTON_TRIES);
+    check('8. a row named by version alone, its Retry under the image\'s file hash: that file\'s size, in the row and the total',
+          [sizeText(7451), allText()], [' · 3.91 MB', 'Download all 1 · 3.91 MB']);
+}
+{
+    // The same, where the dialog that pressed it under the image's file hash never had Civitai's
+    // answer: the later dialog asks with that hash, which no answer came for before.
+    server.hashes = { hash7471: { version_id: 7471, model_id: 4471, name: 'Asked Before', version_name: 'v1', model_type: 'LORA' } };
+    server.sizes = { '7471:hash7471': 4000, 7471: 2000 };
+    server.refuse[7471] = 403;
+    server.civitaiFails = true;
+    await open(image(40, [], [{ type: 'lora', name: 'asked before', hash: 'hash7471' }]));
+    await waitFor('8. the row offers Download, Civitai not answered', () => cell(7471)?.textContent.trim() === 'Download', 40);
+    await pressRow(7471, '8. the row pressed');
+    await waitFor('8. the row refused', () => cell(7471)?.textContent.trim() === 'Retry');
+    delete server.refuse[7471];
+    server.civitaiFails = false;
+    server.asked = [];
+    await open(image(39, [lora(7471)]));
+    await waitFor('8. Download all 1 for the chip\'s Retry', () => allText().startsWith('Download all 1'), BUTTON_TRIES);
+    check('8. a row pressed under a hash in a dialog Civitai did not answer: asked with that hash, and that file\'s size',
+          [server.asked.filter((item) => item.version_id === 7471), sizeText(7471), allText()],
+          [[{ version_id: 7471, model_id: 4471, hash: 'hash7471' }], ' · 3.91 MB', 'Download all 1 · 3.91 MB']);
+}
+{
+    // An image that gives its version as text: its row's size and the total all the same.
+    server.sizes = { 7461: 1000 };
+    await open(image(38, [{ type: 'LORA', name: 'Text Id', modelVersionId: '7461', modelId: 4461 }]));
+    await waitFor('8. Download all 1 for a version given as text', () => allText().startsWith('Download all 1'), BUTTON_TRIES);
+    check('8. a version the image gives as text: its size, and the total', [sizeText(7461), allText()],
+          [' · 1000.00 KB', 'Download all 1 · 1000.00 KB']);
 }
 
 check('the records the passes made are the rows\' own', Boolean(resourceDownloads[7290] && resourceDownloads[7295]), true);

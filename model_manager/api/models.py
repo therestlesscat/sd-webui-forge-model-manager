@@ -896,16 +896,19 @@ def register(app: FastAPI):
         library, from an earlier lookup, else one request to Civitai each.
 
         Args:
-            versions: JSON list of {version_id, model_id}; model_id may be null.
+            versions: JSON list of {version_id, model_id, hash}; model_id may be
+                null; hash, where given, the image's own file's (#379).
             hashes: comma-separated AutoV2 hashes of resources known by no version.
 
         Returns:
             versions: version id -> {file_stem, file_type, model_id, name,
-                version_name, base_model}; {gone: true} when Civitai no longer has the
+                version_name, base_model, size_kb}; {gone: true} when Civitai no longer has the
                 model, {version_gone: true, ...} when it has the model but not
-                that version - a download then takes the newest. Each with
-                `family` where one is known, the UI preset. Absent when
-                Civitai could not be asked.
+                that version - a download then takes the newest, its size its
+                `newest.size_kb`. Each with `family` where one is known, the UI
+                preset. `size_kb` is of the file the item's hash names, else of
+                the file a download takes; it and `newest.size_kb` are absent
+                where Civitai gave no size. Absent when Civitai could not be asked.
             hashes: hash -> version id, or null when Civitai does not know it.
                 Absent when it could not be asked, or was not this time: at
                 most resources.MAX_HASH_LOOKUPS are asked of Civitai per

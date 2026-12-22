@@ -279,33 +279,49 @@ def other_versions(db, version_id: int, model_id: int) -> List[Dict[str, Any]]:
     return sorted(found.values(), key=lambda v: place.get(v["version_id"], len(place)))
 
 
+def file_matching(files: List[Dict[str, Any]], file_hash: str) -> Optional[Dict[str, Any]]:
+    """
+    The file of a version's Civitai list that a hash names: any hash Civitai
+    lists for it equal to the hash, or the start of its SHA256 for 10
+    characters or more - an AutoV2 is its first ten. The match a press by hash
+    makes (file_for_hash), and the size the Resources dialog shows for it
+    (missing_files, #379). None where no file lists it.
+    """
+    from .hashing import hash_key, read_hashes
+    wanted = hash_key(file_hash)
+    if not wanted:
+        return None
+    for listed in files or []:
+        hashes = read_hashes(listed.get("hashes"))
+        if wanted in hashes.values() or (len(wanted) >= 10 and hashes.get("sha256", "").startswith(wanted)):
+            return listed
+    return None
+
+
 def file_for_hash(client, file_hash: str) -> Optional[Dict[str, Any]]:
     """
     The file on Civitai whose hash an image names - not only its version: a
     version can hold several files, an fp16 pruned and an fp32 full, each its
     own hash, and an image made with one cannot be made again with the other
-    (#233). Found among the version's files by any hash Civitai lists for
-    one, or as the start of its SHA256 - an AutoV2 is its first ten digits.
+    (#233). Found among the version's files by file_matching.
 
     Returns:
         {file_id, name, size_kb, fp, size, version_id, model_id} - file_id
         None if no file of the version lists the hash - or None if Civitai
         knows no version by it.
     """
-    from .hashing import hash_key, read_hashes
+    from .hashing import hash_key
     wanted = hash_key(file_hash)
     version = client.get_model_by_hash(file_hash) if wanted else None
     if not version:
         return None
     found = {"file_id": None, "name": None, "size_kb": None, "fp": None, "size": None,
              "version_id": version.get("id"), "model_id": version.get("modelId")}
-    for listed in version.get("files") or []:
-        hashes = read_hashes(listed.get("hashes"))
-        if wanted in hashes.values() or (len(wanted) >= 10 and hashes.get("sha256", "").startswith(wanted)):
-            meta = listed.get("metadata") or {}
-            found.update(file_id=listed.get("id"), name=listed.get("name"), size_kb=listed.get("sizeKB"),
-                         fp=meta.get("fp"), size=meta.get("size"))
-            break
+    listed = file_matching(version.get("files") or [], wanted)
+    if listed is not None:
+        meta = listed.get("metadata") or {}
+        found.update(file_id=listed.get("id"), name=listed.get("name"), size_kb=listed.get("sizeKB"),
+                     fp=meta.get("fp"), size=meta.get("size"))
     return found
 
 
@@ -445,10 +461,17 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
     """
     What the resources an image names, and the library lacks, will be called
     once downloaded: {versions: version id -> {file_stem, file_type, model_id,
-    name, version_name, base_model}, or {gone: true}, or {version_gone: true, ..., newest:
-    {version_id, version_name, file_stem, and `file` or `away` where the library holds
+    name, version_name, base_model, size_kb}, or {gone: true}, or {version_gone: true, ..., newest:
+    {version_id, version_name, file_stem, size_kb, and `file` or `away` where the library holds
     it here (held_newest)} or null};
     hashes: hash -> version id, or None when Civitai does not know it}.
+
+    A version's `size_kb` is of the file its item's `hash` names, where a file
+    of the version lists it (file_matching, the press's own match), else of
+    the file a download takes by default; the newest's, of the file its
+    download takes. Each is absent where Civitai gave no size (#379). Every
+    file's size and hashes are kept with the version, never answered, so a
+    later request naming another file is answered from memory.
 
     A version's name is its file's, as a download names it: the file
     download_service.pick_file_index() would take, from Civitai's model
@@ -463,7 +486,8 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
     - a LoRA's too; the page says a checkpoint's alone.
 
     Args:
-        wanted: [{version_id, model_id}]; model_id may be None.
+        wanted: [{version_id, model_id, hash}]; model_id may be None, hash
+            absent - of two items of one version, the first's hash counts.
         hash_list: lower-case hashes of resources known by no version, each once.
     """
     from .download_service import pick_file_index
@@ -480,6 +504,7 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
             wanted.append({"version_id": row["version_id"], "model_id": row.get("model_id")})
 
     model_of = {}
+    hash_of: Dict[str, str] = {}
     for item in wanted:
         try:
             version_id = int(item.get("version_id") or 0)
@@ -487,6 +512,7 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
             continue
         if version_id:
             model_of[version_id] = model_of.get(version_id) or item.get("model_id") or None
+            hash_of.setdefault(str(version_id), str(item.get("hash") or ""))
 
     ask = [v for v in model_of if v not in _MISSING_FILES]
     model_ids = sorted({int(model_of[v]) for v in ask if model_of[v]})
@@ -524,7 +550,8 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
                 listed_files = listed.get("files") or []
                 picked = listed_files[pick_file_index(listed_files)] if listed_files else {}
                 newest = {"version_id": listed.get("id"), "version_name": listed.get("name"),
-                          "file_stem": os.path.splitext(picked.get("name") or "")[0] or None}
+                          "file_stem": os.path.splitext(picked.get("name") or "")[0] or None,
+                          **({"size_kb": picked["sizeKB"]} if picked.get("sizeKB") is not None else {})}
             _MISSING_FILES[version_id] = {"version_gone": True, "model_id": model_id,
                                           "name": model_name, "file_type": model_type, "newest": newest}
             continue
@@ -541,6 +568,10 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
             # Its SHA-256, else its AutoV2: what the library's own file is
             # matched by (#304).
             "file_hash": hashes.get("sha256") or hashes.get("autov2"),
+            # The default file's size, and every file's size and hashes: a row
+            # named by its image's file hash says that file's size (#379).
+            "size_kb": chosen.get("sizeKB"),
+            "files": [{"sizeKB": f.get("sizeKB"), "hashes": dict(f.get("hashes") or {})} for f in files],
         }
 
     # What a sync read from the library's checkpoint of each version, which is
@@ -575,7 +606,15 @@ def missing_files(db, wanted: List[Dict[str, Any]], hash_list: List[str],
         if same and str(same.get("version_id")) == key:
             same = None
         family = read[key] if key in read else preset_for_base_model(answer.get("base_model"))
-        answers[key] = {**{k: v for k, v in answer.items() if k != "file_hash"},
+        # The size of the file the item's hash names, else the default's; a
+        # file named whose size Civitai did not give has none, never another's.
+        size = answer.get("size_kb")
+        if hash_of.get(key) and answer.get("files"):
+            named = file_matching(answer["files"], hash_of[key])
+            if named is not None:
+                size = named.get("sizeKB")
+        answers[key] = {**{k: v for k, v in answer.items() if k not in ("file_hash", "files", "size_kb")},
+                        **({"size_kb": size} if size is not None else {}),
                         **({"same_file": same} if same else {}), **({"family": family} if family else {})}
     return {"versions": {v: answer for v, answer in answers.items() if answer is not None},
             "hashes": by_hash}

@@ -1763,6 +1763,15 @@ async function sendSeveral(send) {
 // { gone: true, family }. A version it could not answer for is absent, and
 // asked about again by the next dialog.
 const civitaiModels = new Map();
+// The size in KB of the file each row's press takes, by version and the row's own file hash (#379):
+// a version's files differ, and the server answers the file a hash names, else the default. null
+// where Civitai gave none. A row whose key is not here is asked again, the server answering from
+// memory. A deleted version's size is its newest's, in its answer.
+const civitaiSizes = new Map();
+const sizeKey = (versionId, hash) => `${safeId(versionId)}:${String(hash || '').toLowerCase()}`;
+// The hash a row's press asks with: the image's file's, else the one its download record was
+// pressed with - a row a later image names by version alone still asks for that file.
+const pressHash = (resource) => resource.hash || resourceDownloads[resource.versionId]?.hash || '';
 // The versions being asked about, and all the asking under way: View waits on it.
 const askingVersions = new Set();
 let modelsAsked = Promise.resolve();
@@ -1783,9 +1792,19 @@ function askCivitaiModels(resources) {
     for (const resource of resources) if (withKnownNames(resource)) redrawView(resource.versionId, resource);
     rowsTyped();
     const again = (id) => !reaskedVersions.has(id) && Boolean(civitaiModels.get(id)?.versionGone && civitaiModels.get(id).newest);
-    const versions = resources.filter((r) => r.versionId && (!civitaiModels.has(r.versionId) || again(r.versionId))
+    // Answered for another of its files, or for none: its own file's size is asked (#379).
+    const sizeUnknown = (r) => {
+        const known = civitaiModels.get(r.versionId);
+        return Boolean(known) && !known.gone && !known.versionGone && !civitaiSizes.has(sizeKey(r.versionId, pressHash(r)));
+    };
+    const versions = resources.filter((r) => r.versionId && (!civitaiModels.has(r.versionId) || again(r.versionId) || sizeUnknown(r))
                                              && !askingVersions.has(r.versionId))
-        .map((r) => ({ version_id: r.versionId, model_id: r.modelId || null }));
+        .map((r) => ({ version_id: r.versionId, model_id: r.modelId || null,
+                       ...(pressHash(r) ? { hash: String(pressHash(r)).toLowerCase() } : {}) }));
+    // The server answers a version for its first item's hash; its size is kept under that one -
+    // by number, as the answer names it, where an image can give a version as text.
+    const sentHash = new Map();
+    for (const item of versions) if (!sentHash.has(Number(item.version_id))) sentHash.set(Number(item.version_id), item.hash || '');
     for (const { version_id: id } of versions) reaskedVersions.add(id);
     if (!versions.length) return modelsAsked;
     for (const { version_id: id } of versions) askingVersions.add(id);
@@ -1810,6 +1829,9 @@ function askCivitaiModels(resources) {
                                                                   name: answer.name || null,
                                                                   versionName: answer.version_name || null,
                                                                   type: answer.file_type || null });
+                    if (!answer.gone && !answer.version_gone && sentHash.has(Number(id))) {
+                        civitaiSizes.set(sizeKey(id, sentHash.get(Number(id))), answer.size_kb || null);
+                    }
                 }
             }
         } catch (error) {
@@ -1963,10 +1985,28 @@ function fileLabel(file, bytes) {
     return [kind, bytes ? formatBytes(bytes) : ''].filter(Boolean).join(', ');
 }
 
+/** The other file of the row's version the library holds, where it holds one and not the image's. */
+const otherFileHeld = (resource) => (resource.hash && !installedResourceHashes.has(resource.hash)
+    && otherFileHashes.get(resource.hash)) || null;
+
+/** The image's own file, as Civitai lists it, where the row's first line names it (otherFileHeld). */
+const namedImageFile = (resource) => (otherFileHeld(resource) && imageFiles.get(resource.hash)) || null;
+
+/**
+ * The size at the end of a row's second line (#379): of the file its press takes, while it offers
+ * one or its download is on its way (resourceRowState) - but not where its first line names the
+ * image's file with its size already. Nothing where it is not known, never "Unknown".
+ */
+function rowSizeHtml(resource, state) {
+    const named = namedImageFile(resource);
+    if (!state.size || named?.size_kb) return '';
+    return ` · ${escapeHtml(formatBytes(state.size))}`;
+}
+
 /** A row's name: the model, its version - and the image's file, with the one the library has instead. */
 function resourceNameHtml(resource) {
-    const held = resource.hash && !installedResourceHashes.has(resource.hash) && otherFileHashes.get(resource.hash);
-    const made = held && imageFiles.get(resource.hash);
+    const held = otherFileHeld(resource);
+    const made = namedImageFile(resource);
     const madeLabel = made ? fileLabel(made, made.size_kb ? made.size_kb * 1024 : 0) : '';
     const version = [resource.versionName, madeLabel].filter(Boolean).join(' · ');
     // The version the image used: its family, as the list's tab names it, and Civitai's base model
@@ -1981,10 +2021,11 @@ function resourceNameHtml(resource) {
                    ...(held ? [`<span class="mm-res-held">you have its ${escapeHtml(fileLabel(held, held.file_size) || held.name)} file</span>`] : [])];
     // What the row is doing and what Civitai says of it, on a line of their own: in the 9em
     // Download cell long words wrapped out of a one-line button (#451).
+    const state = resourceRowState(resource);
     return `<div class="mm-res-line">${nameButton(resource)}${
         version ? ` <span class="mm-res-version">${escapeHtml(version)}</span>` : ''}</div>`
-        + `<div class="mm-res-sub">${notes.join(' · ')}</div>`
-        + `<div class="mm-res-status" data-res-status="${safeId(resource.versionId)}">${resourceStatusHtml(resourceRowState(resource))}</div>`;
+        + `<div class="mm-res-sub">${notes.join(' · ')}<span data-res-size="${safeId(resource.versionId)}">${rowSizeHtml(resource, state)}</span></div>`
+        + `<div class="mm-res-status" data-res-status="${safeId(resource.versionId)}">${resourceStatusHtml(state)}</div>`;
 }
 
 // What a row says while its download is on its way: the words a Download
@@ -2115,9 +2156,9 @@ function standInSendText({ name, away }) {
 function resourceRowState(resource) {
     const id = resource.versionId;
     const job = rowDownload(resource);
-    const hash = resource.hash || resourceDownloads[id]?.hash || '';
+    const hash = pressHash(resource);
     const civitai = civitaiModels.get(id);
-    const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false, press: null,
+    const state = { cell: '', rowFact: null, civitaiFact: civitaiFact(civitai, job), offers: false, press: null, size: null,
                     galleryFact: resource.fromGallery ? { kind: 'muted', text: GALLERY_FACT } : null };
     // Named by a hash, it is not installed while the library provably holds
     // another file of its version (ownHeld).
@@ -2158,6 +2199,7 @@ function resourceRowState(resource) {
         if (!downloads()) return state;
         state.cell = newestButton(id, resource.modelId || civitai.modelId, civitai, 'Download newest');
         state.press = pressOf(id, resource.modelId || civitai.modelId, '', true);
+        state.size = pressSize(resource, civitai);
         return state;
     }
     // In the library, and Forge not yet told: a LoRA is loaded by no prompt and the list lacks a
@@ -2174,6 +2216,7 @@ function resourceRowState(resource) {
     const failed = job && (job.status === 'error' || job.status === 'cancelled');
     if (job && !failed) {
         state.cell = `<span class="mm-res-state">${onItsWayText(job)}</span>`;
+        state.size = pressSize(resource, civitai);
         return state;
     }
     // Downloads run with the Model Manager or the Civitai Browser (#182); with
@@ -2194,13 +2237,25 @@ function resourceRowState(resource) {
     if (failed && civitai?.versionGone && civitai.newest) {
         state.cell = newestButton(id, modelId, civitai, retry ? 'Retry' : 'Download newest');
         state.press = pressOf(id, modelId, '', true);
+        state.size = pressSize(resource, civitai);
         return state;
     }
     state.cell = `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.download"`
         + `${dataAttributes({ versionId: safeId(id), modelId: modelId ? safeId(modelId) : null, hash: hash || null })}`
         + `${other ? ' title="Download the file this image was made with"' : ''}>${retry ? 'Retry' : 'Download'}</button>`;
     state.press = pressOf(id, modelId, hash, false);
+    state.size = pressSize(resource, civitai);
     return state;
+}
+
+/**
+ * The size in bytes of the file a row's press takes, as the server answered it (#379): a deleted
+ * version's newest's, else the file the press's hash names (pressHash), else the default's. null
+ * where it is not known.
+ */
+function pressSize(resource, civitai) {
+    const kb = civitai?.versionGone ? civitai.newest?.size_kb : civitaiSizes.get(sizeKey(resource.versionId, pressHash(resource)));
+    return kb ? kb * 1024 : null;
 }
 
 /**
@@ -2276,8 +2331,8 @@ const downloadAllRows = () => resourcesRows.filter((row) => resourceRowState(row
  * downloads are off: a row's `press` is its drawn button's), and until every answer the rows wait on
  * is in (the library's for each row - a row a hash round adds is drawn before the library is asked
  * about it - Civitai's, and the image's last hash round, which can add rows): drawn sooner, it
- * counted 4, then nothing, then 5. While a pass pressed in this dialog runs, how
- * far it has come.
+ * counted 4, then nothing, then 5. With every counted row's size known, what they come to (#379).
+ * While a pass pressed in this dialog runs, how far it has come.
  */
 function downloadAllHtml() {
     const pass = downloadAllPasses.get(resourcesRequest);
@@ -2289,15 +2344,18 @@ function downloadAllHtml() {
     if (!resourcesRows.every((row) => answeredVersions.has(Number(row.versionId)))) return '';
     const rows = downloadAllRows();
     if (!rows.length) return '';
-    const newest = rows.filter((row) => resourceRowState(row).press.newest).length;
+    const states = rows.map((row) => resourceRowState(row));
+    const newest = states.filter((state) => state.press.newest).length;
+    // What they come to, once every one's size is known (#379): a total of some would say too little.
+    const total = states.every((state) => state.size) ? formatBytes(states.reduce((sum, state) => sum + state.size, 0)) : '';
     const sentence = rows.length === 1
-        ? `1 resource is not in your library.${newest
+        ? `1 resource is not in your library${total ? `, ${total}` : ''}.${newest
             ? ' It comes as its model\'s newest version: Civitai deleted the one the image names.' : ''}`
-        : `${rows.length} resources are not in your library.${newest === 1
+        : `${rows.length} resources are not in your library${total ? `, ${total} in all` : ''}.${newest === 1
             ? ' One comes as its model\'s newest version: Civitai deleted the one the image names.'
             : newest ? ` ${newest} come as their models' newest versions: Civitai deleted the ones the image names.` : ''}`;
     return `<button type="button" class="mm-btn primary mm-btn-small" data-action="resources.downloadAll"`
-        + ` title="${escapeHtml(sentence)}">Download all ${rows.length}</button>`;
+        + ` title="${escapeHtml(sentence)}">Download all ${rows.length}${total ? ` · ${escapeHtml(total)}` : ''}</button>`;
 }
 
 /**
@@ -2370,7 +2428,14 @@ function redrawResourceDownload(versionId, resource) {
     const cell = downloadCell(versionId);
     if (cell) cell.innerHTML = resourceDownloadCell(resource || row || { versionId, modelId: null });
     const status = document.querySelector(`.mm-resources-modal [data-res-status="${versionId}"]`);
-    if (status && row) status.innerHTML = resourceStatusHtml(resourceRowState(row));
+    const state = row ? resourceRowState(row) : null;
+    if (status && state) status.innerHTML = resourceStatusHtml(state);
+    // The size goes as the row stops offering, and comes as it offers again (#379).
+    const size = document.querySelector(`.mm-resources-modal [data-res-size="${versionId}"]`);
+    if (size && state) {
+        const html = rowSizeHtml(row, state);
+        if (size.innerHTML !== html) size.innerHTML = html;
+    }
     redrawDownloadsOff();
     redrawSendBar();
 }

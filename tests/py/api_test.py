@@ -1194,6 +1194,62 @@ try:
         db.delete_version(elsewhere)
         forge_paths.models_path = stand_in_before
         forge.cmd_opts.lora_dir = None
+    # 379. The size of the file a row's press takes: the file the image's own
+    # hash names among the version's, by the press's own match (file_matching),
+    # else the default's; a deleted version's newest's. Every file kept, so a
+    # later request naming another is answered from memory.
+    sha_full, sha_pruned, sha_nosize = 'BC' * 32, '11' * 32, 'DE' * 32
+    _Missing.models[710] = {'id': 710, 'name': 'Sized', 'type': 'LORA', 'modelVersions': [
+        {'id': 7101, 'name': 'one', 'files': [{'name': 'one.safetensors', 'primary': True, 'sizeKB': 1000.5,
+                                               'hashes': {'SHA256': 'AA' * 32, 'AutoV2': 'AAAAAAAAAA'}}]},
+        {'id': 7102, 'name': 'two', 'files': [
+            {'name': 'two_pruned.safetensors', 'primary': True, 'sizeKB': 2000,
+             'hashes': {'SHA256': sha_pruned, 'AutoV2': sha_pruned[:10]}},
+            {'name': 'two_full.safetensors', 'sizeKB': 4000,
+             'hashes': {'SHA256': sha_full, 'AutoV2': '9F9F9F9F9F', 'AutoV3': 'CDCDCDCDCDCD'}},
+            {'name': 'two_nosize.safetensors', 'hashes': {'SHA256': sha_nosize}}]},
+        # Its default listed second: what a download takes, not the first listed.
+        {'id': 7103, 'name': 'three', 'files': [
+            {'name': 'three_full.safetensors', 'sizeKB': 4000, 'hashes': {'SHA256': 'EF' * 32}},
+            {'name': 'three_pruned.safetensors', 'primary': True, 'sizeKB': 2000, 'hashes': {'SHA256': '22' * 32}}]}]}
+    _Missing.models[711] = {'id': 711, 'name': 'Sized Gone', 'type': 'LORA', 'modelVersions': [
+        {'id': 7112, 'name': 'v2', 'files': [{'name': 'gone_v2_full.safetensors', 'sizeKB': 9000},
+                                             {'name': 'gone_v2.safetensors', 'primary': True, 'sizeKB': 3000}]}]}
+    answered = []
+
+    def sized(*items):
+        code, body = post('/model-manager/missing-resources', versions=json.dumps(list(items)))
+        answered.extend((body.get('versions') or {}).values())
+        return {key: (answer or {}).get('size_kb', 'none') for key, answer in (body.get('versions') or {}).items()}
+
+    _Missing.asked = []
+    check('379. one file: its size; a hash naming the second of two files: the second\'s',
+          sized({'version_id': 7101, 'model_id': 710}, {'version_id': 7102, 'model_id': 710, 'hash': sha_full.lower()}),
+          {'7101': 1000.5, '7102': 4000})
+    _Missing.asked = []
+    check('379. the same version again with no hash, from memory: the default file\'s size, Civitai not asked',
+          (sized({'version_id': 7102, 'model_id': 710}), _Missing.asked), ({'7102': 2000}, []))
+    check('379. the default file listed second, no hash: its size, not the first listed\'s',
+          sized({'version_id': 7103, 'model_id': 710}), {'7103': 2000})
+    check('379. a hash no file of the version lists: the default file\'s size, which the press downloads',
+          sized({'version_id': 7102, 'model_id': 710, 'hash': 'ffffffffff'}), {'7102': 2000})
+    check('379. the hash as a listed AutoV2, a 12-character AutoV3, and the first 10 characters of a SHA-256',
+          [sized({'version_id': 7102, 'model_id': 710, 'hash': h})['7102']
+           for h in ('9f9f9f9f9f', 'cdcdcdcdcdcd', sha_full[:10].lower())], [4000, 4000, 4000])
+    check('379. its first 9 characters match no file: the default\'s size',
+          sized({'version_id': 7102, 'model_id': 710, 'hash': sha_full[:9].lower()}), {'7102': 2000})
+    check('379. the file named, its size not given: no size - never the default\'s',
+          sized({'version_id': 7102, 'model_id': 710, 'hash': sha_nosize.lower()}), {'7102': 'none'})
+    check('379. two items of one version: the first item\'s hash counts',
+          [sized({'version_id': 7102, 'model_id': 710, 'hash': sha_full.lower()}, {'version_id': 7102, 'model_id': 710}),
+           sized({'version_id': 7102, 'model_id': 710}, {'version_id': 7102, 'model_id': 710, 'hash': sha_full.lower()})],
+          [{'7102': 4000}, {'7102': 2000}])
+    code, body = post('/model-manager/missing-resources', versions=json.dumps([{'version_id': 7111, 'model_id': 711}]))
+    answered.extend((body.get('versions') or {}).values())
+    check('379. a deleted version: the newest\'s size, of the file its download takes',
+          ((body.get('versions', {}).get('7111') or {}).get('newest') or {}).get('size_kb'), 3000)
+    check('379. no answer holds the kept files or the hash matched by',
+          [key for answer in answered for key in (answer or {}) if key in ('files', 'file_hash')], [])
     # Civitai is asked about the same number of hashes per request as
     # /resolve-hashes asks (#109); the rest are left out, for the page to ask
     # about through it.
