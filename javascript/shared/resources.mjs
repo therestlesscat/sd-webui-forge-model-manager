@@ -1476,8 +1476,8 @@ function usualHtml() {
     if (answer.error) return `<div class="mm-usual-note">Could not read its usual settings: ${escapeHtml(answer.error)}.</div>`;
     if (!answer.applies) return usualHint(USUAL_HINT.asMade);
     if (!answer.source) {
-        return '<div class="mm-usual-note">Not enough to go by: fewer than 5 of your generations or Civitai\'s stored '
-               + 'images use it.</div>';
+        return '<div class="mm-usual-note">Not enough to go by: it takes 5 of your generations with it, or 5 of its '
+               + 'version\'s stored Civitai images, that record settings.</div>';
     }
     const cells = (answer.settings || []).map((r) => {
         const value = r.thin ? '<span class="mm-usual-thin">Not recorded enough</span>'
@@ -1490,7 +1490,7 @@ function usualHtml() {
             + `<span class="mm-usual-own">${escapeHtml(shownValue(answer.image?.[r.key]))}</span>`;
     }).join('');
     const from = answer.source === 'yours' ? `From ${Number(answer.uses)} of your generations with it.`
-        : `From ${Number(answer.uses)} Civitai images that name it.`;
+        : `From ${Number(answer.uses)} of Civitai's images of its version.`;
     const hires = answer.image?.hires ? ' Hires fix keeps the image\'s settings.' : '';
     // A Civitai Browser image's own values, which Civitai could not give at this ask (#458).
     const lost = answer.image_problem

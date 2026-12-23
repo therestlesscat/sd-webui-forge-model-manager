@@ -6,8 +6,9 @@ in this WebUI, its Distilled CFG Scale or Shift - beside the image's own, for
 the dialog to show and Send to use when ticked.
 
 The user's own generations with it answer when 5 or more record settings,
-while the Generations tab is on; else the stored Civitai images naming its
-version, when 5 or more do; else nothing. Every file of the pick's version
+while the Generations tab is on; else its version's stored Civitai images -
+those naming it, and those in its gallery naming no checkpoint (#506) - when
+5 or more do; else nothing. Every file of the pick's version
 counts: two WebUIs sharing a database each record their own copy's path.
 The counting reads the settings rows each image and generation keeps
 (`db/params_table.py`), grouped in SQL; the values are split by Send's own
@@ -55,7 +56,7 @@ def _named(row: Dict[str, Any], samplers: List[Any], schedulers: List[Any]) -> D
     (`sampler_and_scheduler`): Civitai's `Undefined` is Euler, as both WebUIs
     paste it; Automatic, which Send's lists leave out, is kept as named.
     """
-    from .send import sampler_and_scheduler
+    from .send import _label, match_scheduler, sampler_and_scheduler
     sampler = row.get("sampler")
     if sampler == "Undefined":
         sampler = "Euler"
@@ -65,6 +66,11 @@ def _named(row: Dict[str, Any], samplers: List[Any], schedulers: List[Any]) -> D
     # to be marked missing, as Send's notice names it (`missing_names`) -
     # never dropped, which would leave the row to the uses that remain.
     schedule = named["scheduler"] or row.get("scheduler")
+    # One given by another of Forge's names - `karras`, `sgm_uniform` - is that
+    # one (#506). One listed as given stays: names are compared bare, and two
+    # may differ by a sign alone.
+    if schedule not in [_label(s) for s in schedulers]:
+        schedule = match_scheduler(schedule, schedulers) or schedule
     return {**row, "sampler": named["sampler"], "schedule_type": schedule}
 
 

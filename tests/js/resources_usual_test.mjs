@@ -239,7 +239,7 @@ pick(LEAN.name);
 await waitFor('lean drawn', () => blockText().startsWith('Not enough'));
 check('19. nothing to go by: said, no tick, Send still enabled',
       [blockText(), Boolean(usualTick()), sendButton()?.disabled],
-      ['Not enough to go by: fewer than 5 of your generations or Civitai\'s stored images use it.', false, false]);
+      ['Not enough to go by: it takes 5 of your generations with it, or 5 of its version\'s stored Civitai images, that record settings.', false, false]);
 failing = true;
 pick(REAL.name);
 await waitFor('failure drawn', () => blockText().startsWith('Could not'));
@@ -262,7 +262,7 @@ await waitFor('real drawn', () => values().length);
 check('a setting this WebUI lacks, and one too few uses record: said, the image\'s kept for each',
       values().slice(0, 2), [['sampler', 'Gone Sampler · not in this WebUI'], ['schedule_type', 'Not recorded enough']]);
 check('    from Civitai\'s images, said so', block()?.querySelector('.mm-usual-from')?.textContent,
-      'From 284 Civitai images that name it. Hires fix keeps the image\'s settings.');
+      'From 284 of Civitai\'s images of its version. Hires fix keeps the image\'s settings.');
 
 // ------------------------------------------------- 34. the fifth setting
 pick(FLUX.name);

@@ -3,8 +3,9 @@ What a checkpoint picked in the Resources dialog is usually run with (#378):
 `usual_settings.usual()` and its route, `GET /model-manager/send/usual`.
 
 The user's own generations with the pick answer when 5 or more record
-settings, while the Generations tab is on; else the stored Civitai images
-naming its version, when 5 or more do. Each setting's most used value, with
+settings, while the Generations tab is on; else its version's stored Civitai
+images - naming it, or in its gallery and naming no checkpoint - when 5 or
+more do. Each setting's most used value, with
 its count out of the uses that record one, split by Send's own rule and
 matched to this WebUI's lists; a fifth row, Distilled CFG Scale or Shift,
 where the pick's UI preset takes one. Counted from the settings rows each
@@ -356,6 +357,93 @@ check('under 5 uses from either source: no source, every setting thin, the image
       (empty.get('applies'), empty.get('source'), empty.get('uses'), [r.get('thin') for r in empty.get('settings') or []],
        (empty.get('image') or {}).get('steps')), (True, None, 0, [True] * 4, 28))
 
+# ------------------------- 37. the version's own gallery (#506)
+def shown(version, metas, first_id):
+    """Civitai images in `version`'s gallery, each with the resources its meta gives, and none where it gives none."""
+    db.store_images(version, page=1, images=[{
+        'id': first_id + n, 'url': 'https://example.invalid/%d.jpeg' % (first_id + n), 'nsfwLevel': 1,
+        'modelVersionIds': [], 'meta': {'prompt': 'a stored image', **meta}} for n, meta in enumerate(metas)])
+
+
+def gallery_round(first_id, named=(), gallery=(), elsewhere=()):
+    """2007's usual settings with `named` naming it, `gallery` in its gallery and `elsewhere` in 2006's alone."""
+    db.clear_version_images(2007)
+    db.clear_version_images(2006)                          # an earlier check's name 2007 too
+    own = [{'civitaiResources': [{'type': 'checkpoint', 'modelVersionId': 2007}], **m} for m in named]
+    shown(2007, own + list(gallery), first_id)
+    if elsewhere:
+        shown(2006, elsewhere, first_id + 50)
+    c = usual('ck_c')
+    return c.get('source'), c.get('uses'), top(c, 'sampler')
+
+
+NAMING = {'sampler': 'Euler', 'steps': 20}
+BARE = {'sampler': 'DPM++ 2M', 'steps': 30}
+
+
+def listing(kind, version=2999):
+    """An image listing a LoRA, then `version` as a `kind`."""
+    return {**BARE, 'civitaiResources': [{'type': 'lora', 'modelVersionId': 3999}, {'type': kind, 'modelVersionId': version}]}
+
+
+check('37. 2 images naming the version and 6 in its gallery with no resource list: 8 uses, each once',
+      gallery_round(9301, [NAMING] * 2, [BARE] * 6), ('civitai', 8, ('DPM++ 2M', 6, 8)))
+check('    5 naming it, enough alone: its gallery counts all the same',
+      gallery_round(9351, [NAMING] * 5, [BARE] * 6), ('civitai', 11, ('DPM++ 2M', 6, 11)))
+check('    6 in its gallery that list LoRAs and no checkpoint: counted',
+      gallery_round(9401, gallery=[listing('lora')] * 6), ('civitai', 6, ('DPM++ 2M', 6, 6)))
+check('    a pick only its gallery answers for: a Send with its usual settings applies them',
+      us.chosen(db, {**OTHER_MODEL, 'use_checkpoint': 'ck_c', 'usual': True}), {'sampler': 'DPM++ 2M', 'steps': 30})
+NOTHING = (None, 0, (None, 0, 0))
+check('    6 in its gallery naming another checkpoint: not counted, whatever type it is given, and none',
+      [gallery_round(9501, gallery=[listing(kind)] * 6) for kind in ('checkpoint', 'Model', 'DiffusionModel', 'UNET', None)],
+      [NOTHING] * 5)
+check('    6 in its gallery that name it, as a UNET or a LoRA: each once',
+      gallery_round(9661, gallery=[listing('UNET', 2007)] * 3 + [listing('lora', 2007)] * 3),
+      ('civitai', 6, ('DPM++ 2M', 6, 6)))
+check('    6 with no resource list in another version\'s gallery: not counted',
+      gallery_round(9701, elsewhere=[BARE] * 6), (None, 0, (None, 0, 0)))
+gallery_round(9741, gallery=[BARE] * 6)
+shown(2006, [BARE] * 6, 9741)
+generations_on[0] = False
+check('    6 in the galleries of two versions: counted for each',
+      [(c.get('source'), c.get('uses')) for c in (usual('ck_c'), usual('ck_b'))], [('civitai', 6)] * 2)
+generations_on[0] = True
+check('    6 in its gallery that record a seed and a size alone: not counted',
+      gallery_round(9801, gallery=[{'seed': 7, 'Size': '512x512'}] * 6), (None, 0, (None, 0, 0)))
+
+# ------------------------- 38. a schedule type by another of Forge's names (#506)
+gallery_round(9901, [{**NAMING, 'Schedule type': 'karras'}] * 3 + [{**NAMING, 'Schedule type': 'Karras'}] * 2
+              + [{**NAMING, 'Schedule type': 'Simple'}] * 4)
+c = usual('ck_c')
+check('38. karras and Karras are one schedule type, shown as Forge lists it, and not missing',
+      (top(c, 'schedule_type'), row(c, 'schedule_type').get('missing')), (('Karras', 5, 9), False))
+gallery_round(9921, [{**NAMING, 'Schedule type': 'sgm_uniform'}] * 5)
+check('    sgm_uniform is SGM Uniform', top(usual('ck_c'), 'schedule_type'), ('SGM Uniform', 5, 5))
+SCHEDULERS += [('Beta', ['beta']), ('Beta+', ['beta_plus'])]
+gallery_round(9931, [{**NAMING, 'Schedule type': 'Beta+'}] * 5)
+check('    one this WebUI lists stays itself, beside another that differs by a sign alone',
+      top(usual('ck_c'), 'schedule_type'), ('Beta+', 5, 5))
+del SCHEDULERS[-2:]
+db.store_images(2999, page=2, images=[{
+    'id': 7002, 'url': 'https://example.invalid/7002.jpeg', 'nsfwLevel': 1, 'modelVersionIds': [2999],
+    'meta': {'prompt': 'another image sent', 'sampler': 'Euler', 'Schedule type': 'karras',
+             'civitaiResources': [{'type': 'checkpoint', 'modelVersionId': 2999}]}}])
+check('    the image\'s own beside it, too',
+      (usual('ck_c', {**OTHER_MODEL, 'image': 7002}).get('image') or {}).get('schedule_type'), 'Karras')
+K = os.path.join(SD, 'Stable-diffusion', 'only_yours.safetensors')
+raw.execute("INSERT INTO files (file_path, file_name, file_type) VALUES (?, ?, 'Checkpoint')", (K, os.path.basename(K)))
+raw.commit()
+PICKS['ck_k'] = K
+record(*[generation(K, line('Euler', 'karras', 20, 7)) for _ in range(3)],
+       *[generation(K, line('Euler', 'Karras', 20, 7)) for _ in range(2)])
+yours = usual('ck_k')
+check('    in your own generations too',
+      (yours.get('source'), top(yours, 'schedule_type'), row(yours, 'schedule_type').get('missing')),
+      ('yours', ('Karras', 5, 5), False))
+db.clear_version_images(2007)
+civitai(2007, [{'sampler': 'Euler'}] * 5, 9181)
+
 # ---------------------------------------- 26. answered from the index
 # With no statistics, SQLite takes `role = 'checkpoint'` as the way into
 # generations' rows once two paths are asked - D's version has two files -
@@ -368,7 +456,7 @@ def plan_of(name, word, args):
     sql = next((s for s in statements if word in s and 'GROUP BY' in s), None)
     if sql is None:
         return []
-    return [r[3] for r in raw.execute('EXPLAIN QUERY PLAN ' + sql, args if '?' in sql else ())]
+    return [r[3] for r in raw.execute('EXPLAIN QUERY PLAN ' + sql, args[:sql.count('?')])]
 
 
 civitai_plan = plan_of('ck_c', 'image_params', (2007,))
@@ -377,6 +465,11 @@ check('    (two files asked for yours)', len(db.generation_gallery_files(D)), 2)
 check('26. Civitai\'s read: the version\'s rows from its index alone, each settings row by its key',
       (any('COVERING INDEX idx_image_resources_version' in s for s in civitai_plan),
        any('INTEGER PRIMARY KEY' in s for s in civitai_plan)), (True, True))
+check('    its gallery\'s from an index alone, and each one\'s resources by the image',
+      (any(s.startswith('SEARCH g USING COVERING INDEX') and 'version_id=?' in s for s in civitai_plan),
+       any(s.startswith('SEARCH o ') and 'image_id=?' in s for s in civitai_plan),
+       [s for s in civitai_plan if s.startswith('SCAN ') and s != 'SCAN made']),
+      (True, True, []))
 check('    yours: the paths\' rows from their index alone, the role read from it',
       any('COVERING INDEX idx_resources_path' in s for s in yours_plan), True)
 

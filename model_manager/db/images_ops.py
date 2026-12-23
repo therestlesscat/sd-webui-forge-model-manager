@@ -12,7 +12,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from ..comfy_graph import FILLED_KEY, JUDGED_KEY, has_graph, judged_image, judging_filled, switch_from
+from ..comfy_graph import (CHECKPOINT_TYPES, FILLED_KEY, JUDGED_KEY, has_graph, judged_image, judging_filled,
+                           switch_from)
 from ..nsfw import SFW_MAX, image_level
 from ..prompt_rules import MIN_PROMPT_LENGTH
 from ..civitai.prompt_filter import PUBLIC_KEYS, resolve_images, with_resolved
@@ -30,6 +31,11 @@ IMAGE_PROMPTS = PromptTable("image_prompts", (("images", "prompt_id"), ("images"
 # Civitai's resource types, as the grouping reads them; anything else is `other`.
 ROLES = {"checkpoint": "checkpoint", "lora": "lora", "locon": "lora", "dora": "lora",
          "textualinversion": "embedding", "embed": "embedding", "vae": "vae", "upscaler": "upscaler"}
+
+# The types of a listed resource that may be the image's checkpoint: those Send
+# tells one by, `unet`, and none given - Civitai's generator writes no type, and
+# a version Civitai no longer has is given none (#506).
+_MAYBE_CHECKPOINT = (*CHECKPOINT_TYPES, "unet", "")
 
 # A gallery's rows with each image's prompt row, for "worth reading".
 _WITH_PROMPT = (" JOIN images i ON i.id = g.image_id"
@@ -600,23 +606,34 @@ class ImagesOps:
 
     def checkpoint_image_settings(self, version_id: int) -> List[Dict[str, Any]]:
         """
-        The settings the stored Civitai images naming a checkpoint version were
-        made with (#378), grouped: each distinct sampler, schedule type,
-        scheduler, steps, CFG, Distilled CFG Scale and Shift, how many images
-        give it, and the newest of them. The version's rows by its own index,
-        which holds no role and answers alone: with `role = 'checkpoint'`
-        SQLite reads a row per image, 2,600 pages more for one version of 5,761
-        images; the version names the checkpoint anyway. An image listing the
-        version twice counts once.
+        The settings a checkpoint version's stored Civitai images were made
+        with (#378), grouped: each distinct sampler, schedule type, scheduler,
+        steps, CFG, Distilled CFG Scale and Shift, how many images give it, and
+        the newest of them. Its images are those naming it, whatever gallery
+        shows them, and those in its own gallery that name no checkpoint (#506):
+        many uploads carry no resource list, and Civitai shows them there as
+        made with it. One whose list may name another checkpoint stays out
+        (`_MAYBE_CHECKPOINT`), and each image counts once. The images naming it
+        by the version's own index, which holds no role and answers alone: with
+        `role = 'checkpoint'` SQLite reads a row per image, 2,600 pages more for
+        one version of 5,761 images; the version names the checkpoint anyway.
+        They are left out of the gallery's half before its lists are read, which
+        halves the pages read; left in, one naming it by another type would
+        count twice.
         """
+        naming = "FROM image_resources INDEXED BY idx_image_resources_version WHERE version_id = ?"
         with self._cursor() as cursor:
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT p.sampler, p.schedule_type, p.scheduler, p.steps, p.cfg, p.distilled_cfg, p.shift,
-                       COUNT(DISTINCT p.image_id), MAX(p.image_id)
-                FROM image_resources r INDEXED BY idx_image_resources_version
-                JOIN image_params p ON p.image_id = r.image_id
-                WHERE r.version_id = ?
-                GROUP BY 1, 2, 3, 4, 5, 6, 7""", (version_id,))
+                       COUNT(*), MAX(p.image_id)
+                FROM (SELECT DISTINCT image_id {naming}
+                      UNION ALL
+                      SELECT g.image_id FROM image_galleries g WHERE g.version_id = ?
+                      AND g.image_id NOT IN (SELECT image_id {naming})
+                      AND NOT EXISTS (SELECT 1 FROM image_resources o WHERE o.image_id = g.image_id
+                          AND COALESCE(LOWER(o.type), '') IN ({', '.join('?' * len(_MAYBE_CHECKPOINT))}))) made
+                JOIN image_params p ON p.image_id = made.image_id
+                GROUP BY 1, 2, 3, 4, 5, 6, 7""", (version_id, version_id, version_id, *_MAYBE_CHECKPOINT))
             return [settings_group(row) for row in cursor.fetchall()]
 
     def stored_records(self, image_ids: Iterable[int]) -> List[Dict[str, Any]]:
