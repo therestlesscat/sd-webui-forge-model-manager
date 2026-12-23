@@ -143,6 +143,7 @@ function readModelFolders(text) {
 // Send's stand-ins (#507): each name chosen for with the sampler or schedule
 // type to use, or '' for an exact match turned off, in two groups.
 const STAND_IN_GROUPS = [['samplers', 'Samplers'], ['schedule_types', 'Schedule types']];
+const NAME_ORDERS = [['count', 'Most images'], ['name', 'Name']];
 function readStandIns(text) {
     let data = {};
     try { data = text && String(text).trim() ? JSON.parse(text) : {}; } catch (e) { data = {}; }
@@ -214,8 +215,9 @@ function createSettings() {
     const previewAsked = {};
     const previewDrawn = {};         // what each preview last drew, to skip redrawing it
     // Find names in your library (#507): the names the last press found,
-    // whether one is under way, and why it failed. Gone with the opening.
-    let names = { found: null, looking: false, error: '' };
+    // whether one is under way, why it failed, and what the lists are sorted
+    // by - 'count' or 'name'. Gone with the opening.
+    let names = { found: null, looking: false, error: '', by: 'count' };
     let keyTests = 0;                // a key test's answer is shown only if nothing changed since
     // The database file's space and backups, under Database file (#287).
     const upkeep = createUpkeep(() => root?.querySelector('#mm_settings_upkeep') || null);
@@ -913,7 +915,7 @@ function createSettings() {
      * One group's rows: the names a notice's link opened the table for, those
      * known by an exact match, those the setting holds, then those the button
      * found - one row a name, however it is spelt (its `key`, which the
-     * server gives) - the most used first.
+     * server gives) - the most used first, or A to Z.
      */
     function standInRows(group) {
         const { exact, chosen, asked = {} } = meta.stand_ins[group];
@@ -923,7 +925,9 @@ function createSettings() {
         exact.forEach((e) => add(e.name, e.key, { exact: e.as }));
         Object.entries(chosen).forEach(([name, key]) => add(name, key));
         (names.found?.[group] || []).forEach((n) => add(n.name, n.key, { count: n.count }));
-        return [...rows.values()].sort((a, b) => (b.count || 0) - (a.count || 0));
+        return [...rows.values()].sort(names.by === 'name'
+            ? (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })
+            : (a, b) => (b.count || 0) - (a.count || 0));
     }
 
     /** The names the draft holds a row's pick under: the row's own, or another spelling of it, saved before. */
@@ -977,7 +981,7 @@ function createSettings() {
         if (names.error) return `Your images could not be read: ${names.error}`;
         if (!names.found) return 'Lists the names your images use that this WebUI does not have.';
         return STAND_IN_GROUPS.some(([group]) => names.found[group].length)
-            ? 'Names in your images that this WebUI does not have, the most used first.'
+            ? 'Names in your images that this WebUI does not have.'
             : 'This WebUI has every sampler and schedule type your images name.';
     }
 
@@ -992,7 +996,23 @@ function createSettings() {
                         ${names.looking ? 'disabled' : ''}>Find names in your library</button>
                 <span class="${names.error ? 'mm-settings-map-gone' : ''}" role="status">${escapeHtml(findNote())}</span>
             </div>
-            <div class="mm-settings-folders" data-stand-in-lists>${standInLists()}</div></div>`;
+            <div class="mm-settings-map-find"><span>Sort by</span>
+                <div class="mm-settings-seg" role="group" aria-label="Sort by">${NAME_ORDERS.map(([by, label]) => `
+                    <button type="button" data-act="sort-names" data-by="${by}" aria-pressed="${by === names.by}"
+                            ${names.found ? '' : 'disabled'}>${label}</button>`).join('')}
+                </div></div>
+            <div class="mm-settings-folders mm-settings-map-lists" data-stand-in-lists>${standInLists()}</div></div>`;
+    }
+
+    /** The two lists drawn again, and the Sort by buttons as they now stand - greyed until there are counts to sort by. */
+    function drawStandIns() {
+        const lists = root.querySelector('[data-stand-in-lists]');
+        if (!lists) return;
+        lists.innerHTML = standInLists();
+        root.querySelectorAll('[data-act="sort-names"]').forEach((b) => {
+            b.disabled = !names.found;
+            b.setAttribute('aria-pressed', String(b.dataset.by === names.by));
+        });
     }
 
     async function findNames() {
@@ -1022,8 +1042,7 @@ function createSettings() {
             return;
         }
         tell({ looking: false, found: answer });
-        const lists = root.querySelector('[data-stand-in-lists]');
-        if (lists) lists.innerHTML = standInLists();
+        drawStandIns();
     }
 
     /**
@@ -1618,6 +1637,9 @@ function createSettings() {
             refreshModules();
         } else if (act === 'find-names') {
             findNames();
+        } else if (act === 'sort-names') {
+            names.by = t.dataset.by;
+            drawStandIns();
         } else if (t.dataset?.modulesText) {
             const key = t.dataset.modulesText;
             if (modules[key].text) {
@@ -1720,7 +1742,7 @@ function createSettings() {
         modulesPending = true;
         modulesRefreshing = false;
         presetsError = '';
-        names = { found: null, looking: false, error: '' };
+        names = { found: null, looking: false, error: '', by: 'count' };
         const table = fetch('/model-manager/settings/modules', { cache: 'no-store' })
             .then((r) => r.json())
             .then((answer) => (answer.success ? takeModules(answer.presets) : null))

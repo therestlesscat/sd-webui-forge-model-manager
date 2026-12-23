@@ -5182,6 +5182,11 @@ body:has(#lightboxModal[style*="display: flex"]) .mm-notices-past {
     cursor: pointer;
 }
 
+.mm-settings-seg > button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
 .mm-settings-seg > button + button,
 .mm-settings-seg-option + .mm-settings-seg-option {
     border-left: 1px solid var(--border-color-primary, #374151);
@@ -5854,6 +5859,12 @@ textarea.mm-settings-input {
     align-items: center;
     gap: 10px;
     font-size: 13px;
+}
+
+/* As wide as the longest names need, not as the window: a name stays beside
+   its count and its menu. */
+.mm-settings-map-lists {
+    max-width: 680px;
 }
 
 .mm-settings-map-cols,

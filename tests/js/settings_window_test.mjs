@@ -1837,6 +1837,9 @@ const headings = () => Array.from(table()?.querySelectorAll('.mm-settings-folder
 const findButton = () => table()?.querySelector('[data-act="find-names"]');
 const findNote = () => table()?.querySelector('.mm-settings-map-find [role="status"]')?.textContent;
 const boxFor = (key) => table()?.querySelector(`select[data-stand-in="${key}"]`);
+const sortButtons = () => Array.from(table()?.querySelectorAll('[data-act="sort-names"]') || []);
+const sortBy = () => sortButtons().map((b) => [b.textContent, b.getAttribute('aria-pressed'), b.disabled]);
+const namesIn = (group) => nameRows(group).map((r) => r.querySelector('select').dataset.standIn);
 const sendAs = (key, value) => {
     const box = boxFor(key);
     if (!box) return;
@@ -1874,7 +1877,7 @@ check('21. then a row a name, the most used first, each list with how many',
         ['Flux RealisticExact match', '0', 'DPM++ 2s a RF']],
        [['beta57', '77', ''], ['ddim_uniformExact match', '52', 'DDIM']],
        ['Samplers (5)', 'Schedule types (2)'],
-       'Names in your images that this WebUI does not have, the most used first.', 1]);
+       'Names in your images that this WebUI does not have.', 1]);
 check('21. a name is text, never markup', Boolean($('#mm_injected_name')), false);
 
 namesHeld = new Promise((resolve) => { releaseNames = resolve; });
@@ -1932,7 +1935,7 @@ table()?.querySelector('.mm-settings-reset')?.click();
 check('22. Reset: every pick gone, the exact matches as they are, the names found still there',
       [rowsOf('samplers').map((r) => r[2]), rowsOf('schedule_types'), status(), findNote()],
       [['', '', '', '', 'DPM++ 2s a RF'], [['beta57', '77', ''], ['ddim_uniformExact match', '52', 'DDIM']], '1 unsaved change',
-       'Names in your images that this WebUI does not have, the most used first.']);
+       'Names in your images that this WebUI does not have.']);
 await saveStandIns();
 check('22. saved as nothing', posted.at(-1), { [STAND_INS]: '' });
 SETTINGS[STAND_INS].value = '{"schedule_types":{"DDIM Uniform":""}}';
@@ -1964,6 +1967,39 @@ namesHeld = null;
 await new Promise((resolve) => setTimeout(resolve, 60));
 check('21. an answer for a window opened again since is dropped', [findNote(), rowsOf('samplers').length, findButton()?.disabled],
       ['Lists the names your images use that this WebUI does not have.', 1, false]);
+// Sort by, on names whose two orders differ in both lists.
+const counted = (rows) => rows.map(([name, count]) => ({ name, key: nameKey(name), count }));
+namesAnswer = { success: true, samplers: counted([['res_16s', 9], ['DPM2 a', 7], ['res_2m', 5], ['deis_2m', 3]]),
+                schedule_types: counted([['linear_quadratic', 8], ['beta57', 2]]) };
+const BY_COUNT = [['res16s', 'dpm2a', 'res2m', 'deis2m', 'fluxrealistic'], ['linearquadratic', 'beta57', 'ddimuniform']];
+const BY_NAME = [['deis2m', 'dpm2a', 'fluxrealistic', 'res2m', 'res16s'], ['beta57', 'ddimuniform', 'linearquadratic']];
+const bothLists = () => [namesIn('samplers'), namesIn('schedule_types')];
+await reopen({ section: 'send' });
+check('25. Sort by, with no counts to sort by yet: greyed', sortBy(), [['Most images', 'true', true], ['Name', 'false', true]]);
+await find();
+check('25. the names found: the most used first, and Sort by can be pressed', [bothLists(), sortBy()],
+      [BY_COUNT, [['Most images', 'true', false], ['Name', 'false', false]]]);
+sendAs('dpm2a', 'Euler a');
+sortButtons()[1]?.focus();
+sortButtons()[1]?.click();
+check('25. Name: both lists A to Z, case aside, a number read as one', [bothLists(), sortBy().map(([, pressed]) => pressed)],
+      [BY_NAME, ['false', 'true']]);
+check('25. an unsaved pick stays in its row, and the focus on the button',
+      [sortButtons().length, boxFor('dpm2a')?.value, mapped('dpm2a'), status(), document.activeElement === sortButtons()[1]],
+      [2, 'Euler a', true, '1 unsaved change', true]);
+sendAs('dpm2a', '');
+await find();
+check('25. the names found again: still by name', bothLists(), BY_NAME);
+sendAs('dpm2a', 'Euler a');
+table()?.querySelector('.mm-settings-reset')?.click();
+check('25. nor does Reset change the order', [bothLists(), sortBy(), boxFor('dpm2a')?.value],
+      [BY_NAME, [['Most images', 'false', false], ['Name', 'true', false]], '']);
+sortButtons()[0]?.click();
+check('25. Most images again: the most used first', [bothLists(), sortBy().map(([, pressed]) => pressed)], [BY_COUNT, ['true', 'false']]);
+sortButtons()[1]?.click();
+await reopen({ section: 'send' });
+check('25. opened again: Most images, as at first', sortBy().map(([, pressed]) => pressed), ['true', 'false']);
+namesAnswer = null;
 // Opened by the notice's link: a row for each name it says is missing. The
 // window closed first: a question about unsaved picks still up holds the focus.
 $('[data-act="cancel"]').click();
