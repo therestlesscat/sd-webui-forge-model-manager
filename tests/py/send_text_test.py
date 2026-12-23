@@ -841,10 +841,20 @@ check('    one listed as the image writes it stays, where another differs by a s
 check('    and one this WebUI lacks, as written (guard)', card(NEO, {'sampler': 'Euler', 'Schedule type': 'my_own'}), ['Euler', 'my_own'])
 check('507.6 a schedule type this WebUI lacks at the end of a sampler\'s name: the sampler found, the other named missing',
       read(NEO, 'er_sde_beta57'), ['ER SDE', 'beta57', ['beta57']])
-check('    each of the five known ones, the sampler missing too',
-      [read(([('Euler', ['euler'])], [('Karras', ['karras'])]), 'my one_' + n)
-       for n in ('ddim_uniform', 'linear_quadratic', 'kl_optimal', 'beta57', 'bong_tangent')],
-      [['my one', n, ['my one', n]] for n in ('ddim_uniform', 'linear_quadratic', 'kl_optimal', 'beta57', 'bong_tangent')])
+ENDINGS = ('ddim_uniform', 'linear_quadratic', 'kl_optimal', 'beta57', 'bong_tangent', 'FlowMatchEulerDiscreteScheduler',
+           'MOSS Shift Scheduler', 'beta_1_1', 'capitanZiT', 'ays_30+', 'sigmoid_offset')
+for ending in ENDINGS:
+    check('    a known one, the sampler missing too: ' + ending,
+          read(([('Euler', ['euler'])], [('Karras', ['karras']), ('Beta', ['beta'])]), 'my one_' + ending), ['my one', ending, ['my one', ending]])
+check('    an add-on\'s, after a sampler this WebUI has: only the schedule type is missing',
+      [read(NEO, n) for n in ('euler_capitanZiT', 'res_multistep_MOSS Shift Scheduler', 'Euler a sigmoid_offset')],
+      [['Euler', 'capitanZiT', ['capitanZiT']], ['Res Multistep', 'MOSS Shift Scheduler', ['MOSS Shift Scheduler']],
+       ['Euler a', 'sigmoid_offset', ['sigmoid_offset']]])
+check('    one an extension brings here is that one, and nothing is missing (guard)',
+      read((NEO[0], NEO[1] + [('FlowMatchEulerDiscreteScheduler', ['flow_match_euler_discrete'])]), 'Euler_FlowMatchEulerDiscreteScheduler'),
+      ['Euler', 'FlowMatchEulerDiscreteScheduler', []])
+check('    a sampler whose name ends in custom is whole (guard)',
+      read(NEO, 'my_sharp_custom')[1:], [None, ['my_sharp_custom']])
 check('507.7 Euler a_ddim_uniform is Euler a and DDIM, not Uniform', read(NEO, 'Euler a_ddim_uniform'), ['Euler a', 'DDIM', []])
 check('    nor after a sampler this WebUI lacks', read(NEO, 'heunpp2_ddim_uniform'), ['heunpp2', 'DDIM', ['heunpp2']])
 check('507.8 DPM++ 2M Karras beside a Schedule type is DPM++ 2M, and nothing is missing',

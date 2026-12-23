@@ -40,9 +40,13 @@ EXACT_SCHEDULERS = (
     ("Beta 57", "Beta57 (RES4LYF)"),
 )
 
-# Schedule types ComfyUI and RES4LYF write at the end of a sampler's name, known
-# as one also where this WebUI has none of them: `er_sde_beta57` is ER SDE.
-KNOWN_SCHEDULERS = ("ddim_uniform", "linear_quadratic", "kl_optimal", "beta57", "bong_tangent")
+# Schedule types ComfyUI, RES4LYF and other add-ons of ComfyUI's write at the end
+# of a sampler's name, known as one also where this WebUI has none of them:
+# `er_sde_beta57` is ER SDE. A name in common use for something else is left
+# out: `custom`, which also ends the names of samplers.
+KNOWN_SCHEDULERS = ("ddim_uniform", "linear_quadratic", "kl_optimal", "beta57", "bong_tangent",
+                    "FlowMatchEulerDiscreteScheduler", "MOSS Shift Scheduler", "beta_1_1", "capitanZiT", "ays_30+",
+                    "sigmoid_offset")
 
 
 def check_stand_ins(text: Any) -> Tuple[Optional[str], Any]:
