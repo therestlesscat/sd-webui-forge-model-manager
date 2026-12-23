@@ -1013,6 +1013,14 @@ class ModelsDatabase:
         """Your generations' settings with these checkpoint files, grouped. See db/generations_ops.py."""
         return self._generations.checkpoint_generation_settings(paths)
 
+    def image_sampler_counts(self) -> List[tuple]:
+        """The samplers and schedule types the stored Civitai images give, counted. See db/images_ops.py."""
+        return self._images.image_sampler_counts()
+
+    def generation_sampler_counts(self) -> List[tuple]:
+        """The same of your generations. See db/generations_ops.py."""
+        return self._generations.generation_sampler_counts()
+
     def stored_records(self, image_ids) -> List[Dict[str, Any]]:
         """The stored records of these images, whatever galleries show them. See db/images_ops.py."""
         return self._images.stored_records(image_ids)

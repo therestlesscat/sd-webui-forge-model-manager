@@ -636,6 +636,16 @@ class ImagesOps:
                 GROUP BY 1, 2, 3, 4, 5, 6, 7""", (version_id, version_id, version_id, *_MAYBE_CHECKPOINT))
             return [settings_group(row) for row in cursor.fetchall()]
 
+    def image_sampler_counts(self) -> List[tuple]:
+        """
+        Each distinct sampler, schedule type and scheduler the stored Civitai
+        images give, as written, and how many give it (#507). Reads the whole
+        settings table: for a button's press, never for a window opening.
+        """
+        with self._cursor() as cursor:
+            cursor.execute("SELECT sampler, schedule_type, scheduler, COUNT(*) FROM image_params GROUP BY 1, 2, 3")
+            return [tuple(row) for row in cursor.fetchall()]
+
     def stored_records(self, image_ids: Iterable[int]) -> List[Dict[str, Any]]:
         """
         The stored records of these images, whatever galleries show them: what

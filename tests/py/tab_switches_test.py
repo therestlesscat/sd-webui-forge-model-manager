@@ -217,6 +217,7 @@ SPEC = {
     ('GET', '/model-manager/settings'): 'any',
     ('GET', '/model-manager/settings/folder-example'): 'any',
     ('GET', '/model-manager/settings/modules'): 'any',
+    ('GET', '/model-manager/settings/missing-names'): 'any',
     ('POST', '/model-manager/settings/test-key'): 'any',
     ('GET', '/model-manager/settings/nsfw-levels'): 'any',
     ('POST', '/model-manager/settings'): 'any',
@@ -243,7 +244,7 @@ SPEC = {
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
 }
-check('the spec holds 115 routes', len(SPEC), 115)
+check('the spec holds 116 routes', len(SPEC), 116)
 
 app = FastAPI()
 api.setup_api(app)

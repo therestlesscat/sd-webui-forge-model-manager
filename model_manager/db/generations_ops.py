@@ -926,6 +926,13 @@ class GenerationsOps:
                 GROUP BY 1, 2, 3, 4, 5, 6, 7""", paths)
             return [settings_group(row) for row in cursor.fetchall()]
 
+    def generation_sampler_counts(self) -> List[tuple]:
+        """The same of your generations (images_ops.image_sampler_counts),
+        each counted once however many images it made; they record no scheduler."""
+        with self._cursor() as cursor:
+            cursor.execute("SELECT sampler, schedule_type, NULL, COUNT(*) FROM generation_params GROUP BY 1, 2")
+            return [tuple(row) for row in cursor.fetchall()]
+
     def checkpoint_image_counts(self, paths: Sequence[str]) -> Dict[str, int]:
         """
         How many of your images were made with each file's version, by path

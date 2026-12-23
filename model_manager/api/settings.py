@@ -320,6 +320,19 @@ def modules_table(drafts: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     return {"success": True, "presets": describe_presets(available_presets(), modules, texts)}
 
 
+def missing_names() -> Dict[str, Any]:
+    """
+    The samplers and schedule types the library's images and your generations
+    name that this WebUI does not have, for the stand-ins' table (#507).
+    """
+    from .. import send
+    from ..db import get_models_db
+    if not send.own_lists()[0]:
+        return {"success": False, "error": "this WebUI's samplers could not be read"}
+    db = get_models_db()
+    return {"success": True, **send.names_to_choose_for(db.image_sampler_counts() + db.generation_sampler_counts())}
+
+
 def test_key(typed: Optional[str] = None) -> Dict[str, Any]:
     """
     Whether Civitai takes an API key: the one typed into the window if there
@@ -427,6 +440,15 @@ def register(app: FastAPI):
         """
         try:
             return JSONResponse(modules_table(json.loads(drafts) if drafts else None))
+        except Exception as e:
+            return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
+    @app.get("/model-manager/settings/missing-names")
+    @gate("any")
+    def get_missing_names():
+        """What the stand-ins' button finds. A plain `def`: it reads two whole tables."""
+        try:
+            return JSONResponse(missing_names())
         except Exception as e:
             return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 

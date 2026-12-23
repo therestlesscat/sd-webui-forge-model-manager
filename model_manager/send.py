@@ -1660,6 +1660,28 @@ def stand_ins() -> Dict[str, Dict[str, str]]:
             for group, names in chosen.items()}
 
 
+def names_to_choose_for(counted: Sequence[tuple]) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    The names among `counted` - (sampler, schedule type, scheduler, how many)
+    as images give them - the settings' table has a row for (#507), whatever
+    the person has chosen: those this WebUI lacks, and those it knows by an
+    exact match alone. By the setting's groups, the most used first; spellings
+    of one name are one row, under the spelling used most, with the `key` a
+    row is found by. `undefined`, which Civitai writes for a sampler it does
+    not know, is no name.
+    """
+    own = own_lists()
+    found: Dict[str, Dict[str, Dict[str, int]]] = {group: {} for group in _GROUP.values()}
+    for sampler, schedule_type, scheduler, count in counted:
+        for entry in missing_names({"Sampler": sampler, "Schedule type": schedule_type, "scheduler": scheduler}, *own):
+            if entry["name"].lower() != "undefined":
+                spelt = found[_GROUP[entry["kind"]]].setdefault(_name_key(entry["name"]), {})
+                spelt[entry["name"]] = spelt.get(entry["name"], 0) + count
+    return {group: sorted(({"name": max(spelt, key=lambda n: (spelt[n], n)), "key": key, "count": sum(spelt.values())}
+                           for key, spelt in names.items()), key=lambda row: (-row["count"], row["name"].lower()))
+            for group, names in found.items()}
+
+
 def _with_exact(entries: List[Any], same: Sequence[Tuple[str, ...]], chosen: Dict[str, str]) -> List[Any]:
     """Forge's entries, each known by its exact matches too (sampler_map). A
     name one of Forge's own has stays that one's alone: an extension may bring
