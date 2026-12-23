@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +30,7 @@ webui_stub.install()
 from model_manager import send                           # noqa: E402
 from model_manager.scheduler import load                 # noqa: E402
 
+real_lists = send.forge_lists                            # before the checks below stand in for it
 fails = []
 def check(label, got, want=True):
     if got != want:
@@ -764,6 +766,113 @@ check('    without mend, as stored (guard)',
       attempt(lambda: send.generation_settings(refused_gen, {'generation': 40, 'image': 400})['text'].split('\n')[:2]),
       ['a lighthouse, (stormy sky:.1.1) <lora:alias:1>', 'Negative prompt: (blurry:.0.4)'])
 restore_reader()
+
+# --------------------- names other tools give this WebUI's samplers (#507)
+# Read by the lists each Forge has, under forge_lists, which adds the exact
+# matches; a name is matched as an image gives it, and named missing or not as
+# Send's notice names it.
+import forge_names                                       # noqa: E402
+send.forge_lists = real_lists
+
+
+def read(lists, sampler=None, schedule_type=None, scheduler=None):
+    """An image's names, as Send reads them, and what its notice names as missing."""
+    restore = forge_names.install(forge_host, lists)
+    try:
+        given = {k: v for k, v in (('sampler', sampler), ('Schedule type', schedule_type), ('scheduler', scheduler)) if v}
+        named = send.sampler_and_scheduler(given, *send.forge_lists())
+        line = {'Sampler': sampler, 'Schedule type': schedule_type, 'scheduler': scheduler}
+        return [named['sampler'], named['scheduler'], [m['name'] for m in send.missing_names(line, *send.forge_lists())]]
+    finally:
+        restore()
+
+
+NEO, EXTRA, ORIGINAL = forge_names.neo(), forge_names.neo(extra=True), forge_names.original()
+FORBIDDEN = forge_names.neo(forbidden=True)
+check('507.1 an exact match: ComfyUI\'s ddim_uniform is DDIM, in Neo', read(NEO, 'Euler', scheduler='ddim_uniform'), ['Euler', 'DDIM', []])
+check('    and in the original Forge', read(ORIGINAL, 'Euler', scheduler='ddim_uniform'), ['Euler', 'DDIM', []])
+check('    dpmpp_2m_sde_heun is DPM++ 2M SDE Heun, in the original Forge',
+      read(ORIGINAL, 'dpmpp_2m_sde_heun'), ['DPM++ 2M SDE Heun', None, []])
+check('    its _gpu too, a schedule type after it',
+      read(ORIGINAL, 'dpmpp_2m_sde_heun_gpu_karras'), ['DPM++ 2M SDE Heun', 'Karras', []])
+check('    Euler Ancestral CFG++ is Euler a CFG++, in Neo', read(NEO, 'Euler Ancestral CFG++'), ['Euler a CFG++', None, []])
+check('    Flux Realistic is DPM++ 2s a RF, in Neo', read(NEO, 'Flux Realistic'), ['DPM++ 2s a RF', None, []])
+check('    and the other way with Neo\'s Forbidden Knowledge on', read(FORBIDDEN, 'DPM++ 2s a RF'), ['Flux Realistic', None, []])
+check('    Beta57 (RES4LYF) is Beta 57, with Neo\'s extra samplers extension',
+      read(EXTRA, 'Euler', 'Beta57 (RES4LYF)'), ['Euler', 'Beta 57', []])
+check('507.2 a name whose sampler this WebUI lacks stays missing (guard)',
+      [read(NEO, 'dpmpp_2m_sde_heun')[2], read(ORIGINAL, 'Euler Ancestral CFG++')[2], read(ORIGINAL, 'Flux Realistic')[2],
+       read(NEO, 'Euler', 'Beta57 (RES4LYF)')[2]],
+      [['dpmpp_2m_sde_heun'], ['Euler Ancestral CFG++'], ['Flux Realistic'], ['Beta57 (RES4LYF)']])
+check('    and the label Neo shows is its own under either setting (guard)',
+      [read(NEO, 'DPM++ 2s a RF'), read(FORBIDDEN, 'Flux Realistic')],
+      [['DPM++ 2s a RF', None, []], ['Flux Realistic', None, []]])
+OWN = (ORIGINAL[0] + [('Heun by an extension', ['dpmpp_2m_sde_heun'])], ORIGINAL[1])
+check('    and a name a sampler of Forge\'s own has is that one\'s, not the exact match\'s (guard)',
+      read(OWN, 'dpmpp_2m_sde_heun')[0], 'Heun by an extension')
+OWN = (NEO[0], NEO[1] + [('Own uniform', ['ddim_uniform'])])
+check('    nor a schedule type\'s, which is found by that name', read(OWN, 'Euler', 'ddim_uniform')[1], 'Own uniform')
+check('507.3 names that are close to one of Neo\'s, and not the same, are missing (guard)',
+      [read(EXTRA, n)[2] for n in ('gradient_estimation_cfg_pp', 'linear/euler', 'dpmpp_2s_ancestral', 'multistep/dpmpp_2m')],
+      [['gradient_estimation_cfg_pp'], ['linear/euler'], ['dpmpp_2s_ancestral'], ['multistep/dpmpp_2m']])
+
+
+def card(lists, meta):
+    """The sampler and schedule type on an image's card."""
+    restore = forge_names.install(forge_host, lists)
+    try:
+        image = send.stamp_readings([{'meta': meta}])[0]
+        return [image['mm_sampler'], image['mm_scheduler']]
+    finally:
+        restore()
+
+
+check('507.4 an image\'s Schedule type, matched as its scheduler is: karras is Karras on its card',
+      card(NEO, {'sampler': 'Euler', 'Schedule type': 'karras'}), ['Euler', 'Karras'])
+check('    an exact match on its card', card(NEO, {'sampler': 'Euler Ancestral CFG++', 'scheduler': 'ddim_uniform'}), ['Euler a CFG++', 'DDIM'])
+restore = forge_names.install(forge_host, NEO)
+plan = send.civitai_settings(type('Db', (), {'filled_records': lambda self, ids: [
+    {'meta': {**IMAGE, 'sampler': 'Euler Ancestral CFG++', 'scheduler': 'ddim_uniform'}, 'width': 832, 'height': 1216}]})(), {'image': 1})
+restore()
+check('    and in what its Send pastes and sets',
+      ['Sampler: Euler a CFG++, Schedule type: DDIM,' in settings(plan['text']), plan['scheduler']], [True, 'DDIM'])
+check('    one listed as the image writes it stays, where another differs by a sign alone (guard)',
+      card((NEO[0], [('Beta', ['beta']), ('Beta+', ['beta_plus'])]), {'sampler': 'Euler', 'Schedule type': 'Beta+'}), ['Euler', 'Beta+'])
+check('    and one this WebUI lacks, as written (guard)', card(NEO, {'sampler': 'Euler', 'Schedule type': 'my_own'}), ['Euler', 'my_own'])
+check('507.6 a schedule type this WebUI lacks at the end of a sampler\'s name: the sampler found, the other named missing',
+      read(NEO, 'er_sde_beta57'), ['ER SDE', 'beta57', ['beta57']])
+check('    each of the five known ones, the sampler missing too',
+      [read(([('Euler', ['euler'])], [('Karras', ['karras'])]), 'my one_' + n)
+       for n in ('ddim_uniform', 'linear_quadratic', 'kl_optimal', 'beta57', 'bong_tangent')],
+      [['my one', n, ['my one', n]] for n in ('ddim_uniform', 'linear_quadratic', 'kl_optimal', 'beta57', 'bong_tangent')])
+check('507.7 Euler a_ddim_uniform is Euler a and DDIM, not Uniform', read(NEO, 'Euler a_ddim_uniform'), ['Euler a', 'DDIM', []])
+check('    nor after a sampler this WebUI lacks', read(NEO, 'heunpp2_ddim_uniform'), ['heunpp2', 'DDIM', ['heunpp2']])
+check('507.8 DPM++ 2M Karras beside a Schedule type is DPM++ 2M, and nothing is missing',
+      read(NEO, 'DPM++ 2M Karras', 'Karras'), ['DPM++ 2M', 'Karras', []])
+check('    the Schedule type given is the one kept', read(NEO, 'DPM++ 2M Karras', 'Beta'), ['DPM++ 2M', 'Beta', []])
+check('    Automatic is none given: the name\'s own is used, as Forge\'s paste does',
+      read(NEO, 'DPM++ SDE Karras', 'Automatic'), ['DPM++ SDE', 'Karras', []])
+check('    a sampler this WebUI lacks is named without the ending',
+      read(NEO, 'DPM2 a Karras', 'Karras'), ['DPM2 a', 'Karras', ['DPM2 a']])
+check('507.9 the longest schedule type comes off (guard)',
+      [read(NEO, 'heunpp2_sgm_uniform')[:2], read(NEO, 'DPM++ 2M_sgm_uniform')[:2]], [['heunpp2', 'SGM Uniform'], ['DPM++ 2M', 'SGM Uniform']])
+check('    a schedule type by another of its names; the first of two that share one, as Forge reads it',
+      read((NEO[0], [('First', ['one name']), ('Second', ['one name'])]), 'my own_one_name'), ['my own', 'First', ['my own']])
+check('    a schedule type with no sampler before it is read, and named whole (guard)',
+      read(NEO, '_simple'), ['', 'Simple', ['_simple']])
+check('    and nothing that is no schedule type does (guard)',
+      [read(NEO, n)[:2] for n in ('some_new_sampler', 'my own one')], [['some new sampler', None], ['my own one', None]])
+
+check('    nor a known one with no sampler before it, nor a schedule type beside another (guard)',
+      [read(NEO, '_beta57')[2], read(NEO, '_simple', 'Karras')], [['_beta57'], ['_simple', 'Karras', ['_simple']]])
+check('    a sampler whose own label ends in a schedule type is that one (guard)',
+      send.sampler_and_scheduler({'sampler': 'My Karras', 'Schedule type': 'Automatic'}, ['My', 'My Karras'], ['Karras', 'Simple']),
+      {'sampler': 'My Karras', 'scheduler': 'Automatic'})
+check('    and with Forge\'s lists unread nothing comes off (guard)',
+      send.split_sampler('er_sde_beta57', [], []), {'sampler': 'er sde beta57', 'scheduler': None})
+began = time.perf_counter()
+read(NEO, 'a ' * 10000 + 'b')
+check('    a name of 10,000 words is read in no time: the text is an uploader\'s (guard)', time.perf_counter() - began < 0.5)
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

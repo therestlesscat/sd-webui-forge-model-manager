@@ -54,9 +54,10 @@ def _named(row: Dict[str, Any], samplers: List[Any], schedulers: List[Any]) -> D
     """
     A settings row's sampler and schedule type as Send reads them
     (`sampler_and_scheduler`): Civitai's `Undefined` is Euler, as both WebUIs
-    paste it; Automatic, which Send's lists leave out, is kept as named.
+    paste it; Automatic, which Send's lists leave out, is kept as named, but
+    where the sampler's name ends in a schedule type: that one, as Send reads it.
     """
-    from .send import _label, match_scheduler, sampler_and_scheduler
+    from .send import sampler_and_scheduler
     sampler = row.get("sampler")
     if sampler == "Undefined":
         sampler = "Euler"
@@ -65,13 +66,7 @@ def _named(row: Dict[str, Any], samplers: List[Any], schedulers: List[Any]) -> D
     # ComfyUI's `scheduler` this WebUI lists none of is counted by its name,
     # to be marked missing, as Send's notice names it (`missing_names`) -
     # never dropped, which would leave the row to the uses that remain.
-    schedule = named["scheduler"] or row.get("scheduler")
-    # One given by another of Forge's names - `karras`, `sgm_uniform` - is that
-    # one (#506). One listed as given stays: names are compared bare, and two
-    # may differ by a sign alone.
-    if schedule not in [_label(s) for s in schedulers]:
-        schedule = match_scheduler(schedule, schedulers) or schedule
-    return {**row, "sampler": named["sampler"], "schedule_type": schedule}
+    return {**row, "sampler": named["sampler"], "schedule_type": named["scheduler"] or row.get("scheduler")}
 
 
 def _missing(key: str, value: Any, samplers: List[Any], schedulers: List[Any]) -> bool:

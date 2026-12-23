@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.111 - Samplers and schedule types under another tool's name
+
+*22 December 2026*
+
+An image made in ComfyUI or another tool can give a sampler or a schedule type a name this WebUI does not know, though it has the same one under its own. Send now reads the names that are exactly one of yours, and tells a sampler's name from a schedule type written at its end in more cases.
+
+- **0.111.0** (build 1059) - Send knows five more names for a sampler or schedule type this WebUI has: `ddim_uniform` is DDIM, `Euler Ancestral CFG++` is Euler a CFG++ and `Flux Realistic` is DPM++ 2s a RF in Forge Neo, `Beta57 (RES4LYF)` is Beta 57 with Neo's extra samplers extension, and `dpmpp_2m_sde_heun` is DPM++ 2M SDE Heun in the original Forge. Its notice named each as not in this WebUI. One of your generations whose text gives such a name, or another that Forge's paste does not read, such as `euler_ancestral`, is sent with this WebUI's name in its place; Forge took its first sampler for it. A schedule type at the end of a sampler's name is told apart where this WebUI lacks it, for the five names ComfyUI and RES4LYF use: `er_sde_beta57` sets ER SDE, and the notice names `beta57` alone. `Euler a_ddim_uniform` is Euler a and DDIM; it was read as a sampler "Euler a ddim" with Uniform. `DPM++ 2M Karras` beside a Schedule type of its own is DPM++ 2M, no longer named as missing, and a checkpoint's usual settings count it so. A sampler this WebUI lacks is named without the schedule type at its end, and an image's card shows a schedule type as this WebUI lists it, Karras for `karras` (#507).
+
 ## 0.110 - Download every missing resource in one press
 
 *21 December 2026*

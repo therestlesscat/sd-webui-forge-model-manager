@@ -425,6 +425,11 @@ gallery_round(9931, [{**NAMING, 'Schedule type': 'Beta+'}] * 5)
 check('    one this WebUI lists stays itself, beside another that differs by a sign alone',
       top(usual('ck_c'), 'schedule_type'), ('Beta+', 5, 5))
 del SCHEDULERS[-2:]
+gallery_round(9951, [{**NAMING, 'sampler': 'DPM++ 2M Karras', 'Schedule type': 'Karras'}] * 3
+              + [{**NAMING, 'sampler': 'DPM++ 2M', 'Schedule type': 'Karras'}] * 2)
+c = usual('ck_c')
+check('    DPM++ 2M Karras beside a Schedule type counts as DPM++ 2M, and is not missing (#507)',
+      (top(c, 'sampler'), row(c, 'sampler').get('missing')), (('DPM++ 2M', 5, 5), False))
 db.store_images(2999, page=2, images=[{
     'id': 7002, 'url': 'https://example.invalid/7002.jpeg', 'nsfwLevel': 1, 'modelVersionIds': [2999],
     'meta': {'prompt': 'another image sent', 'sampler': 'Euler', 'Schedule type': 'karras',

@@ -27,6 +27,7 @@ from .comfy_graph import is_checkpoint_type
 from .console import say
 from .db.params_table import (RE_PARAM, image_clip_skip, read_settings_line, record_meta, size_of as _size_of,
                               truthy as _truthy)
+from .sampler_map import EXACT_SAMPLERS, EXACT_SCHEDULERS, KNOWN_SCHEDULERS
 
 
 # ------------------------------------------------------------- the plan
@@ -995,24 +996,32 @@ def split_sampler(text: Any, samplers: List[Any], schedulers: List[Any]) -> Dict
     `schedulers` as Forge lists them, Automatic left out, in Forge's order.
     As Forge reads one, the schedule type comes off first: any of a schedule
     type's names at its end where what is left is a sampler Forge has (#309)
-    - `DPM++ 2M_sgm_uniform` is SGM Uniform, `dpm 2m sgm` being none; else,
-    as before, a schedule type's label after a space, the longest first, so
-    `heunpp2_sgm_uniform` is heunpp2 and SGM Uniform; else the whole is the
-    sampler.
+    - `DPM++ 2M_sgm_uniform` is SGM Uniform, `dpm 2m sgm` being none; else a
+    schedule type's name after a space, the longest first, so
+    `heunpp2_sgm_uniform` is heunpp2 and SGM Uniform - or the name of one this
+    WebUI may lack (KNOWN_SCHEDULERS, #507), so `er_sde_beta57` is ER SDE and
+    beta57; else the whole is the sampler.
     """
     if not _truthy(text):
         return {"sampler": None, "scheduler": None}
     whole = str(text).replace("_", " ")
     key = _bare(whole)
-    ends = [(_bare(n), _label(e)) for e in schedulers for n in ([e] if isinstance(e, str) else [e[0], *e[1]])]
+    listed = [(n, _label(e)) for e in schedulers for n in ([e] if isinstance(e, str) else [e[0], *e[1]])]
+    known = KNOWN_SCHEDULERS if samplers else ()
+    ends = [(_bare(n), label) for n, label in listed]
     for end, scheduler in ends:
         if end and key.endswith(end) and len(key) > len(end):
             rest = _sampler_named(key[:-len(end)], samplers)
             if rest:
                 return {"sampler": rest, "scheduler": scheduler}
-    for scheduler in sorted((_label(e) for e in schedulers), key=len, reverse=True):
-        if whole.endswith(" " + scheduler) or whole.lower().endswith(" " + scheduler.lower()):
-            return {"sampler": match_sampler(whole[:-(len(scheduler) + 1)], samplers), "scheduler": scheduler}
+    # The first where two share a name: Forge's own, before a known one. Only as
+    # many words from the end as a name has are tried: the text is an uploader's.
+    names = dict(reversed([*ends, *((_bare(n), n) for n in known)]))
+    parts = whole.rsplit(" ", max((len(re.split("[ _]", n)) for n in [*known, *(n for n, _ in listed)]), default=0))
+    for at in range(1, len(parts)):
+        before, scheduler = " ".join(parts[:at]), names.get(_bare(" ".join(parts[at:])))
+        if scheduler and (before or scheduler not in KNOWN_SCHEDULERS):
+            return {"sampler": match_sampler(before, samplers), "scheduler": scheduler}
     return {"sampler": match_sampler(whole, samplers), "scheduler": None}
 
 
@@ -1135,9 +1144,10 @@ def sampler_and_scheduler(meta: Dict[str, Any], samplers: List[str], schedulers:
     """
     The sampler and schedule type an image names: its `Schedule type`; else
     its `scheduler` - ComfyUI's and Civitai's generator's lowercase field
-    (#308) - as Forge lists it (`match_scheduler`); else the one its
+    (#308) - each as Forge lists it (`match_scheduler`); else the one its
     sampler's name ends in. The sampler is split from that name either way:
-    "DPM++ 2M Karras" with `scheduler` simple is DPM++ 2M and Simple.
+    "DPM++ 2M Karras" with `scheduler` simple is DPM++ 2M and Simple, and with
+    `Schedule type` Karras it is DPM++ 2M, not a sampler Forge lacks (#507).
     """
     sampler, scheduler = meta.get("sampler"), meta.get("Schedule type")
     if not _truthy(scheduler):
@@ -1145,10 +1155,21 @@ def sampler_and_scheduler(meta: Dict[str, Any], samplers: List[str], schedulers:
         if _truthy(sampler):
             split = split_sampler(sampler, samplers, schedulers)
             sampler, scheduler = split["sampler"], scheduler or split["scheduler"]
-    elif _truthy(sampler):
-        # Given beside a Schedule type, a name Forge has is matched too
-        # (#309: `Euler A`); one it does not is left as written.
-        sampler = _sampler_named(sampler, samplers) or sampler
+    else:
+        # One listed as given stays: names are compared bare, and two may
+        # differ by a sign alone.
+        if scheduler not in [_label(s) for s in schedulers]:
+            scheduler = match_scheduler(scheduler, schedulers) or scheduler
+        if _truthy(sampler):
+            # A name Forge has is matched here too (#309: `Euler A`); one it
+            # does not is left as written, less a schedule type at its end.
+            here = _sampler_named(sampler, samplers)
+            split = {"sampler": None} if here else split_sampler(sampler, samplers, schedulers)
+            if split["sampler"] and split["scheduler"]:
+                sampler = split["sampler"]
+                # Automatic is none given: Forge's paste takes the name's, too.
+                scheduler = split["scheduler"] if scheduler == "Automatic" else scheduler
+            sampler = here or sampler
     return {"sampler": sampler, "scheduler": scheduler}
 
 
@@ -1157,27 +1178,38 @@ def image_scheduler(meta: Dict[str, Any], samplers: List[str], schedulers: List[
     return sampler_and_scheduler(meta, samplers, schedulers)["scheduler"]
 
 
+def _line_names(fields: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    An infotext's fields as `sampler_and_scheduler` takes them: `Sampler`,
+    `Schedule type`, and the `scheduler` Send passes on from Civitai's data.
+    Automatic is none given - the original Forge's parser writes it in where
+    the text has no schedule type; Neo's writes Simple there, which cannot be
+    told from one given. `Undefined`, Civitai's, is Euler to both Forges'
+    paste.
+    """
+    given = [v if _truthy(v) and str(v) != "Automatic" else None
+             for v in (fields.get("Schedule type"), fields.get("scheduler"))]
+    return {"sampler": fields.get("Sampler") if fields.get("Sampler") != "Undefined" else None,
+            "Schedule type": given[0], "scheduler": given[1]}
+
+
 def missing_names(fields: Dict[str, Any], samplers: List[Any], schedulers: List[Any]) -> List[Dict[str, str]]:
     """
     The sampler and schedule type an infotext's fields name that this WebUI
-    has none of by Send's matching (#307): `Sampler`, `Schedule type`, and
-    the `scheduler` Send passes on from Civitai's data. Automatic is none
-    given - the original Forge's parser writes it in where the text has no
-    schedule type; `Undefined` is Euler to both. Nothing where Forge's lists
-    could not be read.
+    has none of by Send's matching (#307), each as written, the sampler less
+    a schedule type at its end (#507). Nothing where Forge's lists could not
+    be read.
     """
     if not samplers:
         return []
-    given = [v if _truthy(v) and str(v) != "Automatic" else None
-             for v in (fields.get("Schedule type"), fields.get("scheduler"))]
-    # `Undefined`, Civitai's, both Forges paste as Euler.
-    sampler = fields.get("Sampler") if fields.get("Sampler") != "Undefined" else None
-    meta = {"sampler": sampler, "Schedule type": given[0], "scheduler": given[1]}
+    meta = _line_names(fields)
     named = sampler_and_scheduler(meta, samplers, schedulers)
     missing = []
     if _truthy(meta["sampler"]) and named["sampler"] not in [_label(s) for s in samplers]:
-        missing.append({"name": str(meta["sampler"]), "kind": "sampler"})
-    scheduler = given[0] or given[1]
+        # `_simple` holds no sampler's name: it is named whole.
+        name = str(meta["sampler"])
+        missing.append({"name": name[:len(str(named["sampler"]))] or name, "kind": "sampler"})
+    scheduler = meta["Schedule type"] or meta["scheduler"] or named["scheduler"]
     if scheduler and match_scheduler(scheduler, schedulers) is None \
             and named["scheduler"] not in [_label(s) for s in schedulers]:
         missing.append({"name": str(scheduler), "kind": "schedule type"})
@@ -1186,12 +1218,12 @@ def missing_names(fields: Dict[str, Any], samplers: List[Any], schedulers: List[
 
 def _text_field(infotext: Any, key: str) -> Any:
     """A field of an infotext's settings line, as Forge's pattern reads it - a
-    line of three fields or more; None for none."""
+    line of three fields or more, the last of a field given twice; None for none."""
     last = str(infotext or "").strip().split("\n")[-1]
     fields = RE_PARAM.findall(last)
     if len(fields) < 3:
         return None
-    return next((v.strip() for k, v in fields if k.strip() == key), None)
+    return next((v.strip() for k, v in reversed(fields) if k.strip() == key), None)
 
 
 # A value Forge's pattern reads as one quoted value (`re_param`), and unquotes.
@@ -1583,7 +1615,7 @@ def settings_line(infotext: Any) -> bool:
     return len(RE_PARAM.findall(last)) >= 3
 
 
-def forge_lists() -> tuple:
+def own_lists() -> tuple:
     """Forge's samplers, and its schedulers but Automatic, each with the
     other names Forge knows it by (#309)."""
     from .forge_host import sampler_names, scheduler_names
@@ -1592,6 +1624,77 @@ def forge_lists() -> tuple:
     except Exception as e:
         say(f"Send: Forge's samplers could not be read: {e}")
         return [], []
+
+
+def _with_exact(entries: List[Any], same: Sequence[Tuple[str, ...]]) -> List[Any]:
+    """Forge's entries, each known by its exact matches too (sampler_map). A
+    name one of Forge's own has stays that one's alone: an extension may bring
+    the sampler itself."""
+    own = {_bare(n) for label, others in entries for n in (label, *others)}
+    known = []
+    for label, others in entries:
+        names = next((group for group in same if _bare(label) in [_bare(n) for n in group]), ())
+        known.append((label, [*others, *(n for n in names if _bare(n) not in own)]))
+    return known
+
+
+def forge_lists() -> tuple:
+    """The lists an image's names are matched with: Forge's (`own_lists`),
+    with the names other tools give the same samplers and schedule types (#507)."""
+    samplers, schedulers = own_lists()
+    return _with_exact(samplers, EXACT_SAMPLERS), _with_exact(schedulers, EXACT_SCHEDULERS)
+
+
+def _pasted_names(given: Dict[str, Any], schedulers: List[Any]) -> Dict[str, Any]:
+    """
+    A line's sampler and schedule type as Forge's own paste reads them
+    (get_sampler_and_scheduler, both WebUIs), by exact names alone: any name of
+    a schedule type after a space at the sampler's end, over the Schedule type
+    given, which is read by its label or first name. What is left is the
+    sampler's name, for Forge to have by its label or not.
+    """
+    listed = [[e] if isinstance(e, str) else [e[0], *e[1]] for e in schedulers]
+    name, scheduler = str(given["sampler"] or ""), given["Schedule type"]
+    scheduler = next((names[0] for names in listed if scheduler in names[:2]), scheduler)
+    for names in listed:
+        end = next((n for n in names if name.endswith(" " + n)), None)
+        if end:
+            name, scheduler = name[:-len(end) - 1], names[0]
+    return {"sampler": name, "scheduler": scheduler}
+
+
+def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    The last step of a Send's text (#507): what its settings line names in a
+    way Forge's own paste does not read (`_pasted_names`), written as this
+    WebUI lists it - one of its other names, an exact match - and a name that
+    holds both as two fields, as ER SDE and beta57 for `er_sde_beta57`, so the
+    notice names the half that is missing. A Civitai image's text is built with
+    this WebUI's names; a generation's own is as its WebUI wrote it. A line
+    Forge's paste reads is left byte for byte, and so is one with nothing more
+    found.
+    """
+    own = own_lists()
+    if not own[0]:
+        return found
+    samplers, schedulers = ([_label(e) for e in entries] for entries in own)
+    given = _line_names({key: _text_field(found.get("text"), key) for key in ("Sampler", "Schedule type", "scheduler")})
+    read, named = _pasted_names(given, own[1]), sampler_and_scheduler(given, *forge_lists())
+    sampler, scheduler = named["sampler"], named["scheduler"]
+    if sampler not in samplers:
+        # As written, less a schedule type at its end; `_simple` is that alone.
+        written = str(given["sampler"] or "")
+        sampler = written[:len(str(sampler or ""))] or written
+    if read["scheduler"] in schedulers:
+        scheduler = read["scheduler"]
+    if (read["sampler"] in samplers and scheduler == read["scheduler"]) or read == {"sampler": sampler, "scheduler": scheduler}:
+        return found
+    write = {}
+    if sampler != (given["sampler"] or ""):
+        write["sampler"] = sampler
+    if scheduler and scheduler != given["Schedule type"]:
+        write["schedule_type"] = scheduler
+    return {**found, "text": with_usual_line(found["text"], write)} if write else found
 
 
 def forge_upscalers() -> List[str]:
@@ -1889,6 +1992,9 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
     # The paste's event sets the schedule type the line was given: none where
     # the text has no settings line to give the usual ones to.
     pasted = (usual or {}).get("schedule_type") if settings_line(text) else None
+    scheduler = pasted or image_scheduler(meta, samplers, schedulers)
+    if schedulers and scheduler not in [_label(s) for s in schedulers]:
+        scheduler = None                    # one this WebUI lacks: Automatic, as the paste sets it
     # The two prompts as Forge's reader takes them out of the text (#315):
     # the image's stored reading. The chips' renames applied.
     prompts = [renamed(meta.get("prompt"), source.get("renames")),
@@ -1897,7 +2003,7 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
     return {
         "text": _mended(sent, *prompts) if sent and source.get("mend") else sent,
         "prompts": prompts,
-        "scheduler": pasted or image_scheduler(meta, samplers, schedulers) or "Automatic",
+        "scheduler": scheduler or "Automatic",
         "hires": had_hires(meta),
         # Neo writes `Clip skip` into its own text for SD 1.x alone.
         "clip_skip": clip_skip_value(_text_field(infotext, "Clip skip")),
@@ -1923,6 +2029,7 @@ def settings(db, source: Dict[str, Any], into: bool = False,
     found = generation_settings(db, source, into, usual) if source.get("kind") == "generation" \
         else civitai_settings(db, source, usual)
     if found is not None and not found.get("image_problem"):
+        found = with_names_here(found)
         found["other_model"] = _other_model(db, source)
     return found
 
