@@ -79,6 +79,28 @@ def _missing(key: str, value: Any, samplers: List[Any], schedulers: List[Any]) -
     return value not in [_label(s) for s in (samplers if key == "sampler" else schedulers)]
 
 
+_KINDS = {"sampler": "sampler", "schedule_type": "schedule type"}
+
+
+def _stand_in(key: str, value: Any) -> Optional[str]:
+    """What the person chose to use for a sampler or schedule type this WebUI lacks (#507, send.name_here), or None."""
+    from .send import name_here
+    use, stands_in = name_here(value, _KINDS[key]) if key in _KINDS else (None, False)
+    return use if stands_in else None
+
+
+def with_stand_ins(values: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    """
+    Usual settings, by key, for what sets them in the controls itself - Queue
+    for N checkpoints, the button beside the Checkpoint box: a stand-in in
+    place of each name this WebUI lacks (#507), and those names, by key. A
+    Send writes the name as it is, and its last step (send.with_names_here)
+    replaces it and says so.
+    """
+    used = {key: use for key, value in (values or {}).items() if (use := _stand_in(key, value))}
+    return ({**values, **used} if values else values), {key: values[key] for key in used}
+
+
 def _recorded(row: Dict[str, Any]) -> bool:
     return any(row.get(k) is not None for k in (*FOUR, "distilled_cfg", "shift"))
 
@@ -138,7 +160,7 @@ def _image_own(db, source: Dict[str, Any], samplers: List[Any], schedulers: List
 def chosen(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """
     The usual settings a Send applies, by key: each with a value 5 or more
-    uses record that this WebUI lists. None without `usual` in the source,
+    uses record that this WebUI lists or has a stand-in for. None without `usual` in the source,
     without a pick it applies to - an as-made one, or one Forge no longer
     lists - or with nothing to apply. Worked out again at the Send, by the
     function the dialog asked: the page sends the tick, never the values.
@@ -160,7 +182,8 @@ def chosen(db, source: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def applied(answer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """
     What of usual()'s answer a run takes, by key, in its order: each value 5
-    or more uses record that this WebUI lists. None for nothing to apply.
+    or more uses record that this WebUI lists, or has a stand-in for - under
+    its own name (with_stand_ins). None for nothing to apply.
     """
     # A pick they do not apply to answers no settings.
     found = {row["key"]: row["value"] for row in answer.get("settings") or []
@@ -184,8 +207,10 @@ def usual(db, checkpoint: str, source: Dict[str, Any], own: bool = True) -> Dict
         settings  per setting, in the dialog's order - the four, then the
                   fifth where the pick's preset takes one: {key, value,
                   count, of, thin (under 5 record it), missing (this WebUI
-                  lists no such sampler or schedule type)}; value None for
-                  none recorded
+                  lists no such sampler or schedule type, and the person
+                  chose none to use for it), as (the one they chose, #507)};
+                  value None for none recorded. Counted under the names the
+                  uses give: two samplers are never one by a stand-in
         extra     "distilled", "shift", or None: what the pick's preset
                   takes beside CFG in this WebUI (forge_host.extra_cfg)
         image     the image's own values, and `hires`; None without `own`,
@@ -223,9 +248,11 @@ def usual(db, checkpoint: str, source: Dict[str, Any], own: bool = True) -> Dict
     for key in keys:
         best = most_used([(g[key], g["uses"], g["newest"]) for g in groups]) if found else None
         value = _shown(best["value"]) if best else None
+        missing = _missing(key, value, samplers, schedulers)
+        use = _stand_in(key, value) if missing else None
         rows.append({"key": key, "value": value, "count": best["count"] if best else 0,
                      "of": best["of"] if best else 0, "thin": not best or best["of"] < MIN_USES,
-                     "missing": _missing(key, value, samplers, schedulers)})
+                     "missing": missing and not use, "as": use})
     answer = {"applies": True, "kind": kind, "source": found, "uses": uses, "settings": rows,
               "extra": extra if column in keys else None, "image": None}
     if not own:

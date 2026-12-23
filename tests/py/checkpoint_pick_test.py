@@ -154,7 +154,7 @@ check('1: its labels, and the kind this WebUI lacks said, not refused',
 check('1: its usual settings, their source and count',
       answer['usual'], {'values': {'sampler': 'Euler', 'schedule_type': 'Simple', 'steps': 25, 'cfg': 1.0,
                                    'distilled_cfg': 3.5}, 'source': 'yours', 'uses': 37, 'extra': 'distilled',
-                        'unset': [], 'not_listed': []})
+                        'unset': [], 'not_listed': [], 'in_place_of': {}})
 check('1: asked as the press asks for a list with no image', usual_asked,
       [('flux-unet.safetensors', {'use_checkpoint': 'flux-unet.safetensors'}, False)])
 
@@ -187,7 +187,7 @@ check('2: no checkpoint before it: Send\'s pick', answer['modules']['keep'], Fal
 answer = pick(db, 'sdxl-b.safetensors', 'sdxl-a.safetensors', usual=True)
 check('3: some settings only: the sampler alone, the thin and unrecorded ones named',
       answer['usual'], {'values': {'sampler': 'DPM++ 2M SDE'}, 'source': 'civitai', 'uses': 7, 'extra': 'shift',
-                        'unset': ['schedule_type', 'steps', 'cfg', 'shift'], 'not_listed': []})
+                        'unset': ['schedule_type', 'steps', 'cfg', 'shift'], 'not_listed': [], 'in_place_of': {}})
 answer = pick(db, 'flux-unet-2.safetensors', 'sdxl-a.safetensors', usual=True)
 check('3: a sampler this WebUI does not list, recorded by every use: said apart, with its value, not as too few',
       (answer['usual']['values'], answer['usual']['unset'], answer['usual']['not_listed']),
@@ -232,6 +232,21 @@ check('5: some settings only: the sampler set, every other control handed back w
       values, {'sampler': 'DPM++ 2M SDE', 'schedule_type': 'Karras', 'steps': 30, 'cfg': 5.0, 'fifth': -9.0})
 values, said = press('flux-aio.safetensors')
 check('5: no usual settings: every control handed back', (values, said['set']), (dict(zip(KEYS, GIVEN)), []))
+# A usual sampler this WebUI lacks, with a stand-in chosen (#507): the button sets it itself.
+import forge_names                                       # noqa: E402
+restore_lists, real_setting = forge_names.install(forge_host, forge_names.neo()), forge_host.setting
+forge_host.setting = lambda key: json.dumps({'samplers': {'DDPM': 'Euler a'}, 'schedule_types': {'beta57': 'Beta'}}) \
+    if key == 'model_manager_send_stand_ins' else real_setting(key)
+USUAL['mapped.safetensors'] = {'applies': True, 'kind': 'model', 'source': 'yours', 'uses': 6, 'extra': None,
+                               'settings': [row('sampler', 'DDPM'), row('schedule_type', 'beta57'), row('steps', 22)]}
+values, said = press('mapped.safetensors')
+check('29. the button sets the stand-ins, not the names the images give', [values[k] for k in KEYS[:3]], ['Euler a', 'Beta', 22])
+FILES['mapped.safetensors'] = FILES['sdxl-b.safetensors']
+answer = pick(db, 'mapped.safetensors', 'sdxl-a.safetensors', usual=True)['usual']
+check('29. and the route\'s answer has both, for the message', [answer['values'], answer.get('in_place_of'), answer['not_listed']],
+      [{'sampler': 'Euler a', 'schedule_type': 'Beta', 'steps': 22}, {'sampler': 'DDPM', 'schedule_type': 'beta57'}, []])
+restore_lists()
+forge_host.setting = real_setting
 real_usual = usual_settings.usual
 usual_settings.usual = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('no library'))
 values, said = press('flux-unet.safetensors')

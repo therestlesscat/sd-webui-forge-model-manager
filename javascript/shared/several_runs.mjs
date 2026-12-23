@@ -29,7 +29,7 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { escapeHtml } = await shared('core.mjs');
+const { escapeHtml, withStandIn } = await shared('core.mjs');
 
 // The settings the column gives by value alone: "Euler a", "Karras" say what they are.
 const UNNAMED_IN_SEVERAL = new Set(['sampler', 'schedule_type']);
@@ -43,12 +43,14 @@ export const shownValue = (value) => (value === null || value === undefined || v
 
 /**
  * A checkpoint's usual settings as its line says them, by key in their order:
- * "DPM++ 2M · Karras · Steps 30 · CFG scale 5".
+ * "DPM++ 2M · Karras · Steps 30 · CFG scale 5". `inPlaceOf`: the names its
+ * stand-ins replace, by key (#507), "DDPM → Euler a".
  */
-function usualValuesText(values) {
+function usualValuesText(values, inPlaceOf = {}) {
     return Object.entries(values || {})
         // A sampler and a schedule type read as themselves; a number needs its name.
-        .map(([key, value]) => `${UNNAMED_IN_SEVERAL.has(key) ? '' : `${USUAL_NAMES[key] || key} `}${shownValue(value)}`)
+        .map(([key, value]) => `${UNNAMED_IN_SEVERAL.has(key) ? '' : `${USUAL_NAMES[key] || key} `}${
+            inPlaceOf[key] ? withStandIn(inPlaceOf[key], value) : shownValue(value)}`)
         .join(' · ');
 }
 
@@ -68,7 +70,8 @@ function severalEachHtml({ entries = [], note = '', after = [] } = {}) {
     const below = after.map((text) => `<div class="mm-usual-note">${escapeHtml(text)}</div>`).join('');
     return `<div class="mm-usual-head">What each runs with</div>${each}${below}${
         note ? `<div class="mm-usual-note mm-usual-family" data-family-note>${escapeHtml(note)}</div>` : ''}`
-        + '<div class="mm-usual-from">A setting too few uses record, or one this WebUI lacks, stays as you set it. '
+        + '<div class="mm-usual-from">A setting too few uses record, or one this WebUI lacks and you chose nothing for, '
+        + 'stays as you set it. '
         + 'Hires fix follows each run\'s sampler, schedule type, CFG, and Distilled CFG or Shift.</div>';
 }
 
@@ -132,7 +135,7 @@ async function askedOf(body) {
 /** What one ticked checkpoint's line says, from its entry in the answer (several.runs_preview). */
 function runWhat(entry, task) {
     if (entry.problem) return `Queuing stops on it: ${entry.problem}`;
-    const values = entry.usual ? usualValuesText(entry.usual) : '';
+    const values = entry.usual ? usualValuesText(entry.usual, entry.in_place_of) : '';
     let what = {
         yours: 'Runs with your settings: Forge\'s selected checkpoint.',
         as_made: 'Runs as made, with the image\'s settings.',

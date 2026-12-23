@@ -82,18 +82,18 @@ def module_answer(db, path: str, found: Any, replaced: str) -> Dict[str, Any]:
 
 def usual_answer(db, checkpoint: str) -> Dict[str, Any]:
     """
-    A checkpoint's usual settings as a pick sets them: {values, source, uses,
-    extra, unset, not_listed} - the values usual_settings.applied keeps, by
-    key; "yours", "civitai" or None; how many uses record a setting; the fifth
+    A checkpoint's usual settings as a pick sets them: {values, in_place_of,
+    source, uses, extra, unset, not_listed} - the values usual_settings.applied
+    keeps, by key, with the person's stand-ins, and the names those replace (#507); "yours", "civitai" or None; how many uses record a setting; the fifth
     setting its preset takes; the keys too few uses record, or none; and the
     settings this WebUI does not list, {key, value} - a sampler it lacks -
     each of which stays as it is, said apart.
     """
-    from .usual_settings import applied, usual
+    from .usual_settings import applied, usual, with_stand_ins
     found = usual(db, checkpoint, {"use_checkpoint": checkpoint}, own=False)
-    values = applied(found) or {}
+    values, in_place_of = with_stand_ins(applied(found) or {})
     rows: List[Dict[str, Any]] = found.get("settings") or []
-    return {"values": values, "source": found.get("source"), "uses": int(found.get("uses") or 0),
+    return {"values": values, "in_place_of": in_place_of, "source": found.get("source"), "uses": int(found.get("uses") or 0),
             "extra": found.get("extra"),
             "unset": [row["key"] for row in rows if row.get("key") not in values and not row.get("missing")],
             "not_listed": [{"key": row["key"], "value": row.get("value")} for row in rows

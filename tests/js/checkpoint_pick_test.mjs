@@ -413,6 +413,12 @@ check('17: one setting too few record, and a sampler this WebUI does not list, e
       'flux-unet: Its usual settings, from 37 of your generations with it: CFG 1. Its number of steps is recorded by '
       + 'too few of them, and stays as it was. Its usual sampler, Restart, is one this WebUI does not list, and stays as '
       + 'it was.');
+await pickWith({ usual: { ...USUAL_ALL, values: { sampler: 'Euler a', schedule_type: 'Beta', cfg: 1 },
+                          in_place_of: { sampler: 'DDPM', schedule_type: 'beta57' }, unset: [] } },
+               { set: ['sampler', 'schedule_type', 'cfg'], not_taken: null });
+check('29. a usual sampler and schedule type with a stand-in (#507): said with the names they replace', lastNotice(),
+      'flux-unet: Its usual settings, from 37 of your generations with it: Euler a (in place of DDPM), '
+      + 'Beta (in place of beta57), CFG 1.');
 await pickWith({ modules: { ...MODULES, missing: [], not_found: ['ae-custom.safetensors'] } }, { set: [], not_taken: null });
 check('17: a file the settings name that Forge does not list: said', lastNotice(),
       'flux-unet: VAE / Text Encoder set to ae.safetensors, clip_l.safetensors. The settings name '

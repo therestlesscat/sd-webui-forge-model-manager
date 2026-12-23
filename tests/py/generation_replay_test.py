@@ -470,6 +470,8 @@ check('11. a kept press naming a sampler and a schedule type this WebUI lacks, c
       attempt(lambda: set_back('DPM2 a', 'beta57')), ['Euler a', 'Beta', [{**LACKS[0], 'as': 'Euler a'}, {**LACKS[1], 'as': 'Beta'}], []])
 check('    the usual settings replaced them: nothing said',
       attempt(lambda: set_back('DPM2 a', 'beta57', {'sampler': 'UniPC', 'schedule_type': 'Simple'})), ['UniPC', 'Simple', [], []])
+check('29. the usual sampler one this WebUI lacks, chosen for: its stand-in, and said (guard)',
+      attempt(lambda: set_back('Euler', 'Simple', {'sampler': 'DPM2 a', 'steps': 30})), ['Euler a', 'Simple', [{**LACKS[0], 'as': 'Euler a'}], []])
 stand_ins[0] = ''
 check('27. not chosen for: the boxes keep what is on screen, and both are named',
       attempt(lambda: set_back('DPM2 a', 'beta57')), ['on screen', 'on screen', [], LACKS])

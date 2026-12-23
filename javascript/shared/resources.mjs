@@ -24,7 +24,7 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { TIMING, apiCall, escapeHtml, dataAttributes, formatBytes, formatDay, formatNumber, safeId, safeUrl } = await shared('core.mjs');
+const { TIMING, apiCall, escapeHtml, dataAttributes, formatBytes, formatDay, formatNumber, safeId, safeUrl, withStandIn } = await shared('core.mjs');
 const { ON_ITS_WAY, downloads, downloadState, onItsWay, whenDownloading } = await shared('downloads.mjs');
 const { openMetaModal, closeMetaModal, closeViewer } = await shared('viewer.mjs');
 const { available, open } = await shared('loading.mjs');
@@ -1445,7 +1445,7 @@ function dialogListRedrawn() {
 // The block as last drawn, so an answer that changes nothing writes nothing.
 let drawnUsual = { block: null, html: '' };
 
-/** Whether an answer has anything the tick would send: a value 5 or more uses record that this WebUI lists. */
+/** Whether an answer has anything the tick would send: a value 5 or more uses record that this WebUI lists, or has a stand-in for. */
 function usualApplies(answer) {
     return Boolean(answer?.applies && answer.source
                    && (answer.settings || []).some((r) => r.value !== null && r.value !== undefined && !r.thin && !r.missing));
@@ -1482,7 +1482,7 @@ function usualHtml() {
     const cells = (answer.settings || []).map((r) => {
         const value = r.thin ? '<span class="mm-usual-thin">Not recorded enough</span>'
             : r.missing ? `${escapeHtml(shownValue(r.value))} <span class="mm-usual-thin">· not in this WebUI</span>`
-                : escapeHtml(shownValue(r.value));
+                : escapeHtml(withStandIn(shownValue(r.value), r.as));
         const count = r.thin ? '' : `${Number(r.count)} of ${Number(r.of)}`;
         return `<span class="mm-usual-name">${escapeHtml(USUAL_NAMES[r.key] || r.key)}</span>`
             + `<span class="mm-usual-value" data-usual-key="${escapeHtml(r.key)}">${value}</span>`

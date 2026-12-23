@@ -147,6 +147,19 @@ check('another family gets what Send picks for it, as paths, and is marked so',
 check("the image's own checkpoint takes no usual settings: it runs as made", rows[0]['settings'], None)
 check('every other takes its usual settings, as Send works them out',
       [r['settings'].get('usual') for r in rows[1:]], [USUAL['photo.safetensors'], USUAL['flux.safetensors']])
+# A usual sampler this WebUI lacks, with a stand-in chosen (#507): a run sets it itself, as no Send's last step follows.
+import forge_names                                       # noqa: E402
+restore_lists, real_setting, was = forge_names.install(forge_host, forge_names.neo()), forge_host.setting, USUAL['photo.safetensors']
+forge_host.setting = lambda key: json.dumps({'samplers': {'DDPM': 'Euler a'}, 'schedule_types': {'beta57': 'Beta'}}) \
+    if key == 'model_manager_send_stand_ins' else real_setting(key)
+USUAL['photo.safetensors'] = {'sampler': 'DDPM', 'schedule_type': 'beta57', 'steps': 22}
+kept_asked, kept_order = list(asked), list(order)
+mapped = several.checkpoint_rows(db, ['anime.safetensors', 'photo.safetensors'], {'image': IMAGE}, SELECTED)
+check('29. Queue for N checkpoints: a run takes the stand-ins, not the names the images give', mapped[1]['settings'],
+      {'usual': {'sampler': 'Euler a', 'schedule_type': 'Beta', 'steps': 22}})
+USUAL['photo.safetensors'], forge_host.setting = was, real_setting
+restore_lists()
+asked[:], order[:] = kept_asked, kept_order
 check('asked against the image Send was given, for each name',
       [(a.get('image_id'), a.get('usual'), a.get('use_checkpoint')) for a in asked],
       [(7, True, 'anime.safetensors'), (7, True, 'photo.safetensors'), (7, True, 'flux.safetensors')])

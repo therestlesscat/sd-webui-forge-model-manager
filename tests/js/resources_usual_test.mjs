@@ -264,6 +264,24 @@ check('a setting this WebUI lacks, and one too few uses record: said, the image\
 check('    from Civitai\'s images, said so', block()?.querySelector('.mm-usual-from')?.textContent,
       'From 284 of Civitai\'s images of its version. Hires fix keeps the image\'s settings.');
 
+// A name this WebUI lacks, with a stand-in chosen (#507): both, and the tick.
+const real = USUAL[REAL.name].settings;
+USUAL[REAL.name].settings = [setting('sampler', 'DDPM <x>', 200, 284, { as: 'Euler a' }),
+                             setting('schedule_type', 'beta57', 100, 284, { as: 'Beta' }), ...real.slice(2)];
+close();
+await open();
+pick(REAL.name);
+await waitFor('real drawn with its stand-ins', () => values().length);
+check('29. a missing sampler and schedule type with a stand-in: the arrow in place of "not in this WebUI"', values().slice(0, 2),
+      [['sampler', 'DDPM <x> \u2192 Euler a'], ['schedule_type', 'beta57 \u2192 Beta']]);
+USUAL[REAL.name].settings = [setting('sampler', 'DDPM', 200, 284, { as: 'Euler a' })];
+close();
+await open();
+pick(REAL.name);
+await waitFor('real drawn with one row', () => values().length === 1);
+check('29. it alone is enough for the tick', Boolean(usualTick()), true);
+USUAL[REAL.name].settings = real;
+
 // ------------------------------------------------- 34. the fifth setting
 pick(FLUX.name);
 await waitFor('flux drawn', () => values().some(([k]) => k === 'distilled_cfg'));

@@ -104,6 +104,7 @@ for path, preset in PRESETS.items():
 SAMPLERS = [('Euler', ['k_euler', 'euler']), ('Euler a', ['k_euler_a', 'euler_ancestral']),
             ('DPM++ 2M', ['k_dpmpp_2m', 'dpmpp_2m'])]
 SCHEDULERS = [('Karras', ['karras']), ('Simple', ['simple']), ('SGM Uniform', ['sgm_uniform'])]
+real_forge_lists = send.forge_lists
 send.forge_lists = lambda: (SAMPLERS, SCHEDULERS)
 
 # Neo's presets module, as forge_host_test stands it in.
@@ -612,6 +613,55 @@ send._source_pick_kind = lambda db_, source: 'same'
 check('14. a same pick - the image\'s file under another model - ticked: nothing applied',
       getattr(us, 'chosen', lambda *a: 'missing')(db, {**OTHER_MODEL, 'use_checkpoint': 'ck_d', 'usual': True}), None)
 send._source_pick_kind = real_kind
+
+# -------------------------- the person's stand-ins for a missing name (#507)
+# As Forge gives its lists here, DDPM missing from them, and the setting's text.
+import json                                              # noqa: E402
+import forge_names                                       # noqa: E402
+real_setting, stand_ins = host.setting, ['']
+host.setting = lambda key: stand_ins[0] if key == 'model_manager_send_stand_ins' else real_setting(key)
+restore_lists = forge_names.install(host, forge_names.neo())
+send.forge_lists = real_forge_lists
+DDPM_FOR = json.dumps({'samplers': {'DDPM': 'Euler a', 'Euler': 'Heun'}, 'schedule_types': {'beta57': 'Beta'}})
+
+
+def lacking(metas, first_id):
+    civitai_round(metas, first_id)
+    return usual('ck_c')
+
+
+answer = lacking([{'sampler': 'ddpm', 'Schedule type': 'beta57', 'steps': 21}] * 4 + [{'sampler': 'Euler a', 'Schedule type': 'Beta'}] * 3, 9161)
+check('29. DDPM and beta57, nothing chosen for: missing, as before (guard)',
+      [top(answer, 'sampler')[0], row(answer, 'sampler').get('missing'), row(answer, 'schedule_type').get('missing')],
+      ['ddpm', True, True])
+check('    and a Send applies neither (guard)', us.applied(answer), None)
+stand_ins[0] = DDPM_FOR
+answer = usual('ck_c')
+check('29. chosen for: the name the images give, with what Send uses for it, and not missing',
+      [[row(answer, k).get(f) for f in ('value', 'as', 'missing')] for k in ('sampler', 'schedule_type')],
+      [['ddpm', 'Euler a', False], ['beta57', 'Beta', False]])
+check('30. counted under the image\'s own name: 4 of 7, not 7 of 7 (guard)',
+      [top(answer, 'sampler'), top(answer, 'schedule_type')], [('ddpm', 4, 7), ('beta57', 4, 7)])
+check('    a sampler this WebUI has, chosen for all the same: its own name (guard)',
+      [row(lacking([{'sampler': 'Euler', 'steps': 20}] * 5, 9171), 'sampler').get(f) for f in ('value', 'as', 'missing')],
+      ['Euler', None, False])
+lacking([{'sampler': 'DDPM', 'Schedule type': 'beta57', 'steps': 21}] * 5, 9181)
+check('29. what a Send applies: the names as the images give them, for its last step',
+      us.chosen(db, {**OTHER_MODEL, 'use_checkpoint': 'ck_c', 'usual': True}), {'sampler': 'DDPM', 'schedule_type': 'beta57', 'steps': 21})
+found = sent('ck_c', True)
+check('29. a Send with them: the stand-ins in the paste and set after it, and named for the notice',
+      [picked(line_of(found), 'Sampler', 'Schedule type'), found.get('scheduler'),
+       [(u['name'], u['as']) for u in found.get('stand_ins') or []]] if isinstance(found, dict) else found,
+      [['Sampler: Euler a', 'Schedule type: Beta'], 'Beta', [('DDPM', 'Euler a'), ('beta57', 'Beta')]])
+stand_in_for = getattr(us, 'with_stand_ins', lambda values: values)
+check('29. what sets the controls itself: the stand-ins, with the names they replace',
+      stand_in_for({'sampler': 'DDPM', 'schedule_type': 'beta57', 'steps': 21}),
+      ({'sampler': 'Euler a', 'schedule_type': 'Beta', 'steps': 21}, {'sampler': 'DDPM', 'schedule_type': 'beta57'}))
+check('    one with none to replace, none of them, and no settings at all', [stand_in_for(v) for v in ({'sampler': 'Euler'}, {}, None)],
+      [({'sampler': 'Euler'}, {}), ({}, {}), (None, {})])
+stand_ins[0] = ''
+restore_lists()
+host.setting, send.forge_lists = real_setting, lambda: (SAMPLERS, SCHEDULERS)
 
 # ------------------------------------ a Civitai Browser image, fetched (#458)
 # Its record is fetched from Civitai for send/usual's view of one pick, the

@@ -238,7 +238,7 @@ check('the block lists what each runs with, with no tick; Hires fix following ea
        block().querySelector('.mm-usual-from')?.textContent],
       [false, 'What each runs with', [['Anime Mix v12', 'DPM++ 2M · Karras · Steps 20 · CFG scale 7'],
                                        ['Real v2', 'Steps 25 · CFG scale 4']],
-       'A setting too few uses record, or one this WebUI lacks, stays as you set it. Hires fix follows each run\'s '
+       'A setting too few uses record, or one this WebUI lacks and you chose nothing for, stays as you set it. Hires fix follows each run\'s '
        + 'sampler, schedule type, CFG, and Distilled CFG or Shift.']);
 for (const name of [OWN.name, LEAN.name, UNREAD.name]) tick(name);
 await waitFor('their answers', () => answered(LEAN.name) && answered(UNREAD.name));
@@ -371,6 +371,14 @@ check('#407: unreadable; none applying; one the press would refuse; one the list
        `Queuing stops on it: ${FLUX.name} needs T5-XXL, which this WebUI does not have.`, 'Steps 12',
        'Runs with your settings: too few uses record its own. Its family was not recognised when last read: it is read '
        + 'again when you queue.', 'Runs as made, with the image\'s settings. Its family is read when you queue.']);
+for (const name of Object.keys(RUN)) delete RUN[name];
+close();
+// A run's stand-ins (#507): each with the name it replaces, as the dialog of one draws it.
+RUN[MIX.name] = { how: 'usual', usual: { sampler: 'Euler a', schedule_type: 'Karras', steps: 12 }, in_place_of: { sampler: 'DDPM <x>' } };
+RUN[REAL.name] = { how: 'held', usual: { sampler: 'Euler a' }, in_place_of: {} };
+await ticking([MIX.name, REAL.name]);
+check('29. a usual sampler with a stand-in: the arrow in the list of what each runs with; none where nothing is replaced',
+      whats().map((text) => text.replace(/ \u00b7 as in task.*/, '')), ['DDPM <x> \u2192 Euler a \u00b7 Karras \u00b7 Steps 12', 'Euler a']);
 for (const name of Object.keys(RUN)) delete RUN[name];
 close();
 // The first ticked is what families are compared with: not read, not recognised, or no longer listed.

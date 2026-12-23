@@ -195,6 +195,20 @@ check('txt2img: one too few uses record runs with your settings: thin',
 answer = preview(['lacking.safetensors'])
 check('txt2img: one whose usual sampler this WebUI lacks runs with your settings: thin',
       (run(answer, 'lacking.safetensors')['how'], run(answer, 'lacking.safetensors')['usual']), ('thin', None))
+# One whose usual sampler has a stand-in chosen (#507): what it runs with, and the name that replaces.
+import json                                              # noqa: E402
+import forge_names                                       # noqa: E402
+restore_lists, real_setting, was = forge_names.install(forge_host, forge_names.neo()), forge_host.setting, USUAL['photo.safetensors']
+forge_host.setting = lambda key: json.dumps({'samplers': {'DDPM': 'Euler a'}}) if key == 'model_manager_send_stand_ins' else real_setting(key)
+USUAL['photo.safetensors'] = {'sampler': 'DDPM', 'steps': 30}
+answer = preview(['photo.safetensors'])
+check('29. txt2img: one whose usual sampler has a stand-in: what it runs with, and the name it replaces',
+      [run(answer, 'photo.safetensors').get(k) for k in ('how', 'usual', 'in_place_of')],
+      ['usual', {'sampler': 'Euler a', 'steps': 30}, {'sampler': 'DDPM'}])
+check('    as the press queues it', press(['photo.safetensors'])[0]['settings'], {'usual': {'sampler': 'Euler a', 'steps': 30}})
+USUAL['photo.safetensors'], forge_host.setting = was, real_setting
+restore_lists()
+check('    and one with none, no name', run(preview(['photo.safetensors']), 'photo.safetensors').get('in_place_of'), {})
 answer = preview(['photo.safetensors', 'anime.safetensors', 'thin.safetensors', 'broken.safetensors'])
 check('txt2img: one whose usual settings could not be read says so, and runs with yours, as the press does',
       (run(answer, 'broken.safetensors')['how'], run(answer, 'broken.safetensors')['usual'],

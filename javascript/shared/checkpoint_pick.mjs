@@ -435,7 +435,10 @@ async function setUsual(name, usual, ended) {
         return { said: [`Its usual settings could not be set${answer?.error ? `: ${answer.error}` : ''}.`], trouble: true };
     }
     const set = (answer.set || []).filter((key) => values[key] !== undefined);
-    const words = set.map((key) => (USUAL_WORDS[key] || String)(values[key]));
+    // A stand-in, with the name it replaces (#507): the button sets it itself, with no Send's notice after it.
+    const replaced = usual.in_place_of || {};
+    const words = set.map((key) => (USUAL_WORDS[key] || String)(values[key])
+        + (replaced[key] ? ` (in place of ${replaced[key]})` : ''));
     const said = [];
     if (words.length) {
         const from = usual.source === 'yours' ? `${usual.uses} of your generations with it`

@@ -207,8 +207,9 @@ def _decide(db, plan: _Plan, name: str, path: str, family: Optional[str],
     a file missing a kind refused before anything more is asked - and its
     usual settings: none for the one your settings were set up for, what the
     task held for it, or what Send works out for it. {modules, same, own,
-    usual, kept}: `own` for a checkpoint of the selected one's family picked
-    for its own needs; `kept` "yours" or "held" where the usual settings were
+    usual, in_place_of, kept}: `own` for a checkpoint of the selected one's
+    family picked for its own needs; `in_place_of` the names the usual
+    settings' stand-ins replace (#507); `kept` "yours" or "held" where the usual settings were
     not asked. Needs are compared only where both are known: `selected_needs`
     None, or no `found`, keeps the family alone deciding, as before #464.
     `found`: what the file is, read already (a send_plan.SendModel), for
@@ -219,7 +220,7 @@ def _decide(db, plan: _Plan, name: str, path: str, family: Optional[str],
     ones called.
     """
     from ..send import family_pick
-    from ..usual_settings import chosen
+    from ..usual_settings import chosen, with_stand_ins
 
     same = family == selected_family
     own = same and selected_needs is not None and found is not None and _needs(found) != selected_needs
@@ -236,7 +237,7 @@ def _decide(db, plan: _Plan, name: str, path: str, family: Optional[str],
         installed = forge_host.installed_modules()
         modules = [installed[label] for label in labels if label in installed]
     file_key = os.path.normcase(path) if path else None
-    kept = None
+    kept, in_place_of = None, {}
     if plan.yours is not None and file_key == plan.yours:
         usual, kept = None, "yours"
     elif name in plan.held:
@@ -244,8 +245,9 @@ def _decide(db, plan: _Plan, name: str, path: str, family: Optional[str],
     elif file_key in plan.held_files:
         usual, kept = (plan.held_files[file_key] or {}).get("usual"), "held"
     else:
-        usual = (ask or chosen)(plan.asked, {**plan.image, "usual": True, "use_checkpoint": name})
-    return {"modules": modules, "same": same, "own": own, "usual": usual, "kept": kept}
+        usual, in_place_of = with_stand_ins(
+            (ask or chosen)(plan.asked, {**plan.image, "usual": True, "use_checkpoint": name}))
+    return {"modules": modules, "same": same, "own": own, "usual": usual, "in_place_of": in_place_of, "kept": kept}
 
 
 def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], against: Any = None) -> Dict[str, Any]:
@@ -266,14 +268,15 @@ def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], ag
     Without it, not text, or for any other list: against `selected`.
 
     Returns:
-        runs: {name: {how, usual, family, family_state, another_family,
-            problem}}. `how`: "yours" (the one your settings were set up
+        runs: {name: {how, usual, in_place_of, family, family_state,
+            another_family, problem}}. `how`: "yours" (the one your settings were set up
             for), "as_made" (the image's own), "held" (what the task held for
             it), "usual" (its usual settings found), "thin" (too few uses
             record them), "plain" (none apply: an image's generation gone
             since, or a pick Forge no longer lists), "error" (they could not
             be read: it runs with yours); None where a problem stops it.
-            `usual`: the values it runs with, {key: value}, or None.
+            `usual`: the values it runs with, {key: value}, or None;
+            `in_place_of`: the names its stand-ins replace, by key (#507).
             `family_state`: send_plan's READ, NOT_READ or UNRECOGNISED - for
             the last two the press reads the file again, and its family is
             told only then.
@@ -306,7 +309,7 @@ def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], ag
 
     runs: Dict[str, Dict[str, Any]] = {}
     for name in names:
-        entry: Dict[str, Any] = {"how": None, "usual": None, "family": None, "family_state": None,
+        entry: Dict[str, Any] = {"how": None, "usual": None, "in_place_of": {}, "family": None, "family_state": None,
                                  "another_family": None, "problem": None}
         runs[name] = entry
         if not forge_host.checkpoint_listed(name):
@@ -361,7 +364,7 @@ def runs_preview(db, names: List[Any], source: Any, selected: Dict[str, Any], ag
         except Refused as e:
             entry["problem"] = str(e)
             continue
-        entry["usual"] = run["usual"]
+        entry["usual"], entry["in_place_of"] = run["usual"], run["in_place_of"]
         entry["how"] = run["kept"] or asked.get("how")
     return {"runs": runs,
             "selected": {"name": chosen_name if told or plan.selected_path else None, "state": selected_state},
