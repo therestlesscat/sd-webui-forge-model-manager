@@ -38,6 +38,7 @@ const { ask: askUser, openDialog } = await shared('dialog.mjs');
 const { refreshWebUiModelList } = await shared('forge.mjs');
 const { showNotice } = await shared('notices.mjs');
 const { openMove } = await shared('folder_move.mjs');
+const { closeSearchMenu, nameMatches, openSearchMenu } = await shared('search_menu.mjs');
 
 // Forge's refresh, pressed from the presets' Refresh, waits on the watcher of
 // Forge's calls, which it starts; the re-judging notice's end joins the
@@ -217,7 +218,7 @@ function createSettings() {
     // Find names in your library (#507): the names the last press found,
     // whether one is under way, why it failed, and what the lists are sorted
     // by - 'count' or 'name'. Gone with the opening.
-    let names = { found: null, looking: false, error: '', by: 'count' };
+    let names = { found: null, looking: false, error: '', by: 'count', search: '' };
     let keyTests = 0;                // a key test's answer is shown only if nothing changed since
     // The database file's space and backups, under Database file (#287).
     const upkeep = createUpkeep(() => root?.querySelector('#mm_settings_upkeep') || null);
@@ -397,7 +398,7 @@ function createSettings() {
         field?.classList.add('mm-settings-marked');
         setTimeout(() => field?.classList.remove('mm-settings-marked'), MARKED_MS);
         field?.querySelector(['input', 'textarea', 'select']
-            .map((tag) => `${tag}[data-key="${key}"]`).concat('select[data-asked]').join(', '))?.focus?.();
+            .map((tag) => `${tag}[data-key="${key}"]`).concat('button[data-asked]').join(', '))?.focus?.();
     }
 
     /**
@@ -951,27 +952,29 @@ function createSettings() {
         return escapeHtml(row.name) + mark;
     }
 
+    /** A row's Send as in words: on its button, and with the name it is for to a screen reader. */
+    const sendsAs = (use) => use || 'Not mapped';
+    const sendsNameAs = (row, use) => `Send ${row.name} as: ${sendsAs(use)}`;
+
     function standInLists() {
         return STAND_IN_GROUPS.map(([group, title]) => {
-            const rows = standInRows(group);
-            const { offered } = meta.stand_ins[group];
+            const all = standInRows(group);
+            const rows = all.filter((row) => nameMatches(row.name, names.search));
+            const counts = rows.length < all.length ? `${rows.length} of ${all.length}` : all.length;
             const rowOf = (row) => {
                 const use = sentAs(group, row);
-                // One not offered - its extension gone, or hidden in Forge's settings - stays chosen in its row.
-                const options = [...(use && !offered.includes(use) ? [use] : []), ...offered];
                 return `<div class="mm-settings-folder-row mm-settings-map-row${use ? ' mm-settings-folder-target' : ''}">
                     <span class="mm-settings-folder-path" data-stand-in-name>${standInName(group, row)}</span>
                     <span class="mm-settings-map-images">${names.found ? (row.count || 0).toLocaleString('en') : ''}</span>
-                    <select class="mm-dialog-select" data-stand-in="${escapeHtml(row.key)}" data-stand-in-group="${group}"
-                            ${row.asked ? 'data-asked ' : ''}aria-label="${escapeHtml(`Send ${row.name} as`)}">
-                        <option value="">Not mapped</option>${options.map((o) => `
-                        <option value="${escapeHtml(o)}" ${o === use ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}
-                    </select></div>`;
+                    <button type="button" class="mm-dialog-select" data-stand-in="${escapeHtml(row.key)}"
+                            data-stand-in-group="${group}" ${row.asked ? 'data-asked ' : ''}aria-haspopup="listbox" aria-expanded="false"
+                            aria-label="${escapeHtml(sendsNameAs(row, use))}">${escapeHtml(sendsAs(use))}</button></div>`;
             };
-            return `<div class="mm-settings-folder-type">${title}${names.found ? ` (${rows.length})` : ''}</div>
+            return `<div class="mm-settings-folder-type">${title}${names.found ? ` (${counts})` : ''}</div>
                 <div class="mm-settings-folder-cols mm-settings-map-cols"><span>Name in the image</span><span
                     class="mm-settings-map-images">Images</span><span>Send as</span></div>
-                <div class="mm-settings-map-list" data-stand-in-list="${group}">${rows.map(rowOf).join('')}</div>`;
+                <div class="mm-settings-map-list" data-stand-in-list="${group}">${rows.map(rowOf).join('')
+                    || (all.length ? '<div class="mm-settings-help">No name matches your search.</div>' : '')}</div>`;
         }).join('');
     }
 
@@ -996,7 +999,10 @@ function createSettings() {
                         ${names.looking ? 'disabled' : ''}>Find names in your library</button>
                 <span class="${names.error ? 'mm-settings-map-gone' : ''}" role="status">${escapeHtml(findNote())}</span>
             </div>
-            <div class="mm-settings-map-find"><span>Sort by</span>
+            <div class="mm-settings-map-find mm-settings-map-tools">
+                <input type="search" class="mm-settings-input" data-stand-in-search placeholder="Search the names below"
+                       aria-label="Search the names below" value="${escapeHtml(names.search)}">
+                <span>Sort by</span>
                 <div class="mm-settings-seg" role="group" aria-label="Sort by">${NAME_ORDERS.map(([by, label]) => `
                     <button type="button" data-act="sort-names" data-by="${by}" aria-pressed="${by === names.by}"
                             ${names.found ? '' : 'disabled'}>${label}</button>`).join('')}
@@ -1008,6 +1014,7 @@ function createSettings() {
     function drawStandIns() {
         const lists = root.querySelector('[data-stand-in-lists]');
         if (!lists) return;
+        closeSearchMenu();
         lists.innerHTML = standInLists();
         root.querySelectorAll('[data-act="sort-names"]').forEach((b) => {
             b.disabled = !names.found;
@@ -1045,22 +1052,43 @@ function createSettings() {
         drawStandIns();
     }
 
+    /** The row a Send as button stands in: its list's group, and what the row holds. */
+    function standInOf(button) {
+        const group = button.dataset.standInGroup;
+        return { group, row: standInRows(group).find((r) => r.key === button.dataset.standIn) };
+    }
+
+    /** A row's Send as pressed: what this WebUI has, in the order its own box lists it, with a search. */
+    function chooseStandIn(button) {
+        const { group, row } = standInOf(button);
+        const { offered } = meta.stand_ins[group];
+        const use = sentAs(group, row);
+        // One not offered - its extension gone, or hidden in Forge's settings - stays chosen in its row.
+        const values = ['', ...(use && !offered.includes(use) ? [use] : []), ...offered];
+        openSearchMenu({
+            button, inside: root, label: `Send ${row.name} as`, chosen: use || '',
+            choices: values.map((value) => ({ value, label: sendsAs(value) })),
+            onPick: (value) => pickStandIn(button, value),
+        });
+    }
+
     /**
      * A row's Send as picked: kept under the name it was kept under before,
      * and not kept at all where it says what the row is without it. The row
-     * alone is redrawn, around its box: the lists keep their place.
+     * alone is redrawn, around its button: the lists keep their place.
      */
-    function pickStandIn(select) {
-        const group = select.dataset.standInGroup;
-        const row = standInRows(group).find((r) => r.key === select.dataset.standIn);
+    function pickStandIn(button, value) {
+        const { group, row } = standInOf(button);
         const data = readStandIns(draft[K.standIns]);
         const under = pickedUnder(group, row, data[group]);
         under.forEach((name) => { delete data[group][name]; });
-        if (select.value !== (row.exact || '')) data[group][under.at(-1) ?? row.name] = select.value;
+        if (value !== (row.exact || '')) data[group][under.at(-1) ?? row.name] = value;
         draft[K.standIns] = sortedText(data);
         delete errors[K.standIns];
-        const drawn = select.closest('.mm-settings-map-row');
-        drawn.classList.toggle('mm-settings-folder-target', Boolean(select.value));
+        button.textContent = sendsAs(value);
+        button.setAttribute('aria-label', sendsNameAs(row, value));
+        const drawn = button.closest('.mm-settings-map-row');
+        drawn.classList.toggle('mm-settings-folder-target', Boolean(value));
         drawn.querySelector('[data-stand-in-name]').innerHTML = standInName(group, row);
         refresh();
     }
@@ -1509,8 +1537,11 @@ function createSettings() {
             if (e.type === 'change') chooseModule(t.dataset.module, t.dataset.file, t.value);
             return;
         }
-        if (t.dataset.standIn !== undefined) {
-            if (e.type === 'change') pickStandIn(t);
+        if (t.dataset.standInSearch !== undefined) {
+            if (e.type === 'input') {
+                names.search = t.value;
+                drawStandIns();
+            }
             return;
         }
         if (t.dataset.foldersKind !== undefined) {
@@ -1585,6 +1616,10 @@ function createSettings() {
                            also: labels.filter((l) => l !== own.label),
                            shared: Boolean(String(meta.settings[K.database]?.value || '').trim()) });
             }
+            return;
+        }
+        if (t.dataset?.standIn !== undefined) {
+            chooseStandIn(t);
             return;
         }
         if (act === 'cancel') close();
@@ -1724,6 +1759,7 @@ function createSettings() {
                 focus: () => root.querySelector('#mm_settings_search'),
                 onClose: () => {
                     shown = null;
+                    closeSearchMenu();
                     upkeep.stop();
                 },
             });
@@ -1742,7 +1778,7 @@ function createSettings() {
         modulesPending = true;
         modulesRefreshing = false;
         presetsError = '';
-        names = { found: null, looking: false, error: '', by: 'count' };
+        names = { found: null, looking: false, error: '', by: 'count', search: '' };
         const table = fetch('/model-manager/settings/modules', { cache: 'no-store' })
             .then((r) => r.json())
             .then((answer) => (answer.success ? takeModules(answer.presets) : null))

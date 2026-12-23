@@ -5863,8 +5863,18 @@ textarea.mm-settings-input {
 
 /* As wide as the longest names need, not as the window: a name stays beside
    its count and its menu. */
+.mm-settings-map-tools,
 .mm-settings-map-lists {
     max-width: 680px;
+}
+
+.mm-settings-map-tools > .mm-settings-input {
+    flex: 1 1 0;
+    min-width: 6em;
+}
+
+.mm-settings-map-tools > span {
+    white-space: nowrap;
 }
 
 .mm-settings-map-cols,
@@ -5894,7 +5904,67 @@ textarea.mm-settings-input {
 
 .mm-settings-map-row .mm-dialog-select {
     width: 100%;
+    overflow: hidden;
+    font-family: inherit;
     font-size: 13px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A list to choose from with a search over it (shared/search_menu.mjs): a
+   menu's panel, its search at the top and its choices scrolling under it. The
+   choice the arrows or the pointer are on is the one marked, not the hovered
+   one as well. */
+.mm-search-menu {
+    box-sizing: border-box;
+    max-width: 360px;
+    gap: 4px;
+}
+
+.mm-search-menu > .mm-settings-input {
+    flex: none;
+}
+
+.mm-search-menu-list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.dark .mm-search-menu-list {
+    color-scheme: dark;
+}
+
+.mm-search-menu .mm-search-menu-list button {
+    flex: none;
+    padding: 5px 8px;
+    font-family: inherit;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.mm-search-menu .mm-search-menu-list button[hidden] {
+    display: none;
+}
+
+.mm-search-menu .mm-search-menu-list button:hover {
+    background: transparent !important;
+}
+
+.mm-search-menu .mm-search-menu-list button.mm-search-menu-active {
+    background: rgba(127, 127, 127, 0.18) !important;
+}
+
+/* Over the emptied list, which keeps its height. */
+.mm-search-menu-none {
+    position: absolute;
+    top: 46px;
+    left: 12px;
+    font-size: 13px;
+    opacity: 0.7;
 }
 
 .mm-settings-map-gone {

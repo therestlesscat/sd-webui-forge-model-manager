@@ -1830,21 +1830,33 @@ await reopen();
 
 // ------------------------- what Send uses for missing samplers (#507)
 const table = () => field(STAND_INS);
+const sentAs = (button) => (button?.textContent === 'Not mapped' ? '' : button?.textContent);
 const nameRows = (group) => Array.from(table()?.querySelectorAll(`[data-stand-in-list="${group}"] .mm-settings-map-row`) || []);
 const rowsOf = (group) => nameRows(group).map((r) => [r.querySelector('[data-stand-in-name]').textContent,
-    r.querySelector('.mm-settings-map-images').textContent, r.querySelector('select').value]);
+    r.querySelector('.mm-settings-map-images').textContent, sentAs(r.querySelector('[data-stand-in]'))]);
 const headings = () => Array.from(table()?.querySelectorAll('.mm-settings-folder-type') || []).map((h) => h.textContent);
 const findButton = () => table()?.querySelector('[data-act="find-names"]');
 const findNote = () => table()?.querySelector('.mm-settings-map-find [role="status"]')?.textContent;
-const boxFor = (key) => table()?.querySelector(`select[data-stand-in="${key}"]`);
+const boxFor = (key) => table()?.querySelector(`button[data-stand-in="${key}"]`);
+// The list a Send as opens, its search, and the choices the search leaves.
+const menu = () => document.querySelector('.mm-search-menu');
+const menuSearch = () => menu()?.querySelector('input');
+const typeInMenu = (text) => { if (menuSearch()) type(menuSearch(), text); };
+const choices = () => Array.from(menu()?.querySelectorAll('[role="option"]') || []).filter((o) => !o.hidden);
+const choiceTexts = () => choices().map((o) => o.textContent);
+const pointedAt = () => Array.from(menu()?.querySelectorAll('.mm-search-menu-active') || []).map((o) => o.textContent);
+const menuKey = (key) => {
+    const event = new window.Event('keydown', { bubbles: true, cancelable: true });
+    event.key = key;
+    menuSearch()?.dispatchEvent(event);
+    return event.defaultPrevented;
+};
 const sortButtons = () => Array.from(table()?.querySelectorAll('[data-act="sort-names"]') || []);
 const sortBy = () => sortButtons().map((b) => [b.textContent, b.getAttribute('aria-pressed'), b.disabled]);
-const namesIn = (group) => nameRows(group).map((r) => r.querySelector('select').dataset.standIn);
+const namesIn = (group) => nameRows(group).map((r) => r.querySelector('[data-stand-in]').dataset.standIn);
 const sendAs = (key, value) => {
-    const box = boxFor(key);
-    if (!box) return;
-    box.value = value;
-    box.dispatchEvent(new window.Event('change', { bubbles: true }));
+    boxFor(key)?.click();
+    choices().find((o) => o.textContent === (value || 'Not mapped'))?.click();
 };
 const mapped = (key) => Boolean(boxFor(key)?.closest('.mm-settings-folder-target'));
 const find = async () => {
@@ -1859,7 +1871,12 @@ check('21. the table, across the row: the exact matches alone, marked, with no c
       [true, [['Flux RealisticExact match', '', 'DPM++ 2s a RF']], [['ddim_uniformExact match', '', 'DDIM']],
        ['Samplers', 'Schedule types'], 'Lists the names your images use that this WebUI does not have.', 0]);
 check('21. Send as: Not mapped, then what the box offers, in its order',
-      ['fluxrealistic', 'ddimuniform'].map((key) => Array.from(boxFor(key)?.querySelectorAll('option') || []).map((o) => o.textContent)),
+      ['fluxrealistic', 'ddimuniform'].map((key) => {
+          boxFor(key)?.click();
+          const listed = choiceTexts();
+          boxFor(key)?.click();
+          return listed;
+      }),
       [['Not mapped', ...CHOICES.samplers.offered], ['Not mapped', ...CHOICES.schedule_types.offered]]);
 let releaseNames;
 namesHeld = new Promise((resolve) => { releaseNames = resolve; });
@@ -1985,20 +2002,139 @@ sortButtons()[1]?.click();
 check('25. Name: both lists A to Z, case aside, a number read as one', [bothLists(), sortBy().map(([, pressed]) => pressed)],
       [BY_NAME, ['false', 'true']]);
 check('25. an unsaved pick stays in its row, and the focus on the button',
-      [sortButtons().length, boxFor('dpm2a')?.value, mapped('dpm2a'), status(), document.activeElement === sortButtons()[1]],
+      [sortButtons().length, sentAs(boxFor('dpm2a')), mapped('dpm2a'), status(), document.activeElement === sortButtons()[1]],
       [2, 'Euler a', true, '1 unsaved change', true]);
 sendAs('dpm2a', '');
 await find();
 check('25. the names found again: still by name', bothLists(), BY_NAME);
 sendAs('dpm2a', 'Euler a');
 table()?.querySelector('.mm-settings-reset')?.click();
-check('25. nor does Reset change the order', [bothLists(), sortBy(), boxFor('dpm2a')?.value],
+check('25. nor does Reset change the order', [bothLists(), sortBy(), sentAs(boxFor('dpm2a'))],
       [BY_NAME, [['Most images', 'false', false], ['Name', 'true', false]], '']);
 sortButtons()[0]?.click();
 check('25. Most images again: the most used first', [bothLists(), sortBy().map(([, pressed]) => pressed)], [BY_COUNT, ['true', 'false']]);
 sortButtons()[1]?.click();
 await reopen({ section: 'send' });
 check('25. opened again: Most images, as at first', sortBy().map(([, pressed]) => pressed), ['true', 'false']);
+// The search over the two lists.
+const EULERS = CHOICES.samplers.offered.filter((name) => /euler/i.test(name));
+const nameSearch = () => table()?.querySelector('[data-stand-in-search]');
+const searchFor = (text) => { if (nameSearch()) type(nameSearch(), text); };
+const noMatch = () => Array.from(table()?.querySelectorAll('[data-stand-in-list]') || []).map((l) => l.querySelector('.mm-settings-help')?.textContent ?? '');
+searchFor('flux');
+check('26. a search before the names are found: the rows there are, with no count in the headings',
+      [bothLists(), headings()], [[['fluxrealistic'], []], ['Samplers', 'Schedule types']]);
+searchFor('');
+await find();
+sendAs('dpm2a', 'Euler a');
+nameSearch()?.focus();
+searchFor('2M');
+check('26. a search: both lists narrowed to the names that hold it, case aside, the headings saying how many of how many',
+      [bothLists(), headings(), noMatch()],
+      [[['res2m', 'deis2m'], []], ['Samplers (2 of 5)', 'Schedule types (0 of 3)'], ['', 'No name matches your search.']]);
+check('26. the box typed in keeps the focus, and no setting is changed by it',
+      [document.activeElement === nameSearch(), nameSearch()?.value, status()], [true, '2M', '1 unsaved change']);
+sortButtons()[1]?.click();
+check('26. sorted while searching: the same names, by name', [bothLists(), nameSearch()?.value], [[['deis2m', 'res2m'], []], '2M']);
+await find();
+check('26. the names found again: still narrowed', bothLists(), [['deis2m', 'res2m'], []]);
+searchFor('m res');
+check('26. every word typed, in any order', bothLists(), [['res2m'], []]);
+searchFor('DPM2_A');
+check('26. however it spells its spaces', bothLists(), [['dpm2a'], []]);
+searchFor('euler');
+check('26. by the name in the image, not by what it is sent as', bothLists(), [[], []]);
+searchFor('dpm2');
+check('26. an unsaved pick is still in its row', [bothLists()[0], sentAs(boxFor('dpm2a'))], [['dpm2a'], 'Euler a']);
+table()?.querySelector('.mm-settings-reset')?.click();
+check('26. Reset keeps the search', [bothLists()[0], nameSearch()?.value, sentAs(boxFor('dpm2a'))], [['dpm2a'], 'dpm2', '']);
+searchFor('');
+check('26. emptied: every name again', [bothLists(), headings(), noMatch()], [BY_NAME, ['Samplers (5)', 'Schedule types (3)'], ['', '']]);
+searchFor('2m');
+await reopen({ section: 'send' });
+check('26. opened again: no search', [nameSearch()?.value, headings()], ['', ['Samplers', 'Schedule types']]);
+
+// The search in Send as.
+await find();
+sendAs('dpm2a', 'Heun');
+boxFor('dpm2a')?.click();
+check('27. Send as pressed: the list in the window, its search focused, what is chosen marked and pointed at',
+      [$('#mm_settings').contains(menu()), document.activeElement === menuSearch(), choiceTexts(), pointedAt(),
+       choices().filter((o) => o.getAttribute('aria-selected') === 'true').map((o) => o.textContent), boxFor('dpm2a')?.getAttribute('aria-expanded')],
+      [true, true, ['Not mapped', ...CHOICES.samplers.offered], ['Heun'], ['Heun'], 'true']);
+typeInMenu('EULER');
+check('27. typed: the choices that hold it, in the box\'s order, the one it names in full pointed at',
+      [choiceTexts(), pointedAt(), menu()?.querySelector('[role="status"]')?.textContent], [EULERS, ['Euler'], '']);
+typeInMenu('dpmpp_2m');
+check('27. a sampler under ComfyUI\'s spelling', choiceTexts(), ['DPM++ 2M']);
+typeInMenu('eul');
+check('27. naming none in full: the first', pointedAt(), [EULERS[0]]);
+typeInMenu('m');
+check('27. Not mapped holds it too: a sampler is pointed at all the same, or Enter would undo the pick',
+      [choiceTexts(), pointedAt()], [['Not mapped', 'DPM++ 2M', 'DPM++ 2s a RF'], ['DPM++ 2M']]);
+typeInMenu('not');
+check('27. it alone: pointed at', [choiceTexts(), pointedAt()], [['Not mapped'], ['Not mapped']]);
+typeInMenu('eul');
+menuKey('ArrowDown');
+const down = pointedAt();
+menuKey('ArrowUp');
+const up = pointedAt();
+menuKey('ArrowUp');
+check('27. the arrows: the next, the one before, and round from the first to the last, of what is left',
+      [down, up, pointedAt(), menuSearch()?.getAttribute('aria-activedescendant') === menu()?.querySelector('.mm-search-menu-active')?.id],
+      [[EULERS[1]], [EULERS[0]], [EULERS.at(-1)], true]);
+typeInMenu('zzz');
+const kept = menuKey('Enter');
+check('27. nothing holds it: said, and Enter picks nothing', [choiceTexts(), menu()?.querySelector('[role="status"]')?.textContent, kept, Boolean(menu())],
+      [[], 'No match', true, true]);
+typeInMenu('euler a');
+menuKey('Enter');
+check('27. Enter: picked, the list closed, the focus back on the button, which says it to a screen reader too',
+      [sentAs(boxFor('dpm2a')), Boolean(menu()), document.activeElement === boxFor('dpm2a'), boxFor('dpm2a')?.getAttribute('aria-label'),
+       boxFor('dpm2a')?.getAttribute('aria-expanded'), status()],
+      ['Euler a', false, true, 'Send DPM2 a as: Euler a', 'false', '1 unsaved change']);
+boxFor('dpm2a')?.click();
+typeInMenu('heun');
+escape();
+check('27. Esc: the list alone closed, nothing picked, the window still open',
+      [Boolean(menu()), $('#mm_settings').open, sentAs(boxFor('dpm2a')), document.activeElement === boxFor('dpm2a')], [false, true, 'Euler a', true]);
+boxFor('dpm2a')?.click();
+check('27. Tab: closed, and left to the browser to go on from the button',
+      [menuKey('Tab'), Boolean(menu()), document.activeElement === boxFor('dpm2a')], [false, false, true]);
+boxFor('dpm2a')?.click();
+boxFor('res2m')?.click();
+check('27. another row\'s pressed: its list in place of the first, one open at a time',
+      [document.querySelectorAll('.mm-search-menu').length, menu()?.querySelector('[role="listbox"]')?.getAttribute('aria-label'),
+       boxFor('dpm2a')?.getAttribute('aria-expanded'), boxFor('res2m')?.getAttribute('aria-expanded')], [1, 'Send res_2m as', 'false', 'true']);
+boxFor('res2m')?.click();
+check('27. pressed again: closed', Boolean(menu()), false);
+boxFor('res2m')?.click();
+const pressed = new window.Event('mousedown', { bubbles: true, cancelable: true });
+choices()[0]?.dispatchEvent(pressed);
+const inSearch = new window.Event('mousedown', { bubbles: true, cancelable: true });
+menuSearch()?.dispatchEvent(inSearch);
+check('27. a press on the list does not take the focus off the search; one in the search is the browser\'s',
+      [pressed.defaultPrevented, inSearch.defaultPrevented], [true, false]);
+menu()?.querySelector('[role="listbox"]')?.dispatchEvent(new window.Event('scroll', { bubbles: true }));
+const scrolledItself = Boolean(menu());
+$('#mm_settings_body').dispatchEvent(new window.Event('scroll', { bubbles: true }));
+check('27. scrolled itself it stays; what lies behind it scrolled, it closes', [scrolledItself, Boolean(menu())], [true, false]);
+boxFor('res2m')?.click();
+nameSearch()?.click();
+check('27. a click elsewhere closes it', Boolean(menu()), false);
+sendAs('dpm2a', '');
+boxFor('res2m')?.click();
+// Closed with no click, which would close the list by itself: a phone's back gesture.
+$('#mm_settings').dispatchEvent(new window.Event('cancel', { cancelable: true }));
+await waitFor('the window closed over an open list', () => !$('#mm_settings').open);
+check('27. the window closed: the list gone with it', Boolean(menu()), false);
+SETTINGS[STAND_INS].value = '{"samplers":{"deis_2m":"RES4LYF deis_2m"}}';
+await reopen({ section: 'send' });
+boxFor('deis2m')?.click();
+check('27. a pick that is gone from this WebUI: still a choice, after Not mapped', choiceTexts().slice(0, 2), ['Not mapped', 'RES4LYF deis_2m']);
+menuKey('Escape');
+SETTINGS[STAND_INS].value = '';
+await reopen({ section: 'send' });
 namesAnswer = null;
 // Opened by the notice's link: a row for each name it says is missing. The
 // window closed first: a question about unsaved picks still up holds the focus.
