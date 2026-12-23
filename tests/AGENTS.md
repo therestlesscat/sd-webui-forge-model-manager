@@ -429,7 +429,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   passed. It now also requires the first answer to differ. And a check of
   which tables a statement reads cannot see a join to a table it reads
   anyway: the words' and the opened prompt's checks passed with #434's own
-  join put back. The plan (`EXPLAIN QUERY PLAN`) shows it.
+  join put back. The plan (`EXPLAIN QUERY PLAN`) shows it. And a check of the
+  plan names the table's index and the column it is searched by, and refuses
+  a SCAN: #506's first one passed on any line naming `image_galleries`, a
+  scan of it included. Two breaks that read a table whole now fail it.
 - **A break can be made in memory.** A module hook (`module.registerHooks`,
   or an `--import` preload) rewrites a page module as Node loads it: no file
   is touched, and suites can be proven side by side - #272's five were, at

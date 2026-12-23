@@ -169,6 +169,13 @@ cleared takes only the images no other gallery shows (`forget_unshown`). The
 Civitai Images tab reads a level once, into a temporary table in memory, as
 the Generations tab does (`GalleryOps.level`).
 
+**A version's images are those that name it and those its gallery shows.**
+`image_resources` has rows only for what an image's `civitaiResources` lists,
+and many uploads list nothing: in one library 7,642 gallery images with
+settings, over 68 checkpoint versions, named no checkpoint. A read by
+`image_resources` alone misses them, as the usual settings did until 0.110.3
+(#506); the Civitai Images tab reads both (`_BY_VERSIONS`, #336).
+
 **The rows made from a record follow the ComfyUI switch; the record does not**
 (#232). Its prompt rows, settings row and level are worked out by
 `images_ops.derived_rows`, from the record's data filled from its ComfyUI

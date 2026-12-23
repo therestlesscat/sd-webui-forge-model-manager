@@ -758,6 +758,11 @@ LoRAs from); anything that shows one says whose it is (a whole path).
   task's Queue row; its suite's stand-in for `extra_cfg` left `xl` out, and a
   build review caught it. What a run used is in its infotext; `usual_settings`
   takes a Shift for an SDXL pick only where 5 or more uses recorded one.
+- **Forge's paste takes a schedule type by its exact name or label, never an
+  alias** (`schedulers_map`, `modules/sd_schedulers.py`, both WebUIs):
+  `karras` and `sgm_uniform` are found, `SGMUniform` becomes Automatic.
+  `send.match_scheduler` knows the aliases too, so what it names is not
+  always what a paste sets (#506; read in the code, not run).
 - **"Leave as is" is not nothing in Gradio 4.** For each output an event
   answers with `gr.update()`, Gradio swaps into the session a copy of that
   component, rebuilt from its constructor arguments. In Neo a ForgeCanvas
