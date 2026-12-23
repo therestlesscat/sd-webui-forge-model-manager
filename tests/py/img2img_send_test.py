@@ -111,7 +111,7 @@ def generation_values(tab, generation_id, image_id, skip=None, other_model=False
     values[at['init_img_with_mask']] = 'the press\'s picture'
     values[at['init_img_with_mask_fg']] = 'the press\'s mask'
     values[at['width']], values[at['height']] = 512, 768
-    return values, [], []
+    return values, [], [], {}
 
 
 real_paste_values = load.paste_values

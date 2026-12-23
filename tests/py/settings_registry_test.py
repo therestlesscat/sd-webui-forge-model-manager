@@ -75,8 +75,9 @@ check('each with a control Forge has', sorted({s.control for s in settings if ge
       sorted(['checkbox', 'slider', 'number', 'dropdown', 'radio', 'textbox', 'password']))
 # Drawn by the settings window alone (#470): kept off Forge's page, its own control.
 WINDOW_ONLY = [s.key for s in settings if not getattr(s, 'on_page', True)]
-check('the window alone draws Model folders, as a table of its own',
-      [(s.key, s.control) for s in settings if not getattr(s, 'on_page', True)], [('model_manager_model_folders', 'folders')])
+check('the window alone draws Model folders, as a table of its own, and the stand-ins for missing samplers (#507)',
+      [(s.key, s.control) for s in settings if not getattr(s, 'on_page', True)],
+      [('model_manager_model_folders', 'folders'), ('model_manager_send_stand_ins', 'textbox')])
 check('each tagged with the tabs it acts in, by their ids',
       [s.key for s in settings if not s.tags or set(s.tags) - set(reg.TAG_LABELS)], [])
 check('a setting it sits under is a setting', [s.key for s in settings if s.under and s.under[0] not in keys], [])
@@ -190,7 +191,7 @@ check('a section on Forge\'s page, one per group',
       len({page.options[k].section for k in keys if k not in WINDOW_ONLY}), len(reg.GROUPS))
 # Forge skips a section whose first part is None, and its Apply sends none of it back (#470).
 check('one the window alone draws is off every page', [page.options[k].section for k in WINDOW_ONLY],
-      [(None, 'Model Manager')])
+      [(None, 'Model Manager')] * len(WINDOW_ONLY))
 check('the other names are shown whatever the switch for the name check says: they count either way',
       [reg.by_key()[k].under for k in ('model_manager_refuse_unknown_names', 'model_manager_other_host_names')
        if k in reg.by_key()], [None, None])

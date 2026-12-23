@@ -27,7 +27,7 @@ from .comfy_graph import is_checkpoint_type
 from .console import say
 from .db.params_table import (RE_PARAM, image_clip_skip, read_settings_line, record_meta, size_of as _size_of,
                               truthy as _truthy)
-from .sampler_map import EXACT_SAMPLERS, EXACT_SCHEDULERS, KNOWN_SCHEDULERS
+from .sampler_map import EXACT_SAMPLERS, EXACT_SCHEDULERS, KNOWN_SCHEDULERS, STAND_INS_SETTING, read_stand_ins
 
 
 # ------------------------------------------------------------- the plan
@@ -1626,11 +1626,45 @@ def own_lists() -> tuple:
         return [], []
 
 
-def _with_exact(entries: List[Any], same: Sequence[Tuple[str, ...]]) -> List[Any]:
+def _name_key(name: Any) -> str:
+    """A name as a stand-in is looked up by: compared bare, ComfyUI's `_gpu`
+    the same sampler, as `_sampler_named` reads one."""
+    key = _bare(name)
+    return key[:-3] if key.endswith("gpu") else key
+
+
+# The setting's group for each kind of name a notice gives.
+_GROUP = {"sampler": "samplers", "schedule type": "schedule_types"}
+
+
+def stand_ins() -> Dict[str, Dict[str, str]]:
+    """
+    What the person chose Send to use for a name this WebUI lacks (#507), by
+    `_name_key`, of the setting's two groups: the sampler or schedule type, or
+    "" for an exact match turned off. One the box does not offer now - its
+    extension gone, or hidden in Forge's settings - is left out, as if never
+    chosen.
+    """
+    from .forge_host import hidden_samplers, setting
+    chosen = read_stand_ins(setting(STAND_INS_SETTING))
+    if not any(chosen.values()):
+        return chosen
+    samplers, schedulers = own_lists()
+    try:
+        hidden = hidden_samplers()
+    except Exception:
+        hidden = []
+    offered = {"samplers": [_label(s) for s in samplers if _label(s) not in hidden],
+               "schedule_types": [_label(s) for s in schedulers]}
+    return {group: {_name_key(n): use for n, use in names.items() if not use or use in offered[group]}
+            for group, names in chosen.items()}
+
+
+def _with_exact(entries: List[Any], same: Sequence[Tuple[str, ...]], chosen: Dict[str, str]) -> List[Any]:
     """Forge's entries, each known by its exact matches too (sampler_map). A
     name one of Forge's own has stays that one's alone: an extension may bring
-    the sampler itself."""
-    own = {_bare(n) for label, others in entries for n in (label, *others)}
+    the sampler itself. So does one the person `chosen` otherwise for."""
+    own = {_bare(n) for label, others in entries for n in (label, *others)} | set(chosen)
     known = []
     for label, others in entries:
         names = next((group for group in same if _bare(label) in [_bare(n) for n in group]), ())
@@ -1642,7 +1676,26 @@ def forge_lists() -> tuple:
     """The lists an image's names are matched with: Forge's (`own_lists`),
     with the names other tools give the same samplers and schedule types (#507)."""
     samplers, schedulers = own_lists()
-    return _with_exact(samplers, EXACT_SAMPLERS), _with_exact(schedulers, EXACT_SCHEDULERS)
+    chosen = stand_ins()
+    return (_with_exact(samplers, EXACT_SAMPLERS, chosen["samplers"]),
+            _with_exact(schedulers, EXACT_SCHEDULERS, chosen["schedule_types"]))
+
+
+def name_here(name: Any, kind: str) -> Tuple[Any, bool]:
+    """
+    What a kept press's `sampler` or `schedule type` is set to here (#507),
+    and whether that is a stand-in: the name itself where Forge has it - one
+    hidden in its settings still runs - or its lists could not be read; else
+    the one it is by another name; else the person's stand-in; None for none.
+    """
+    at = 0 if kind == "sampler" else 1
+    own = [_label(e) for e in own_lists()[at]]
+    if not own or not isinstance(name, str) or name in own or name == "Automatic":
+        return name, False
+    lists = forge_lists()
+    found = _sampler_named(name, lists[0]) if at == 0 else match_scheduler(name, lists[1])
+    chosen = None if found else stand_ins()[_GROUP[kind]].get(_name_key(name))
+    return found or chosen or None, bool(chosen)
 
 
 def _pasted_names(given: Dict[str, Any], schedulers: List[Any]) -> Dict[str, Any]:
@@ -1669,17 +1722,20 @@ def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
     way Forge's own paste does not read (`_pasted_names`), written as this
     WebUI lists it - one of its other names, an exact match - and a name that
     holds both as two fields, as ER SDE and beta57 for `er_sde_beta57`, so the
-    notice names the half that is missing. A Civitai image's text is built with
-    this WebUI's names; a generation's own is as its WebUI wrote it. A line
-    Forge's paste reads is left byte for byte, and so is one with nothing more
-    found.
+    notice names the half that is missing; for that half the person's stand-in,
+    named in `stand_ins` for the notice. Last, so the usual settings are in the
+    text already: a sampler they replaced is not looked up. A Civitai image's
+    text is built with this WebUI's names; a generation's own is as its WebUI
+    wrote it. A line Forge's paste reads is left byte for byte, and so is one
+    with nothing more found.
     """
     own = own_lists()
     if not own[0]:
         return found
     samplers, schedulers = ([_label(e) for e in entries] for entries in own)
-    given = _line_names({key: _text_field(found.get("text"), key) for key in ("Sampler", "Schedule type", "scheduler")})
-    read, named = _pasted_names(given, own[1]), sampler_and_scheduler(given, *forge_lists())
+    fields = {key: _text_field(found.get("text"), key) for key in ("Sampler", "Schedule type", "scheduler")}
+    given, lists = _line_names(fields), forge_lists()
+    read, named = _pasted_names(given, own[1]), sampler_and_scheduler(given, *lists)
     sampler, scheduler = named["sampler"], named["scheduler"]
     if sampler not in samplers:
         # As written, less a schedule type at its end; `_simple` is that alone.
@@ -1687,6 +1743,12 @@ def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
         sampler = written[:len(str(sampler or ""))] or written
     if read["scheduler"] in schedulers:
         scheduler = read["scheduler"]
+    chosen, used = stand_ins(), []
+    for entry in missing_names(fields, *lists):
+        use = chosen[_GROUP[entry["kind"]]].get(_name_key(entry["name"]))
+        if use:
+            used.append({**entry, "as": use})
+            sampler, scheduler = (use, scheduler) if entry["kind"] == "sampler" else (sampler, use)
     if (read["sampler"] in samplers and scheduler == read["scheduler"]) or read == {"sampler": sampler, "scheduler": scheduler}:
         return found
     write = {}
@@ -1694,6 +1756,9 @@ def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
         write["sampler"] = sampler
     if scheduler and scheduler != given["Schedule type"]:
         write["schedule_type"] = scheduler
+    if used:
+        # The schedule type is set after the paste too, from the answer.
+        found = {**found, "stand_ins": used, "scheduler": scheduler if scheduler in schedulers else found["scheduler"]}
     return {**found, "text": with_usual_line(found["text"], write)} if write else found
 
 

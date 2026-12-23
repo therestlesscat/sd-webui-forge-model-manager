@@ -1509,6 +1509,31 @@ export function usualNotice(usual, applied) {
     return `Sent with ${name}'s usual settings: ${words.join(', ')}.`;
 }
 
+/** The names the settings' table holds (#507): `undefined`, which Civitai writes for a sampler it does not know, is none. */
+const mappable = ({ name, kind }) => ['sampler', 'schedule type'].includes(kind) && String(name).toLowerCase() !== 'undefined';
+
+/**
+ * What a Send used in place of a sampler or schedule type this WebUI lacks
+ * (#507), by the server's `stand_ins`: the person's own choices; and the names
+ * it `lacking`, each `{name, kind}`, with none chosen. `kept`: a kept press,
+ * whose control keeps what is on screen, where a paste has set Forge's own
+ * fallback. A sentence each, none for none.
+ */
+export function namesNotice({ stand_ins: used = [], lacking = [], kept = false } = {}) {
+    const said = [];
+    if (used?.length) {
+        const sent = used.map((u, at) => `${u.name} (${u.kind}) ${at ? '' : 'is sent '}as ${u.as}`);
+        said.push(`${listNames(sent)}, as your settings say.`);
+    }
+    if (lacking?.length) {
+        const names = lacking.map((u) => `${u.name} (${u.kind})`);
+        said.push(`${listNames(names)} ${names.length === 1 ? 'is' : 'are'} not in this WebUI${
+            kept ? `: the current choice is kept for ${names.length === 1 ? 'it' : 'each'}` : ''}.`);
+        if (lacking.some(mappable)) said.push('Choose what Send uses instead.');
+    }
+    return said;
+}
+
 /**
  * Sent with a checkpoint picked in the Resources dialog (#377), said after
  * the send as #278's was: what the pick is to the image, by the server's
@@ -2017,6 +2042,8 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             ({ scheduler, hires: hasHiresFix } = pasting);
             if (!await pasteWithButton(tab, promptTextarea, pasting.text)) return false;
             if (usual) showNotice(usualNotice(usual, pasting.usual), { info: true });
+            const used = namesNotice({ stand_ins: pasting.stand_ins });
+            if (used.length) showNotice(used.join(' '), { info: true });
             if (into) {
                 showNotice('The settings are in img2img, but the picture could not be put in: '
                            + 'drop it in before generating.');
@@ -2026,6 +2053,8 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             return false;
         } else if (answer.replayed && whenReplayed) {
             if (usual) showNotice(usualNotice(usual, answer.usual), { info: true });
+            const names = namesNotice({ ...answer, kept: true });
+            if (names.length) showNotice(names.join(' '), { info: true });
             await whenReplayed(answer);
             return true;
         } else {
@@ -2036,12 +2065,9 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             // What the image names that this WebUI lacks (#307) - a sampler,
             // an upscaler, a detector - is said, and left as Forge's paste set
             // it; the files the loader kept the current choice for, after.
-            const lacking = (answer.unavailable || []).map((u) => `${u.name} (${u.kind})`);
             const said = [];   // markup: the names escaped, a setting a link to it (#320)
             if (usual) said.push(escapeHtml(usualNotice(usual, answer.usual)));
-            if (lacking.length) {
-                said.push(escapeHtml(`${listNames(lacking)} ${lacking.length === 1 ? 'is' : 'are'} not in this WebUI.`));
-            }
+            said.push(...namesNotice({ stand_ins: answer.stand_ins, lacking: answer.unavailable }).map(escapeHtml));
             if (answer.missing?.length) {
                 said.push(escapeHtml(`${listNames(answer.missing)} ${answer.missing.length === 1 ? 'is' : 'are'} not in `
                                      + 'this WebUI: the current choice is kept for it.'));

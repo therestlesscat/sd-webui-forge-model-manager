@@ -12,8 +12,17 @@ extra samplers extension runs another way under those names; its
 `dpmpp_2s_ancestral`, which is Neo's DPM++ 2s a RF for flow models alone; and
 RES4LYF's `linear/euler` and the like, which add noise at each step.
 
-Data alone, with nothing imported: the matching is send.py's (`_with_exact`).
+And the names the person chose a stand-in for, as the setting keeps them
+(`read_stand_ins`): JSON text, a sampler's and a schedule type's apart, each
+name as the image writes it with this WebUI's name to use, or "" for an exact
+match turned off. How names are compared, and what a stand-in does to a Send,
+is send.py's (`_with_exact`, `with_names_here`).
 """
+import json
+from typing import Any, Dict, Optional, Tuple
+
+STAND_INS_SETTING = "model_manager_send_stand_ins"
+GROUPS = ("samplers", "schedule_types")
 
 # The names of one sampler, this WebUI's label among them.
 EXACT_SAMPLERS = (
@@ -34,3 +43,38 @@ EXACT_SCHEDULERS = (
 # Schedule types ComfyUI and RES4LYF write at the end of a sampler's name, known
 # as one also where this WebUI has none of them: `er_sde_beta57` is ER SDE.
 KNOWN_SCHEDULERS = ("ddim_uniform", "linear_quadratic", "kl_optimal", "beta57", "bong_tangent")
+
+
+def check_stand_ins(text: Any) -> Tuple[Optional[str], Any]:
+    """
+    Whether a value may be saved to the setting, as check_value asks. Returns
+    (the reason it may not, None) or (None, the text to save): its names
+    sorted, with no spaces, as the window's JSON.stringify writes it - and
+    empty when nothing is chosen, so a save of what was there is no change.
+    A stand-in this WebUI does not have is saved: its extension may come back.
+    """
+    if not isinstance(text, str):
+        return "must be text", None
+    if not text.strip():
+        return None, ""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return "must be JSON text", None
+    if not isinstance(data, dict) or set(data) - set(GROUPS):
+        return "must hold samplers and schedule_types alone", None
+    kept = {}
+    for group in GROUPS:
+        names = data.get(group) or {}
+        if not isinstance(names, dict) or not all(n.strip() and isinstance(v, str) for n, v in names.items()):
+            return f"must give each name in {group} one name to use, or none", None
+        if names:
+            kept[group] = {n: names[n] for n in sorted(names)}
+    return None, json.dumps(kept, ensure_ascii=False, separators=(",", ":")) if kept else ""
+
+
+def read_stand_ins(text: Any) -> Dict[str, Dict[str, str]]:
+    """The setting's names by group; none where its text is not of that shape."""
+    reason, checked = check_stand_ins(text)
+    data = json.loads(checked) if not reason and checked else {}
+    return {group: data.get(group) or {} for group in GROUPS}

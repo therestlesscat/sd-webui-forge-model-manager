@@ -1096,6 +1096,29 @@
    "switch": null,
    "value": true
   },
+  "model_manager_send_stand_ins": {
+   "label": "What to use for missing samplers and schedule types",
+   "info": "Some images name a sampler or a schedule type this WebUI does not have. Forge then uses its first sampler, DPM++ 2M, or the schedule type Automatic. Pick one of yours for a name, and Send uses that instead and says so. A name that is one of yours under another name is filled in already: ComfyUI's ddim_uniform is DDIM. Every other name starts as Not mapped, because another sampler makes a different picture. For now it is written as text: {\"samplers\": {\"DPM2 a\": \"Euler a\"}, \"schedule_types\": {\"beta57\": \"Beta\"}} uses Euler a for DPM2 a and Beta for beta57.",
+   "kind": "text",
+   "default": "",
+   "name": "What to use for missing samplers and schedule types",
+   "group": "send",
+   "heading": "Shared across tabs",
+   "tags": [
+    "send"
+   ],
+   "listed_in": [
+    "generations",
+    "gallery",
+    "model_manager",
+    "civitai_browser"
+   ],
+   "shown_with": [],
+   "under": null,
+   "badges": [],
+   "switch": null,
+   "value": ""
+  },
   "model_manager_send_choose_checkpoint": {
    "label": "Choose the checkpoint at every Send",
    "info": "Every Send in the Civitai Images and Generations tabs opens the Resources dialog first, where you pick the checkpoint to send with. Each tab also has a box for this in its toolbar, Choose checkpoint, which starts as this setting says each time the page loads; ticking or clearing it there lasts until the page is reloaded. The Resources dialog's own box starts ticked too.",
@@ -2114,6 +2137,7 @@
   "model_manager_send_clip_skip",
   "model_manager_send_clip_skip_max",
   "model_manager_send_rename_loras",
+  "model_manager_send_stand_ins",
   "model_manager_send_choose_checkpoint",
   "model_manager_queue_several",
   "model_manager_pick_modules",

@@ -1,12 +1,14 @@
 """
 What Send puts in a generation's own text for a sampler or schedule type it
-names in another tool's way (#507): the last step of `send.settings`.
+names in another tool's way (#507): the last step of `send.settings`; and the
+person's stand-ins for names this WebUI has none of.
 
 A Civitai image's text is built with this WebUI's names (send_text_test's
 507); a generation's own is as the WebUI that made it wrote it, and Forge's
 paste reads it by Forge's own names alone. So a name this WebUI has under
 another is written in its place, and every other byte of the text stays.
 """
+import json
 import os
 import sys
 
@@ -158,6 +160,113 @@ usual = {'sampler': 'UniPC', 'schedule_type': 'Simple'}
 check('   the pick\'s usual settings, in the line already, stay (guard)',
       shown(EXTRA, 'Sampler: Flux Realistic, Schedule type: Beta57 (RES4LYF)', usual),
       ['Sampler: UniPC, Schedule type: Simple', 'Simple', []])
+# ------------------- the person's stand-ins for what this WebUI lacks (#507)
+# The setting's text, as Forge holds it; and the samplers hidden in Forge's settings.
+SETTING, real_setting = 'model_manager_send_stand_ins', forge_host.setting
+chosen, hidden = [''], []
+forge_host.setting = lambda key: chosen[0] if key == SETTING else real_setting(key)
+forge_host.hidden_samplers = lambda: list(hidden)
+
+
+def with_chosen(samplers, schedule_types=None):
+    chosen[0] = json.dumps({'samplers': samplers, 'schedule_types': schedule_types or {}})
+
+
+def used(found):
+    return [(u['name'], u['kind'], u['as']) for u in found.get('stand_ins') or []]
+
+
+with_chosen({'DPM2 a': 'Euler a'})
+A_FOR_2A = [('DPM2 a', 'sampler', 'Euler a')]
+found, missing = sent(NEO, 'Sampler: DPM2 a, Schedule type: Karras')
+check('10. a sampler this WebUI lacks, chosen for: your generation is sent with the stand-in, and the answer says so',
+      [shown(NEO, 'Sampler: DPM2 a, Schedule type: Karras'), used(found)],
+      [['Sampler: Euler a, Schedule type: Karras', 'Karras', []], A_FOR_2A])
+
+
+class Civitai(object):
+    def filled_records(self, ids):
+        return [{'meta': {'prompt': 'a lighthouse', 'steps': 20, 'seed': 1, 'cfgScale': 7, **self.meta}, 'width': 512, 'height': 512}]
+
+
+def civitai(lists, **meta):
+    db = Civitai()
+    db.meta = meta
+    restore = forge_names.install(forge_host, lists)
+    other, send._other_model = send._other_model, lambda *a: False
+    try:
+        return send.settings(db, {'kind': 'civitai', 'image': 1})
+    finally:
+        send._other_model = other
+        restore()
+
+
+found = civitai(NEO, sampler='dpm2_a', scheduler='karras')
+check('    a Civitai image, its name in another spelling',
+      ['Sampler: Euler a, Schedule type: Karras,' in found['text'], found['scheduler'], used(found)],
+      [True, 'Karras', [('dpm2 a', 'sampler', 'Euler a')]])
+db = Db(None, {'prompt': 'a lighthouse', 'sampler': 'DPM2 a', 'steps': 20, 'cfgScale': 7, 'seed': 1})
+restore = forge_names.install(forge_host, NEO)
+found = send.settings(db, {'kind': 'generation', 'generation': 1, 'image': 1})
+restore()
+check('    an image with its prompts alone', ['Sampler: Euler a' in found['text'], used(found)], [True, A_FOR_2A])
+found, missing = sent(NEO, 'Sampler: DPM2 a Karras')
+check('12. the schedule type at the end of the name is kept',
+      [found['text'], used(found), missing], [AT_END % ('Sampler: Euler a, ', 'Karras'), A_FOR_2A, []])
+with_chosen({}, {'beta57': 'Beta'})
+found = civitai(NEO, sampler='er_sde_beta57')
+check('    a schedule type chosen for, at the end of a sampler this WebUI has: in the text, and set after the paste',
+      ['Sampler: ER SDE, Schedule type: Beta,' in found['text'], found['scheduler'], used(found)],
+      [True, 'Beta', [('beta57', 'schedule type', 'Beta')]])
+with_chosen({'DPM2 a': 'Euler a'}, {'beta57': 'Beta'})
+check('    both at once', used(sent(NEO, 'Sampler: DPM2 a, Schedule type: beta57')[0]), A_FOR_2A + [('beta57', 'schedule type', 'Beta')])
+found, _ = sent(NEO, 'Sampler: DPM2 a, Schedule type: Karras', {'sampler': 'UniPC', 'schedule_type': 'Simple'})
+check('13. the usual settings replaced the sampler: no stand-in is named (guard)',
+      ['Sampler: UniPC, Schedule type: Simple,' in found['text'], used(found)], [True, []])
+with_chosen({'Euler': 'UniPC', 'k_euler': 'UniPC'}, {'karras': 'Simple'})
+check('14. a name this WebUI has is its own, whatever is chosen for it (guard)',
+      [shown(NEO, 'Sampler: Euler, Schedule type: karras')[0], used(sent(NEO, 'Sampler: Euler, Schedule type: karras')[0])],
+      ['Sampler: Euler, Schedule type: karras', []])
+with_chosen({'Flux Realistic': ''}, {'ddim_uniform': ''})
+check('15. an exact match set to Not mapped is missing',
+      shown(NEO, 'Sampler: Flux Realistic, Schedule type: ddim_uniform')[::2],
+      ['Sampler: Flux Realistic, Schedule type: ddim_uniform', ['Flux Realistic', 'ddim_uniform']])
+with_chosen({'Flux Realistic': 'Euler'}, {'ddim_uniform': 'Uniform'})
+found, missing = sent(NEO, 'Sampler: Flux Realistic, Schedule type: ddim_uniform')
+check('    set to another, that one is used, and said',
+      ['Sampler: Euler, Schedule type: Uniform,' in found['text'], used(found), missing],
+      [True, [('Flux Realistic', 'sampler', 'Euler'), ('ddim_uniform', 'schedule type', 'Uniform')], []])
+for label, pick, hides in (('gone', 'RES4LYF deis_2m', []), ('hidden in Forge\'s settings', 'Euler', ['Euler'])):
+    with_chosen({'Flux Realistic': pick, 'DPM2 a': pick}, {'ddim_uniform': 'No such type'})
+    hidden[:] = hides
+    check('16. a stand-in that is %s is not used: the exact match again, any other name missing (guard)' % label,
+          [shown(NEO, 'Sampler: Flux Realistic, Schedule type: ddim_uniform'), shown(NEO, 'Sampler: DPM2 a, Schedule type: Karras')],
+          [['Sampler: DPM++ 2s a RF, Schedule type: DDIM', 'DDIM', []], ['Sampler: DPM2 a, Schedule type: Karras', 'Karras', ['DPM2 a']]])
+    hidden[:] = []
+with_chosen({'heunpp2': 'Heun'})
+check('17. chosen for heunpp2, used for heunpp2_gpu and HeunPP2',
+      [used(sent(NEO, 'Sampler: ' + n)[0]) for n in ('heunpp2_gpu', 'HeunPP2')],
+      [[('heunpp2_gpu', 'sampler', 'Heun')], [('HeunPP2', 'sampler', 'Heun')]])
+with_chosen({'heunpp2_gpu': 'Heun'})
+check('    and the other way round', used(sent(NEO, 'Sampler: heunpp2')[0]), [('heunpp2', 'sampler', 'Heun')])
+with_chosen({}, {'beta57': 'Beta'})
+found = civitai(NEO, sampler='Euler a Karras', scheduler='beta57')
+check('18. a missing scheduler beside a schedule type of yours at the sampler\'s end: that one, no stand-in (guard)',
+      [found['scheduler'], used(found)], ['Karras', []])
+chosen[0] = ''
+check('31. a name with a part before / is missing until it is chosen for (guard)',
+      shown(NEO, 'Sampler: multistep/dpmpp_2m, Schedule type: Simple')[2], ['multistep/dpmpp_2m'])
+with_chosen({'multistep/dpmpp_2m': 'DPM++ 2M'})
+check('    then sent as that', used(sent(NEO, 'Sampler: multistep/dpmpp_2m_simple')[0]), [('multistep/dpmpp_2m', 'sampler', 'DPM++ 2M')])
+for text in ('not json', '[]', '{"samplers": ["DPM2 a"]}', '{"samplers": {"DPM2 a": 1}}', '{"other": {}}'):
+    chosen[0] = text
+    try:
+        got = shown(NEO, 'Sampler: DPM2 a, Schedule type: Karras')[2]
+    except Exception as e:                               # noqa: BLE001
+        got = 'raised %s' % type(e).__name__
+    check('19. a setting whose text is not of its shape is read as empty (guard): ' + text, got, ['DPM2 a'])
+chosen[0] = ''
+
 restore = forge_names.install(forge_host, NEO)
 check('   a text with no settings line stays, and its answer (guard)',
       send.with_names_here({'text': 'only a prompt', 'scheduler': 'Automatic'}) if hasattr(send, 'with_names_here')

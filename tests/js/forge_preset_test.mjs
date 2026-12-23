@@ -397,6 +397,15 @@ for (const [label, answer] of [
     check(`${label}, through Forge's paste button, and the scheduler set after it`,
           [events.includes('paste'), box().value, commits.txt2img_scheduler], [true, 'as the server built it', 'Simple']);
 }
+// The person's stand-ins in that text (#507) are said there too, by the loader's answer.
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
+loaderAnswer = (tab, request) => (request.source ? { no_paste: true, text: 'as the server built it\nSteps: 20', scheduler: 'Simple', hires: false,
+                                                     stand_ins: [{ name: 'DPM2 a', kind: 'sampler', as: 'Euler a' }] } : { pasted: true });
+await send();
+check('23. a stand-in, through Forge\'s paste button',
+      [...document.querySelectorAll('.mm-notice')].map((n) => n.textContent).filter((t) => t.includes('DPM2 a')),
+      ['DPM2 a (sampler) is sent as Euler a, as your settings say.']);
+document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
 loaderAnswer = () => ({ pasted: true });
 pasteRewrites = false;
 

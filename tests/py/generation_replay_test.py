@@ -434,6 +434,55 @@ check('one this WebUI lacks keeps what is on screen, and is named',
       (True, [r'Hires Checkpoint: _Their_Folder\notHere.safetensors is not in this WebUI']))
 HR_CHECKPOINT.choices, REFINER.choices = neo_choices, refiner_choices
 
+# ------------------ a press naming a sampler this WebUI lacks (#507)
+# Made in the other WebUI: the names its own box offered, set back in this
+# one's lists. The Sampler script's controls are inputs 17 to 19.
+import forge_names                                                      # noqa: E402
+from model_manager import forge_host                                    # noqa: E402
+real_setting, stand_ins = forge_host.setting, ['']
+forge_host.setting = lambda key: stand_ins[0] if key == 'model_manager_send_stand_ins' else real_setting(key)
+forge_host.hidden_samplers = lambda: ['Heun']
+
+
+def pressed_there(sampler, schedule_type):
+    there = list(press)
+    there[0], there[18], there[19] = 'task(there)', sampler, schedule_type
+    return db.record_generation({'created_at': '2026-10-09T12:00:05', 'mode': 'txt2img', 'image_count': 1,
+                                 'inputs': capture.name_inputs('txt2img', OWN.inputs, there,
+                                                               Keeper(os.path.join(WORK, 'unused')))},
+                                [{'position': 0, 'path': 'g.png', 'seed': 9}], [[]])
+
+
+def set_back(sampler, schedule_type, usual=None):
+    """What the two boxes get - SKIP: what is on screen - and what the notice is told."""
+    restore = forge_names.install(forge_host, forge_names.neo())
+    try:
+        values = load.generation_values('txt2img', pressed_there(sampler, schedule_type), None, skip=SKIP, usual=usual)
+        said = values[3] if len(values) > 3 else {}
+        return [*('on screen' if v is SKIP else v for v in values[0][17:19]), said.get('stand_ins'), said.get('lacking')]
+    finally:
+        restore()
+
+
+LACKS = [{'name': 'DPM2 a', 'kind': 'sampler'}, {'name': 'beta57', 'kind': 'schedule type'}]
+stand_ins[0] = json.dumps({'samplers': {'DPM2 a': 'Euler a'}, 'schedule_types': {'beta57': 'Beta'}})
+check('11. a kept press naming a sampler and a schedule type this WebUI lacks, chosen for: the stand-ins, and said',
+      attempt(lambda: set_back('DPM2 a', 'beta57')), ['Euler a', 'Beta', [{**LACKS[0], 'as': 'Euler a'}, {**LACKS[1], 'as': 'Beta'}], []])
+check('    the usual settings replaced them: nothing said',
+      attempt(lambda: set_back('DPM2 a', 'beta57', {'sampler': 'UniPC', 'schedule_type': 'Simple'})), ['UniPC', 'Simple', [], []])
+stand_ins[0] = ''
+check('27. not chosen for: the boxes keep what is on screen, and both are named',
+      attempt(lambda: set_back('DPM2 a', 'beta57')), ['on screen', 'on screen', [], LACKS])
+check('    one of two missing: the other is set', attempt(lambda: set_back('DPM2 a', 'Simple')), ['on screen', 'Simple', [], LACKS[:1]])
+check('    one this WebUI has under another name is set by its own',
+      attempt(lambda: set_back('Flux Realistic', 'Beta')), ['DPM++ 2s a RF', 'Beta', [], []])
+check('28. a sampler hidden in Forge\'s settings, and Automatic, are set as pressed (guard)',
+      attempt(lambda: set_back('Heun', 'Automatic'))[:2], ['Heun', 'Automatic'])
+restore = forge_names.install(forge_host, ([], []))
+check('    and any name where Forge\'s lists cannot be read (guard)',
+      attempt(lambda: load.generation_values('txt2img', pressed_there('DPM2 a', 'beta57'), None, skip=SKIP)[0][17:19]), ['DPM2 a', 'beta57'])
+restore()
+
 # ================================================ an infotext, corrected
 CIVITAI = ('a lighthouse\nSteps: 20, Seed: 5, Hires checkpoint: realisticVision [f47e942ad4], '
            'Hires Module 1: clearvaeSD15_v23, Refiner: chilloutmix [fc2511737a], Refiner switch at: 0.6')
@@ -654,6 +703,26 @@ answer = attempt(lambda: load._loader('txt2img', list(range(generate_count)), ex
 check('a generation\'s image is answered as a task is',
       attempt(lambda: json.loads(answer[-1])),
       {'nonce': 'g1', 'replayed': True, 'generation': generation_id, 'skipped': [], 'notes': []})
+
+
+# The same two answers with a stand-in chosen (#507): the notice's words, to the page.
+def told(asked):
+    restore = forge_names.install(forge_host, forge_names.neo())
+    try:
+        got = json.loads(load._loader('txt2img', list(range(generate_count)), extras)(
+            json.dumps({'source': {'kind': 'generation', 'generation': asked}, 'nonce': 'n'}))[-1])
+        return {k: got.get(k) for k in ('pasted', 'replayed', 'stand_ins', 'unavailable', 'lacking')}
+    finally:
+        restore()
+
+
+there = pressed_there('DPM2 a', 'beta57')
+stand_ins[0] = '{"samplers":{"DPM2 a":"Euler a"}}'
+check('10. a paste\'s answer holds the stand-in used, and nothing is missing', attempt(lambda: told(pasted_id)),
+      {'pasted': True, 'replayed': None, 'stand_ins': [{**LACKS[0], 'as': 'Euler a'}], 'unavailable': [], 'lacking': None})
+check('11. a kept press\'s holds the stand-in used and the name with none', attempt(lambda: told(there)),
+      {'pasted': None, 'replayed': True, 'stand_ins': [{**LACKS[0], 'as': 'Euler a'}], 'unavailable': None, 'lacking': LACKS[1:]})
+stand_ins[0] = ''
 # Before either paste reads the text, each ADetailer detector is given this
 # WebUI's name for it (#328): a Civitai image's text and a generation's own.
 # ADetailer's detector boxes are among the fields Forge's paste sets, and the

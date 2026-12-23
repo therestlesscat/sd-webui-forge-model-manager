@@ -213,6 +213,9 @@ def check_value(key: str, info, value: Any) -> Tuple[Optional[str], Any]:
     if getattr(by_key().get(key), "control", None) == "folders":
         from ..model_dirs import check_model_folders
         return check_model_folders(value)
+    from ..sampler_map import STAND_INS_SETTING, check_stand_ins
+    if key == STAND_INS_SETTING:
+        return check_stand_ins(value)
     kind, extra = _kind(info)
     if kind == "bool":
         if not isinstance(value, bool):

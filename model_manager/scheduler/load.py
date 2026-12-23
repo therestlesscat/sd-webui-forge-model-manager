@@ -322,6 +322,39 @@ def with_usual(tab: str, named: Dict[str, Any], usual: Dict[str, Any]) -> Dict[s
     return named
 
 
+def with_names_here(tab: str, named: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, List[Dict[str, str]]], List[str]]:
+    """
+    A kept press with its sampler and schedule type as this WebUI has them
+    (#507, send.name_here): another WebUI sharing the database may have made
+    it, and a name its box does not offer was set as it was, for Generate to
+    stop on.
+
+    Returns:
+        (the named inputs; for the notice, the `stand_ins` used and the names
+        `lacking` here; the ids of the controls those would have been set in,
+        which keep what is on screen)
+    """
+    from ..send import name_here
+    named = copy.deepcopy(named)
+    said: Dict[str, List[Dict[str, str]]] = {"stand_ins": [], "lacking": []}
+    kept: List[str] = []
+    kinds = {tab + "_sampling": "sampler", tab + "_scheduler": "schedule type"}
+    for controls in (named.get("scripts") or {}).values():
+        for entry in controls:
+            kind = kinds.get(entry.get("id"))
+            if not kind:
+                continue
+            here, chosen = name_here(entry.get("value"), kind)
+            if here is None and entry.get("value") is not None:
+                said["lacking"].append({"name": str(entry["value"]), "kind": kind})
+                kept.append(entry["id"])
+                continue
+            if chosen:
+                said["stand_ins"].append({"name": str(entry["value"]), "kind": kind, "as": here})
+            entry["value"] = here
+    return named, said, kept
+
+
 def usual_controls(tab: str, inputs: List[Any], names: List[Optional[str]]) -> Dict[str, Any]:
     """
     The controls a checkpoint's usual settings set (#489), among Generate's
@@ -461,10 +494,13 @@ def respelled(tab: str, named: Dict[str, Any], components: List[Any]) -> Tuple[D
 
 def generation_values(tab: str, generation_id: int, image_id: Optional[int],
                       skip: Any = None, other_model: bool = False,
-                      usual: Optional[Dict[str, Any]] = None) -> Tuple[List[Any], List[str], List[str]]:
+                      usual: Optional[Dict[str, Any]] = None
+                      ) -> Tuple[List[Any], List[str], List[str], Dict[str, List[Dict[str, str]]]]:
     """
     One image of a generation of your own, for its tab: see _values_for. A
-    checkpoint this WebUI does not have keeps what is on screen, and is named.
+    checkpoint this WebUI does not have keeps what is on screen, and is named;
+    so does a sampler or schedule type with no stand-in, named last with the
+    stand-ins used (with_names_here).
     `other_model`: sent with a checkpoint of another model (#377) - see
     for_another_model(). `usual`: the pick's usual settings, ticked (#378) -
     see with_usual().
@@ -486,13 +522,17 @@ def generation_values(tab: str, generation_id: int, image_id: Optional[int],
         gone = []
     if usual:
         named = with_usual(tab, named, usual)
+    named, said, kept = with_names_here(tab, named)
     shown, skipped, notes = _values_for(tab, named, skip)
+    for at, control in enumerate(components[1:]):
+        if getattr(control, "elem_id", None) in kept:
+            shown[at] = skip
     for control, name in gone:
         at = next((n for n, c in enumerate(components[1:]) if c is control), None)
         if at is not None:
             shown[at] = skip
             skipped.append(f"{getattr(control, 'label', None) or 'Checkpoint'}: {name} is not in this WebUI")
-    return shown, skipped, notes
+    return shown, skipped, notes, said
 
 
 # ------------------------------------------------------------- an infotext
@@ -994,17 +1034,18 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                         found["text"] = without_second_models(found["text"])
                 if found.get("replay"):
                     try:
-                        values, skipped, notes = generation_values(tab, generation_id, source.get("image"),
-                                                                   skip=gr.update(),
-                                                                   other_model=bool(found.get("other_model")),
-                                                                   usual=found.get("usual"))
+                        values, skipped, notes, said = generation_values(tab, generation_id, source.get("image"),
+                                                                         skip=gr.update(),
+                                                                         other_model=bool(found.get("other_model")),
+                                                                         usual=found.get("usual"))
                         values = kept_only(values)
                         # The chips' renames, in the prompt the press is set back with.
                         at = list(names).index("prompt") if "prompt" in names else None
                         if at is not None and isinstance(values[at], str):
                             values[at] = renamed(values[at], source.get("renames"))
                         answer.update({"replayed": True, "generation": generation_id,
-                                       "skipped": skipped, "notes": notes})
+                                       "skipped": skipped, "notes": notes,
+                                       **{key: names for key, names in said.items() if names}})
                         # What the usual settings applied, for Send's notice to name (#378).
                         if found.get("usual"):
                             answer["usual"] = found["usual"]
@@ -1020,6 +1061,9 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                 # What the pasted text took of the usual settings, for Send's notice (#378).
                 if found.get("usual_text"):
                     answer["usual"] = found["usual_text"]
+                # The stand-ins in it for names this WebUI lacks (#507).
+                if found.get("stand_ins"):
+                    answer["stand_ins"] = found["stand_ins"]
                 if not found["text"]:
                     # Nothing to paste - Forge's paste of an empty text pastes the
                     # last run's settings (params.txt): into img2img the picture

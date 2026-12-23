@@ -153,6 +153,9 @@ DEFAULTS = {
     # Send, and a Resources dialog download, rename LoRA tags in the prompt
     # to the library's files (#205): on unless turned off.
     "model_manager_send_rename_loras": True,
+    # What Send uses for a sampler or schedule type this WebUI lacks (#507),
+    # as JSON (sampler_map.check_stand_ins); empty: none chosen.
+    "model_manager_send_stand_ins": "",
     "model_manager_send_choose_checkpoint": False,
     # The Resources dialog's tick, Send with a pick's usual settings, starts
     # ticked at each pick (#378): on unless turned off.
@@ -632,6 +635,13 @@ def sampler_names() -> List[Tuple[str, List[str]]]:
         pass
     return [(s.name, [*(getattr(s, "aliases", None) or []), *([functions[s.name]] if s.name in functions else [])])
             for s in sd_samplers.all_samplers]
+
+
+def hidden_samplers() -> List[str]:
+    """The samplers left out of the Sampling method box by Forge's setting
+    "Hide samplers in user interface", which still run."""
+    from modules import sd_samplers
+    return list(getattr(sd_samplers, "samplers_hidden", None) or [])
 
 
 def scheduler_names() -> List[Tuple[str, List[str]]]:
