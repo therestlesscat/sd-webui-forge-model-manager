@@ -50,6 +50,30 @@ const folderRefusals = {};
 const listedRoots = MODEL_FOLDERS.flatMap((k) => k.roots.map((r) => r.path));
 const posted = [];
 
+// What the settings' table of stand-ins is drawn from (#507), as
+// send.stand_in_choices gives it: this WebUI's lists, the exact matches, and
+// the names the saved setting holds, each with the key its spellings share.
+const STAND_INS = 'model_manager_send_stand_ins';
+const nameKey = (name) => name.toLowerCase().replace(/[\s_\-+.]/g, '').replace(/gpu$/, '');
+const CHOICES = {
+    samplers: { offered: ['DPM++ 2M', 'Euler a', 'Euler', 'Heun', 'DPM++ 2s a RF'],
+                exact: [{ name: 'Flux Realistic', key: 'fluxrealistic', as: 'DPM++ 2s a RF' }] },
+    schedule_types: { offered: ['Karras', 'DDIM', 'Beta'], exact: [{ name: 'ddim_uniform', key: 'ddimuniform', as: 'DDIM' }] },
+};
+let choicesUnread = false;
+const standInChoices = () => Object.fromEntries(Object.entries(CHOICES).map(([group, of]) => {
+    let text = {};
+    try { text = JSON.parse(SETTINGS[STAND_INS].value || '{}'); } catch (e) { /* none, as the server reads it */ }
+    return [group, { ...(choicesUnread ? { offered: [], exact: [] } : of),
+                     chosen: Object.fromEntries(Object.keys(text[group] || {}).map((n) => [n, nameKey(n)])) }];
+}));
+// The button's answer, held while a check looks, or a failure.
+const NAMES = { samplers: [['heunpp2_gpu', 1031], ['DPM2 a', 412], ['deis_2m', 18], ['"><i id="mm_injected_name">', 3]],
+                schedule_types: [['beta57', 77], ['ddim_uniform', 52]] };
+let namesAsked = 0;
+let namesHeld = null;
+let namesAnswer = null;
+
 // The text encoder and VAE table, as the server describes it: this WebUI has
 // no Klein preset. Two copies of the Flux VAE are installed, and Lumina's
 // setting names the fp8 one; Wan's VAE and Qwen-Image's are the same shape.
@@ -174,6 +198,14 @@ globalThis.fetch = async (url, init = {}) => {
         if (tableFails) return { ok: true, json: async () => ({ success: false, error: 'no headers' }) };
         return { ok: true, json: async () => ({ success: true, presets: describe(drafts ? JSON.parse(drafts) : {}) }) };
     }
+    if (href.includes('/model-manager/settings/missing-names')) {
+        namesAsked += 1;
+        const answer = namesAnswer || { success: true, ...Object.fromEntries(Object.entries(NAMES)
+            .map(([group, names]) => [group, names.map(([name, count]) => ({ name, key: nameKey(name), count }))])) };
+        await namesHeld;
+        if (answer === 'unreached') throw new Error('Failed to fetch');
+        return { ok: true, json: async () => answer };
+    }
     if (href.includes('/model-manager/settings/folder-example')) {
         return { ok: true, json: async () => ({ success: true, subfolder: '_SDXL_1.0/Example_Model',
                                                 unknown: [] }) };
@@ -213,12 +245,13 @@ globalThis.fetch = async (url, init = {}) => {
             });
             return { ok: true, json: async () => ({ success: true, settings: SETTINGS, order: ORDER, ...PLACING,
                                                     changed, database_in_use: 'C:/models.db',
-                                                    model_folders: MODEL_FOLDERS }) };
+                                                    model_folders: MODEL_FOLDERS, stand_ins: standInChoices() }) };
         }
         settingsAsked += 1;
         return { ok: true, json: async () => ({ success: true, settings: SETTINGS, order: ORDER, ...PLACING,
                                                 database_in_use: 'C:/models.db', bundled_nsfw_words: 99,
-                                                default_folders: DEFAULT_FOLDERS, model_folders: MODEL_FOLDERS }) };
+                                                default_folders: DEFAULT_FOLDERS, model_folders: MODEL_FOLDERS,
+                                                stand_ins: standInChoices() }) };
     }
     if (href.includes('/model-manager/models?') && href.includes('page_size=')) {
         const n = Number(new URL(href, 'http://webui').searchParams.get('page_size'));
@@ -1789,6 +1822,139 @@ MODEL_FOLDERS[3].roots = embeddingRoots;
 
 SETTINGS.model_manager_download_in_parts.value = true;
 SETTINGS[MF].value = '';
+await reopen();
+
+// ------------------------- what Send uses for missing samplers (#507)
+const table = () => field(STAND_INS);
+const nameRows = (group) => Array.from(table()?.querySelectorAll(`[data-stand-in-list="${group}"] .mm-settings-map-row`) || []);
+const rowsOf = (group) => nameRows(group).map((r) => [r.querySelector('[data-stand-in-name]').textContent,
+    r.querySelector('.mm-settings-map-images').textContent, r.querySelector('select').value]);
+const headings = () => Array.from(table()?.querySelectorAll('.mm-settings-folder-type') || []).map((h) => h.textContent);
+const findButton = () => table()?.querySelector('[data-act="find-names"]');
+const findNote = () => table()?.querySelector('.mm-settings-map-find [role="status"]')?.textContent;
+const boxFor = (key) => table()?.querySelector(`select[data-stand-in="${key}"]`);
+const sendAs = (key, value) => {
+    const box = boxFor(key);
+    if (!box) return;
+    box.value = value;
+    box.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+const mapped = (key) => Boolean(boxFor(key)?.closest('.mm-settings-folder-target'));
+const find = async () => {
+    findButton()?.click();
+    await waitFor('the names', () => findButton() && !findButton().disabled);
+};
+SETTINGS[STAND_INS].value = '';
+await reopen({ section: 'send' });
+check('21. the table, across the row: the exact matches alone, marked, with no count, and nothing read',
+      [Boolean(table()?.querySelector('.mm-settings-wide-ctl .mm-settings-map-find')), rowsOf('samplers'), rowsOf('schedule_types'),
+       headings(), findNote(), namesAsked],
+      [true, [['Flux RealisticExact match', '', 'DPM++ 2s a RF']], [['ddim_uniformExact match', '', 'DDIM']],
+       ['Samplers', 'Schedule types'], 'Lists the names your images use that this WebUI does not have.', 0]);
+check('21. Send as: Not mapped, then what the box offers, in its order',
+      ['fluxrealistic', 'ddimuniform'].map((key) => Array.from(boxFor(key)?.querySelectorAll('option') || []).map((o) => o.textContent)),
+      [['Not mapped', ...CHOICES.samplers.offered], ['Not mapped', ...CHOICES.schedule_types.offered]]);
+let releaseNames;
+namesHeld = new Promise((resolve) => { releaseNames = resolve; });
+findButton()?.click();
+check('21. pressed: greyed while it reads, and says so', [findButton()?.disabled, findNote()], [true, 'Reading your images...']);
+releaseNames();
+await waitFor('the names', () => findButton() && !findButton().disabled);
+namesHeld = null;
+check('21. then a row a name, the most used first, each list with how many',
+      [rowsOf('samplers'), rowsOf('schedule_types'), headings(), findNote(), namesAsked],
+      [[['heunpp2_gpu', '1,031', ''], ['DPM2 a', '412', ''], ['deis_2m', '18', ''], ['"><i id="mm_injected_name">', '3', ''],
+        ['Flux RealisticExact match', '0', 'DPM++ 2s a RF']],
+       [['beta57', '77', ''], ['ddim_uniformExact match', '52', 'DDIM']],
+       ['Samplers (5)', 'Schedule types (2)'],
+       'Names in your images that this WebUI does not have, the most used first.', 1]);
+check('21. a name is text, never markup', Boolean($('#mm_injected_name')), false);
+
+const keptBox = boxFor('dpm2a');
+sendAs('dpm2a', 'Euler a');
+check('22. a pick: one unsaved change, its row marked, the box itself left in place',
+      [status(), mapped('dpm2a'), mapped('deis2m'), Boolean(keptBox) && boxFor('dpm2a') === keptBox],
+      ['1 unsaved change', true, false, true]);
+sendAs('dpm2a', '');
+check('22. Not mapped again: no change', [status(), mapped('dpm2a')], ['', false]);
+sendAs('ddimuniform', '');
+const turnedOff = [status(), rowsOf('schedule_types').at(-1), mapped('ddimuniform')];
+sendAs('ddimuniform', 'DDIM');
+check('22. an exact match turned off: no longer marked; set to its own again, marked, and no change',
+      [turnedOff, status(), rowsOf('schedule_types').at(-1), mapped('ddimuniform')],
+      [['1 unsaved change', ['ddim_uniform', '52', ''], false], '', ['ddim_uniformExact match', '52', 'DDIM'], true]);
+const saveStandIns = async () => {
+    const before = saved.length;
+    $('#mm_settings_save').click();
+    await waitFor('the save of the stand-ins', () => saved.length > before);
+};
+sendAs('ddimuniform', '');
+sendAs('heunpp2', 'Heun');
+sendAs('dpm2a', 'Euler a');
+await saveStandIns();
+check('22. Save sends the text the server writes: sorted, no spaces, the one turned off as nothing', posted.at(-1),
+      { [STAND_INS]: '{"samplers":{"DPM2 a":"Euler a","heunpp2_gpu":"Heun"},"schedule_types":{"ddim_uniform":""}}' });
+
+SETTINGS[STAND_INS].value = '{"samplers":{"deis_2m":"RES4LYF deis_2m","heunpp2":"Heun"},"schedule_types":{"ddim_uniform":""}}';
+await reopen({ section: 'send' });
+check('21. opened again: what was chosen, with no names read until the button is pressed',
+      [rowsOf('samplers'), rowsOf('schedule_types'), status()],
+      [[['Flux RealisticExact match', '', 'DPM++ 2s a RF'],
+        ['deis_2m RES4LYF deis_2m is not in this WebUI now: not used', '', 'RES4LYF deis_2m'], ['heunpp2', '', 'Heun']],
+       [['ddim_uniform', '', '']], '']);
+await find();
+check('21. one row for a name however it is spelt, with its count; the pick that is gone still chosen',
+      rowsOf('samplers').slice(0, 3),
+      [['heunpp2', '1,031', 'Heun'], ['DPM2 a', '412', ''],
+       ['deis_2m RES4LYF deis_2m is not in this WebUI now: not used', '18', 'RES4LYF deis_2m']]);
+sendAs('heunpp2', 'Euler');
+await saveStandIns();
+check('22. another picked for it: kept under the spelling it was saved under, and the gone one kept too', posted.at(-1),
+      { [STAND_INS]: '{"samplers":{"deis_2m":"RES4LYF deis_2m","heunpp2":"Euler"},"schedule_types":{"ddim_uniform":""}}' });
+await reopen({ section: 'send' });
+await find();
+table()?.querySelector('.mm-settings-reset')?.click();
+check('22. Reset: every pick gone, the exact matches as they are, the names found still there',
+      [rowsOf('samplers').map((r) => r[2]), rowsOf('schedule_types'), status(), findNote()],
+      [['', '', '', '', 'DPM++ 2s a RF'], [['beta57', '77', ''], ['ddim_uniformExact match', '52', 'DDIM']], '1 unsaved change',
+       'Names in your images that this WebUI does not have, the most used first.']);
+await saveStandIns();
+check('22. saved as nothing', posted.at(-1), { [STAND_INS]: '' });
+SETTINGS[STAND_INS].value = '{"schedule_types":{"DDIM Uniform":""}}';
+await reopen({ section: 'send' });
+check('22. an exact match turned off under another spelling of its name: off in its row', rowsOf('schedule_types'), [['ddim_uniform', '', '']]);
+sendAs('ddimuniform', 'DDIM');
+await saveStandIns();
+check('22. and on again, with nothing left of it', posted.at(-1), { [STAND_INS]: '' });
+
+await reopen({ section: 'send' });
+namesAnswer = { success: false, error: "this WebUI's samplers could not be read" };
+await find();
+check('21. it could not: why, in the same place, the rows as they were',
+      [findNote(), rowsOf('samplers').length], ["Your images could not be read: this WebUI's samplers could not be read", 1]);
+namesAnswer = 'unreached';
+await find();
+check('21. nor reach the server: said too', findNote(), 'Your images could not be read: Failed to fetch');
+namesAnswer = { success: true, samplers: [], schedule_types: [] };
+await find();
+check('21. pressed again, it could, and no name is missing: said', [findNote(), rowsOf('samplers')],
+      ['This WebUI has every sampler and schedule type your images name.', [['Flux RealisticExact match', '0', 'DPM++ 2s a RF']]]);
+namesAnswer = null;
+await reopen({ section: 'send' });
+namesHeld = new Promise((resolve) => { releaseNames = resolve; });
+findButton()?.click();
+await reopen({ section: 'send' });
+releaseNames();
+namesHeld = null;
+await new Promise((resolve) => setTimeout(resolve, 60));
+check('21. an answer for a window opened again since is dropped', [findNote(), rowsOf('samplers').length, findButton()?.disabled],
+      ['Lists the names your images use that this WebUI does not have.', 1, false]);
+choicesUnread = true;
+await reopen({ section: 'send' });
+check('21. this WebUI\'s samplers unread: said, with no table that would call every pick gone',
+      [table()?.querySelector('.mm-settings-wide-ctl')?.textContent.trim(), Boolean(findButton())],
+      ["This WebUI's samplers could not be read; the console says why.", false]);
+choicesUnread = false;
 await reopen();
 
 // Remove, then the box typed in and emptied: Save still removes the key

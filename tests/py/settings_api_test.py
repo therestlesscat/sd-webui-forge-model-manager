@@ -555,8 +555,19 @@ shared.cmd_opts.lora_dirs = []
 # ----------------------- what Send uses for missing samplers (#507)
 STAND_INS = 'model_manager_send_stand_ins'
 entry = get().get('settings', {}).get(STAND_INS, {})
-check('19. the setting is in the window\'s answer, in Send, a box of text, empty',
-      (entry.get('kind'), entry.get('value'), entry.get('group')), ('text', '', 'send'))
+check('19. the setting is in the window\'s answer, in Send, a table of its own, empty',
+      (entry.get('kind'), entry.get('value'), entry.get('group')), ('stand_ins', '', 'send'))
+from model_manager import forge_host, send                 # noqa: E402
+import forge_names                                         # noqa: E402
+restore = forge_names.install(forge_host, forge_names.neo())
+opts.data[STAND_INS] = '{"samplers":{"heunpp2_gpu":"Heun"}}'
+choices = get().get('stand_ins') or {}
+check('21. with it this WebUI\'s lists, the exact matches and the names chosen for, by group',
+      {g: [len(c['offered']), [e['name'] for e in c['exact']], c['chosen']] for g, c in choices.items()},
+      {'samplers': [20, ['Flux Realistic', 'Euler Ancestral CFG++'], {'heunpp2_gpu': 'heunpp2'}],
+       'schedule_types': [12, ['ddim_uniform'], {}]})
+opts.data[STAND_INS] = ''
+restore()
 for why, (value, words) in {
         'text that is not JSON': ('DPM2 a: Euler a', 'JSON'),
         'a list': ('["DPM2 a"]', 'alone'),

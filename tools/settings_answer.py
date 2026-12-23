@@ -125,7 +125,7 @@ def _default(s):
     if s["kind"] in ("text", "secret"):
         # A | splits a table cell even inside a code span.
         return "`%s`" % str(value).replace("|", "\\|") if value else "empty"
-    return _escaped(str(value))
+    return _escaped(str(value)) or "empty"
 
 
 def _applies(s, settings):

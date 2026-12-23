@@ -72,7 +72,8 @@ Q, GEN, CI, MM, CB = "queue", "generations", "gallery", "model_manager", "civita
 class Setting:
     key: str
     group: str
-    control: str                    # checkbox, slider, number, dropdown, radio, textbox, password
+    control: str                    # checkbox, slider, number, dropdown, radio, textbox, password; with on_page
+                                    # False, folders or stand_ins, a table of the settings window's own
     name: str                       # in the settings window
     page_name: str                  # on Forge's Settings page
     description: str
@@ -408,14 +409,13 @@ SETTINGS: Tuple[Setting, ...] = (
             "<lora:AnimeStyle-v2.0:0.8>. A download from the Resources dialog does the same once its file arrives. "
             "When off, your prompt keeps the image's names, and a LoRA chip's press puts your file's tag in beside "
             "the image's. A download from a chip still changes that chip's tag, as you pressed it.", (SEND,)),
-    Setting("model_manager_send_stand_ins", "send", "textbox", "What to use for missing samplers and schedule types",
+    Setting("model_manager_send_stand_ins", "send", "stand_ins", "What to use for missing samplers and schedule types",
             "What to use for missing samplers and schedule types",
             "Some images name a sampler or a schedule type this WebUI does not have. Forge then uses its first "
             "sampler, DPM++ 2M, or the schedule type Automatic. Pick one of yours for a name, and Send uses that "
             "instead and says so. A name that is one of yours under another name is filled in already: ComfyUI's "
             "ddim_uniform is DDIM. Every other name starts as Not mapped, because another sampler makes a different "
-            "picture. For now it is written as text: {\"samplers\": {\"DPM2 a\": \"Euler a\"}, \"schedule_types\": "
-            "{\"beta57\": \"Beta\"}} uses Euler a for DPM2 a and Beta for beta57.",
+            "picture.",
             (SEND,), on_page=False),
     Setting("model_manager_send_choose_checkpoint", "send", "checkbox", "Choose the checkpoint at every Send",
             "Choose the checkpoint at every Send",

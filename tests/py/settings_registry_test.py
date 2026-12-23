@@ -75,9 +75,9 @@ check('each with a control Forge has', sorted({s.control for s in settings if ge
       sorted(['checkbox', 'slider', 'number', 'dropdown', 'radio', 'textbox', 'password']))
 # Drawn by the settings window alone (#470): kept off Forge's page, its own control.
 WINDOW_ONLY = [s.key for s in settings if not getattr(s, 'on_page', True)]
-check('the window alone draws Model folders, as a table of its own, and the stand-ins for missing samplers (#507)',
+check('the window alone draws Model folders and the stand-ins for missing samplers (#507), each a table of its own',
       [(s.key, s.control) for s in settings if not getattr(s, 'on_page', True)],
-      [('model_manager_model_folders', 'folders'), ('model_manager_send_stand_ins', 'textbox')])
+      [('model_manager_model_folders', 'folders'), ('model_manager_send_stand_ins', 'stand_ins')])
 check('each tagged with the tabs it acts in, by their ids',
       [s.key for s in settings if not s.tags or set(s.tags) - set(reg.TAG_LABELS)], [])
 check('a setting it sits under is a setting', [s.key for s in settings if s.under and s.under[0] not in keys], [])

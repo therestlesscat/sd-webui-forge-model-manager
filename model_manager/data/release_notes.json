@@ -1,5 +1,24 @@
 [
     {
+        "id": "missing-samplers-0-111-2",
+        "version": "0.111.2",
+        "kind": "feature",
+        "audience": "everyone",
+        "tabs": [
+            "generations",
+            "gallery",
+            "model_manager",
+            "civitai_browser"
+        ],
+        "title": "Choose what Send uses for a sampler you do not have",
+        "text": "Send can use a sampler you choose when an image names one this WebUI does not have. In the settings window's Send group, press Find names in your library under What to use for missing samplers and schedule types, and pick one of yours for the names you meet. Names that are only another spelling of one of yours are matched already.",
+        "action": {
+            "id": "settings",
+            "label": "Open Send settings",
+            "section": "send"
+        }
+    },
+    {
         "id": "hide-on-site-0-109-1",
         "version": "0.109.1",
         "kind": "feature",

@@ -103,9 +103,9 @@ def described() -> Dict[str, Any]:
     settings = {}
     for key, info in _ours():
         kind, extra = _kind(info)
-        if registry[key].control == "folders":
-            # Drawn by the window alone (#470): no component of Forge's to read a kind from.
-            kind, extra = "folders", {}
+        if registry[key].control in ("folders", "stand_ins"):
+            # Drawn by the window alone (#470, #507): no component of Forge's to read a kind from.
+            kind, extra = registry[key].control, {}
         value = setting(key)
         entry = {"label": info.label, "info": _plain(getattr(info, "comment_after", "")),
                  "kind": kind, "default": info.default, **extra, **_placed(registry[key])}
@@ -145,6 +145,9 @@ def _describe() -> Dict[str, Any]:
         from ..console import say_failure
         say_failure(f"Could not list the model folders for the settings window: {e}")
         answer["model_folders"] = []
+    # This WebUI's samplers and schedule types, for the stand-ins' table (#507).
+    from .. import send
+    answer["stand_ins"] = send.stand_in_choices()
     # How many words ship with the extension, for "these add to N".
     try:
         from .. import nsfw
@@ -210,11 +213,12 @@ def check_value(key: str, info, value: Any) -> Tuple[Optional[str], Any]:
         (the reason it may not, None) or (None, the value to save).
     """
     from ..settings_registry import by_key
-    if getattr(by_key().get(key), "control", None) == "folders":
+    control = getattr(by_key().get(key), "control", None)
+    if control == "folders":
         from ..model_dirs import check_model_folders
         return check_model_folders(value)
-    from ..sampler_map import STAND_INS_SETTING, check_stand_ins
-    if key == STAND_INS_SETTING:
+    if control == "stand_ins":
+        from ..sampler_map import check_stand_ins
         return check_stand_ins(value)
     kind, extra = _kind(info)
     if kind == "bool":

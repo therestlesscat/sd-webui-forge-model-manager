@@ -258,6 +258,34 @@ check('31. a name with a part before / is missing until it is chosen for (guard)
       shown(NEO, 'Sampler: multistep/dpmpp_2m, Schedule type: Simple')[2], ['multistep/dpmpp_2m'])
 with_chosen({'multistep/dpmpp_2m': 'DPM++ 2M'})
 check('    then sent as that', used(sent(NEO, 'Sampler: multistep/dpmpp_2m_simple')[0]), [('multistep/dpmpp_2m', 'sampler', 'DPM++ 2M')])
+# What the settings' table is drawn from.
+def choices(lists):
+    restore = forge_names.install(forge_host, lists)
+    try:
+        return send.stand_in_choices() if hasattr(send, 'stand_in_choices') else {g: {} for g in ('samplers', 'schedule_types')}
+    finally:
+        restore()
+
+
+with_chosen({'heunpp2_gpu': 'Gone sampler'}, {'ddim_uniform': ''})
+hidden[:] = ['LCM']
+got = choices(NEO)
+check('21. offered: what the two boxes offer, in their order - a hidden sampler left out, and Automatic',
+      [got['samplers'].get('offered'), got['schedule_types'].get('offered')],
+      [[s[0] for s in NEO[0] if s[0] != 'LCM'], [s[0] for s in NEO[1] if s[0] != 'Automatic']])
+hidden[:] = []
+check('    the names known by an exact match, each with the one it is and the key its spellings share, one turned off too',
+      [got['samplers'].get('exact'), got['schedule_types'].get('exact')],
+      [[{'name': 'Flux Realistic', 'key': 'fluxrealistic', 'as': 'DPM++ 2s a RF'},
+        {'name': 'Euler Ancestral CFG++', 'key': 'eulerancestralcfg', 'as': 'Euler a CFG++'}],
+       [{'name': 'ddim_uniform', 'key': 'ddimuniform', 'as': 'DDIM'}]])
+check('    the names chosen for, with their keys, the stand-in here or not',
+      [got['samplers'].get('chosen'), got['schedule_types'].get('chosen')],
+      [{'heunpp2_gpu': 'heunpp2'}, {'ddim_uniform': 'ddimuniform'}])
+check('    by this WebUI\'s own lists: the original Forge\'s, and one that has the name itself',
+      [[e['name'] for g in ('samplers', 'schedule_types') for e in choices(lists)[g].get('exact', [{'name': None}])]
+       for lists in (ORIGINAL, (NEO[0], NEO[1] + [('DDIM Uniform', ['ddim_uniform'])]))],
+      [['dpmpp_2m_sde_heun', 'ddim_uniform'], ['Flux Realistic', 'Euler Ancestral CFG++']])
 for text in ('not json', '[]', '{"samplers": ["DPM2 a"]}', '{"samplers": {"DPM2 a": 1}}', '{"other": {}}'):
     chosen[0] = text
     try:

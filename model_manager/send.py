@@ -1637,6 +1637,19 @@ def _name_key(name: Any) -> str:
 _GROUP = {"sampler": "samplers", "schedule type": "schedule_types"}
 
 
+def _offered(samplers: List[Any], schedulers: List[Any]) -> Dict[str, List[str]]:
+    """What the two boxes offer, in their order, by the setting's groups: a
+    sampler hidden in Forge's settings is not among them. Nor is Automatic,
+    which `own_lists` leaves out: it is what Forge uses with nothing chosen."""
+    from .forge_host import hidden_samplers
+    try:
+        hidden = hidden_samplers()
+    except Exception:
+        hidden = []
+    return {"samplers": [_label(s) for s in samplers if _label(s) not in hidden],
+            "schedule_types": [_label(s) for s in schedulers]}
+
+
 def stand_ins() -> Dict[str, Dict[str, str]]:
     """
     What the person chose Send to use for a name this WebUI lacks (#507), by
@@ -1645,19 +1658,34 @@ def stand_ins() -> Dict[str, Dict[str, str]]:
     extension gone, or hidden in Forge's settings - is left out, as if never
     chosen.
     """
-    from .forge_host import hidden_samplers, setting
+    from .forge_host import setting
     chosen = read_stand_ins(setting(STAND_INS_SETTING))
     if not any(chosen.values()):
         return chosen
-    samplers, schedulers = own_lists()
-    try:
-        hidden = hidden_samplers()
-    except Exception:
-        hidden = []
-    offered = {"samplers": [_label(s) for s in samplers if _label(s) not in hidden],
-               "schedule_types": [_label(s) for s in schedulers]}
+    offered = _offered(*own_lists())
     return {group: {_name_key(n): use for n, use in names.items() if not use or use in offered[group]}
             for group, names in chosen.items()}
+
+
+def stand_in_choices() -> Dict[str, Dict[str, Any]]:
+    """
+    What the settings' table is drawn from (#507), by the setting's groups:
+    `offered`, what a name can be sent as; `exact`, each name known by an exact
+    match, with the one it is sent `as`; and `chosen`, the names the setting
+    holds. Each name with its `key`, one for every spelling of it, as
+    `names_to_choose_for` gives them.
+    """
+    from .forge_host import setting
+    own = own_lists()
+    offered, chosen = _offered(*own), read_stand_ins(setting(STAND_INS_SETTING))
+    choices = {}
+    for group, entries, same in zip(_GROUP.values(), own, (EXACT_SAMPLERS, EXACT_SCHEDULERS)):
+        exact = [{"name": name, "key": _name_key(name), "as": label}
+                 for (label, others), (_, known) in zip(entries, _with_exact(entries, same, {}))
+                 for name in known[len(others):]]
+        choices[group] = {"offered": offered[group], "exact": exact,
+                          "chosen": {name: _name_key(name) for name in chosen[group]}}
+    return choices
 
 
 def names_to_choose_for(counted: Sequence[tuple]) -> Dict[str, List[Dict[str, Any]]]:

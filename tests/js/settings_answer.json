@@ -1098,8 +1098,8 @@
   },
   "model_manager_send_stand_ins": {
    "label": "What to use for missing samplers and schedule types",
-   "info": "Some images name a sampler or a schedule type this WebUI does not have. Forge then uses its first sampler, DPM++ 2M, or the schedule type Automatic. Pick one of yours for a name, and Send uses that instead and says so. A name that is one of yours under another name is filled in already: ComfyUI's ddim_uniform is DDIM. Every other name starts as Not mapped, because another sampler makes a different picture. For now it is written as text: {\"samplers\": {\"DPM2 a\": \"Euler a\"}, \"schedule_types\": {\"beta57\": \"Beta\"}} uses Euler a for DPM2 a and Beta for beta57.",
-   "kind": "text",
+   "info": "Some images name a sampler or a schedule type this WebUI does not have. Forge then uses its first sampler, DPM++ 2M, or the schedule type Automatic. Pick one of yours for a name, and Send uses that instead and says so. A name that is one of yours under another name is filled in already: ComfyUI's ddim_uniform is DDIM. Every other name starts as Not mapped, because another sampler makes a different picture.",
+   "kind": "stand_ins",
    "default": "",
    "name": "What to use for missing samplers and schedule types",
    "group": "send",

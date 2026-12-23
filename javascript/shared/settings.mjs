@@ -63,6 +63,7 @@ const K = {
     queueInputs: 'model_manager_queue_inputs_dir',
     startImages: 'model_manager_generations_inputs_dir',
     modelFolders: 'model_manager_model_folders',
+    standIns: 'model_manager_send_stand_ins',
     downloadsAtOnce: 'model_manager_downloads_at_once',
     connections: 'model_manager_connections_per_file',
 };
@@ -81,7 +82,7 @@ const SHARED_HEADING = 'Shared across tabs';
 // How long a setting a link opened at stays marked (#320).
 const MARKED_MS = 2000;
 // Controls too wide for the row's right-hand column, drawn across it (#320).
-const WIDE_KINDS = ['cardsize', 'folder', 'secret', 'database', 'words', 'path', 'folders'];
+const WIDE_KINDS = ['cardsize', 'folder', 'secret', 'database', 'words', 'path', 'folders', 'stand_ins'];
 
 /** Controls that suit a setting better than its kind's default one. */
 const CONTROLS = {
@@ -109,7 +110,8 @@ const CARD_PREVIEW_MIN = 50;
 const CARD_PREVIEW_MOST = 30;
 const FOLDER_PLACEHOLDERS = ['{baseModel}', '{modelName}', '{creator}', '{modelId}'];
 
-// Model folders' text (#470): its keys sorted by code point, as Python's
+// The text of a setting drawn as a table - Model folders (#470), Send's
+// stand-ins (#507): its keys sorted by code point, as Python's
 // json.dumps(sort_keys=True) sorts them - a plain sort compares UTF-16 units,
 // and orders a key holding a character past U+FFFF otherwise - with no
 // spaces; nothing picked is no text. The server writes it so too.
@@ -126,7 +128,7 @@ function sortedJson(value) {
     return `{${Object.keys(value).sort(byCodePoint)
         .map((k) => `${JSON.stringify(k)}:${sortedJson(value[k])}`).join(',')}}`;
 }
-function modelFoldersText(data) {
+function sortedText(data) {
     const kept = Object.fromEntries(Object.entries(data || {})
         .filter(([, v]) => v && typeof v === 'object' && Object.keys(v).length));
     return Object.keys(kept).length ? sortedJson(kept) : '';
@@ -137,6 +139,15 @@ function readModelFolders(text) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
     const part = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {});
     return { targets: part(data.targets), folders: part(data.folders) };
+}
+// Send's stand-ins (#507): each name chosen for with the sampler or schedule
+// type to use, or '' for an exact match turned off, in two groups.
+const STAND_IN_GROUPS = [['samplers', 'Samplers'], ['schedule_types', 'Schedule types']];
+function readStandIns(text) {
+    let data = {};
+    try { data = text && String(text).trim() ? JSON.parse(text) : {}; } catch (e) { data = {}; }
+    const part = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {});
+    return Object.fromEntries(STAND_IN_GROUPS.map(([group]) => [group, part(data?.[group])]));
 }
 const samePath = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
@@ -202,6 +213,9 @@ function createSettings() {
     const previewTimers = {};
     const previewAsked = {};
     const previewDrawn = {};         // what each preview last drew, to skip redrawing it
+    // Find names in your library (#507): the names the last press found,
+    // whether one is under way, and why it failed. Gone with the opening.
+    let names = { found: null, looking: false, error: '' };
     let keyTests = 0;                // a key test's answer is shown only if nothing changed since
     // The database file's space and backups, under Database file (#287).
     const upkeep = createUpkeep(() => root?.querySelector('#mm_settings_upkeep') || null);
@@ -710,6 +724,8 @@ function createSettings() {
                            placeholder="${escapeHtml(meta.default_folders?.[key] || c.placeholder || '')}">`;
         case 'folders':
             return foldersHtml(key, id);
+        case 'stand_ins':
+            return standInsHtml(id);
         case 'words':
             return `<textarea id="${id}" class="mm-settings-input" data-key="${escapeHtml(key)}" rows="3"
                               spellcheck="false" placeholder="comma-separated words">${escapeHtml(v)}</textarea>`;
@@ -882,8 +898,141 @@ function createSettings() {
             kinds.some((x) => x.kind === k && x.roots.some((r) => samePath(r.path, p)))));
         data.folders = Object.fromEntries(Object.entries(data.folders)
             .filter(([p, n]) => listed(p) && n && Object.keys(n).length));
-        draft[key] = modelFoldersText(data);
+        draft[key] = sortedText(data);
         delete errors[key];
+    }
+
+    // ------------------- what Send uses for a missing sampler (#507)
+    /**
+     * One group's rows: the names known by an exact match, those the setting
+     * holds, then those the button found - one row a name, however it is
+     * spelt (its `key`, which the server gives) - the most used first.
+     */
+    function standInRows(group) {
+        const { exact, chosen } = meta.stand_ins[group];
+        const rows = new Map();
+        const add = (name, key, more) => rows.set(key, { ...(rows.get(key) || { name, key }), ...more });
+        exact.forEach((e) => add(e.name, e.key, { exact: e.as }));
+        Object.entries(chosen).forEach(([name, key]) => add(name, key));
+        (names.found?.[group] || []).forEach((n) => add(n.name, n.key, { count: n.count }));
+        return [...rows.values()].sort((a, b) => (b.count || 0) - (a.count || 0));
+    }
+
+    /** The names the draft holds a row's pick under: the row's own, or another spelling of it, saved before. */
+    function pickedUnder(group, row, picks) {
+        return Object.keys(picks).filter((name) => name === row.name || meta.stand_ins[group].chosen[name] === row.key);
+    }
+
+    /** What a row is sent as: the person's pick, else its exact match, else '' - Not mapped. */
+    function sentAs(group, row) {
+        const picks = readStandIns(draft[K.standIns])[group];
+        const under = pickedUnder(group, row, picks);
+        return under.length ? picks[under.at(-1)] : row.exact || '';
+    }
+
+    /** A row's name, with its mark: Exact match while it is sent as that, or that its pick is gone. */
+    function standInName(group, row) {
+        const use = sentAs(group, row);
+        const mark = use && use === row.exact ? '<span class="mm-settings-tag">Exact match</span>'
+            : use && !meta.stand_ins[group].offered.includes(use)
+                ? ` <span class="mm-settings-map-gone">${escapeHtml(use)} is not in this WebUI now: not used</span>` : '';
+        return escapeHtml(row.name) + mark;
+    }
+
+    function standInLists() {
+        return STAND_IN_GROUPS.map(([group, title]) => {
+            const rows = standInRows(group);
+            const { offered } = meta.stand_ins[group];
+            const rowOf = (row) => {
+                const use = sentAs(group, row);
+                // One not offered - its extension gone, or hidden in Forge's settings - stays chosen in its row.
+                const options = [...(use && !offered.includes(use) ? [use] : []), ...offered];
+                return `<div class="mm-settings-folder-row mm-settings-map-row${use ? ' mm-settings-folder-target' : ''}">
+                    <span class="mm-settings-folder-path" data-stand-in-name>${standInName(group, row)}</span>
+                    <span class="mm-settings-map-images">${names.found ? (row.count || 0).toLocaleString('en') : ''}</span>
+                    <select class="mm-dialog-select" data-stand-in="${escapeHtml(row.key)}" data-stand-in-group="${group}"
+                            aria-label="${escapeHtml(`Send ${row.name} as`)}">
+                        <option value="">Not mapped</option>${options.map((o) => `
+                        <option value="${escapeHtml(o)}" ${o === use ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}
+                    </select></div>`;
+            };
+            return `<div class="mm-settings-folder-type">${title}${names.found ? ` (${rows.length})` : ''}</div>
+                <div class="mm-settings-folder-cols mm-settings-map-cols"><span>Name in the image</span><span
+                    class="mm-settings-map-images">Images</span><span>Send as</span></div>
+                <div class="mm-settings-map-list" data-stand-in-list="${group}">${rows.map(rowOf).join('')}</div>`;
+        }).join('');
+    }
+
+    /** What stands beside the button: what it does, that it is reading, what it found, or why it could not. */
+    function findNote() {
+        if (names.looking) return 'Reading your images...';
+        if (names.error) return `Your images could not be read: ${names.error}`;
+        if (!names.found) return 'Lists the names your images use that this WebUI does not have.';
+        return STAND_IN_GROUPS.some(([group]) => names.found[group].length)
+            ? 'Names in your images that this WebUI does not have, the most used first.'
+            : 'This WebUI has every sampler and schedule type your images name.';
+    }
+
+    /** The table: a button that reads the library - never read as the window opens - over the two lists. */
+    function standInsHtml(id) {
+        if (!meta.stand_ins?.samplers.offered.length) {
+            return '<div class="mm-settings-help">This WebUI\'s samplers could not be read; the console says why.</div>';
+        }
+        return `<div class="mm-settings-folders" id="${id}">
+            <div class="mm-settings-map-find">
+                <button type="button" class="mm-btn mm-btn-small" data-act="find-names"
+                        ${names.looking ? 'disabled' : ''}>Find names in your library</button>
+                <span class="${names.error ? 'mm-settings-map-gone' : ''}" role="status">${escapeHtml(findNote())}</span>
+            </div>
+            <div class="mm-settings-folders" data-stand-in-lists>${standInLists()}</div></div>`;
+    }
+
+    async function findNames() {
+        const opening = openings;
+        const tell = (now) => {
+            names = { ...names, error: '', ...now };
+            const box = root.querySelector('.mm-settings-map-find');
+            if (!box) return;
+            box.querySelector('button').disabled = names.looking;
+            box.querySelector('span').className = names.error ? 'mm-settings-map-gone' : '';
+            setText(box.querySelector('span'), findNote());
+        };
+        tell({ looking: true });
+        let answer;
+        try {
+            answer = await (await fetch('/model-manager/settings/missing-names', { cache: 'no-store' })).json();
+        } catch (e) {
+            answer = { error: e.message };
+        }
+        // For a window closed, or opened again, since it was asked.
+        if (opening !== openings || !shown) return;
+        if (!answer.success) {
+            tell({ looking: false, error: answer.error || 'the server did not say why' });
+            return;
+        }
+        tell({ looking: false, found: answer });
+        const lists = root.querySelector('[data-stand-in-lists]');
+        if (lists) lists.innerHTML = standInLists();
+    }
+
+    /**
+     * A row's Send as picked: kept under the name it was kept under before,
+     * and not kept at all where it says what the row is without it. The row
+     * alone is redrawn, around its box: the lists keep their place.
+     */
+    function pickStandIn(select) {
+        const group = select.dataset.standInGroup;
+        const row = standInRows(group).find((r) => r.key === select.dataset.standIn);
+        const data = readStandIns(draft[K.standIns]);
+        const under = pickedUnder(group, row, data[group]);
+        under.forEach((name) => { delete data[group][name]; });
+        if (select.value !== (row.exact || '')) data[group][under.at(-1) ?? row.name] = select.value;
+        draft[K.standIns] = sortedText(data);
+        delete errors[K.standIns];
+        const drawn = select.closest('.mm-settings-map-row');
+        drawn.classList.toggle('mm-settings-folder-target', Boolean(select.value));
+        drawn.querySelector('[data-stand-in-name]').innerHTML = standInName(group, row);
+        refresh();
     }
 
     // ------------------------------------------ text encoders and VAE table
@@ -1330,6 +1479,10 @@ function createSettings() {
             if (e.type === 'change') chooseModule(t.dataset.module, t.dataset.file, t.value);
             return;
         }
+        if (t.dataset.standIn !== undefined) {
+            if (e.type === 'change') pickStandIn(t);
+            return;
+        }
         if (t.dataset.foldersKind !== undefined) {
             if (e.type === 'change' && t.checked) pickFolder(K.modelFolders, t.dataset.foldersKind, t.value);
             return;
@@ -1452,6 +1605,8 @@ function createSettings() {
             redrawField(key);
         } else if (act === 'modules-refresh') {
             refreshModules();
+        } else if (act === 'find-names') {
+            findNames();
         } else if (t.dataset?.modulesText) {
             const key = t.dataset.modulesText;
             if (modules[key].text) {
@@ -1553,6 +1708,7 @@ function createSettings() {
         modulesPending = true;
         modulesRefreshing = false;
         presetsError = '';
+        names = { found: null, looking: false, error: '' };
         const table = fetch('/model-manager/settings/modules', { cache: 'no-store' })
             .then((r) => r.json())
             .then((answer) => (answer.success ? takeModules(answer.presets) : null))

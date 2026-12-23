@@ -5846,6 +5846,55 @@ textarea.mm-settings-input {
     background: color-mix(in srgb, var(--primary-500, #3b82f6) 9%, transparent);
 }
 
+/* What Send uses for a missing sampler (#507): Model folders' rows in columns
+   of their own, in a list that scrolls inside its height. Its scrollbar's room
+   is kept, and kept over the columns' names too, so they stay in line. */
+.mm-settings-map-find {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+}
+
+.mm-settings-map-cols,
+.mm-settings-map-row {
+    grid-template-columns: minmax(0, 1fr) 72px 250px;
+}
+
+.mm-settings-map-cols {
+    overflow-y: hidden;
+    scrollbar-gutter: stable;
+}
+
+.mm-settings-map-list {
+    max-height: 300px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+.dark .mm-settings-map-list {
+    color-scheme: dark;
+}
+
+.mm-settings-map-images {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.mm-settings-map-row .mm-dialog-select {
+    width: 100%;
+    font-size: 13px;
+}
+
+.mm-settings-map-gone {
+    font-size: 12px;
+    color: #b91c1c;
+}
+
+.dark .mm-settings-map-gone {
+    color: #fca5a5;
+}
+
 /* The browser's own radio, drawn for a dark page. */
 .dark .mm-settings-folder-row input[type="radio"] {
     color-scheme: dark;
