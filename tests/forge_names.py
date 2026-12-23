@@ -11,6 +11,7 @@ It returns what puts the stub's back.
 `parsed` and `pasted` are Forge's own two steps of a paste, for what the two
 boxes end up holding.
 """
+import json
 import re
 
 # Both WebUIs' `re_param` (modules/infotext_utils.py).
@@ -67,8 +68,9 @@ def install(host, lists):
 
 def parsed(text, lists):
     """A text's settings line as each WebUI's parse_generation_parameters gives
-    it, with what it fills in: Neo a sampler and Simple, the original Automatic."""
+    it, unquoted, with what it fills in: Neo a sampler and Simple, the original Automatic."""
     fields = {k.strip(): v.strip() for k, v in _PARAM.findall(text.strip().split('\n')[-1])}
+    fields = {k: json.loads(v) if len(v) > 1 and v[0] == v[-1] == '"' else v for k, v in fields.items()}
     original_forge = ('HeunPP2', ['heunpp2']) in lists[0]
     filled = {'Schedule type': 'Automatic'} if original_forge else {'Sampler': 'Euler', 'Schedule type': 'Simple'}
     return {**filled, **fields}

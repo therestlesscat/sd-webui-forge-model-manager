@@ -59,7 +59,8 @@ def check_stand_ins(text: Any) -> Tuple[Optional[str], Any]:
         return None, ""
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # RecursionError: edited by hand, nested thousands deep.
         return "must be JSON text", None
     if not isinstance(data, dict) or set(data) - set(GROUPS):
         return "must hold samplers and schedule_types alone", None

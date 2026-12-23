@@ -164,6 +164,15 @@ check('   the pick\'s usual settings, in the line already, stay (guard)',
 # The setting's text, as Forge holds it; and the samplers hidden in Forge's settings.
 SETTING, real_setting = 'model_manager_send_stand_ins', forge_host.setting
 chosen, hidden = [''], []
+from modules import sd_samplers                          # noqa: E402
+sd_samplers.samplers_hidden = ['LCM', 'Heun']
+check('16. the samplers hidden in Forge\'s settings are read from Forge (guard)', forge_host.hidden_samplers(), ['LCM', 'Heun'])
+del sd_samplers.samplers_hidden
+try:
+    got = forge_host.hidden_samplers()
+except AttributeError as e:
+    got = 'raised %s' % e
+check('    none where Forge keeps no such list (guard)', got, [])
 forge_host.setting = lambda key: chosen[0] if key == SETTING else real_setting(key)
 forge_host.hidden_samplers = lambda: list(hidden)
 
@@ -227,6 +236,35 @@ with_chosen({'Euler': 'UniPC', 'k_euler': 'UniPC'}, {'karras': 'Simple'})
 check('14. a name this WebUI has is its own, whatever is chosen for it (guard)',
       [shown(NEO, 'Sampler: Euler, Schedule type: karras')[0], used(sent(NEO, 'Sampler: Euler, Schedule type: karras')[0])],
       ['Sampler: Euler, Schedule type: karras', []])
+with_chosen({'euler_ancestral': 'UniPC', 'k_dpmpp_2m': 'UniPC'}, {'sgm_uniform': 'Simple'})
+check('    nor is one of Forge\'s other names for it (guard)',
+      [[shown(NEO, line)[0], used(sent(NEO, line)[0])] for line in
+       ('Sampler: euler_ancestral, Schedule type: sgm_uniform', 'Sampler: dpmpp_2m, Schedule type: Karras')],
+      [['Sampler: Euler a, Schedule type: SGM Uniform', []], ['Sampler: DPM++ 2M, Schedule type: Karras', []]])
+# A name with a comma, a colon or a line's quotes is quoted in the text, as Forge quotes one.
+COMMA = 'my mix, v2: one'
+with_chosen({COMMA: 'Euler a'}, {'two, stage': 'Beta'})
+found, missing = sent(NEO, 'Sampler: "%s", Schedule type: Karras' % COMMA)
+check('10. a sampler with a comma and a colon in its name, chosen for: the stand-in, and said under its own name',
+      ['Sampler: Euler a, Schedule type: Karras,' in found['text'], used(found), missing], [True, [(COMMA, 'sampler', 'Euler a')], []])
+found = civitai(NEO, sampler=COMMA, scheduler='two, stage')
+check('    a Civitai image, and its schedule type',
+      ['Sampler: Euler a, ' in found['text'], found['scheduler'], used(found)],
+      [True, 'Beta', [(COMMA, 'sampler', 'Euler a'), ('two, stage', 'schedule type', 'Beta')]])
+chosen[0] = ''
+check('    not chosen for: missing under that name, the text byte for byte as it was',
+      shown(NEO, 'Sampler: "%s", Schedule type: Karras' % COMMA)[::2], ['Sampler: "%s", Schedule type: Karras' % COMMA, [COMMA]])
+# ComfyUI's `scheduler` alone: Neo's parser writes Simple in beside it, the original Forge's Automatic.
+check('24. a missing schedule type in the scheduler field alone is named, in both WebUIs',
+      [sent(lists, 'Sampler: %s, scheduler: beta57' % name)[1] for lists in (NEO, ORIGINAL) for name in ('Euler', 'ipndm')],
+      [['beta57'], ['ipndm', 'beta57']] * 2)
+check('    one beside a schedule type of the text\'s own, Simple too, is not; nor is any where the text has none (guard)',
+      [sent(NEO, line)[1] for line in ('Sampler: Euler, Schedule type: Simple, scheduler: beta57', 'Sampler: Euler', 'Sampler: Euler Karras')],
+      [[], [], []])
+with_chosen({}, {'beta57': 'Beta'})
+found, missing = sent(NEO, 'Sampler: Euler, scheduler: beta57')
+check('    chosen for: said once, as its stand-in (guard)', [found['scheduler'], used(found), missing],
+      ['Beta', [('beta57', 'schedule type', 'Beta')], []])
 with_chosen({'Flux Realistic': ''}, {'ddim_uniform': ''})
 check('15. an exact match set to Not mapped is missing',
       shown(NEO, 'Sampler: Flux Realistic, Schedule type: ddim_uniform')[::2],
@@ -332,13 +370,13 @@ check('    an exact match, nothing chosen: your name for it alone (guard)',
       card(NEO, {'sampler': 'Flux Realistic', 'scheduler': 'ddim_uniform'}), ['DPM++ 2s a RF', None, 'DDIM', None])
 check('    an image stamped before, its stand-in since taken back: its name alone',
       card(NEO, {'sampler': 'DPM2 a'}, {'mm_sampler_as': 'Euler a', 'mm_scheduler_as': 'Beta'}), ['DPM2 a', None, None, None])
-for text in ('not json', '[]', '{"samplers": ["DPM2 a"]}', '{"samplers": {"DPM2 a": 1}}', '{"other": {}}'):
+for text in ('not json', '[]', '{"samplers": ["DPM2 a"]}', '{"samplers": {"DPM2 a": 1}}', '{"other": {}}', '{"samplers":' * 9000 + '1' + '}' * 9000):
     chosen[0] = text
     try:
         got = shown(NEO, 'Sampler: DPM2 a, Schedule type: Karras')[2]
     except Exception as e:                               # noqa: BLE001
         got = 'raised %s' % type(e).__name__
-    check('19. a setting whose text is not of its shape is read as empty (guard): ' + text, got, ['DPM2 a'])
+    check('19. a setting whose text is not of its shape is read as empty%s: %s' % ('' if len(text) > 99 else ' (guard)', text[:40]), got, ['DPM2 a'])
 chosen[0] = ''
 
 restore = forge_names.install(forge_host, NEO)

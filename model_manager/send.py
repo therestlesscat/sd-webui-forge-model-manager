@@ -23,6 +23,7 @@ import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from . import image_text
 from .comfy_graph import is_checkpoint_type
 from .console import say
 from .db.params_table import (RE_PARAM, image_clip_skip, read_settings_line, record_meta, size_of as _size_of,
@@ -1183,9 +1184,9 @@ def _line_names(fields: Dict[str, Any]) -> Dict[str, Any]:
     An infotext's fields as `sampler_and_scheduler` takes them: `Sampler`,
     `Schedule type`, and the `scheduler` Send passes on from Civitai's data.
     Automatic is none given - the original Forge's parser writes it in where
-    the text has no schedule type; Neo's writes Simple there, which cannot be
-    told from one given. `Undefined`, Civitai's, is Euler to both Forges'
-    paste.
+    the text has no schedule type; Neo's writes Simple there, which is told
+    from one given by the text alone (`load.unavailable`). `Undefined`,
+    Civitai's, is Euler to both Forges' paste.
     """
     given = [v if _truthy(v) and str(v) != "Automatic" else None
              for v in (fields.get("Schedule type"), fields.get("scheduler"))]
@@ -1791,7 +1792,8 @@ def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
     if not own[0]:
         return found
     samplers, schedulers = ([_label(e) for e in entries] for entries in own)
-    fields = {key: _text_field(found.get("text"), key) for key in ("Sampler", "Schedule type", "scheduler")}
+    # Unquoted, as Forge's paste reads them: `_field` quotes a name with a comma.
+    fields = image_text.line_params(found.get("text"), RE_PARAM)
     given, lists = _line_names(fields), forge_lists()
     read, named = _pasted_names(given, own[1]), sampler_and_scheduler(given, *lists)
     sampler, scheduler = named["sampler"], named["scheduler"]

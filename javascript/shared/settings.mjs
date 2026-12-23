@@ -1004,6 +1004,9 @@ function createSettings() {
             box.querySelector('button').disabled = names.looking;
             box.querySelector('span').className = names.error ? 'mm-settings-map-gone' : '';
             setText(box.querySelector('span'), findNote());
+            // Greyed, the button lost the focus to the window itself, and Tab
+            // would start again from its top.
+            if (!names.looking && document.activeElement === root) box.querySelector('button').focus({ preventScroll: true });
         };
         tell({ looking: true });
         let answer;

@@ -472,9 +472,26 @@ check('    the usual settings replaced them: nothing said',
       attempt(lambda: set_back('DPM2 a', 'beta57', {'sampler': 'UniPC', 'schedule_type': 'Simple'})), ['UniPC', 'Simple', [], []])
 check('29. the usual sampler one this WebUI lacks, chosen for: its stand-in, and said (guard)',
       attempt(lambda: set_back('Euler', 'Simple', {'sampler': 'DPM2 a', 'steps': 30})), ['Euler a', 'Simple', [{**LACKS[0], 'as': 'Euler a'}], []])
+THERE = {'scripts': {'Sampler': [{'id': 'img2img_sampling', 'value': 'DPM2 a'}, {'id': 'img2img_scheduler', 'value': 'beta57'},
+                                 {'id': 'img2img_steps', 'value': 20}]}}
+
+
+def set_back_img2img():
+    restore = forge_names.install(forge_host, forge_names.neo())
+    try:
+        named, said, kept = load.with_names_here('img2img', THERE)
+        return [[c['value'] for c in named['scripts']['Sampler']], said['stand_ins'], said['lacking'], kept]
+    finally:
+        restore()
+
+
+check('    an img2img press the same', attempt(set_back_img2img),
+      [['Euler a', 'Beta', 20], [{**LACKS[0], 'as': 'Euler a'}, {**LACKS[1], 'as': 'Beta'}], [], []])
 stand_ins[0] = ''
 check('27. not chosen for: the boxes keep what is on screen, and both are named',
       attempt(lambda: set_back('DPM2 a', 'beta57')), ['on screen', 'on screen', [], LACKS])
+check('    an img2img press the same', attempt(set_back_img2img),
+      [['DPM2 a', 'beta57', 20], [], LACKS, ['img2img_sampling', 'img2img_scheduler']])
 check('    one of two missing: the other is set', attempt(lambda: set_back('DPM2 a', 'Simple')), ['on screen', 'Simple', [], LACKS[:1]])
 check('    one this WebUI has under another name is set by its own',
       attempt(lambda: set_back('Flux Realistic', 'Beta')), ['DPM++ 2s a RF', 'Beta', [], []])

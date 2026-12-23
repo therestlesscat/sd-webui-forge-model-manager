@@ -63,7 +63,7 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .. import generation_inputs
+from .. import generation_inputs, image_text
 from ..civitai.images import is_image_address
 from ..console import say
 from ..db import get_models_db
@@ -751,7 +751,10 @@ def unavailable(tab: str, infotext: str, controls: Dict[str, Any]) -> List[Dict[
     """
     from .. import send
     params = parse_generation_parameters(infotext or "")
-    names = send.missing_names(params, *send.forge_lists())
+    # The text's own schedule type, not the Simple that Neo's parser writes in
+    # where it has none: a `scheduler` beside it, ComfyUI's, is what it names.
+    given_type = image_text.line_params(infotext).get("Schedule type")
+    names = send.missing_names({**params, "Schedule type": given_type}, *send.forge_lists())
     upscaler, given = controls.get(f"{tab}_hr_upscaler"), params.get("Hires upscaler")
     if upscaler is not None and given and not _offers(upscaler, given):
         names.append({"name": str(given), "kind": "Hires upscaler"})

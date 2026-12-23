@@ -1862,9 +1862,12 @@ let releaseNames;
 namesHeld = new Promise((resolve) => { releaseNames = resolve; });
 findButton()?.click();
 check('21. pressed: greyed while it reads, and says so', [findButton()?.disabled, findNote()], [true, 'Reading your images...']);
+// A browser takes the focus off a greyed button, and the window takes it itself.
+$('#mm_settings').focus();
 releaseNames();
 await waitFor('the names', () => findButton() && !findButton().disabled);
 namesHeld = null;
+check('21. read: the button has the focus again, which greying it took', document.activeElement === findButton());
 check('21. then a row a name, the most used first, each list with how many',
       [rowsOf('samplers'), rowsOf('schedule_types'), headings(), findNote(), namesAsked],
       [[['heunpp2_gpu', '1,031', ''], ['DPM2 a', '412', ''], ['deis_2m', '18', ''], ['"><i id="mm_injected_name">', '3', ''],
@@ -1873,6 +1876,14 @@ check('21. then a row a name, the most used first, each list with how many',
        ['Samplers (5)', 'Schedule types (2)'],
        'Names in your images that this WebUI does not have, the most used first.', 1]);
 check('21. a name is text, never markup', Boolean($('#mm_injected_name')), false);
+
+namesHeld = new Promise((resolve) => { releaseNames = resolve; });
+findButton()?.click();
+$('#mm_settings_search').focus();
+releaseNames();
+await waitFor('the names again', () => findButton() && !findButton().disabled);
+namesHeld = null;
+check('21. a person who went on to another box meanwhile stays there (guard)', document.activeElement === $('#mm_settings_search'));
 
 const keptBox = boxFor('dpm2a');
 sendAs('dpm2a', 'Euler a');
