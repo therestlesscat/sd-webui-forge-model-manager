@@ -567,6 +567,11 @@ check('21. with it this WebUI\'s lists, the exact matches and the names chosen f
       {'samplers': [20, ['Flux Realistic', 'Euler Ancestral CFG++'], {'heunpp2_gpu': 'heunpp2'}],
        'schedule_types': [12, ['ddim_uniform'], {}]})
 opts.data[STAND_INS] = ''
+opened = lambda names: client.get('/model-manager/settings', params={'names': names}).json()
+asked = {g: c.get('asked') for g, c in (opened('[{"name": "DPM2 a", "kind": "sampler"}, {"name": "Euler", "kind": "sampler"}]')
+                                        .get('stand_ins') or {}).items()}
+check('24. opened by a notice\'s link: the names it carries that this WebUI lacks', asked, {'samplers': {'DPM2 a': 'dpm2a'}, 'schedule_types': {}})
+check('24. a link whose names are no JSON opens the window all the same (guard)', opened('not json').get('success'), True)
 restore()
 for why, (value, words) in {
         'text that is not JSON': ('DPM2 a: Euler a', 'JSON'),

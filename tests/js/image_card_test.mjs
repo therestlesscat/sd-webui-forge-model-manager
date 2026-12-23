@@ -114,6 +114,15 @@ const textOf = (meta) => {
     box.innerHTML = imageTextHtml({ ...IMAGE, meta: { ...IMAGE.meta, ...meta } });
     return box.textContent;
 };
+const sentAs = (stamp) => {
+    const box = document.createElement('div');
+    box.innerHTML = imageTextHtml({ ...IMAGE, ...stamp });
+    return box.querySelector('.mm-image-params').textContent.split(' | ').slice(1, 3);
+};
+check('25. a card whose sampler has a stand-in shows both, and its schedule type alike (#507)',
+      [sentAs({ mm_sampler: 'DPM2 <a>', mm_sampler_as: 'Euler a' }), sentAs({ mm_scheduler: 'beta57', mm_scheduler_as: 'Beta' })],
+      [['Sampler: DPM2 <a> \u2192 Euler a', 'Scheduler: Uniform'], ['Sampler: Euler a', 'Scheduler: beta57 \u2192 Beta']]);
+check('    one with none, its name alone (guard)', sentAs({ mm_sampler: 'DPM2 a' }), ['Sampler: DPM2 a', 'Scheduler: Uniform']);
 check('409. a seed of 0 is said, as any other', textOf({ seed: 0 }).includes('Seed: 0'), true);
 check('    and a seed of 9 as before', textOf({ seed: 9 }).includes('Seed: 9'), true);
 

@@ -49,6 +49,8 @@ const { showNotice } = await shared('notices.mjs');
 
 // The highest Clip skip Send takes from an image (#339), which its notice links to (#320).
 const CLIP_SKIP_MAX_SETTING = 'model_manager_send_clip_skip_max';
+// What Send uses for a sampler or schedule type this WebUI lacks (#507), which its notice links to.
+const STAND_INS_SETTING = 'model_manager_send_stand_ins';
 
 /**
  * The ⋯ menu's sends into img2img (#299): each mode that takes a picture, by
@@ -1517,19 +1519,23 @@ const mappable = ({ name, kind }) => ['sampler', 'schedule type'].includes(kind)
  * (#507), by the server's `stand_ins`: the person's own choices; and the names
  * it `lacking`, each `{name, kind}`, with none chosen. `kept`: a kept press,
  * whose control keeps what is on screen, where a paste has set Forge's own
- * fallback. A sentence each, none for none.
+ * fallback. A sentence each, none for none, as markup: the names escaped, and
+ * a link to the settings' table, with a row for each name that has none chosen.
  */
 export function namesNotice({ stand_ins: used = [], lacking = [], kept = false } = {}) {
     const said = [];
     if (used?.length) {
         const sent = used.map((u, at) => `${u.name} (${u.kind}) ${at ? '' : 'is sent '}as ${u.as}`);
-        said.push(`${listNames(sent)}, as your settings say.`);
+        said.push(`${escapeHtml(listNames(sent))}, as ${settingLink(STAND_INS_SETTING, 'your settings')} say.`);
     }
     if (lacking?.length) {
         const names = lacking.map((u) => `${u.name} (${u.kind})`);
-        said.push(`${listNames(names)} ${names.length === 1 ? 'is' : 'are'} not in this WebUI${
-            kept ? `: the current choice is kept for ${names.length === 1 ? 'it' : 'each'}` : ''}.`);
-        if (lacking.some(mappable)) said.push('Choose what Send uses instead.');
+        said.push(escapeHtml(`${listNames(names)} ${names.length === 1 ? 'is' : 'are'} not in this WebUI${
+            kept ? `: the current choice is kept for ${names.length === 1 ? 'it' : 'each'}` : ''}.`));
+        const choose = lacking.filter(mappable).map(({ name, kind }) => ({ name, kind }));
+        if (choose.length) {
+            said.push(`${settingLink(STAND_INS_SETTING, 'Choose what Send uses instead', JSON.stringify(choose))}.`);
+        }
     }
     return said;
 }
@@ -2043,7 +2049,7 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             if (!await pasteWithButton(tab, promptTextarea, pasting.text)) return false;
             if (usual) showNotice(usualNotice(usual, pasting.usual), { info: true });
             const used = namesNotice({ stand_ins: pasting.stand_ins });
-            if (used.length) showNotice(used.join(' '), { info: true });
+            if (used.length) showNotice(null, { info: true, html: used.join(' ') });
             if (into) {
                 showNotice('The settings are in img2img, but the picture could not be put in: '
                            + 'drop it in before generating.');
@@ -2054,7 +2060,7 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
         } else if (answer.replayed && whenReplayed) {
             if (usual) showNotice(usualNotice(usual, answer.usual), { info: true });
             const names = namesNotice({ ...answer, kept: true });
-            if (names.length) showNotice(names.join(' '), { info: true });
+            if (names.length) showNotice(null, { info: true, html: names.join(' ') });
             await whenReplayed(answer);
             return true;
         } else {
@@ -2067,7 +2073,7 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             // it; the files the loader kept the current choice for, after.
             const said = [];   // markup: the names escaped, a setting a link to it (#320)
             if (usual) said.push(escapeHtml(usualNotice(usual, answer.usual)));
-            said.push(...namesNotice({ stand_ins: answer.stand_ins, lacking: answer.unavailable }).map(escapeHtml));
+            said.push(...namesNotice({ stand_ins: answer.stand_ins, lacking: answer.unavailable }));
             if (answer.missing?.length) {
                 said.push(escapeHtml(`${listNames(answer.missing)} ${answer.missing.length === 1 ? 'is' : 'are'} not in `
                                      + 'this WebUI: the current choice is kept for it.'));

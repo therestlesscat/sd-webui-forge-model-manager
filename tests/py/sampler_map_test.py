@@ -259,10 +259,10 @@ check('31. a name with a part before / is missing until it is chosen for (guard)
 with_chosen({'multistep/dpmpp_2m': 'DPM++ 2M'})
 check('    then sent as that', used(sent(NEO, 'Sampler: multistep/dpmpp_2m_simple')[0]), [('multistep/dpmpp_2m', 'sampler', 'DPM++ 2M')])
 # What the settings' table is drawn from.
-def choices(lists):
+def choices(lists, *asked):
     restore = forge_names.install(forge_host, lists)
     try:
-        return send.stand_in_choices() if hasattr(send, 'stand_in_choices') else {g: {} for g in ('samplers', 'schedule_types')}
+        return send.stand_in_choices(*asked) if hasattr(send, 'stand_in_choices') else {g: {} for g in ('samplers', 'schedule_types')}
     finally:
         restore()
 
@@ -286,6 +286,52 @@ check('    by this WebUI\'s own lists: the original Forge\'s, and one that has t
       [[e['name'] for g in ('samplers', 'schedule_types') for e in choices(lists)[g].get('exact', [{'name': None}])]
        for lists in (ORIGINAL, (NEO[0], NEO[1] + [('DDIM Uniform', ['ddim_uniform'])]))],
       [['dpmpp_2m_sde_heun', 'ddim_uniform'], ['Flux Realistic', 'Euler Ancestral CFG++']])
+# A notice's link, and the card.
+def asked(lists, names):
+    try:
+        got = choices(lists, names)
+    except TypeError:                                    # code before the link took names
+        return None
+    return [got['samplers'].get('asked'), got['schedule_types'].get('asked')]
+
+
+LINK = [{'name': 'heunpp2_gpu', 'kind': 'sampler'}, {'name': 'beta57', 'kind': 'schedule type'}]
+check('24. the names a notice\'s link opens the table for, each in its group with its key',
+      asked(NEO, LINK), [{'heunpp2_gpu': 'heunpp2'}, {'beta57': 'beta57'}])
+check('    less one this WebUI has since: only a name it lacks can be chosen for',
+      [asked(ORIGINAL, LINK), asked(EXTRA, LINK)], [[{}, {'beta57': 'beta57'}], [{'heunpp2_gpu': 'heunpp2'}, {}]])
+check('    and nothing that is no name of a kind the table holds',
+      asked(NEO, ['x', 3, {'name': 'x'}, {'name': 'x', 'kind': 'Hires upscaler'}, {'name': 3, 'kind': 'sampler'}, {'name': ' ', 'kind': 'sampler'}]),
+      [{}, {}])
+check('    nor from what is no list', [asked(NEO, {'name': 'x', 'kind': 'sampler'}), asked(NEO, 'x'), asked(NEO, 3), asked(NEO, None)], [[{}, {}]] * 4)
+
+
+def card(lists, meta, image=None):
+    restore = forge_names.install(forge_host, lists)
+    try:
+        image = send.stamp_readings([{**(image or {}), 'meta': meta}])[0]
+        return [image.get(k) for k in ('mm_sampler', 'mm_sampler_as', 'mm_scheduler', 'mm_scheduler_as')]
+    finally:
+        restore()
+
+
+with_chosen({'DPM2 a': 'Euler a', 'ER SDE': 'Euler', 'Flux Realistic': 'Heun'}, {'beta57': 'Beta', 'ddim_uniform': 'Karras'})
+check('25. a card whose sampler and schedule type have a stand-in: each beside its own name',
+      card(NEO, {'sampler': 'dpm2_a_beta57'}), ['dpm2_a', 'Euler a', 'beta57', 'Beta'])
+check('    the schedule type in a field of its own, under either name',
+      [card(NEO, {'sampler': 'Euler', key: 'beta57'}) for key in ('Schedule type', 'scheduler')], [['Euler', None, 'beta57', 'Beta']] * 2)
+check('    one this WebUI has: its own name, though a stand-in was chosen for it (guard)',
+      card(NEO, {'sampler': 'er_sde', 'scheduler': 'karras'}), ['ER SDE', None, 'Karras', None])
+check('    one with an exact match, chosen otherwise for: what was chosen',
+      card(NEO, {'sampler': 'Flux Realistic', 'scheduler': 'ddim_uniform'}), ['Flux Realistic', 'Heun', 'ddim_uniform', 'Karras'])
+check('    one with none (guard)', card(NEO, {'sampler': 'ipndm', 'Schedule type': 'my_own'}), ['ipndm', None, 'my_own', None])
+check('    the same as its Send: a schedule type of yours at the sampler\'s end, a missing one beside it (guard)',
+      card(NEO, {'sampler': 'Euler a Karras', 'scheduler': 'beta57'}), ['Euler a', None, 'Karras', None])
+chosen[0] = ''
+check('    an exact match, nothing chosen: your name for it alone (guard)',
+      card(NEO, {'sampler': 'Flux Realistic', 'scheduler': 'ddim_uniform'}), ['DPM++ 2s a RF', None, 'DDIM', None])
+check('    an image stamped before, its stand-in since taken back: its name alone',
+      card(NEO, {'sampler': 'DPM2 a'}, {'mm_sampler_as': 'Euler a', 'mm_scheduler_as': 'Beta'}), ['DPM2 a', None, None, None])
 for text in ('not json', '[]', '{"samplers": ["DPM2 a"]}', '{"samplers": {"DPM2 a": 1}}', '{"other": {}}'):
     chosen[0] = text
     try:

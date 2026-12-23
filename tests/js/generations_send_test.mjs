@@ -264,9 +264,13 @@ const noticesOf = async (answer) => {
     await waitFor('the load', () => loaderAsked.length > asked);
     await whenSendSettled();
     const texts = [...document.querySelectorAll('.mm-notice')].map((n) => n.textContent);
+    noticeLinks = [...document.querySelectorAll('.mm-notice [data-action="settings.open"]')]
+        .map((l) => [l.textContent, l.dataset.focus, l.dataset.names ? JSON.parse(l.dataset.names) : null]);
     document.querySelectorAll('.mm-notice').forEach((n) => n.remove());
     return texts;
 };
+let noticeLinks = [];
+const STAND_INS = 'model_manager_send_stand_ins';
 const DPM2A = { name: 'DPM2 a', kind: 'sampler' }, BETA57 = { name: 'beta57', kind: 'schedule type' };
 const USED = [{ ...DPM2A, as: 'Euler a' }, { ...BETA57, as: 'Beta' }];
 check('23. a stand-in after a paste: named with what it replaced, once',
@@ -274,8 +278,19 @@ check('23. a stand-in after a paste: named with what it replaced, once',
 check('    two of them, and a name with none', await noticesOf({ pasted: true, stand_ins: USED, unavailable: [{ name: '<b>x</b>', kind: 'Hires upscaler' }] }),
       ['DPM2 a (sampler) is sent as Euler a and beta57 (schedule type) as Beta, as your settings say. '
        + '<b>x</b> (Hires upscaler) is not in this WebUI.']);
+check('    a name holding markup is drawn as text', await noticesOf({ pasted: true, stand_ins: [{ name: '<i>n</i>', kind: 'sampler', as: '<b>E</b>' }] }),
+      ['<i>n</i> (sampler) is sent as <b>E</b>, as your settings say.']);
+check('24. "your settings" opens the settings window at the table, with no name to choose for', noticeLinks,
+      [['your settings', STAND_INS, null]]);
+await noticesOf({ pasted: true, unavailable: [DPM2A, BETA57, { name: '4x_made_up', kind: 'Hires upscaler' }, { name: 'undefined', kind: 'sampler' }] });
+check('24. "Choose what Send uses instead" opens it with both missing names, a sampler and a schedule type, and no other',
+      noticeLinks, [['Choose what Send uses instead', STAND_INS, [DPM2A, BETA57]]]);
+await noticesOf({ pasted: true, unavailable: [{ name: '"><i id="mm_injected">', kind: 'sampler' }] });
+check('    a name holding markup is carried as it is written', noticeLinks,
+      [['Choose what Send uses instead', STAND_INS, [{ name: '"><i id="mm_injected">', kind: 'sampler' }]]]);
 check('    `undefined`, which cannot be chosen for: only that it is missing',
-      await noticesOf({ pasted: true, unavailable: [{ name: 'undefined', kind: 'sampler' }] }), ['undefined (sampler) is not in this WebUI.']);
+      [await noticesOf({ pasted: true, unavailable: [{ name: 'undefined', kind: 'sampler' }] }), noticeLinks],
+      [['undefined (sampler) is not in this WebUI.'], []]);
 planAnswer = { ...NO_PLAN, inputs: true };
 const REPLAYED = { replayed: true, generation: 1, skipped: [], notes: [] };
 check('23. after a kept press', await noticesOf({ ...REPLAYED, stand_ins: USED.slice(0, 1) }),
@@ -284,6 +299,7 @@ check('27. a kept press naming one with none chosen: its box keeps what is on sc
       [await noticesOf({ ...REPLAYED, lacking: [DPM2A] }), await noticesOf({ ...REPLAYED, lacking: [DPM2A, BETA57] })],
       [['DPM2 a (sampler) is not in this WebUI: the current choice is kept for it. Choose what Send uses instead.'],
        ['DPM2 a (sampler) and beta57 (schedule type) are not in this WebUI: the current choice is kept for each. Choose what Send uses instead.']]);
+check('24.   with the same link', noticeLinks, [['Choose what Send uses instead', STAND_INS, [DPM2A, BETA57]]]);
 planAnswer = NO_PLAN;
 
 // The image's clip skip, put in the tab's Override settings by the loader

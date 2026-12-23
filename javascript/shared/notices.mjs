@@ -199,7 +199,8 @@ function storage() {
 }
 
 const isPart = (part) => typeof part?.text === 'string'
-    && (part.setting === undefined || (typeof part.setting === 'string' && part.setting !== ''));
+    && (part.setting === undefined || (typeof part.setting === 'string' && part.setting !== ''))
+    && (part.names === undefined || typeof part.names === 'string');
 const isEntry = (entry) => typeof entry?.at === 'number' && Number.isFinite(new Date(entry.at).getTime())
     && KINDS.includes(entry.kind) && Array.isArray(entry.parts) && entry.parts.length > 0
     && entry.parts.every(isPart);
@@ -227,7 +228,7 @@ function keepPast() {
 
 /**
  * A notice's words as parts: its text, and each link to a setting as its
- * words and the setting it names - never markup, which the list would have
+ * words, the setting it names and the names it opens it with - never markup, which the list would have
  * to clean, and cleaning removes a button, words and all.
  */
 function partsOf(element, skip) {
@@ -244,7 +245,7 @@ function partsOf(element, skip) {
             if (child.nodeType !== 1) {
                 add(child.textContent);
             } else if (child.dataset?.action === 'settings.open' && child.dataset.focus) {
-                parts.push({ text: child.textContent, setting: child.dataset.focus });
+                parts.push({ text: child.textContent, setting: child.dataset.focus, names: child.dataset.names });
             } else {
                 walk(child);
             }
@@ -293,7 +294,7 @@ const timeOf = (at) => {
 };
 
 const wordsHtml = (parts) => parts.map((part) => (part.setting === undefined
-    ? escapeHtml(part.text) : settingLink(part.setting, part.text))).join('');
+    ? escapeHtml(part.text) : settingLink(part.setting, part.text, part.names))).join('');
 
 /**
  * Keep past notices as the page last learnt it. Off, the list goes - from

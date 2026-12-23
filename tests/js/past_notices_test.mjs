@@ -218,6 +218,15 @@ check('kept as words and the setting it names, never as markup',
         { text: 'Highest Clip skip', setting: CLIP_SKIP_MAX },
         { text: ' of 2, so your Clip Skip applies.' }]]);
 
+// A link that carries names (#507): kept with it.
+const STAND_INS = 'model_manager_send_stand_ins';
+const LACKING = JSON.stringify([{ name: 'DPM2 "a"', kind: 'sampler' }, { name: 'beta57', kind: 'schedule type' }]);
+clock = new Date(2026, 10, 16, 15, 0, 4).getTime();
+showNotice(null, { info: true, html: `${settingLink(STAND_INS, 'Choose', LACKING)}.` });
+check('24. a link\'s names are kept with it', JSON.parse(stored.get('mm-past-notices') || '[]').at(-1)?.parts,
+      [{ text: 'Choose', setting: STAND_INS, names: LACKING }, { text: '.' }]);
+clock = new Date(2026, 10, 16, 15, 0, 5).getTime();
+
 // --------------------------------- a row's link with focus, drawn anew
 click(pastButton());
 focusOn(pastWindow()?.querySelector('.mm-past-words [data-action="settings.open"]'));
@@ -249,17 +258,24 @@ check('nor a notice that stays, ended after it',
 const fresh = (name) => import(`file:///${ROOT}/javascript/shared/${name}?page=2`);
 const freshLoading = await fresh('loading.mjs');
 const settingsOpened = [];
-(await fresh('calls.mjs')).provide('settings.open', (data) => settingsOpened.push(data.focus));
+const namesOpened = [];
+(await fresh('calls.mjs')).provide('settings.open', (data) => { settingsOpened.push(data.focus); namesOpened.push(data.names); });
 await freshLoading.useServices(['calls.mjs', 'notices.mjs'], 'suite');
 check('a page loaded again in the same browser tab: the list read back, its button drawn',
-      pastButton()?.textContent, 'Past notices (2)');
+      pastButton()?.textContent, 'Past notices (3)');
 click(pastButton());
 check('its rows: the words whole, the time each was raised', rows(),
       [['15:00:06', 'info', 'Late.'],
+       ['15:00:04', 'info', 'Choose.'],
        ['15:00:05', 'info', 'The image\'s Clip skip 3 is above your Highest Clip skip of 2, so your Clip Skip applies.']]);
-const link = pastWindow()?.querySelector('.mm-past-words [data-action="settings.open"]');
-if (link) press(link);
+const linkTo = (setting) => pastWindow()?.querySelector(`.mm-past-words [data-action="settings.open"][data-focus="${setting}"]`);
+if (linkTo(CLIP_SKIP_MAX)) press(linkTo(CLIP_SKIP_MAX));
 check('its link pressed opens the settings window at Highest Clip skip', settingsOpened, [CLIP_SKIP_MAX]);
+closeWindow();
+click(pastButton());
+if (linkTo(STAND_INS)) press(linkTo(STAND_INS));
+check('24. and one that carries names opens it with them, as they were', [settingsOpened.at(-1), namesOpened],
+      [STAND_INS, [undefined, LACKING]]);
 closeWindow();
 
 // What a stored list holds is read with care: a list someone else wrote, or
@@ -270,11 +286,12 @@ stored.set('mm-past-notices', JSON.stringify([{ at: clock, kind: 'info', parts: 
                                               { at: clock, kind: 'info', parts: [] },
                                               { at: 1e300, kind: 'info', parts: [{ text: 'no time' }] },
                                               { at: clock, kind: 'info', parts: [{ text: 'x', setting: '' }] },
+                                              { at: clock, kind: 'info', parts: [{ text: 'x', setting: 'y', names: {} }] },
                                               'junk']));
 const third = (name) => import(`file:///${ROOT}/javascript/shared/${name}?page=3`);
 await (await third('loading.mjs')).useServices(['calls.mjs', 'notices.mjs'], 'suite');
 click(pastButton());
-check('a stored list read back drops what is not a notice - no words, no time, a link to no setting - and draws words as words',
+check('a stored list read back drops what is not a notice - no words, no time, a link to no setting, names that are no text - and draws words as words',
       [pastButton()?.textContent, rows().map(([, , words]) => words),
        pastWindow()?.querySelector('.mm-past-words b')], ['Past notices (1)', ['<b>bold</b>'], null]);
 closeWindow();

@@ -213,11 +213,13 @@ export function escapeHtml(text) {
 /**
  * Words that name a setting, as markup: a link that opens the settings
  * window at it, scrolled to and marked (#320). A button, drawn as the words
- * around it (`mm-banner-link`), so a middle click opens nothing.
+ * around it (`mm-banner-link`), so a middle click opens nothing. `names`: for
+ * the setting of stand-ins, the samplers and schedule types its table opens
+ * with rows for, as JSON text of `{name, kind}` each (#507).
  */
-export function settingLink(key, words) {
+export function settingLink(key, words, names = undefined) {
     return `<button type="button" class="mm-banner-link" data-action="settings.open"${
-        dataAttributes({ focus: key })}>${escapeHtml(words)}</button>`;
+        dataAttributes({ focus: key, names })}>${escapeHtml(words)}</button>`;
 }
 
 export function dataAttributes(data = {}) {
@@ -226,6 +228,9 @@ export function dataAttributes(data = {}) {
         .map(([key, value]) => ` data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${escapeHtml(value ?? '')}"`)
         .join('');
 }
+
+/** A sampler or schedule type an image names, with the stand-in Send uses for it where the person chose one (#507). */
+export const withStandIn = (name, as) => (as ? `${name} \u2192 ${as}` : name);
 
 /**
  * An id from Civitai, as a number, or null if it is not one.

@@ -22,7 +22,7 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { escapeHtml, safeId } = await shared('core.mjs');
+const { escapeHtml, safeId, withStandIn } = await shared('core.mjs');
 const { IMAGE_PLACEHOLDER_SVG, isVideoUrl, mediaFallback, mediaShape, originalMediaUrl, sizedMediaUrl, videoPosterUrl } = await shared('media.mjs');
 const { nsfwBadge } = await shared('nsfw.mjs');
 const { renderResource } = await shared('chips.mjs');
@@ -48,9 +48,10 @@ export function imageTextHtml(img) {
 
     // The sampler and schedule type as the server read them, beside the
     // image's level (send.card_reading, #302): its Schedule type, else the
-    // one its sampler's name ends in.
-    const displaySampler = img.mm_sampler;
-    const displayScheduler = img.mm_scheduler;
+    // one its sampler's name ends in; and the stand-in chosen for one this
+    // WebUI lacks, which Send will use (#507).
+    const displaySampler = withStandIn(img.mm_sampler, img.mm_sampler_as);
+    const displayScheduler = withStandIn(img.mm_scheduler, img.mm_scheduler_as);
 
     // Get size (prefer meta.Size which is generation size, not final image size after hires)
     let sizeStr = meta.Size;

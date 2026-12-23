@@ -382,14 +382,20 @@ function createSettings() {
         else if (openedFor.focus) markField(openedFor.focus);
     }
 
-    /** A setting scrolled to, marked for a moment so the eye finds it, and focused - a link's (#320). */
+    /**
+     * A setting scrolled to, marked for a moment so the eye finds it, and
+     * focused - a link's (#320): one taller than the list from its top, and
+     * the stand-ins' table on the first name the link opened it for (#507),
+     * which the focus scrolls to where it is further down.
+     */
     function markField(key) {
         const field = root.querySelector(`.mm-settings-field[data-key="${key}"]`);
-        field?.scrollIntoView?.({ block: 'center' });
+        const tall = field?.offsetHeight > root.querySelector('#mm_settings_body').clientHeight;
+        field?.scrollIntoView?.({ block: tall ? 'start' : 'center' });
         field?.classList.add('mm-settings-marked');
         setTimeout(() => field?.classList.remove('mm-settings-marked'), MARKED_MS);
         field?.querySelector(['input', 'textarea', 'select']
-            .map((tag) => `${tag}[data-key="${key}"]`).join(', '))?.focus?.();
+            .map((tag) => `${tag}[data-key="${key}"]`).concat('select[data-asked]').join(', '))?.focus?.();
     }
 
     /**
@@ -904,14 +910,16 @@ function createSettings() {
 
     // ------------------- what Send uses for a missing sampler (#507)
     /**
-     * One group's rows: the names known by an exact match, those the setting
-     * holds, then those the button found - one row a name, however it is
-     * spelt (its `key`, which the server gives) - the most used first.
+     * One group's rows: the names a notice's link opened the table for, those
+     * known by an exact match, those the setting holds, then those the button
+     * found - one row a name, however it is spelt (its `key`, which the
+     * server gives) - the most used first.
      */
     function standInRows(group) {
-        const { exact, chosen } = meta.stand_ins[group];
+        const { exact, chosen, asked = {} } = meta.stand_ins[group];
         const rows = new Map();
         const add = (name, key, more) => rows.set(key, { ...(rows.get(key) || { name, key }), ...more });
+        Object.entries(asked).forEach(([name, key]) => add(name, key, { asked: true }));
         exact.forEach((e) => add(e.name, e.key, { exact: e.as }));
         Object.entries(chosen).forEach(([name, key]) => add(name, key));
         (names.found?.[group] || []).forEach((n) => add(n.name, n.key, { count: n.count }));
@@ -951,7 +959,7 @@ function createSettings() {
                     <span class="mm-settings-folder-path" data-stand-in-name>${standInName(group, row)}</span>
                     <span class="mm-settings-map-images">${names.found ? (row.count || 0).toLocaleString('en') : ''}</span>
                     <select class="mm-dialog-select" data-stand-in="${escapeHtml(row.key)}" data-stand-in-group="${group}"
-                            aria-label="${escapeHtml(`Send ${row.name} as`)}">
+                            ${row.asked ? 'data-asked ' : ''}aria-label="${escapeHtml(`Send ${row.name} as`)}">
                         <option value="">Not mapped</option>${options.map((o) => `
                         <option value="${escapeHtml(o)}" ${o === use ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}
                     </select></div>`;
@@ -1665,7 +1673,7 @@ function createSettings() {
     }
 
     /**
-     * @param {{tab?: string, section?: string, focus?: string}} [options] - tab: the tab
+     * @param {{tab?: string, section?: string, focus?: string, names?: string}} [options] - tab: the tab
      *     whose gear it is ("queue", "generations", "gallery", "model_manager",
      *     "civitai_browser"): the band shows the settings listed for it (#427),
      *     beside All settings (#320); section: one group's id
@@ -1673,9 +1681,10 @@ function createSettings() {
      *     Neither: the first group with a setting shown (#344). focus: a
      *     setting's key, its group shown, the setting scrolled to, marked for
      *     a moment and focused - a link to it (#320), the database notice's
-     *     button (#136).
+     *     button (#136). names: the samplers and schedule types Send's notice
+     *     says are missing, for rows of their own (#507, settingLink).
      */
-    async function open({ tab = null, section = null, focus = null } = {}) {
+    async function open({ tab = null, section = null, focus = null, names: asked = '' } = {}) {
         openedFor = { tab, section, focus };
         failed = '';
         band = tab ? 'tab' : null;
@@ -1714,7 +1723,8 @@ function createSettings() {
             .then((answer) => (answer.success ? takeModules(answer.presets) : null))
             .catch(() => null);
         try {
-            const response = await fetch('/model-manager/settings', { cache: 'no-store' });
+            const response = await fetch(`/model-manager/settings${
+                asked ? `?names=${encodeURIComponent(asked)}` : ''}`, { cache: 'no-store' });
             const answer = await response.json();
             if (!answer.success) throw new Error(answer.error || 'the server did not say why');
             take(answer);

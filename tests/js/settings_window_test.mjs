@@ -61,11 +61,14 @@ const CHOICES = {
     schedule_types: { offered: ['Karras', 'DDIM', 'Beta'], exact: [{ name: 'ddim_uniform', key: 'ddimuniform', as: 'DDIM' }] },
 };
 let choicesUnread = false;
+let namesOpenedWith = '';        // the names a link opened the window with, as the server is asked
 const standInChoices = () => Object.fromEntries(Object.entries(CHOICES).map(([group, of]) => {
     let text = {};
     try { text = JSON.parse(SETTINGS[STAND_INS].value || '{}'); } catch (e) { /* none, as the server reads it */ }
     return [group, { ...(choicesUnread ? { offered: [], exact: [] } : of),
-                     chosen: Object.fromEntries(Object.keys(text[group] || {}).map((n) => [n, nameKey(n)])) }];
+                     chosen: Object.fromEntries(Object.keys(text[group] || {}).map((n) => [n, nameKey(n)])),
+                     asked: Object.fromEntries(JSON.parse(namesOpenedWith || '[]')
+                         .filter((n) => (n.kind === 'sampler') === (group === 'samplers')).map((n) => [n.name, nameKey(n.name)])) }];
 }));
 // The button's answer, held while a check looks, or a failure.
 const NAMES = { samplers: [['heunpp2_gpu', 1031], ['DPM2 a', 412], ['deis_2m', 18], ['"><i id="mm_injected_name">', 3]],
@@ -248,6 +251,7 @@ globalThis.fetch = async (url, init = {}) => {
                                                     model_folders: MODEL_FOLDERS, stand_ins: standInChoices() }) };
         }
         settingsAsked += 1;
+        namesOpenedWith = new URL(href, 'http://webui').searchParams.get('names') || '';
         return { ok: true, json: async () => ({ success: true, settings: SETTINGS, order: ORDER, ...PLACING,
                                                 database_in_use: 'C:/models.db', bundled_nsfw_words: 99,
                                                 default_folders: DEFAULT_FOLDERS, model_folders: MODEL_FOLDERS,
@@ -1949,6 +1953,43 @@ namesHeld = null;
 await new Promise((resolve) => setTimeout(resolve, 60));
 check('21. an answer for a window opened again since is dropped', [findNote(), rowsOf('samplers').length, findButton()?.disabled],
       ['Lists the names your images use that this WebUI does not have.', 1, false]);
+// Opened by the notice's link: a row for each name it says is missing. The
+// window closed first: a question about unsaved picks still up holds the focus.
+$('[data-act="cancel"]').click();
+await waitFor('the window closed', () => !$('#mm_settings').open);
+const LINK = JSON.stringify([{ name: 'DPM2 a&b', kind: 'sampler' }, { name: 'heunpp2', kind: 'sampler' }, { name: 'beta57', kind: 'schedule type' }]);
+SETTINGS[STAND_INS].value = '{"samplers":{"heunpp2_gpu":"Gone sampler"}}';
+await reopen({ focus: STAND_INS, names: LINK });
+check('24. opened by a notice\'s link: the server asked with its names, each in a row of its list, first',
+      [namesOpenedWith, rowsOf('samplers').map(([name]) => name), rowsOf('schedule_types').map(([name]) => name)],
+      [LINK, ['DPM2 a&b', 'heunpp2 Gone sampler is not in this WebUI now: not used', 'Flux RealisticExact match'],
+       ['beta57', 'ddim_uniformExact match']]);
+check('24. in the Send group, the setting marked and the first of them focused',
+      [shownSections(), table()?.classList.contains('mm-settings-marked'), document.activeElement?.dataset?.standIn],
+      [['send'], true, 'dpm2a&b']);
+// The table is taller than the list it is in: scrolled to from its top, where centred it would show its middle.
+const wasScroll = window.HTMLElement.prototype.scrollIntoView;
+const placedAt = [];
+window.HTMLElement.prototype.scrollIntoView = function(how) { placedAt.push([this.dataset.key, how?.block]); };
+const heights = { offsetHeight: 900, clientHeight: 500 };
+Object.keys(heights).forEach((side) => Object.defineProperty(window.HTMLElement.prototype, side, {
+    configurable: true, get() { return this.dataset.key === STAND_INS || this.id === 'mm_settings_body' ? heights[side] : 40; } }));
+await reopen({ focus: STAND_INS, names: LINK });
+await reopen({ focus: 'model_manager_send_clip_skip_max' });
+check('24. scrolled to from its top, taller than the list; a lower one still in the middle', placedAt,
+      [[STAND_INS, 'start'], ['model_manager_send_clip_skip_max', 'center']]);
+Object.keys(heights).forEach((side) => delete window.HTMLElement.prototype[side]);
+window.HTMLElement.prototype.scrollIntoView = wasScroll;
+await reopen({ focus: STAND_INS, names: LINK });
+sendAs('dpm2a&b', 'Euler a');
+sendAs('beta57', 'Beta');
+await saveStandIns();
+check('24. picked and saved', posted.at(-1),
+      { [STAND_INS]: '{"samplers":{"DPM2 a&b":"Euler a","heunpp2_gpu":"Gone sampler"},"schedule_types":{"beta57":"Beta"}}' });
+await reopen({ focus: STAND_INS });
+check('24. opened by "your settings": no names asked with, the ones chosen for in their rows',
+      [namesOpenedWith, rowsOf('schedule_types')], ['', [['ddim_uniformExact match', '', 'DDIM'], ['beta57', '', 'Beta']]]);
+SETTINGS[STAND_INS].value = '';
 choicesUnread = true;
 await reopen({ section: 'send' });
 check('21. this WebUI\'s samplers unread: said, with no table that would call every pick gone',

@@ -28,7 +28,7 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { escapeHtml } = await shared('core.mjs');
+const { escapeHtml, withStandIn } = await shared('core.mjs');
 const { renderResource } = await shared('chips.mjs');
 // The viewer does not import this module: through chips.mjs and
 // resources.mjs it would import the viewer back.
@@ -192,7 +192,8 @@ function groupHtml(title, className, fields) {
  * The panel for an image: `rows` the gallery's own, each a name and a value,
  * drawn first; `buttons` its markup, drawn last; `reading` whether the
  * sampler and schedule type are the server's reading (`mm_sampler`,
- * `mm_scheduler`, #302) - the three Civitai galleries. The server writes one
+ * `mm_scheduler`, #302), with the stand-in Send uses for one this WebUI
+ * lacks (#507) - the three Civitai galleries. The server writes one
  * on a generation's image in some answers and not in others, so a generation
  * reads its own data, the same in every tab.
  */
@@ -210,8 +211,8 @@ export function imageInfoHtml(image, { rows = [], buttons = '', reading = false 
         // A synced image's own seed can be missing where its stored one is
         // not: a seed of 0 was lost so before 0.80.9 (#409).
         ['Seed', image.seed ?? meta.seed ?? meta.Seed ?? ''],
-        ...(sampler ? [['Sampler', sampler]] : []),
-        ...(scheduler ? [['Schedule type', scheduler]] : []),
+        ...(sampler ? [['Sampler', withStandIn(sampler, image.mm_sampler_as)]] : []),
+        ...(scheduler ? [['Schedule type', withStandIn(scheduler, image.mm_scheduler_as)]] : []),
     ].filter(([, value]) => value !== '' && value !== undefined && value !== null);
     const fields = [], hires = [], units = new Map();
     for (const [key, value] of Object.entries(meta)) {

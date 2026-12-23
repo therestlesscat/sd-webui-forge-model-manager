@@ -123,7 +123,7 @@ def described() -> Dict[str, Any]:
             "download_memory": {"stretch": STRETCH, "ahead": AHEAD}}
 
 
-def _describe() -> Dict[str, Any]:
+def _describe(names: Any = None) -> Dict[str, Any]:
     answer = {"success": True, **described()}
     # The file in use now. The setting names the one the next start will
     # open; the window says so when the two differ.
@@ -145,9 +145,10 @@ def _describe() -> Dict[str, Any]:
         from ..console import say_failure
         say_failure(f"Could not list the model folders for the settings window: {e}")
         answer["model_folders"] = []
-    # This WebUI's samplers and schedule types, for the stand-ins' table (#507).
+    # This WebUI's samplers and schedule types, for the stand-ins' table
+    # (#507), with the `names` a notice's link opened it for.
     from .. import send
-    answer["stand_ins"] = send.stand_in_choices()
+    answer["stand_ins"] = send.stand_in_choices(names)
     # How many words ship with the extension, for "these add to N".
     try:
         from .. import nsfw
@@ -417,10 +418,19 @@ def register(app: FastAPI):
 
     @app.get("/model-manager/settings")
     @gate("any")
-    def get_settings():
-        """Every Model Manager setting: its value, default, label and bounds."""
+    def get_settings(names: str = ""):
+        """
+        Every Model Manager setting: its value, default, label and bounds.
+        `names`: the samplers and schedule types a notice's link names, as
+        JSON - `[{"name": "DPM2 a", "kind": "sampler"}]` - for rows of their
+        own in the stand-ins' table (#507).
+        """
         try:
-            return JSONResponse(_describe())
+            try:
+                asked = json.loads(names) if names else None
+            except ValueError:
+                asked = None
+            return JSONResponse(_describe(asked))
         except Exception as e:
             return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 

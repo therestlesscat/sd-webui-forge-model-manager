@@ -159,6 +159,14 @@ check('a reading that names no schedule type: the data\'s kept', [field('Sampler
 draw(READ);
 check('not asked for, as for a generation: the data as it is', [field('Sampler'), field('Schedule type')], ['DPM++ 2M Karras', 'Karras']);
 
+const MAPPED = { ...READ, mm_sampler: 'DPM2 a', mm_sampler_as: 'Euler a', mm_scheduler: 'beta57', mm_scheduler_as: 'Beta',
+                 meta: { sampler: 'DPM2 a', 'Schedule type': 'beta57' } };
+draw(MAPPED, { reading: true });
+check('26. a Civitai gallery\'s panel shows the stand-ins Send will use (#507)', [field('Sampler'), field('Schedule type')],
+      ['DPM2 a \u2192 Euler a', 'beta57 \u2192 Beta']);
+draw(MAPPED);
+check('26. your own generation\'s, what it was made with alone (guard)', [field('Sampler'), field('Schedule type')], ['DPM2 a', 'beta57']);
+
 // ------------------------------------------------- markup in the data is text
 draw({ id: 16, meta: { '<b>k</b>': '<img src=x onerror=alert(1)>', obj: { '<i>a</i>': '<script>x</script>' },
                        nested: { '<u>n</u>': { a: 1 } } } });

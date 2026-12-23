@@ -1667,24 +1667,32 @@ def stand_ins() -> Dict[str, Dict[str, str]]:
             for group, names in chosen.items()}
 
 
-def stand_in_choices() -> Dict[str, Dict[str, Any]]:
+def stand_in_choices(asked: Any = None) -> Dict[str, Dict[str, Any]]:
     """
     What the settings' table is drawn from (#507), by the setting's groups:
     `offered`, what a name can be sent as; `exact`, each name known by an exact
-    match, with the one it is sent `as`; and `chosen`, the names the setting
-    holds. Each name with its `key`, one for every spelling of it, as
+    match, with the one it is sent `as`; `chosen`, the names the setting
+    holds; and `asked`, those of the names a notice's link opened the table
+    for - `{name, kind}`, as `missing_names` gives them - that this WebUI still
+    lacks. Each name with its `key`, one for every spelling of it, as
     `names_to_choose_for` gives them.
     """
     from .forge_host import setting
     own = own_lists()
     offered, chosen = _offered(*own), read_stand_ins(setting(STAND_INS_SETTING))
     choices = {}
+    wanted: Dict[str, Dict[str, str]] = {group: {} for group in _GROUP.values()}
+    for entry in asked if isinstance(asked, list) else []:
+        name, kind = (entry.get("name"), entry.get("kind")) if isinstance(entry, dict) else (None, None)
+        if kind in _GROUP and isinstance(name, str) and _bare(name) and not (
+                _sampler_named(name, own[0]) if kind == "sampler" else match_scheduler(name, own[1])):
+            wanted[_GROUP[kind]][name] = _name_key(name)
     for group, entries, same in zip(_GROUP.values(), own, (EXACT_SAMPLERS, EXACT_SCHEDULERS)):
         exact = [{"name": name, "key": _name_key(name), "as": label}
                  for (label, others), (_, known) in zip(entries, _with_exact(entries, same, {}))
                  for name in known[len(others):]]
         choices[group] = {"offered": offered[group], "exact": exact,
-                          "chosen": {name: _name_key(name) for name in chosen[group]}}
+                          "chosen": {name: _name_key(name) for name in chosen[group]}, "asked": wanted[group]}
     return choices
 
 
@@ -1872,7 +1880,8 @@ def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]]
 
 # ------------------------------------------------- the card's reading
 
-def card_reading(meta: Any, samplers: List[str], schedulers: List[str]) -> Dict[str, Any]:
+def card_reading(meta: Any, samplers: List[str], schedulers: List[str],
+                 chosen: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, Any]:
     """
     The sampler and schedule type an image's card shows (#302): its
     `Schedule type`; else its `scheduler` (#308); else its sampler's name
@@ -1881,9 +1890,21 @@ def card_reading(meta: Any, samplers: List[str], schedulers: List[str]) -> Dict[
     given (`sampler_and_scheduler`). Ported from the card's own
     reading (imageTextHtml in image_card.mjs), and written on each image
     beside its level (`stamp_readings`), as the page reads the level.
+    `chosen`: the person's stand-ins (#507). A name Send finds missing here
+    (`missing_names`) that has one is shown as Send names it, with the
+    stand-in beside it: `mm_sampler_as`, `mm_scheduler_as`.
     """
-    named = sampler_and_scheduler(meta if isinstance(meta, dict) else {}, samplers, schedulers)
-    return {"mm_sampler": named["sampler"], "mm_scheduler": named["scheduler"]}
+    meta = meta if isinstance(meta, dict) else {}
+    named = sampler_and_scheduler(meta, samplers, schedulers)
+    reading = {"mm_sampler": named["sampler"], "mm_scheduler": named["scheduler"]}
+    if chosen and any(chosen.values()):
+        fields = {"Sampler": meta.get("sampler"), "Schedule type": meta.get("Schedule type"), "scheduler": meta.get("scheduler")}
+        for entry in missing_names(fields, samplers, schedulers):
+            use = chosen[_GROUP[entry["kind"]]].get(_name_key(entry["name"]))
+            if use:
+                key = "mm_sampler" if entry["kind"] == "sampler" else "mm_scheduler"
+                reading.update({key: entry["name"], key + "_as": use})
+    return reading
 
 
 def stamp_readings(images: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
@@ -1891,9 +1912,13 @@ def stamp_readings(images: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict
     the page draws a card of is stamped with its level (nsfw.stamp_levels)."""
     if images:
         samplers, schedulers = forge_lists()
+        chosen = stand_ins()
         for image in images:
             if isinstance(image, dict):
-                image.update(card_reading(image.get("meta"), samplers, schedulers))
+                # An image kept in memory may have been stamped before, with a stand-in since taken back.
+                image.pop("mm_sampler_as", None)
+                image.pop("mm_scheduler_as", None)
+                image.update(card_reading(image.get("meta"), samplers, schedulers, chosen))
     return images
 
 
