@@ -97,12 +97,14 @@ def paste_values(tab, infotext, generation_id, outputs, skip=None, other_model=F
 
 
 replayed_with = []                    # the usual settings each replay was handed (#378)
+stood_with = []                       # and what stands in for them (#507)
 
 
-def generation_values(tab, generation_id, image_id, skip=None, other_model=False, usual=None):
+def generation_values(tab, generation_id, image_id, skip=None, other_model=False, usual=None, stood=None):
     """A kept press, replayed: its prompt, its size, its own Inpaint canvases.
     Generation 14's cannot be: a script it kept is gone."""
     replayed_with.append(usual)
+    stood_with.append(stood)
     if generation_id == 14:
         raise RuntimeError('Script "X" is gone')
     values = [skip] * COUNT
@@ -380,12 +382,15 @@ try:
 except ImportError:
     usual_module = types.SimpleNamespace()
 real_chosen = getattr(usual_module, 'chosen', None)
-usual_module.chosen = lambda db_, source: {'steps': 9} if source.get('usual') else None
+STOOD = {'as': {'schedule_type': 'Beta'}, 'whole': 'Some Sampler'}
+usual_module.chosen = lambda db_, source: {'steps': 9, 'stand_ins': STOOD} if source.get('usual') else None
 replayed_with.clear()
+stood_with.clear()
 _, with_tick = asked(source={'kind': 'generation', 'generation': 15, 'image': 5, 'usual': True})
 _, without_tick = asked(source={'kind': 'generation', 'generation': 15, 'image': 5})
 check('13. the loader hands the replay the usual settings Send worked out; none without the tick',
       replayed_with, [{'steps': 9}, None])
+check('35. and what stands in for them, apart from them', stood_with, [STOOD, None])
 _, pasted_tick = asked(source={'kind': 'generation', 'generation': 20, 'image': 5, 'usual': True})
 _, no_line = asked(source={'kind': 'generation', 'generation': 18, 'image': 5, 'usual': True})
 check('19. and its answer names what was applied, for Send\'s notice - replayed, or pasted in a settings line;'

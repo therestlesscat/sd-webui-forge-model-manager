@@ -56,6 +56,7 @@ def _named(row: Dict[str, Any], samplers: List[Any], schedulers: List[Any]) -> D
     (`sampler_and_scheduler`): Civitai's `Undefined` is Euler, as both WebUIs
     paste it; Automatic, which Send's lists leave out, is kept as named, but
     where the sampler's name ends in a schedule type: that one, as Send reads it.
+    `whole`: the sampler's name as given, by which its stand-in is found.
     """
     from .send import sampler_and_scheduler
     sampler = row.get("sampler")
@@ -66,7 +67,7 @@ def _named(row: Dict[str, Any], samplers: List[Any], schedulers: List[Any]) -> D
     # ComfyUI's `scheduler` this WebUI lists none of is counted by its name,
     # to be marked missing, as Send's notice names it (`missing_names`) -
     # never dropped, which would leave the row to the uses that remain.
-    return {**row, "sampler": named["sampler"], "schedule_type": named["scheduler"] or row.get("scheduler")}
+    return {**row, "sampler": named["sampler"], "schedule_type": named["scheduler"] or row.get("scheduler"), "whole": sampler}
 
 
 def _missing(key: str, value: Any, samplers: List[Any], schedulers: List[Any]) -> bool:
@@ -79,26 +80,21 @@ def _missing(key: str, value: Any, samplers: List[Any], schedulers: List[Any]) -
     return value not in [_label(s) for s in (samplers if key == "sampler" else schedulers)]
 
 
-_KINDS = {"sampler": "sampler", "schedule_type": "schedule type"}
-
-
-def _stand_in(key: str, value: Any) -> Optional[str]:
-    """What the person chose to use for a sampler or schedule type this WebUI lacks (#507, send.name_here), or None."""
-    from .send import name_here
-    use, stands_in = name_here(value, _KINDS[key]) if key in _KINDS else (None, False)
-    return use if stands_in else None
-
-
 def with_stand_ins(values: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
     """
-    Usual settings, by key, for what sets them in the controls itself - Queue
-    for N checkpoints, the button beside the Checkpoint box: a stand-in in
-    place of each name this WebUI lacks (#507), and those names, by key. A
-    Send writes the name as it is, and its last step (send.with_names_here)
-    replaces it and says so.
+    Usual settings (`applied`), by key, for what sets them in the controls
+    itself - Queue for N checkpoints, the button beside the Checkpoint box:
+    their stand-ins (#507) in place of the names this WebUI lacks, and those
+    names, by key - None for a schedule type too few uses record, where the one
+    chosen beside the sampler goes in. A Send writes the names as they are, and
+    its last step (send.with_names_here) replaces them and says so.
     """
-    used = {key: use for key, value in (values or {}).items() if (use := _stand_in(key, value))}
-    return ({**values, **used} if values else values), {key: values[key] for key in used}
+    if not values or not values.get("stand_ins"):
+        return values, {}
+    used = values["stand_ins"]["as"]
+    here = {**{key: value for key, value in values.items() if key != "stand_ins"}, **used}
+    # In the dialog's order, with a schedule type of the sampler's alone in its place.
+    return {key: here[key] for key in (*FOUR, *here) if key in here}, {key: values.get(key) for key in used}
 
 
 def _recorded(row: Dict[str, Any]) -> bool:
@@ -183,12 +179,13 @@ def applied(answer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """
     What of usual()'s answer a run takes, by key, in its order: each value 5
     or more uses record that this WebUI lists, or has a stand-in for - under
-    its own name (with_stand_ins). None for nothing to apply.
+    its own name, with `stand_ins`, where there are any, for what takes them
+    (with_stand_ins, send.settings). None for nothing to apply.
     """
     # A pick they do not apply to answers no settings.
     found = {row["key"]: row["value"] for row in answer.get("settings") or []
              if row.get("value") is not None and not row.get("thin") and not row.get("missing")}
-    return found or None
+    return {**found, **({"stand_ins": answer["stand_ins"]} if answer.get("stand_ins") else {})} if found else None
 
 
 def usual(db, checkpoint: str, source: Dict[str, Any], own: bool = True) -> Dict[str, Any]:
@@ -211,6 +208,8 @@ def usual(db, checkpoint: str, source: Dict[str, Any], own: bool = True) -> Dict
                   chose none to use for it), as (the one they chose, #507)};
                   value None for none recorded. Counted under the names the
                   uses give: two samplers are never one by a stand-in
+        stand_ins only where the person chose some that are used here
+                  (send.usual_here): `as`, by key, and `whole`
         extra     "distilled", "shift", or None: what the pick's preset
                   takes beside CFG in this WebUI (forge_host.extra_cfg)
         image     the image's own values, and `hires`; None without `own`,
@@ -218,7 +217,7 @@ def usual(db, checkpoint: str, source: Dict[str, Any], own: bool = True) -> Dict
                   `image_problem` then says why (send.image_problem)
     """
     from .forge_host import extra_cfg
-    from .send import _picked, _source_pick_kind, forge_lists
+    from .send import _picked, _source_pick_kind, forge_lists, usual_here
     kind = _source_pick_kind(db, {**source, "use_checkpoint": checkpoint})
     if kind in (None, "own", "same"):
         return {"applies": False, "kind": kind}
@@ -248,13 +247,22 @@ def usual(db, checkpoint: str, source: Dict[str, Any], own: bool = True) -> Dict
     for key in keys:
         best = most_used([(g[key], g["uses"], g["newest"]) for g in groups]) if found else None
         value = _shown(best["value"]) if best else None
-        missing = _missing(key, value, samplers, schedulers)
-        use = _stand_in(key, value) if missing else None
         rows.append({"key": key, "value": value, "count": best["count"] if best else 0,
                      "of": best["of"] if best else 0, "thin": not best or best["of"] < MIN_USES,
-                     "missing": missing and not use, "as": use})
+                     "missing": _missing(key, value, samplers, schedulers), "as": None})
+    # What is sent for them (#507): one too few uses record is not, as if none did.
+    sampler, scheduler = (None if row["thin"] else row["value"] for row in rows[:2])
+    names: Dict[Any, List[int]] = {}
+    for g in groups if sampler else []:
+        if g["sampler"] == sampler:
+            seen = names.setdefault(g["whole"], [0, 0])
+            seen[0], seen[1] = seen[0] + g["uses"], max(seen[1], g["newest"] or 0)
+    here = usual_here(sorted(names, key=lambda name: names[name], reverse=True), sampler, scheduler)
+    for row in rows[:2]:
+        if not row["thin"] and row["key"] in here["as"]:
+            row.update({"as": here["as"][row["key"]], "missing": False})
     answer = {"applies": True, "kind": kind, "source": found, "uses": uses, "settings": rows,
-              "extra": extra if column in keys else None, "image": None}
+              "extra": extra if column in keys else None, "image": None, **({"stand_ins": here} if here["as"] else {})}
     if not own:
         return answer
     record, problem = (None, None)

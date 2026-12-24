@@ -121,6 +121,7 @@ USUAL = {'photo.safetensors': {'steps': 30, 'cfg': 5}, 'anime.safetensors': {'st
          'thin.safetensors': {'steps': 40}, 'unread.safetensors': {'steps': 22}, 'fresh.safetensors': {'steps': 24},
          'changed.safetensors': {'steps': 18}, 'lacking.safetensors': {'sampler': 'Some Sampler'},
          'ghost.safetensors': {'steps': 16}}
+STAND_INS = {}                                          # what usual() found chosen for their names (#507)
 usual_asked = []
 own_asked = []                                         # whether each ask wanted the image's own values (#458)
 
@@ -136,7 +137,8 @@ def usual(db_, checkpoint, source, own=True):
     if source.get('image_model') == checkpoint:
         return {'applies': False, 'kind': 'own'}
     return {'applies': True, 'kind': 'model', 'settings': rows(USUAL[checkpoint], thin=checkpoint == 'thin.safetensors',
-                                                               missing=checkpoint == 'lacking.safetensors')}
+                                                               missing=checkpoint == 'lacking.safetensors'),
+            **({'stand_ins': STAND_INS[checkpoint]} if checkpoint in STAND_INS else {})}
 
 
 usual_settings.usual = usual
@@ -201,11 +203,19 @@ import forge_names                                       # noqa: E402
 restore_lists, real_setting, was = forge_names.install(forge_host, forge_names.neo()), forge_host.setting, USUAL['photo.safetensors']
 forge_host.setting = lambda key: json.dumps({'samplers': {'DDPM': 'Euler a'}}) if key == 'model_manager_send_stand_ins' else real_setting(key)
 USUAL['photo.safetensors'] = {'sampler': 'DDPM', 'steps': 30}
+STAND_INS['photo.safetensors'] = {'as': {'sampler': 'Euler a'}, 'whole': 'DDPM'}
 answer = preview(['photo.safetensors'])
 check('29. txt2img: one whose usual sampler has a stand-in: what it runs with, and the name it replaces',
       [run(answer, 'photo.safetensors').get(k) for k in ('how', 'usual', 'in_place_of')],
       ['usual', {'sampler': 'Euler a', 'steps': 30}, {'sampler': 'DDPM'}])
 check('    as the press queues it', press(['photo.safetensors'])[0]['settings'], {'usual': {'sampler': 'Euler a', 'steps': 30}})
+STAND_INS['photo.safetensors']['as'] = {'sampler': 'Euler a', 'schedule_type': 'Beta'}
+answer = preview(['photo.safetensors'])
+check('35. the schedule type chosen beside it, where too few uses record one: in both, replacing none',
+      [*(run(answer, 'photo.safetensors').get(k) for k in ('usual', 'in_place_of')), press(['photo.safetensors'])[0]['settings']],
+      [{'sampler': 'Euler a', 'schedule_type': 'Beta', 'steps': 30}, {'sampler': 'DDPM', 'schedule_type': None},
+       {'usual': {'sampler': 'Euler a', 'schedule_type': 'Beta', 'steps': 30}}])
+del STAND_INS['photo.safetensors']
 USUAL['photo.safetensors'], forge_host.setting = was, real_setting
 restore_lists()
 check('    and one with none, no name', run(preview(['photo.safetensors']), 'photo.safetensors').get('in_place_of'), {})

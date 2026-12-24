@@ -419,6 +419,11 @@ await pickWith({ usual: { ...USUAL_ALL, values: { sampler: 'Euler a', schedule_t
 check('29. a usual sampler and schedule type with a stand-in (#507): said with the names they replace', lastNotice(),
       'flux-unet: Its usual settings, from 37 of your generations with it: Euler a (in place of DDPM), '
       + 'Beta (in place of beta57), CFG 1.');
+await pickWith({ usual: { ...USUAL_ALL, values: { sampler: 'Euler a', schedule_type: 'Beta' },
+                          in_place_of: { sampler: 'DDPM', schedule_type: null }, unset: [] } },
+               { set: ['sampler', 'schedule_type'], not_taken: null });
+check('35. a schedule type picked beside the sampler, which replaces none: no name said for it (guard)', lastNotice(),
+      'flux-unet: Its usual settings, from 37 of your generations with it: Euler a (in place of DDPM), Beta.');
 await pickWith({ modules: { ...MODULES, missing: [], not_found: ['ae-custom.safetensors'] } }, { set: [], not_taken: null });
 check('17: a file the settings name that Forge does not list: said', lastNotice(),
       'flux-unet: VAE / Text Encoder set to ae.safetensors, clip_l.safetensors. The settings name '

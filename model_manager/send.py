@@ -1717,7 +1717,7 @@ def _picks() -> tuple:
     return own, _full_lists(own), _with_exact(own[1], EXACT_SCHEDULERS, chosen["schedule_types"]), chosen
 
 
-def _sent_as(given: Dict[str, Any], picks: tuple, pasted: Any = None, settled: bool = False) -> Dict[str, Any]:
+def _sent_as(given: Dict[str, Any], picks: tuple, pasted: Any = None, whole: Any = None) -> Dict[str, Any]:
     """
     What a Send uses for the sampler and schedule type an image gives
     (`_line_names`), with what the person chose for them (#507, `_picks`):
@@ -1729,24 +1729,25 @@ def _sent_as(given: Dict[str, Any], picks: tuple, pasted: Any = None, settled: b
     A sampler is looked up by its whole text, as its row shows it, a schedule
     type at its end included. The schedule type chosen beside it comes last:
     where the image gives none, or one that comes to nothing here - not known
-    under any name, nor chosen for in the table's other list - and never where
-    the usual settings `settled` it. `pasted`: the one Forge's own paste reads
-    in the text.
+    under any name, nor chosen for in the table's other list. `pasted`: the one
+    Forge's own paste reads in the text. `whole`: the name to look the sampler
+    up by, where `given` holds a checkpoint's usual one, less its schedule type
+    (`usual_here`).
     """
     own, full, less, chosen = picks
     labels, types = ([_label(e) for e in entries] for entries in own)
-    whole, own_type = given["sampler"], given["Schedule type"] or given["scheduler"]
+    of_usual, whole, own_type = bool(whole), whole or given["sampler"], given["Schedule type"] or given["scheduler"]
     named, row, key = sampler_and_scheduler(given, full[0], less), _sampler_row(whole, own, full), _name_key(whole)
     was = sampler = named["sampler"] if named["sampler"] in labels else None
     pick = chosen["samplers"].get(key) if row else None
     # "" turns off a match of the whole name; a sampler of yours inside a name is no match to turn off.
     if row and (pick or (pick == "" and row["exact"])):
         sampler = pick or None
-    scheduler = next((s for s in (pasted, named["scheduler"], None if own_type or not row else row["type"]) if s in types), None)
+    scheduler = next((s for s in (pasted, named["scheduler"], None if own_type or of_usual or not row else row["type"]) if s in types), None)
     by_type = by_row = None
     if not scheduler and own_type:
         scheduler = by_type = chosen["schedule_types"].get(_name_key(own_type)) or None
-    if not scheduler and sampler and row and not settled:
+    if not scheduler and sampler and row:
         scheduler = by_row = chosen["sampler_types"].get(key) or None
     used, rows = [], []
     if sampler and (sampler != was or (by_row and not own_type)):
@@ -1767,6 +1768,26 @@ def _sent_as(given: Dict[str, Any], picks: tuple, pasted: Any = None, settled: b
         replaced = was if was and not row["exact"] else str(whole)[:None if was else len(str(named["sampler"]))]
     return {"sampler": sampler, "scheduler": scheduler, "stand_ins": used, "rows": rows, "sampler_for": replaced,
             "scheduler_for": str(own_type or ending or "") if by_type or by_row else None}
+
+
+def usual_here(names: Sequence[Any], sampler: Any, scheduler: Any) -> Dict[str, Any]:
+    """
+    What a Send uses for a checkpoint's usual `sampler` and `schedule type`
+    (#507, usual_settings.usual), by what the person chose: `as`, what stands
+    in for either, by the setting's key; and `whole`, the name the sampler's
+    was found by. The usual sampler is counted less the schedule type at its
+    names' ends, and the table's rows are of whole names: `names`, those it was
+    counted from, the most used first, are each looked up as an image's is, the
+    first with a sampler here answering, and the usual one's own name last.
+    """
+    picks, given = _picks(), _line_names({"Sampler": sampler, "Schedule type": scheduler})
+    for whole in (*names, sampler):
+        here = _sent_as(given, picks, pasted=scheduler, whole=whole)
+        if here["sampler"]:
+            break
+    stands = {"sampler": here["sampler"] if here["sampler"] != sampler else None,
+              "schedule_type": here["scheduler"] if here["scheduler_for"] is not None else None}
+    return {"as": {key: use for key, use in stands.items() if use}, "whole": whole if here["sampler"] else None}
 
 
 def type_beside(name: Any) -> Optional[str]:
@@ -1890,7 +1911,7 @@ def _pasted_names(given: Dict[str, Any], schedulers: List[Any]) -> Dict[str, Any
     return {"sampler": name, "scheduler": scheduler}
 
 
-def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
+def with_names_here(found: Dict[str, Any], whole: Any = None) -> Dict[str, Any]:
     """
     The last step of a Send's text (#507): what its settings line names in a
     way Forge's own paste does not read (`_pasted_names`), written as this
@@ -1902,8 +1923,9 @@ def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
     are in the text already: a sampler they replaced is not looked up. A
     Civitai image's text is built with this WebUI's names, so what the image
     itself gives comes beside it, as `given`; a generation's own text is as its
-    WebUI wrote it. A line Forge's paste reads is left byte for byte, and so is
-    one with nothing more found.
+    WebUI wrote it. `whole`: the name the usual settings' sampler is looked up
+    by, where they are in the text (`usual_here`). A line Forge's paste reads is
+    left byte for byte, and so is one with nothing more found.
     """
     image_gives = found.get("given")
     found = {key: value for key, value in found.items() if key != "given"}
@@ -1923,8 +1945,7 @@ def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
         sampler = written[:len(str(sampler or ""))] or written
     if read["scheduler"] in schedulers:
         scheduler = read["scheduler"]
-    here = _sent_as(_line_names(image_gives or fields), picks, pasted=read["scheduler"],
-                    settled="schedule_type" in (found.get("usual_text") or {}))
+    here = _sent_as(_line_names(image_gives or fields), picks, pasted=read["scheduler"], whole=whole)
     sampler, scheduler = here["sampler"] or sampler, here["scheduler"] or scheduler
     if here["rows"]:
         found["rows"] = here["rows"]
@@ -2306,15 +2327,18 @@ def settings(db, source: Dict[str, Any], into: bool = False,
     """
     The loader's settings for a source: a Civitai image's or a generation's.
     `usual`: the pick's usual settings, where the person ticked them - its
-    callers ask usual_settings.chosen(), which reads Send's own rules. A
+    callers ask usual_settings.chosen(), which reads Send's own rules; their
+    stand-ins (`usual_here`) are found again here, in the text as built. A
     Civitai Browser image Civitai could not give answers {"image_problem"}
     alone (#458).
     """
     source = without_renames(source)
+    whole = ((usual or {}).get("stand_ins") or {}).get("whole")
+    usual = {key: value for key, value in (usual or {}).items() if key != "stand_ins"} or None
     found = generation_settings(db, source, into, usual) if source.get("kind") == "generation" \
         else civitai_settings(db, source, usual)
     if found is not None and not found.get("image_problem"):
-        found = with_names_here(found)
+        found = with_names_here(found, whole)
         found["other_model"] = _other_model(db, source)
     return found
 

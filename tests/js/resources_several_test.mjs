@@ -375,10 +375,11 @@ for (const name of Object.keys(RUN)) delete RUN[name];
 close();
 // A run's stand-ins (#507): each with the name it replaces, as the dialog of one draws it.
 RUN[MIX.name] = { how: 'usual', usual: { sampler: 'Euler a', schedule_type: 'Karras', steps: 12 }, in_place_of: { sampler: 'DDPM <x>' } };
-RUN[REAL.name] = { how: 'held', usual: { sampler: 'Euler a' }, in_place_of: {} };
+// And a schedule type picked beside the sampler, which replaces none.
+RUN[REAL.name] = { how: 'held', usual: { sampler: 'Euler a', schedule_type: 'Beta' }, in_place_of: { schedule_type: null } };
 await ticking([MIX.name, REAL.name]);
 check('29. a usual sampler with a stand-in: the arrow in the list of what each runs with; none where nothing is replaced',
-      whats().map((text) => text.replace(/ \u00b7 as in task.*/, '')), ['DDPM <x> \u2192 Euler a \u00b7 Karras \u00b7 Steps 12', 'Euler a']);
+      whats().map((text) => text.replace(/ \u00b7 as in task.*/, '')), ['DDPM <x> \u2192 Euler a \u00b7 Karras \u00b7 Steps 12', 'Euler a \u00b7 Beta']);
 for (const name of Object.keys(RUN)) delete RUN[name];
 close();
 // The first ticked is what families are compared with: not read, not recognised, or no longer listed.

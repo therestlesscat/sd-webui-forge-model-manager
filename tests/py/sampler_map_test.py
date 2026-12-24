@@ -288,10 +288,10 @@ for line, want in (
           [*got[:2], used(sent(NEO, 'Sampler: DPM2 a' + line)[0]), got[2]], want + [[]])
 check('    a Civitai image: its own, and none', [[f['scheduler'], used(f)] for f in (civitai(NEO, sampler='DPM2 a', scheduler='karras'), civitai(NEO, sampler='DPM2 a'))],
       [['Karras', A_FOR_2A], ['Beta', BESIDE]])
-check('    the usual settings gave one, Automatic too: not over theirs',
+check('    the usual settings gave one: not over theirs, and Automatic is none given',
       [[f['scheduler'], used(f)] for f in (sent(NEO, 'Sampler: DPM2 a', {'schedule_type': 'Automatic'})[0], sent(NEO, 'Sampler: DPM2 a', {'schedule_type': 'Karras'})[0],
                                            civitai(NEO, {'schedule_type': 'Automatic'}, sampler='DPM2 a'))],
-      [['Automatic', A_FOR_2A], ['Karras', A_FOR_2A], ['Automatic', A_FOR_2A]])
+      [['Beta', BESIDE], ['Karras', A_FOR_2A], ['Beta', BESIDE]])
 with_chosen({'euler_capitanZiT': 'Heun'})
 
 

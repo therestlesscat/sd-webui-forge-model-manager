@@ -238,13 +238,22 @@ restore_lists, real_setting = forge_names.install(forge_host, forge_names.neo())
 forge_host.setting = lambda key: json.dumps({'samplers': {'DDPM': 'Euler a'}, 'schedule_types': {'beta57': 'Beta'}}) \
     if key == 'model_manager_send_stand_ins' else real_setting(key)
 USUAL['mapped.safetensors'] = {'applies': True, 'kind': 'model', 'source': 'yours', 'uses': 6, 'extra': None,
-                               'settings': [row('sampler', 'DDPM'), row('schedule_type', 'beta57'), row('steps', 22)]}
+                               'settings': [row('sampler', 'DDPM'), row('schedule_type', 'beta57'), row('steps', 22)],
+                               'stand_ins': {'as': {'sampler': 'Euler a', 'schedule_type': 'Beta'}, 'whole': 'DDPM'}}
 values, said = press('mapped.safetensors')
 check('29. the button sets the stand-ins, not the names the images give', [values[k] for k in KEYS[:3]], ['Euler a', 'Beta', 22])
 FILES['mapped.safetensors'] = FILES['sdxl-b.safetensors']
 answer = pick(db, 'mapped.safetensors', 'sdxl-a.safetensors', usual=True)['usual']
 check('29. and the route\'s answer has both, for the message', [answer['values'], answer.get('in_place_of'), answer['not_listed']],
       [{'sampler': 'Euler a', 'schedule_type': 'Beta', 'steps': 22}, {'sampler': 'DDPM', 'schedule_type': 'beta57'}, []])
+# Too few uses record its schedule type: the one chosen beside the sampler, which replaces none.
+USUAL['mapped.safetensors'].update(settings=[row('sampler', 'DDPM'), row('schedule_type', 'Karras', thin=True), row('steps', 22)],
+                                   stand_ins={'as': {'sampler': 'Euler a', 'schedule_type': 'Beta'}, 'whole': 'DDPM Karras'})
+values, said = press('mapped.safetensors')
+answer = pick(db, 'mapped.safetensors', 'sdxl-a.safetensors', usual=True)['usual']
+check('35. the schedule type chosen beside the usual sampler, where too few uses record one: set, and not said to stay',
+      [[values[k] for k in KEYS[:3]], list(answer['values']), answer.get('in_place_of'), answer['unset']],
+      [['Euler a', 'Beta', 22], ['sampler', 'schedule_type', 'steps'], {'sampler': 'DDPM', 'schedule_type': None}, []])
 restore_lists()
 forge_host.setting = real_setting
 real_usual = usual_settings.usual

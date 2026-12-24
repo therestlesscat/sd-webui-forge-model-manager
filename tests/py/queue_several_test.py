@@ -152,7 +152,8 @@ import forge_names                                       # noqa: E402
 restore_lists, real_setting, was = forge_names.install(forge_host, forge_names.neo()), forge_host.setting, USUAL['photo.safetensors']
 forge_host.setting = lambda key: json.dumps({'samplers': {'DDPM': 'Euler a'}, 'schedule_types': {'beta57': 'Beta'}}) \
     if key == 'model_manager_send_stand_ins' else real_setting(key)
-USUAL['photo.safetensors'] = {'sampler': 'DDPM', 'schedule_type': 'beta57', 'steps': 22}
+USUAL['photo.safetensors'] = {'sampler': 'DDPM', 'schedule_type': 'beta57', 'steps': 22,
+                              'stand_ins': {'as': {'sampler': 'Euler a', 'schedule_type': 'Beta'}, 'whole': 'DDPM'}}
 kept_asked, kept_order = list(asked), list(order)
 mapped = several.checkpoint_rows(db, ['anime.safetensors', 'photo.safetensors'], {'image': IMAGE}, SELECTED)
 check('29. Queue for N checkpoints: a run takes the stand-ins, not the names the images give', mapped[1]['settings'],

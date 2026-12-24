@@ -322,14 +322,14 @@ def with_usual(tab: str, named: Dict[str, Any], usual: Dict[str, Any]) -> Dict[s
     return named
 
 
-def with_names_here(tab: str, named: Dict[str, Any], usual: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, List[Dict[str, str]]], List[str]]:
+def with_names_here(tab: str, named: Dict[str, Any], stood: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, List[Dict[str, str]]], List[str]]:
     """
     A kept press with its sampler and schedule type as this WebUI has them
     (#507, send.name_here): another WebUI sharing the database may have made
     it, and a name its box does not offer was set as it was, for Generate to
     stop on. The schedule type chosen beside a sampler goes in where the press
-    has none this WebUI has, Automatic being none, as in a pasted text - but
-    not over the `usual` settings' own.
+    has none this WebUI has, Automatic being none, as in a pasted text.
+    `stood`: what stands in for the usual settings in it (send.usual_here).
 
     Returns:
         (the named inputs; for the notice, the `stand_ins` used and the names
@@ -348,9 +348,13 @@ def with_names_here(tab: str, named: Dict[str, Any], usual: Optional[Dict[str, A
             continue
         given = entry.get("value")
         here, chosen = name_here(given, kind)
+        if kind == "sampler" and stood and stood["whole"]:
+            # Found by a whole name the usual sampler was counted from.
+            given = stood["whole"]
+            here, chosen = (stood["as"]["sampler"], True) if "sampler" in stood["as"] else (here, chosen)
         if kind == "sampler" and here is not None:
             sampler, beside = {"name": str(given), "kind": kind, "as": here}, type_beside(given)
-        elif kind == "schedule type" and beside and here in (None, "Automatic") and not (usual or {}).get("schedule_type"):
+        elif kind == "schedule type" and beside and here in (None, "Automatic"):
             here, chosen = beside, given not in (None, "Automatic")
             if not chosen:
                 # None of the press's own: said with the sampler it is beside.
@@ -505,7 +509,7 @@ def respelled(tab: str, named: Dict[str, Any], components: List[Any]) -> Tuple[D
 
 def generation_values(tab: str, generation_id: int, image_id: Optional[int],
                       skip: Any = None, other_model: bool = False,
-                      usual: Optional[Dict[str, Any]] = None
+                      usual: Optional[Dict[str, Any]] = None, stood: Optional[Dict[str, Any]] = None
                       ) -> Tuple[List[Any], List[str], List[str], Dict[str, List[Dict[str, str]]]]:
     """
     One image of a generation of your own, for its tab: see _values_for. A
@@ -514,7 +518,7 @@ def generation_values(tab: str, generation_id: int, image_id: Optional[int],
     stand-ins used (with_names_here).
     `other_model`: sent with a checkpoint of another model (#377) - see
     for_another_model(). `usual`: the pick's usual settings, ticked (#378) -
-    see with_usual().
+    see with_usual() - and `stood`, what stands in for them (with_names_here).
     """
     generation = get_models_db().get_generation(generation_id)
     if generation is None:
@@ -533,7 +537,7 @@ def generation_values(tab: str, generation_id: int, image_id: Optional[int],
         gone = []
     if usual:
         named = with_usual(tab, named, usual)
-    named, said, kept = with_names_here(tab, named, usual)
+    named, said, kept = with_names_here(tab, named, stood if usual else None)
     shown, skipped, notes = _values_for(tab, named, skip)
     for at, control in enumerate(components[1:]):
         if getattr(control, "elem_id", None) in kept:
@@ -1027,7 +1031,8 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                 source = without_renames(request["source"])
                 generation_id = int(source["generation"]) if source.get("kind") == "generation" else None
                 # The pick's usual settings, where the person ticked them (#378).
-                found = settings(get_models_db(), source, bool(into), chosen(get_models_db(), source))
+                usual = chosen(get_models_db(), source)
+                found = settings(get_models_db(), source, bool(into), usual)
                 if found is None:
                     raise replay.TaskError(f"No generation #{generation_id}" if generation_id is not None
                                            else "The image is not in the library")
@@ -1051,7 +1056,8 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                         values, skipped, notes, said = generation_values(tab, generation_id, source.get("image"),
                                                                          skip=gr.update(),
                                                                          other_model=bool(found.get("other_model")),
-                                                                         usual=found.get("usual"))
+                                                                         usual=found.get("usual"),
+                                                                         stood=(usual or {}).get("stand_ins"))
                         values = kept_only(values)
                         # The chips' renames, in the prompt the press is set back with.
                         at = list(names).index("prompt") if "prompt" in names else None

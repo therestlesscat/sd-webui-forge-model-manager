@@ -647,7 +647,8 @@ check('    a sampler this WebUI has, chosen for all the same: its own name (guar
       ['Euler', None, False])
 lacking([{'sampler': 'DDPM', 'Schedule type': 'beta57', 'steps': 21}] * 5, 9181)
 check('29. what a Send applies: the names as the images give them, for its last step',
-      us.chosen(db, {**OTHER_MODEL, 'use_checkpoint': 'ck_c', 'usual': True}), {'sampler': 'DDPM', 'schedule_type': 'beta57', 'steps': 21})
+      {k: v for k, v in us.chosen(db, {**OTHER_MODEL, 'use_checkpoint': 'ck_c', 'usual': True}).items() if k != 'stand_ins'},
+      {'sampler': 'DDPM', 'schedule_type': 'beta57', 'steps': 21})
 found = sent('ck_c', True)
 check('29. a Send with them: the stand-ins in the paste and set after it, and named for the notice',
       [picked(line_of(found), 'Sampler', 'Schedule type'), found.get('scheduler'),
@@ -655,10 +656,103 @@ check('29. a Send with them: the stand-ins in the paste and set after it, and na
       [['Sampler: Euler a', 'Schedule type: Beta'], 'Beta', [('DDPM', 'Euler a'), ('beta57', 'Beta')]])
 stand_in_for = getattr(us, 'with_stand_ins', lambda values: values)
 check('29. what sets the controls itself: the stand-ins, with the names they replace',
-      stand_in_for({'sampler': 'DDPM', 'schedule_type': 'beta57', 'steps': 21}),
+      stand_in_for(us.applied(usual('ck_c'))),
       ({'sampler': 'Euler a', 'schedule_type': 'Beta', 'steps': 21}, {'sampler': 'DDPM', 'schedule_type': 'beta57'}))
 check('    one with none to replace, none of them, and no settings at all', [stand_in_for(v) for v in ({'sampler': 'Euler'}, {}, None)],
       [({'sampler': 'Euler'}, {}), ({}, {}), (None, {})])
+
+
+# The table's rows are of whole names, and a usual sampler is counted less the schedule type at its
+# names' ends (#507, the owner, 2026-12-23): what is chosen for those names, in all three places.
+from model_manager import checkpoint_pick                # noqa: E402
+next_id = [9300]
+
+
+def in_all_three(samplers, metas, beside=None, types=None):
+    """With these chosen, a checkpoint's images as `metas`, (count, settings): the dialog's two rows; what the
+    top bar's button sets, and Queue for N checkpoints; and a Send's text, with what its notice names."""
+    stand_ins[0] = json.dumps({'samplers': samplers, 'sampler_types': beside or {}, 'schedule_types': types or {}}) \
+        if samplers or beside or types else ''
+    next_id[0] += 50
+    answer = lacking([dict(meta) for count, meta in metas for _ in range(count)], next_id[0])
+    button = checkpoint_pick.usual_answer(db, 'ck_c')
+    queue = stand_in_for(us.chosen(db, {**OTHER_MODEL, 'use_checkpoint': 'ck_c', 'usual': True}))
+    found = sent('ck_c', True)
+    found = found if isinstance(found, dict) else {}
+    return {'dialog': [[row(answer, k).get(f) for f in ('value', 'as', 'missing')] for k in ('sampler', 'schedule_type')],
+            'button': [button['values'], button['in_place_of']] if (button['values'], button['in_place_of']) == tuple(queue)
+            or (button['values'], queue[0]) == ({}, None) else ['the button and the queue differ', button, queue],
+            'send': [f.split(': ')[1] for f in picked(line_of(found), 'Sampler', 'Schedule type')],
+            'said': [(u['name'], u['as'], *([u['with']] if u.get('with') else [])) for u in found.get('stand_ins') or []]}
+
+
+TWO = [(4, {'sampler': 'DPM2 a Karras'}), (3, {'sampler': 'DPM2 a', 'Schedule type': 'Karras'})]
+BOTH = {'DPM2 a Karras': 'Heun', 'DPM2 a': 'Euler a'}
+for what, samplers, want, name in (
+        ('the most of them, both names chosen for', BOTH, 'Heun', 'DPM2 a Karras'),
+        ('that name alone chosen for', {'DPM2 a Karras': 'Heun'}, 'Heun', 'DPM2 a Karras'),
+        ('the other alone chosen for', {'DPM2 a': 'Euler a'}, 'Euler a', 'DPM2 a')):
+    check('35. DPM2 a, counted from DPM2 a Karras 4 times and DPM2 a 3 times: what is chosen for ' + what, in_all_three(samplers, TWO),
+          {'dialog': [['DPM2 a', want, False], ['Karras', None, False]],
+           'button': [{'sampler': want, 'schedule_type': 'Karras'}, {'sampler': 'DPM2 a'}],
+           'send': [want, 'Karras'], 'said': [(name, want)]})
+check('    the plain name the more used: its own', in_all_three(BOTH, [(3, TWO[0][1]), (4, TWO[1][1])])['said'], [('DPM2 a', 'Euler a')])
+check('    counted from a name with an ending alone, and only the plain name chosen for: that',
+      in_all_three({'DPM2 a': 'Euler a'}, [(5, TWO[0][1])])['said'], [('DPM2 a', 'Euler a')])
+check('    counted over its groups, not by the largest: 2 and 2 with other steps, against 3',
+      in_all_three(BOTH, [(2, {**TWO[0][1], 'steps': 20}), (2, {**TWO[0][1], 'steps': 30}), (3, TWO[1][1])])['said'], [('DPM2 a Karras', 'Heun')])
+check('    the schedule type is the usual one, Automatic here, not the one at that name\'s end',
+      in_all_three(BOTH, [(3, TWO[0][1]), (2, {'sampler': 'DPM2 a'}), (4, {'sampler': 'Euler', 'Schedule type': 'Automatic'})]),
+      {'dialog': [['DPM2 a', 'Heun', False], ['Automatic', None, False]],
+       'button': [{'sampler': 'Heun', 'schedule_type': 'Automatic'}, {'sampler': 'DPM2 a'}],
+       'send': ['Heun', 'Automatic'], 'said': [('DPM2 a Karras', 'Heun')]})
+check('    what a Send says it applied is the settings alone', (sent('ck_c', True) or {}).get('usual_text'),
+      {'sampler': 'DPM2 a', 'schedule_type': 'Automatic'})
+check('    another sampler\'s name never answers for it, though used more than any one of its own',
+      in_all_three({'DDPM Karras': 'Heun', 'DPM2 a': 'Euler a'}, [(2, {'sampler': 'DPM2 a'}), (2, {'sampler': 'DPM2 a SGM Uniform'}), (3, {'sampler': 'DDPM Karras'})])['button'],
+      [{'sampler': 'Euler a', 'schedule_type': 'Karras'}, {'sampler': 'DPM2 a'}])
+check('35. one of yours inside a name another is chosen for: the one chosen',
+      in_all_three({'euler_capitanZiT': 'Heun'}, [(5, {'sampler': 'euler_capitanZiT'})]),
+      {'dialog': [['Euler', 'Heun', False], ['capitanZiT', None, True]], 'button': [{'sampler': 'Heun'}, {'sampler': 'Euler'}],
+       'send': ['Heun', 'Simple'], 'said': [('euler_capitanZiT', 'Heun')]})
+# The schedule type chosen beside the sampler: where the usual one is none, or none this WebUI has.
+PLAIN, BESIDE = {'DPM2 a': 'Euler a'}, {'DPM2 a': 'Beta'}
+for given, types, dialog, button, send_, said in (
+        ('Automatic', None, ['Automatic', 'Beta', False], [{'sampler': 'Euler a', 'schedule_type': 'Beta'}, {'sampler': 'DPM2 a', 'schedule_type': 'Automatic'}],
+         ['Euler a', 'Beta'], [('DPM2 a', 'Euler a', 'Beta')]),
+        ('my_own', None, ['my_own', 'Beta', False], [{'sampler': 'Euler a', 'schedule_type': 'Beta'}, {'sampler': 'DPM2 a', 'schedule_type': 'my_own'}],
+         ['Euler a', 'Beta'], [('DPM2 a', 'Euler a'), ('my_own', 'Beta')]),
+        ('my_own', {'my_own': 'Simple'}, ['my_own', 'Simple', False], [{'sampler': 'Euler a', 'schedule_type': 'Simple'}, {'sampler': 'DPM2 a', 'schedule_type': 'my_own'}],
+         ['Euler a', 'Simple'], [('DPM2 a', 'Euler a'), ('my_own', 'Simple')]),
+        ('Karras', None, ['Karras', None, False], [{'sampler': 'Euler a', 'schedule_type': 'Karras'}, {'sampler': 'DPM2 a'}],
+         ['Euler a', 'Karras'], [('DPM2 a', 'Euler a')])):
+    check('35. the schedule type chosen beside it, the usual one %s%s' % (given, ', chosen for in the other list' if types else ''),
+          in_all_three(PLAIN, [(5, {'sampler': 'DPM2 a', 'Schedule type': given})], BESIDE, types),
+          {'dialog': [['DPM2 a', 'Euler a', False], dialog], 'button': button, 'send': send_, 'said': said})
+check('35. too few record one: the button and the queue take the one beside it; a Send keeps the image\'s own',
+      in_all_three(PLAIN, [(3, {'sampler': 'DPM2 a'}), (4, {'sampler': 'DPM2 a', 'Schedule type': 'Karras'})], BESIDE),
+      {'dialog': [['DPM2 a', 'Euler a', False], ['Karras', None, False]],
+       'button': [{'sampler': 'Euler a', 'schedule_type': 'Beta'}, {'sampler': 'DPM2 a', 'schedule_type': None}],
+       'send': ['Euler a', 'Simple'], 'said': [('DPM2 a', 'Euler a')]})
+db.store_images(2998, page=1, images=[{'id': 7090, 'url': 'https://example.invalid/7090.jpeg', 'nsfwLevel': 1, 'modelVersionIds': [2998],
+                                       'meta': {'prompt': 'no schedule type', 'sampler': 'Euler', 'steps': 28}}])
+check('    and takes it where the image gives none (guard)', picked(line_of(sent('ck_c', True, image=7090, version_ids='2998')), 'Sampler', 'Schedule type'),
+      ['Sampler: Euler a', 'Schedule type: Beta'])
+check('    a whole name with a schedule type alone, and the sampler from the plain name\'s row: that row\'s',
+      in_all_three(BOTH, [(5, {'sampler': 'DPM2 a_capitanZiT'})], {'DPM2 a_capitanZiT': 'Simple', 'DPM2 a': 'Beta'})['button'][0],
+      {'sampler': 'Euler a', 'schedule_type': 'Beta'})
+check('35. the schedule type is of the row the sampler came by',
+      in_all_three({**BOTH, 'DPM2 a_capitanZiT': 'Heun'}, [(5, {'sampler': 'DPM2 a_capitanZiT'})], {'DPM2 a_capitanZiT': 'Simple', 'DPM2 a': 'Beta'})['button'],
+      [{'sampler': 'Heun', 'schedule_type': 'Simple'}, {'sampler': 'DPM2 a', 'schedule_type': 'capitanZiT'}])
+check('    with no sampler chosen for it: not used, and both missing (guard)',
+      in_all_three({}, [(5, {'sampler': 'DPM2 a', 'Schedule type': 'my_own'})], BESIDE)['dialog'], [['DPM2 a', None, True], ['my_own', None, True]])
+real_names, host.sampler_names = host.sampler_names, lambda: 1 / 0
+check('    Forge\'s samplers not read: nothing stands in', send.usual_here(['DPM2 a Karras'], 'DPM2 a', None)['as'] if hasattr(send, 'usual_here') else 'none', {})
+host.sampler_names = real_names
+check('    nothing chosen at all: as they were (guard)',
+      [in_all_three({}, TWO), 'stand_ins' in usual('ck_c'), us.applied(usual('ck_c'))],
+      [{'dialog': [['DPM2 a', None, True], ['Karras', None, False]], 'button': [{'schedule_type': 'Karras'}, {}],
+        'send': ['Euler a', 'Karras'], 'said': []}, False, {'schedule_type': 'Karras'}])
 stand_ins[0] = ''
 restore_lists()
 host.setting, send.forge_lists = real_setting, lambda: (SAMPLERS, SCHEDULERS)

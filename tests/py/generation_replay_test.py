@@ -453,11 +453,11 @@ def pressed_there(sampler, schedule_type):
                                 [{'position': 0, 'path': 'g.png', 'seed': 9}], [[]])
 
 
-def set_back(sampler, schedule_type, usual=None):
+def set_back(sampler, schedule_type, usual=None, **stood):
     """What the two boxes get - SKIP: what is on screen - and what the notice is told."""
     restore = forge_names.install(forge_host, forge_names.neo())
     try:
-        values = load.generation_values('txt2img', pressed_there(sampler, schedule_type), None, skip=SKIP, usual=usual)
+        values = load.generation_values('txt2img', pressed_there(sampler, schedule_type), None, skip=SKIP, usual=usual, **stood)
         said = values[3] if len(values) > 3 else {}
         return [*('on screen' if v is SKIP else v for v in values[0][17:19]), said.get('stand_ins'), said.get('lacking')]
     finally:
@@ -495,8 +495,22 @@ for given, want in (('Automatic', ['Euler a', 'Beta', A_WITH, []]),
                     ('Simple', ['Euler a', 'Simple', [{**LACKS[0], 'as': 'Euler a'}], []])):
     check('34. a kept press, the schedule type beside its sampler, where it gives %s' % given, attempt(lambda: set_back('DPM2 a', given)), want)
 check('    a sampler this WebUI has: never used (guard)', attempt(lambda: set_back('Euler', 'Automatic')), ['Euler', 'Automatic', [], []])
-check('    not over the usual settings\' Automatic', attempt(lambda: set_back('DPM2 a', 'beta57', {'schedule_type': 'Automatic'})),
-      ['Euler a', 'Automatic', [{**LACKS[0], 'as': 'Euler a'}], []])
+check('    the usual settings\' own not replaced; their Automatic is none given',
+      [attempt(lambda: set_back('DPM2 a', 'beta57', {'schedule_type': given})) for given in ('Karras', 'Automatic')],
+      [['Euler a', 'Karras', [{**LACKS[0], 'as': 'Euler a'}], []], ['Euler a', 'Beta', A_WITH, []]])
+# The usual sampler, found by a whole name its checkpoint's images give (send.usual_here): that row's boxes.
+stand_ins[0] = json.dumps({'samplers': {'DPM2 a': 'Euler a', 'DPM2 a Karras': 'UniPC', 'euler_x_beta57': 'UniPC'},
+                           'sampler_types': {'DPM2 a': 'Beta', 'DPM2 a Karras': 'Simple'}})
+KARRAS_ROW = {'as': {'sampler': 'UniPC'}, 'whole': 'DPM2 a Karras'}
+for given, want in (('Karras', ['UniPC', 'Karras', [{'name': 'DPM2 a Karras', 'kind': 'sampler', 'as': 'UniPC'}], []]),
+                    ('Automatic', ['UniPC', 'Simple', [{'name': 'DPM2 a Karras', 'kind': 'sampler', 'as': 'UniPC', 'with': 'Simple'}], []])):
+    check('35. a kept press with a usual sampler found by a whole name, its schedule type %s: that row\'s boxes, and named' % given,
+          attempt(lambda: set_back('Euler', 'Simple', {'sampler': 'DPM2 a', 'schedule_type': given}, stood=KARRAS_ROW)), want)
+check('35. one this WebUI has, another chosen for the whole name: the one chosen',
+      attempt(lambda: set_back('Euler a', 'Simple', {'sampler': 'Euler'}, stood={'as': {'sampler': 'UniPC'}, 'whole': 'euler_x_beta57'})),
+      ['UniPC', 'Simple', [{'name': 'euler_x_beta57', 'kind': 'sampler', 'as': 'UniPC'}], []])
+check('    without the usual settings, the press\'s own sampler by its own row',
+      attempt(lambda: set_back('DPM2 a', 'Simple', None, stood=KARRAS_ROW))[0], 'Euler a')
 stand_ins[0] = json.dumps({'samplers': {'DPM2 a': 'Euler a'}, 'schedule_types': {'beta57': 'Simple'}, 'sampler_types': {'DPM2 a': 'Beta'}})
 check('    one chosen for in the other list: that first', attempt(lambda: set_back('DPM2 a', 'beta57'))[:2], ['Euler a', 'Simple'])
 stand_ins[0] = json.dumps({'sampler_types': {'DPM2 a': 'Beta'}})
