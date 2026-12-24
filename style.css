@@ -5862,9 +5862,19 @@ textarea.mm-settings-input {
 }
 
 /* As wide as the longest names need, not as the window: a name stays beside
-   its count and its menu. */
+   its count and its menus - a sampler's two, a schedule type's one. */
 .mm-settings-map-tools,
 .mm-settings-map-lists {
+    max-width: 900px;
+}
+
+.mm-settings-map-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.mm-settings-map-group[data-stand-in-group="schedule_types"] {
     max-width: 680px;
 }
 
@@ -5879,7 +5889,12 @@ textarea.mm-settings-input {
 
 .mm-settings-map-cols,
 .mm-settings-map-row {
-    grid-template-columns: minmax(0, 1fr) 72px 250px;
+    grid-template-columns: minmax(110px, 1fr) 72px minmax(64px, 250px);
+}
+
+[data-stand-in-group="samplers"] > .mm-settings-map-cols,
+[data-stand-in-group="samplers"] .mm-settings-map-row {
+    grid-template-columns: minmax(100px, 1.15fr) 60px repeat(2, minmax(60px, 1fr));
 }
 
 .mm-settings-map-cols {
@@ -5910,6 +5925,11 @@ textarea.mm-settings-input {
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.mm-settings-map-row .mm-dialog-select:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
 
 /* A list to choose from with a search over it (shared/search_menu.mjs): a

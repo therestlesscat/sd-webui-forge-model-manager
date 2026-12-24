@@ -487,6 +487,20 @@ def set_back_img2img():
 
 check('    an img2img press the same', attempt(set_back_img2img),
       [['Euler a', 'Beta', 20], [{**LACKS[0], 'as': 'Euler a'}, {**LACKS[1], 'as': 'Beta'}], [], []])
+# The schedule type picked beside a sampler, where the press gives none this WebUI has.
+stand_ins[0] = json.dumps({'samplers': {'DPM2 a': 'Euler a'}, 'sampler_types': {'DPM2 a': 'Beta', 'Euler': 'Beta'}})
+A_WITH = [{**LACKS[0], 'as': 'Euler a', 'with': 'Beta'}]
+for given, want in (('Automatic', ['Euler a', 'Beta', A_WITH, []]),
+                    ('beta57', ['Euler a', 'Beta', [{**LACKS[0], 'as': 'Euler a'}, {**LACKS[1], 'as': 'Beta'}], []]),
+                    ('Simple', ['Euler a', 'Simple', [{**LACKS[0], 'as': 'Euler a'}], []])):
+    check('34. a kept press, the schedule type beside its sampler, where it gives %s' % given, attempt(lambda: set_back('DPM2 a', given)), want)
+check('    a sampler this WebUI has: never used (guard)', attempt(lambda: set_back('Euler', 'Automatic')), ['Euler', 'Automatic', [], []])
+check('    not over the usual settings\' Automatic', attempt(lambda: set_back('DPM2 a', 'beta57', {'schedule_type': 'Automatic'})),
+      ['Euler a', 'Automatic', [{**LACKS[0], 'as': 'Euler a'}], []])
+stand_ins[0] = json.dumps({'samplers': {'DPM2 a': 'Euler a'}, 'schedule_types': {'beta57': 'Simple'}, 'sampler_types': {'DPM2 a': 'Beta'}})
+check('    one chosen for in the other list: that first', attempt(lambda: set_back('DPM2 a', 'beta57'))[:2], ['Euler a', 'Simple'])
+stand_ins[0] = json.dumps({'sampler_types': {'DPM2 a': 'Beta'}})
+check('    with no sampler to go with: not used', attempt(lambda: set_back('DPM2 a', 'beta57')), ['on screen', 'on screen', [], LACKS])
 stand_ins[0] = ''
 check('27. not chosen for: the boxes keep what is on screen, and both are named',
       attempt(lambda: set_back('DPM2 a', 'beta57')), ['on screen', 'on screen', [], LACKS])
@@ -730,12 +744,14 @@ def told(asked):
     try:
         got = json.loads(load._loader('txt2img', list(range(generate_count)), extras)(
             json.dumps({'source': {'kind': 'generation', 'generation': asked}, 'nonce': 'n'}))[-1])
-        return {k: got.get(k) for k in ('pasted', 'replayed', 'stand_ins', 'unavailable', 'lacking')}
+        return {k: got.get(k) for k in ('pasted', 'replayed', 'stand_ins', 'unavailable', 'lacking', 'rows') if k != 'rows' or k in got}
     finally:
         restore()
 
 
 there = pressed_there('DPM2 a', 'beta57')
+check('32. a paste\'s answer holds the table\'s rows for what is missing, for the notice\'s link', attempt(lambda: told(pasted_id)).get('rows'),
+      [{'name': 'DPM2 a', 'kind': 'sampler'}])
 stand_ins[0] = '{"samplers":{"DPM2 a":"Euler a"}}'
 check('10. a paste\'s answer holds the stand-in used, and nothing is missing', attempt(lambda: told(pasted_id)),
       {'pasted': True, 'replayed': None, 'stand_ins': [{**LACKS[0], 'as': 'Euler a'}], 'unavailable': [], 'lacking': None})

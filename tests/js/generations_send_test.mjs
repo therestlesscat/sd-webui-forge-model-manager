@@ -280,11 +280,19 @@ check('    two of them, and a name with none', await noticesOf({ pasted: true, s
        + '<b>x</b> (Hires upscaler) is not in this WebUI.']);
 check('    a name holding markup is drawn as text', await noticesOf({ pasted: true, stand_ins: [{ name: '<i>n</i>', kind: 'sampler', as: '<b>E</b>' }] }),
       ['<i>n</i> (sampler) is sent as <b>E</b>, as your settings say.']);
+check('28. a schedule type sent with the sampler: named with it', await noticesOf({ pasted: true, stand_ins: [{ ...USED[0], with: 'Beta' }] }),
+      ['DPM2 a (sampler) is sent as Euler a with Beta, as your settings say.']);
 check('24. "your settings" opens the settings window at the table, with no name to choose for', noticeLinks,
       [['your settings', STAND_INS, null]]);
 await noticesOf({ pasted: true, unavailable: [DPM2A, BETA57, { name: '4x_made_up', kind: 'Hires upscaler' }, { name: 'undefined', kind: 'sampler' }] });
 check('24. "Choose what Send uses instead" opens it with both missing names, a sampler and a schedule type, and no other',
       noticeLinks, [['Choose what Send uses instead', STAND_INS, [DPM2A, BETA57]]]);
+const WHOLE = { name: 'er_sde_beta57', kind: 'sampler' };
+check('28. a schedule type missing at a sampler\'s end: it is named, and the link opens the row of the whole name',
+      [await noticesOf({ pasted: true, unavailable: [BETA57], rows: [WHOLE] }), noticeLinks],
+      [['beta57 (schedule type) is not in this WebUI. Choose what Send uses instead.'], [['Choose what Send uses instead', STAND_INS, [WHOLE]]]]);
+check('    `undefined` among those rows is none', [await noticesOf({ pasted: true, unavailable: [{ name: 'undefined', kind: 'sampler' }], rows: [{ name: 'undefined', kind: 'sampler' }] }), noticeLinks],
+      [['undefined (sampler) is not in this WebUI.'], []]);
 await noticesOf({ pasted: true, unavailable: [{ name: '"><i id="mm_injected">', kind: 'sampler' }] });
 check('    a name holding markup is carried as it is written', noticeLinks,
       [['Choose what Send uses instead', STAND_INS, [{ name: '"><i id="mm_injected">', kind: 'sampler' }]]]);

@@ -177,12 +177,18 @@ forge_host.setting = lambda key: chosen[0] if key == SETTING else real_setting(k
 forge_host.hidden_samplers = lambda: list(hidden)
 
 
-def with_chosen(samplers, schedule_types=None):
-    chosen[0] = json.dumps({'samplers': samplers, 'schedule_types': schedule_types or {}})
+def with_chosen(samplers, schedule_types=None, beside=None):
+    """`beside`: the schedule type picked beside a sampler."""
+    chosen[0] = json.dumps({'samplers': samplers, 'schedule_types': schedule_types or {}, **({'sampler_types': beside} if beside else {})})
 
 
 def used(found):
-    return [(u['name'], u['kind'], u['as']) for u in found.get('stand_ins') or []]
+    return [(u['name'], u['kind'], u['as'], *([u['with']] if u.get('with') else [])) for u in found.get('stand_ins') or []]
+
+
+def rows_of(found):
+    """The table's rows the notice's link opens with."""
+    return [(r['name'], r['kind']) for r in found.get('rows') or []]
 
 
 with_chosen({'DPM2 a': 'Euler a'})
@@ -198,13 +204,13 @@ class Civitai(object):
         return [{'meta': {'prompt': 'a lighthouse', 'steps': 20, 'seed': 1, 'cfgScale': 7, **self.meta}, 'width': 512, 'height': 512}]
 
 
-def civitai(lists, **meta):
+def civitai(lists, usual=None, **meta):
     db = Civitai()
     db.meta = meta
     restore = forge_names.install(forge_host, lists)
     other, send._other_model = send._other_model, lambda *a: False
     try:
-        return send.settings(db, {'kind': 'civitai', 'image': 1})
+        return send.settings(db, {'kind': 'civitai', 'image': 1}, usual=usual)
     finally:
         send._other_model = other
         restore()
@@ -213,20 +219,114 @@ def civitai(lists, **meta):
 found = civitai(NEO, sampler='dpm2_a', scheduler='karras')
 check('    a Civitai image, its name in another spelling',
       ['Sampler: Euler a, Schedule type: Karras,' in found['text'], found['scheduler'], used(found)],
-      [True, 'Karras', [('dpm2 a', 'sampler', 'Euler a')]])
+      [True, 'Karras', [('dpm2_a', 'sampler', 'Euler a')]])
 db = Db(None, {'prompt': 'a lighthouse', 'sampler': 'DPM2 a', 'steps': 20, 'cfgScale': 7, 'seed': 1})
 restore = forge_names.install(forge_host, NEO)
 found = send.settings(db, {'kind': 'generation', 'generation': 1, 'image': 1})
 restore()
 check('    an image with its prompts alone', ['Sampler: Euler a' in found['text'], used(found)], [True, A_FOR_2A])
+check('32. a sampler is chosen for by its whole name: DPM2 a\'s pick is not DPM2 a Karras\'s, whose row the link opens',
+      [[used(f), rows_of(f), missing] for f, missing in [sent(NEO, 'Sampler: DPM2 a Karras')]], [[[], [('DPM2 a Karras', 'sampler')], ['DPM2 a']]])
+with_chosen({'DPM2 a Karras': 'Euler a'})
 found, missing = sent(NEO, 'Sampler: DPM2 a Karras')
-check('12. the schedule type at the end of the name is kept',
-      [found['text'], used(found), missing], [AT_END % ('Sampler: Euler a, ', 'Karras'), A_FOR_2A, []])
+check('12. chosen for: the schedule type at the end of the name is kept, and said with it',
+      [found['text'], used(found), rows_of(found), missing],
+      [AT_END % ('Sampler: Euler a, ', 'Karras'), [('DPM2 a Karras', 'sampler', 'Euler a', 'Karras')], [], []])
+check('32. nor is its pick DPM2 a\'s', used(sent(NEO, 'Sampler: DPM2 a')[0]), [])
+found = civitai(NEO, sampler='dpm2_a_karras')
+check('    a Civitai image: by the name as it gives it, though its text is built with the two apart',
+      ['Sampler: Euler a, Schedule type: Karras,' in found['text'], used(found)], [True, [('dpm2_a_karras', 'sampler', 'Euler a', 'Karras')]])
+db = Db(None, {'prompt': 'a lighthouse', 'sampler': 'DPM2 a Karras', 'steps': 20, 'cfgScale': 7, 'seed': 1})
+restore = forge_names.install(forge_host, NEO)
+found = send.settings(db, {'kind': 'generation', 'generation': 1, 'image': 1})
+restore()
+check('    an image with its prompts alone, the same', used(found), [('DPM2 a Karras', 'sampler', 'Euler a', 'Karras')])
+
+# A name that holds a sampler of yours, and a schedule type this WebUI lacks: the sampler is filled in.
+HOLDS = 'er_sde_beta57'
+chosen[0] = ''
+for found in (civitai(NEO, sampler=HOLDS), sent(NEO, 'Sampler: ' + HOLDS)[0]):
+    check('33. nothing chosen: its sampler is used, and the link opens the row of the whole name',
+          ['Sampler: ER SDE, ' in found['text'], used(found), rows_of(found)], [True, [], [(HOLDS, 'sampler')]])
 with_chosen({}, {'beta57': 'Beta'})
-found = civitai(NEO, sampler='er_sde_beta57')
-check('    a schedule type chosen for, at the end of a sampler this WebUI has: in the text, and set after the paste',
-      ['Sampler: ER SDE, Schedule type: Beta,' in found['text'], found['scheduler'], used(found)],
-      [True, 'Beta', [('beta57', 'schedule type', 'Beta')]])
+found = civitai(NEO, sampler=HOLDS)
+check('    the other list\'s beta57 is for images that give it in a field of its own, not for this name',
+      [found['scheduler'], used(found), rows_of(found)], ['beta57', [], [(HOLDS, 'sampler')]])
+with_chosen({}, beside={HOLDS: 'Beta'})
+for found in (civitai(NEO, sampler=HOLDS), sent(NEO, 'Sampler: ' + HOLDS)[0]):
+    check('    a schedule type picked beside it: in the text, set after the paste, and said with the sampler',
+          ['Schedule type: Beta' in found['text'], 'Sampler: ER SDE, ' in found['text'], found['scheduler'], used(found), rows_of(found)],
+          [True, True, 'Beta', [(HOLDS, 'sampler', 'ER SDE', 'Beta')], []])
+with_chosen({HOLDS: 'Euler a'})
+found, missing = sent(NEO, 'Sampler: ' + HOLDS)
+check('    another sampler picked for it: that one, the schedule type still missing',
+      ['Sampler: Euler a, ' in found['text'], used(found), rows_of(found), missing],
+      [True, [(HOLDS, 'sampler', 'Euler a')], [(HOLDS, 'sampler')], ['beta57']])
+with_chosen({HOLDS: ''})
+with_chosen({HOLDS: ''}, beside={HOLDS: 'Beta'})
+check('    edited to nothing by hand: its sampler is still this WebUI\'s, with the schedule type beside it',
+      [[f['scheduler'], 'Sampler: ER SDE, ' in f['text']] for f in [civitai(NEO, sampler=HOLDS)]], [['Beta', True]])
+check('    a schedule type missing in a field of its own: the link opens its row in the other list',
+      [rows_of(f) for f in (sent(NEO, 'Sampler: Euler, Schedule type: my_own')[0], civitai(NEO, sampler='Euler', scheduler='my_own'))],
+      [[('my_own', 'schedule type')]] * 2)
+
+# The schedule type beside a sampler: used last, where the image comes to none.
+with_chosen({'DPM2 a': 'Euler a'}, {'chosen_for': 'Simple'}, {'DPM2 a': 'Beta'})
+BESIDE = [('DPM2 a', 'sampler', 'Euler a', 'Beta')]
+for line, want in (
+        ('', ['Euler a', 'Beta', BESIDE]),
+        (', Schedule type: Automatic', ['Euler a', 'Beta', BESIDE]),
+        (', Schedule type: Karras', ['Euler a', 'Karras', A_FOR_2A]),
+        (', Schedule type: karras', ['Euler a', 'Karras', A_FOR_2A]),
+        (', scheduler: sgm_uniform', ['Euler a', 'SGM Uniform', A_FOR_2A]),
+        (', Schedule type: ddim_uniform', ['Euler a', 'DDIM', A_FOR_2A]),
+        (', Schedule type: my_own', ['Euler a', 'Beta', A_FOR_2A + [('my_own', 'schedule type', 'Beta')]]),
+        (', scheduler: my_own', ['Euler a', 'Beta', A_FOR_2A + [('my_own', 'schedule type', 'Beta')]]),
+        (', Schedule type: chosen_for', ['Euler a', 'Simple', A_FOR_2A + [('chosen_for', 'schedule type', 'Simple')]])):
+    got = boxes(NEO, 'Sampler: DPM2 a' + line)
+    check('34. the schedule type beside a sampler, where the image gives %s' % (line[2:] or 'none'),
+          [*got[:2], used(sent(NEO, 'Sampler: DPM2 a' + line)[0]), got[2]], want + [[]])
+check('    a Civitai image: its own, and none', [[f['scheduler'], used(f)] for f in (civitai(NEO, sampler='DPM2 a', scheduler='karras'), civitai(NEO, sampler='DPM2 a'))],
+      [['Karras', A_FOR_2A], ['Beta', BESIDE]])
+check('    the usual settings gave one, Automatic too: not over theirs',
+      [[f['scheduler'], used(f)] for f in (sent(NEO, 'Sampler: DPM2 a', {'schedule_type': 'Automatic'})[0], sent(NEO, 'Sampler: DPM2 a', {'schedule_type': 'Karras'})[0],
+                                           civitai(NEO, {'schedule_type': 'Automatic'}, sampler='DPM2 a'))],
+      [['Automatic', A_FOR_2A], ['Karras', A_FOR_2A], ['Automatic', A_FOR_2A]])
+with_chosen({'euler_capitanZiT': 'Heun'})
+
+
+def picked_line(found):
+    fields = send.image_text.line_params(found['text'], send.RE_PARAM)
+    return [fields.get('Sampler'), fields.get('Schedule type')]
+
+
+HEUN = [('euler_capitanZiT', 'sampler', 'Heun')]
+check('34. a name that holds one of your samplers, another chosen for it: the one chosen, from a generation and from Civitai',
+      [[picked_line(f), used(f)] for f in (sent(NEO, 'Sampler: euler_capitanZiT')[0], civitai(NEO, sampler='euler_capitanZiT'),
+                                           civitai(NEO, sampler='euler_capitanZiT', scheduler='karras'))],
+      [[['Heun', 'capitanZiT'], HEUN], [['Heun', 'capitanZiT'], HEUN], [['Heun', 'Karras'], HEUN]])
+with_chosen({'DPM2 a Karras': 'Heun'})
+found = civitai(NEO, {'schedule_type': 'Simple'}, sampler='dpm2_a_karras')
+check('    a usual schedule type alone: the sampler is still looked up by its whole name, and nothing internal is answered',
+      ['Sampler: Heun, ' in found['text'], found['scheduler'], used(found), 'given' in found], [True, 'Simple', [('dpm2_a_karras', 'sampler', 'Heun')], False])
+with_chosen({'DPM2 a': 'Euler a'}, {'chosen_for': 'Simple'}, {'DPM2 a': 'Beta'})
+check('    the usual sampler this one, no schedule type with it: beside it', [[f['scheduler'], used(f)] for f in (
+      sent(NEO, 'Sampler: Euler', {'sampler': 'DPM2 a'})[0], civitai(NEO, {'sampler': 'DPM2 a'}, sampler='Euler'))], [['Beta', BESIDE]] * 2)
+with_chosen({'DPM2 a Karras': 'Euler a'}, beside={'DPM2 a Karras': 'Beta'})
+check('    never over the one its name ends in', [boxes(NEO, 'Sampler: DPM2 a Karras')[:2], civitai(NEO, sampler='dpm2_a_karras')['scheduler']], [['Euler a', 'Karras'], 'Karras'])
+with_chosen({}, beside={'DPM2 a': 'Beta', 'Flux Realistic': 'Beta', 'Euler': 'Beta'})
+found, missing = sent(NEO, 'Sampler: DPM2 a')
+check('    nor with no sampler to go with', [found['scheduler'], used(found), missing, rows_of(found)], ['Automatic', [], ['DPM2 a'], [('DPM2 a', 'sampler')]])
+check('    beside an exact match: used', [[f['scheduler'], used(f)] for f in [sent(NEO, 'Sampler: Flux Realistic')[0]]],
+      [['Beta', [('Flux Realistic', 'sampler', 'DPM++ 2s a RF', 'Beta')]]])
+check('    beside a sampler this WebUI has: not (guard)', [[f['scheduler'], used(f)] for f in [sent(NEO, 'Sampler: Euler')[0]]], [['Automatic', []]])
+with_chosen({'DPM2 a': 'Euler a'}, beside={'DPM2 a': 'No such type'})
+check('    one gone from this WebUI: not', [[f['scheduler'], used(f)] for f in [sent(NEO, 'Sampler: DPM2 a')[0]]], [['Automatic', A_FOR_2A]])
+
+# An exact match inside a longer name is that name's own, whatever its short name was chosen.
+with_chosen({'Flux Realistic': 'Heun'}, {'ddim_uniform': 'Karras'})
+check('35. Flux Realistic and ddim_uniform chosen otherwise: names that hold them are still matched, as their rows show',
+      [boxes(NEO, 'Sampler: ' + name)[:2] for name in ('Flux Realistic_beta', 'Euler a_ddim_uniform')], [['DPM++ 2s a RF', 'Beta'], ['Euler a', 'DDIM']])
 with_chosen({'DPM2 a': 'Euler a'}, {'beta57': 'Beta'})
 check('    both at once', used(sent(NEO, 'Sampler: DPM2 a, Schedule type: beta57')[0]), A_FOR_2A + [('beta57', 'schedule type', 'Beta')])
 found, _ = sent(NEO, 'Sampler: DPM2 a, Schedule type: Karras', {'sampler': 'UniPC', 'schedule_type': 'Simple'})
@@ -295,7 +395,7 @@ chosen[0] = ''
 check('31. a name with a part before / is missing until it is chosen for (guard)',
       shown(NEO, 'Sampler: multistep/dpmpp_2m, Schedule type: Simple')[2], ['multistep/dpmpp_2m'])
 with_chosen({'multistep/dpmpp_2m': 'DPM++ 2M'})
-check('    then sent as that', used(sent(NEO, 'Sampler: multistep/dpmpp_2m_simple')[0]), [('multistep/dpmpp_2m', 'sampler', 'DPM++ 2M')])
+check('    then sent as that', used(sent(NEO, 'Sampler: multistep/dpmpp_2m')[0]), [('multistep/dpmpp_2m', 'sampler', 'DPM++ 2M')])
 # What the settings' table is drawn from.
 def choices(lists, *asked):
     restore = forge_names.install(forge_host, lists)
@@ -303,6 +403,11 @@ def choices(lists, *asked):
         return send.stand_in_choices(*asked) if hasattr(send, 'stand_in_choices') else {g: {} for g in ('samplers', 'schedule_types')}
     finally:
         restore()
+
+
+def row(name, key, use=None, exact=False, type=None, ending=None):
+    """A row of the samplers' list, as the page is given it."""
+    return {'name': name, 'key': key, 'as': use, 'exact': exact, 'type': type, 'ending': ending}
 
 
 with_chosen({'heunpp2_gpu': 'Gone sampler'}, {'ddim_uniform': ''})
@@ -314,12 +419,14 @@ check('21. offered: what the two boxes offer, in their order - a hidden sampler 
 hidden[:] = []
 check('    the names known by an exact match, each with the one it is and the key its spellings share, one turned off too',
       [got['samplers'].get('exact'), got['schedule_types'].get('exact')],
-      [[{'name': 'Flux Realistic', 'key': 'fluxrealistic', 'as': 'DPM++ 2s a RF'},
-        {'name': 'Euler Ancestral CFG++', 'key': 'eulerancestralcfg', 'as': 'Euler a CFG++'}],
-       [{'name': 'ddim_uniform', 'key': 'ddimuniform', 'as': 'DDIM'}]])
+      [[row('Flux Realistic', 'fluxrealistic', 'DPM++ 2s a RF', True), row('Euler Ancestral CFG++', 'eulerancestralcfg', 'Euler a CFG++', True)],
+       [{'name': 'ddim_uniform', 'key': 'ddimuniform', 'as': 'DDIM', 'exact': True}]])
 check('    the names chosen for, with their keys, the stand-in here or not',
       [got['samplers'].get('chosen'), got['schedule_types'].get('chosen')],
-      [{'heunpp2_gpu': 'heunpp2'}, {'ddim_uniform': 'ddimuniform'}])
+      [[row('heunpp2_gpu', 'heunpp2')], [{'name': 'ddim_uniform', 'key': 'ddimuniform', 'as': 'DDIM', 'exact': True}]])
+with_chosen({'heunpp2': 'Heun'}, beside={'heunpp2': 'Beta', 'er_sde_beta57': 'Beta'})
+check('    one with a schedule type alone chosen beside it too, each once',
+      choices(NEO)['samplers'].get('chosen'), [row('heunpp2', 'heunpp2'), row('er_sde_beta57', 'ersdebeta57', 'ER SDE', ending='beta57')])
 check('    by this WebUI\'s own lists: the original Forge\'s, and one that has the name itself',
       [[e['name'] for g in ('samplers', 'schedule_types') for e in choices(lists)[g].get('exact', [{'name': None}])]
        for lists in (ORIGINAL, (NEO[0], NEO[1] + [('DDIM Uniform', ['ddim_uniform'])]))],
@@ -330,18 +437,22 @@ def asked(lists, names):
         got = choices(lists, names)
     except TypeError:                                    # code before the link took names
         return None
-    return [got['samplers'].get('asked'), got['schedule_types'].get('asked')]
+    return [[(r['name'], r['key']) if isinstance(r, dict) else r for r in got[group].get('asked') or []] for group in ('samplers', 'schedule_types')]
 
 
 LINK = [{'name': 'heunpp2_gpu', 'kind': 'sampler'}, {'name': 'beta57', 'kind': 'schedule type'}]
 check('24. the names a notice\'s link opens the table for, each in its group with its key',
-      asked(NEO, LINK), [{'heunpp2_gpu': 'heunpp2'}, {'beta57': 'beta57'}])
+      asked(NEO, LINK), [[('heunpp2_gpu', 'heunpp2')], [('beta57', 'beta57')]])
 check('    less one this WebUI has since: only a name it lacks can be chosen for',
-      [asked(ORIGINAL, LINK), asked(EXTRA, LINK)], [[{}, {'beta57': 'beta57'}], [{'heunpp2_gpu': 'heunpp2'}, {}]])
+      [asked(ORIGINAL, LINK), asked(EXTRA, LINK)], [[[], [('beta57', 'beta57')]], [[('heunpp2_gpu', 'heunpp2')], []]])
+WHOLE = [{'name': n, 'kind': 'sampler'} for n in ('er_sde_beta57', 'DPM2 a Karras', 'DPM++ 2M Karras')]
+check('    a sampler\'s name whole: the one whose schedule type alone is missing too, until this WebUI has it; never one it reads whole',
+      [asked(NEO, WHOLE), asked(EXTRA, WHOLE)],
+      [[[('er_sde_beta57', 'ersdebeta57'), ('DPM2 a Karras', 'dpm2akarras')], []], [[('DPM2 a Karras', 'dpm2akarras')], []]])
 check('    and nothing that is no name of a kind the table holds',
       asked(NEO, ['x', 3, {'name': 'x'}, {'name': 'x', 'kind': 'Hires upscaler'}, {'name': 3, 'kind': 'sampler'}, {'name': ' ', 'kind': 'sampler'}]),
-      [{}, {}])
-check('    nor from what is no list', [asked(NEO, {'name': 'x', 'kind': 'sampler'}), asked(NEO, 'x'), asked(NEO, 3), asked(NEO, None)], [[{}, {}]] * 4)
+      [[], []])
+check('    nor from what is no list', [asked(NEO, {'name': 'x', 'kind': 'sampler'}), asked(NEO, 'x'), asked(NEO, 3), asked(NEO, None)], [[[], []]] * 4)
 
 
 def card(lists, meta, image=None):
@@ -355,13 +466,31 @@ def card(lists, meta, image=None):
 
 with_chosen({'DPM2 a': 'Euler a', 'ER SDE': 'Euler', 'Flux Realistic': 'Heun'}, {'beta57': 'Beta', 'ddim_uniform': 'Karras'})
 check('25. a card whose sampler and schedule type have a stand-in: each beside its own name',
-      card(NEO, {'sampler': 'dpm2_a_beta57'}), ['dpm2_a', 'Euler a', 'beta57', 'Beta'])
+      card(NEO, {'sampler': 'dpm2_a', 'scheduler': 'beta57'}), ['dpm2_a', 'Euler a', 'beta57', 'Beta'])
+check('    a name that holds both is looked up whole, as its Send does: neither pick is for it',
+      card(NEO, {'sampler': 'dpm2_a_beta57'}), ['dpm2 a', None, 'beta57', None])
+held, chosen[0] = chosen[0], ''
+with_chosen({'dpm2_a_beta57': 'Euler a', 'DPM2 a Karras': 'Euler a', 'DPM2 a': 'Euler a', 'er_sde_beta57': 'Euler'},
+            beside={'dpm2_a_beta57': 'Beta', 'DPM2 a Karras': 'Beta', 'DPM2 a': 'Beta', 'Euler_beta57': 'Simple'})
+check('    chosen for whole: each half beside its stand-in', card(NEO, {'sampler': 'dpm2_a_beta57'}), ['dpm2_a', 'Euler a', 'beta57', 'Beta'])
+check('    a schedule type of yours at its end: that one, not the one beside it', card(NEO, {'sampler': 'DPM2 a Karras'}), ['DPM2 a', 'Euler a', 'Karras', None])
+check('    no schedule type given: the one beside it, in place of none', card(NEO, {'sampler': 'DPM2 a'}), ['DPM2 a', 'Euler a', None, 'Beta'])
+check('    one of its own: that one', card(NEO, {'sampler': 'DPM2 a', 'Schedule type': 'Karras'}), ['DPM2 a', 'Euler a', 'Karras', None])
+restore = forge_names.install(forge_host, NEO)
+page = send.stamp_readings([{'meta': {'sampler': n}} for n in ('DPM2 a', 'Euler', 'DPM2 a')])
+restore()
+check('    several on a page: each its own', [(i['mm_sampler'], i.get('mm_sampler_as')) for i in page], [('DPM2 a', 'Euler a'), ('Euler', None), ('DPM2 a', 'Euler a')])
+check('    a sampler of yours inside the name, another picked; and none picked, a schedule type beside it',
+      [card(NEO, {'sampler': n}) for n in ('er_sde_beta57', 'euler_beta57')], [['ER SDE', 'Euler', 'beta57', None], ['Euler', None, 'beta57', 'Simple']])
+chosen[0] = held
 check('    the schedule type in a field of its own, under either name',
       [card(NEO, {'sampler': 'Euler', key: 'beta57'}) for key in ('Schedule type', 'scheduler')], [['Euler', None, 'beta57', 'Beta']] * 2)
 check('    one this WebUI has: its own name, though a stand-in was chosen for it (guard)',
       card(NEO, {'sampler': 'er_sde', 'scheduler': 'karras'}), ['ER SDE', None, 'Karras', None])
 check('    one with an exact match, chosen otherwise for: what was chosen',
       card(NEO, {'sampler': 'Flux Realistic', 'scheduler': 'ddim_uniform'}), ['Flux Realistic', 'Heun', 'ddim_uniform', 'Karras'])
+check('    names that hold them, whatever the short ones were chosen: matched', [card(NEO, {'sampler': n}) for n in ('Flux Realistic_beta', 'Euler a_ddim_uniform')],
+      [['DPM++ 2s a RF', None, 'Beta', None], ['Euler a', None, 'DDIM', None]])
 check('    one with none (guard)', card(NEO, {'sampler': 'ipndm', 'Schedule type': 'my_own'}), ['ipndm', None, 'my_own', None])
 check('    the same as its Send: a schedule type of yours at the sampler\'s end, a missing one beside it (guard)',
       card(NEO, {'sampler': 'Euler a Karras', 'scheduler': 'beta57'}), ['Euler a', None, 'Karras', None])

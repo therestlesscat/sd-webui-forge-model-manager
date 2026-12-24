@@ -413,9 +413,12 @@ SETTINGS: Tuple[Setting, ...] = (
             "What to use for missing samplers and schedule types",
             "Some images name a sampler or a schedule type this WebUI does not have. Forge then uses its first "
             "sampler, DPM++ 2M, or the schedule type Automatic. Pick one of yours for a name, and Send uses that "
-            "instead and says so. A name that is one of yours under another name is filled in already: ComfyUI's "
-            "ddim_uniform is DDIM. Every other name starts as Not mapped, because another sampler makes a different "
-            "picture.",
+            "instead and says so. A sampler is listed under the name the image gives it, with any schedule type that "
+            "name ends in, and has a box for each. The schedule type you pick beside a sampler is used only when the "
+            "image gives none, or one this WebUI does not have. A name that is one of yours under another name is "
+            "filled in already: ComfyUI's ddim_uniform is DDIM. So is the sampler in a name that holds one of yours: "
+            "Euler for euler_capitanZiT. Every other name starts as Not mapped, because another sampler makes a "
+            "different picture.",
             (SEND,), on_page=False),
     Setting("model_manager_send_choose_checkpoint", "send", "checkbox", "Choose the checkpoint at every Send",
             "Choose the checkpoint at every Send",

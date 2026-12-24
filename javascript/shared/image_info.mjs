@@ -202,7 +202,7 @@ export function imageInfoHtml(image, { rows = [], buttons = '', reading = false 
     if (!image) return '';
     const meta = image.meta || {};
     const sampler = reading ? image.mm_sampler : null;
-    const scheduler = sampler ? image.mm_scheduler : null;
+    const scheduler = sampler ? withStandIn(image.mm_scheduler, image.mm_scheduler_as) : null;
     const own = [
         ...rows,
         // To name one image when reporting what it did.
@@ -212,7 +212,7 @@ export function imageInfoHtml(image, { rows = [], buttons = '', reading = false 
         // not: a seed of 0 was lost so before 0.80.9 (#409).
         ['Seed', image.seed ?? meta.seed ?? meta.Seed ?? ''],
         ...(sampler ? [['Sampler', withStandIn(sampler, image.mm_sampler_as)]] : []),
-        ...(scheduler ? [['Schedule type', withStandIn(scheduler, image.mm_scheduler_as)]] : []),
+        ...(scheduler ? [['Schedule type', scheduler]] : []),
     ].filter(([, value]) => value !== '' && value !== undefined && value !== null);
     const fields = [], hires = [], units = new Map();
     for (const [key, value] of Object.entries(meta)) {

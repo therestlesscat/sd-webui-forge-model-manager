@@ -1520,19 +1520,21 @@ const mappable = ({ name, kind }) => ['sampler', 'schedule type'].includes(kind)
  * it `lacking`, each `{name, kind}`, with none chosen. `kept`: a kept press,
  * whose control keeps what is on screen, where a paste has set Forge's own
  * fallback. A sentence each, none for none, as markup: the names escaped, and
- * a link to the settings' table, with a row for each name that has none chosen.
+ * a link to the settings' table, with a row for each name that has none chosen
+ * - the server's `rows`, where a sampler's name is whole, as the table shows
+ * it: `er_sde_beta57` for a missing beta57 it ends in.
  */
-export function namesNotice({ stand_ins: used = [], lacking = [], kept = false } = {}) {
+export function namesNotice({ stand_ins: used = [], lacking = [], rows = null, kept = false } = {}) {
     const said = [];
     if (used?.length) {
-        const sent = used.map((u, at) => `${u.name} (${u.kind}) ${at ? '' : 'is sent '}as ${u.as}`);
+        const sent = used.map((u, at) => `${u.name} (${u.kind}) ${at ? '' : 'is sent '}as ${u.as}${u.with ? ` with ${u.with}` : ''}`);
         said.push(`${escapeHtml(listNames(sent))}, as ${settingLink(STAND_INS_SETTING, 'your settings')} say.`);
     }
     if (lacking?.length) {
         const names = lacking.map((u) => `${u.name} (${u.kind})`);
         said.push(escapeHtml(`${listNames(names)} ${names.length === 1 ? 'is' : 'are'} not in this WebUI${
             kept ? `: the current choice is kept for ${names.length === 1 ? 'it' : 'each'}` : ''}.`));
-        const choose = lacking.filter(mappable).map(({ name, kind }) => ({ name, kind }));
+        const choose = (rows || lacking).filter(mappable).map(({ name, kind }) => ({ name, kind }));
         if (choose.length) {
             said.push(`${settingLink(STAND_INS_SETTING, 'Choose what Send uses instead', JSON.stringify(choose))}.`);
         }
@@ -2073,7 +2075,7 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             // it; the files the loader kept the current choice for, after.
             const said = [];   // markup: the names escaped, a setting a link to it (#320)
             if (usual) said.push(escapeHtml(usualNotice(usual, answer.usual)));
-            said.push(...namesNotice({ stand_ins: answer.stand_ins, lacking: answer.unavailable }));
+            said.push(...namesNotice({ stand_ins: answer.stand_ins, lacking: answer.unavailable, rows: answer.rows }));
             if (answer.missing?.length) {
                 said.push(escapeHtml(`${listNames(answer.missing)} ${answer.missing.length === 1 ? 'is' : 'are'} not in `
                                      + 'this WebUI: the current choice is kept for it.'));

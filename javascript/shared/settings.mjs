@@ -142,14 +142,17 @@ function readModelFolders(text) {
     return { targets: part(data.targets), folders: part(data.folders) };
 }
 // Send's stand-ins (#507): each name chosen for with the sampler or schedule
-// type to use, or '' for an exact match turned off, in two groups.
-const STAND_IN_GROUPS = [['samplers', 'Samplers'], ['schedule_types', 'Schedule types']];
+// type to use, or '' for an exact match turned off. The table's two lists, each
+// with its boxes: the part of the setting's text each picks for, and its words.
+const STAND_IN_GROUPS = [['samplers', 'Samplers', [['samplers', 'Sampler'], ['sampler_types', 'Schedule type']]],
+    ['schedule_types', 'Schedule types', [['schedule_types', 'Send as']]]];
+const LIST_OF = Object.fromEntries(STAND_IN_GROUPS.flatMap(([group, , boxes]) => boxes.map(([part]) => [part, group])));
 const NAME_ORDERS = [['count', 'Most images'], ['name', 'Name']];
 function readStandIns(text) {
     let data = {};
     try { data = text && String(text).trim() ? JSON.parse(text) : {}; } catch (e) { data = {}; }
     const part = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {});
-    return Object.fromEntries(STAND_IN_GROUPS.map(([group]) => [group, part(data?.[group])]));
+    return Object.fromEntries(Object.keys(LIST_OF).map((name) => [name, part(data?.[name])]));
 }
 const samePath = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
@@ -913,68 +916,95 @@ function createSettings() {
 
     // ------------------- what Send uses for a missing sampler (#507)
     /**
-     * One group's rows: the names a notice's link opened the table for, those
+     * One list's rows: the names a notice's link opened the table for, those
      * known by an exact match, those the setting holds, then those the button
      * found - one row a name, however it is spelt (its `key`, which the
-     * server gives) - the most used first, or A to Z.
+     * server gives with the rest of a row) - the most used first, or A to Z.
      */
     function standInRows(group) {
-        const { exact, chosen, asked = {} } = meta.stand_ins[group];
+        const { asked = [], exact, chosen } = meta.stand_ins[group];
         const rows = new Map();
-        const add = (name, key, more) => rows.set(key, { ...(rows.get(key) || { name, key }), ...more });
-        Object.entries(asked).forEach(([name, key]) => add(name, key, { asked: true }));
-        exact.forEach((e) => add(e.name, e.key, { exact: e.as }));
-        Object.entries(chosen).forEach(([name, key]) => add(name, key));
-        (names.found?.[group] || []).forEach((n) => add(n.name, n.key, { count: n.count }));
+        const add = (row, more) => rows.set(row.key, { ...row, ...rows.get(row.key), ...more });
+        asked.forEach((row) => add(row, { asked: true }));
+        exact.forEach((row) => add(row));
+        chosen.forEach((row) => add(row));
+        (names.found?.[group] || []).forEach((row) => add(row, { count: row.count }));
         return [...rows.values()].sort(names.by === 'name'
             ? (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })
             : (a, b) => (b.count || 0) - (a.count || 0));
     }
 
-    /** The names the draft holds a row's pick under: the row's own, or another spelling of it, saved before. */
-    function pickedUnder(group, row, picks) {
-        return Object.keys(picks).filter((name) => name === row.name || meta.stand_ins[group].chosen[name] === row.key);
+    /** The names one part of the setting's text holds a row's pick under: the row's own, or another spelling of it, saved before. */
+    function pickedUnder(part, row, picks) {
+        const { chosen } = meta.stand_ins[LIST_OF[part]];
+        return Object.keys(picks).filter((name) => name === row.name || chosen.some((c) => c.name === name && c.key === row.key));
     }
 
-    /** What a row is sent as: the person's pick, else its exact match, else '' - Not mapped. */
+    /** What the person picked in one of a row's boxes; undefined for nothing. */
+    function pickIn(part, row) {
+        const picks = readStandIns(draft[K.standIns])[part];
+        return picks[pickedUnder(part, row, picks).at(-1)];
+    }
+
+    /** What a row is sent as: the person's pick, else what it is without one, else '' - Not mapped, as an exact match turned off is. */
     function sentAs(group, row) {
-        const picks = readStandIns(draft[K.standIns])[group];
-        const under = pickedUnder(group, row, picks);
-        return under.length ? picks[under.at(-1)] : row.exact || '';
+        const pick = pickIn(group, row);
+        return pick || (pick === '' && row.exact ? '' : row.as || '');
     }
 
-    /** A row's name, with its mark: Exact match while it is sent as that, or that its pick is gone. */
+    /** Whether a pick is one this WebUI has now: its extension may be gone, or it is hidden in Forge's settings. */
+    const isGone = (part, row, use) => Boolean(use) && use !== row.as && !offeredFor(part).includes(use);
+    const offeredFor = (part) => meta.stand_ins[part === 'samplers' ? part : 'schedule_types'].offered;
+
+    /**
+     * One of a row's boxes: what it says, what it says to a screen reader,
+     * and why it is greyed, if it is. A sampler's schedule type is the one its
+     * name gives, where this WebUI has that one; else the person's, used where
+     * the image gives none this WebUI has - and only with a sampler to go with.
+     */
+    function standInBox(part, row) {
+        if (part !== 'sampler_types') {
+            const says = sentAs(part, row) || 'Not mapped';
+            return { says, label: `Send ${row.name} as: ${says}`, why: '' };
+        }
+        const sampler = sentAs('samplers', row);
+        const says = row.type || pickIn(part, row) || (row.ending ? 'Not mapped' : 'From the image');
+        const why = row.type ? `The name gives ${row.type}, which this WebUI has.`
+            : !sampler || (isGone('samplers', row, sampler) && !row.as) ? 'Pick a sampler first.' : '';
+        return { says, label: `Schedule type for ${row.name}: ${says}`, why };
+    }
+
+    /** A row's name, with its mark: Exact match while it is sent as that, or that a pick is gone. */
     function standInName(group, row) {
         const use = sentAs(group, row);
-        const mark = use && use === row.exact ? '<span class="mm-settings-tag">Exact match</span>'
-            : use && !meta.stand_ins[group].offered.includes(use)
-                ? ` <span class="mm-settings-map-gone">${escapeHtml(use)} is not in this WebUI now: not used</span>` : '';
-        return escapeHtml(row.name) + mark;
+        const gone = [[group, use], ...(group === 'samplers' ? [['sampler_types', pickIn('sampler_types', row)]] : [])]
+            .filter(([part, pick]) => isGone(part, row, pick))
+            .map(([, pick]) => ` <span class="mm-settings-map-gone">${escapeHtml(pick)} is not in this WebUI now: not used</span>`);
+        return escapeHtml(row.name) + (use && row.exact && use === row.as ? '<span class="mm-settings-tag">Exact match</span>' : '')
+            + gone.join('');
     }
 
-    /** A row's Send as in words: on its button, and with the name it is for to a screen reader. */
-    const sendsAs = (use) => use || 'Not mapped';
-    const sendsNameAs = (row, use) => `Send ${row.name} as: ${sendsAs(use)}`;
-
     function standInLists() {
-        return STAND_IN_GROUPS.map(([group, title]) => {
+        return STAND_IN_GROUPS.map(([group, title, boxes]) => {
             const all = standInRows(group);
             const rows = all.filter((row) => nameMatches(row.name, names.search));
             const counts = rows.length < all.length ? `${rows.length} of ${all.length}` : all.length;
-            const rowOf = (row) => {
-                const use = sentAs(group, row);
-                return `<div class="mm-settings-folder-row mm-settings-map-row${use ? ' mm-settings-folder-target' : ''}">
+            const boxOf = (row, part) => {
+                const { says, label, why } = standInBox(part, row);
+                return `<button type="button" class="mm-dialog-select" data-stand-in="${escapeHtml(row.key)}"
+                    data-stand-in-part="${part}" ${row.asked ? 'data-asked ' : ''}aria-haspopup="listbox" aria-expanded="false"
+                    aria-label="${escapeHtml(label)}" title="${escapeHtml(why)}" ${why ? 'disabled' : ''}>${escapeHtml(says)}</button>`;
+            };
+            const rowOf = (row) => `<div class="mm-settings-folder-row mm-settings-map-row${sentAs(group, row) ? ' mm-settings-folder-target' : ''}">
                     <span class="mm-settings-folder-path" data-stand-in-name>${standInName(group, row)}</span>
                     <span class="mm-settings-map-images">${names.found ? (row.count || 0).toLocaleString('en') : ''}</span>
-                    <button type="button" class="mm-dialog-select" data-stand-in="${escapeHtml(row.key)}"
-                            data-stand-in-group="${group}" ${row.asked ? 'data-asked ' : ''}aria-haspopup="listbox" aria-expanded="false"
-                            aria-label="${escapeHtml(sendsNameAs(row, use))}">${escapeHtml(sendsAs(use))}</button></div>`;
-            };
-            return `<div class="mm-settings-folder-type">${title}${names.found ? ` (${counts})` : ''}</div>
+                    ${boxes.map(([part]) => boxOf(row, part)).join('')}</div>`;
+            return `<div class="mm-settings-map-group" data-stand-in-group="${group}">
+                <div class="mm-settings-folder-type">${title}${names.found ? ` (${counts})` : ''}</div>
                 <div class="mm-settings-folder-cols mm-settings-map-cols"><span>Name in the image</span><span
-                    class="mm-settings-map-images">Images</span><span>Send as</span></div>
+                    class="mm-settings-map-images">Images</span>${boxes.map(([, words]) => `<span>${words}</span>`).join('')}</div>
                 <div class="mm-settings-map-list" data-stand-in-list="${group}">${rows.map(rowOf).join('')
-                    || (all.length ? '<div class="mm-settings-help">No name matches your search.</div>' : '')}</div>`;
+                    || (all.length ? '<div class="mm-settings-help">No name matches your search.</div>' : '')}</div></div>`;
         }).join('');
     }
 
@@ -1052,44 +1082,60 @@ function createSettings() {
         drawStandIns();
     }
 
-    /** The row a Send as button stands in: its list's group, and what the row holds. */
+    /** The part of the setting's text one of the table's buttons picks for, and the row it stands in. */
     function standInOf(button) {
-        const group = button.dataset.standInGroup;
-        return { group, row: standInRows(group).find((r) => r.key === button.dataset.standIn) };
+        const part = button.dataset.standInPart;
+        return { part, row: standInRows(LIST_OF[part]).find((r) => r.key === button.dataset.standIn) };
     }
 
-    /** A row's Send as pressed: what this WebUI has, in the order its own box lists it, with a search. */
+    /**
+     * A row's box as pressed: what this WebUI has, in the order its own box
+     * lists it, with a search. Nothing picked comes first, except for a name
+     * that holds one of this WebUI's samplers: it is never missing.
+     */
     function chooseStandIn(button) {
-        const { group, row } = standInOf(button);
-        const { offered } = meta.stand_ins[group];
-        const use = sentAs(group, row);
+        const { part, row } = standInOf(button);
+        const offered = offeredFor(part);
+        const beside = part === 'sampler_types';
+        const use = beside ? pickIn(part, row) || '' : sentAs(part, row);
+        const none = beside && !row.ending ? 'From the image' : 'Not mapped';
         // One not offered - its extension gone, or hidden in Forge's settings - stays chosen in its row.
-        const values = ['', ...(use && !offered.includes(use) ? [use] : []), ...offered];
+        const values = [...(beside || row.exact || !row.as ? [''] : []), ...(use && !offered.includes(use) ? [use] : []), ...offered];
         openSearchMenu({
-            button, inside: root, label: `Send ${row.name} as`, chosen: use || '',
-            choices: values.map((value) => ({ value, label: sendsAs(value) })),
+            button, inside: root, label: beside ? `Schedule type for ${row.name}` : `Send ${row.name} as`, chosen: use,
+            choices: values.map((value) => ({ value, label: value || none })),
             onPick: (value) => pickStandIn(button, value),
         });
     }
 
     /**
-     * A row's Send as picked: kept under the name it was kept under before,
-     * and not kept at all where it says what the row is without it. The row
-     * alone is redrawn, around its button: the lists keep their place.
+     * A row's box as picked: kept under the name it was kept under before, and
+     * not kept at all where it says what the row is without it. A sampler
+     * taken back takes the schedule type beside it with it. The row alone is
+     * redrawn, around its buttons: the lists keep their place.
      */
     function pickStandIn(button, value) {
-        const { group, row } = standInOf(button);
+        const { part, row } = standInOf(button);
         const data = readStandIns(draft[K.standIns]);
-        const under = pickedUnder(group, row, data[group]);
-        under.forEach((name) => { delete data[group][name]; });
-        if (value !== (row.exact || '')) data[group][under.at(-1) ?? row.name] = value;
+        const put = (into, pick, without) => {
+            const under = pickedUnder(into, row, data[into]);
+            under.forEach((name) => { delete data[into][name]; });
+            if (pick !== without) data[into][under.at(-1) ?? row.name] = pick;
+        };
+        put(part, value, part === 'sampler_types' ? '' : row.as || '');
+        if (part === 'samplers' && !value) put('sampler_types', '', '');
         draft[K.standIns] = sortedText(data);
         delete errors[K.standIns];
-        button.textContent = sendsAs(value);
-        button.setAttribute('aria-label', sendsNameAs(row, value));
         const drawn = button.closest('.mm-settings-map-row');
-        drawn.classList.toggle('mm-settings-folder-target', Boolean(value));
-        drawn.querySelector('[data-stand-in-name]').innerHTML = standInName(group, row);
+        drawn.querySelectorAll('[data-stand-in-part]').forEach((box) => {
+            const { says, label, why } = standInBox(box.dataset.standInPart, row);
+            box.textContent = says;
+            box.setAttribute('aria-label', label);
+            box.title = why;
+            box.disabled = Boolean(why);
+        });
+        drawn.classList.toggle('mm-settings-folder-target', Boolean(sentAs(LIST_OF[part], row)));
+        drawn.querySelector('[data-stand-in-name]').innerHTML = standInName(LIST_OF[part], row);
         refresh();
     }
 

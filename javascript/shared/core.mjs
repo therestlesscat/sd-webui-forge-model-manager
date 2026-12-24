@@ -229,8 +229,8 @@ export function dataAttributes(data = {}) {
         .join('');
 }
 
-/** A sampler or schedule type an image names, with the stand-in Send uses for it where the person chose one (#507). */
-export const withStandIn = (name, as) => (as ? `${name} \u2192 ${as}` : name);
+/** A sampler or schedule type an image names, or none, with the stand-in Send uses for it where the person chose one (#507). */
+export const withStandIn = (name, as) => (as ? `${name || 'none'} \u2192 ${as}` : name);
 
 /**
  * An id from Civitai, as a number, or null if it is not one.

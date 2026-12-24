@@ -51,24 +51,30 @@ const listedRoots = MODEL_FOLDERS.flatMap((k) => k.roots.map((r) => r.path));
 const posted = [];
 
 // What the settings' table of stand-ins is drawn from (#507), as
-// send.stand_in_choices gives it: this WebUI's lists, the exact matches, and
-// the names the saved setting holds, each with the key its spellings share.
+// send.stand_in_choices gives it: this WebUI's lists, and rows - a name, the
+// key its spellings share, and what it is with nothing chosen - for the exact
+// matches, the names the saved setting holds and those a link names.
 const STAND_INS = 'model_manager_send_stand_ins';
 const nameKey = (name) => name.toLowerCase().replace(/[\s_\-+.]/g, '').replace(/gpu$/, '');
 const CHOICES = {
     samplers: { offered: ['DPM++ 2M', 'Euler a', 'Euler', 'Heun', 'DPM++ 2s a RF'],
-                exact: [{ name: 'Flux Realistic', key: 'fluxrealistic', as: 'DPM++ 2s a RF' }] },
-    schedule_types: { offered: ['Karras', 'DDIM', 'Beta'], exact: [{ name: 'ddim_uniform', key: 'ddimuniform', as: 'DDIM' }] },
+                exact: ['Flux Realistic'] },
+    schedule_types: { offered: ['Karras', 'DDIM', 'Beta'], exact: ['ddim_uniform'] },
 };
+// As send._table_row reads the names below; any other name is one with nothing known of it.
+const KNOWN = { 'Flux Realistic': { as: 'DPM++ 2s a RF', exact: true }, ddim_uniform: { as: 'DDIM', exact: true }, 'DDIM Uniform': { as: 'DDIM', exact: true },
+                'DPM2 a Karras': { type: 'Karras' }, euler_capitanZiT: { as: 'Euler', ending: 'capitanZiT' } };
+const tableRow = (name) => ({ name, key: nameKey(name), as: null, exact: false, type: null, ending: null, ...KNOWN[name] });
 let choicesUnread = false;
 let namesOpenedWith = '';        // the names a link opened the window with, as the server is asked
 const standInChoices = () => Object.fromEntries(Object.entries(CHOICES).map(([group, of]) => {
     let text = {};
     try { text = JSON.parse(SETTINGS[STAND_INS].value || '{}'); } catch (e) { /* none, as the server reads it */ }
-    return [group, { ...(choicesUnread ? { offered: [], exact: [] } : of),
-                     chosen: Object.fromEntries(Object.keys(text[group] || {}).map((n) => [n, nameKey(n)])),
-                     asked: Object.fromEntries(JSON.parse(namesOpenedWith || '[]')
-                         .filter((n) => (n.kind === 'sampler') === (group === 'samplers')).map((n) => [n.name, nameKey(n.name)])) }];
+    const picked = { ...text[group], ...(group === 'samplers' ? text.sampler_types : {}) };
+    return [group, { offered: choicesUnread ? [] : of.offered, exact: choicesUnread ? [] : of.exact.map(tableRow),
+                     chosen: Object.keys(picked).map(tableRow),
+                     asked: JSON.parse(namesOpenedWith || '[]')
+                         .filter((n) => (n.kind === 'sampler') === (group === 'samplers')).map((n) => tableRow(n.name)) }];
 }));
 // The button's answer, held while a check looks, or a failure.
 const NAMES = { samplers: [['heunpp2_gpu', 1031], ['DPM2 a', 412], ['deis_2m', 18], ['"><i id="mm_injected_name">', 3]],
@@ -1854,6 +1860,13 @@ const menuKey = (key) => {
 const sortButtons = () => Array.from(table()?.querySelectorAll('[data-act="sort-names"]') || []);
 const sortBy = () => sortButtons().map((b) => [b.textContent, b.getAttribute('aria-pressed'), b.disabled]);
 const namesIn = (group) => nameRows(group).map((r) => r.querySelector('[data-stand-in]').dataset.standIn);
+// A sampler's second box: its schedule type, greyed where there is nothing to pick, and why.
+const typeBox = (key) => table()?.querySelector(`button[data-stand-in="${key}"][data-stand-in-part="sampler_types"]`);
+const typeSays = (key) => [typeBox(key)?.textContent, typeBox(key)?.disabled, typeBox(key)?.title];
+const pickType = (key, value) => {
+    typeBox(key)?.click();
+    choices().find((o) => o.textContent === value)?.click();
+};
 const sendAs = (key, value) => {
     boxFor(key)?.click();
     choices().find((o) => o.textContent === (value || 'Not mapped'))?.click();
@@ -1870,6 +1883,10 @@ check('21. the table, across the row: the exact matches alone, marked, with no c
        headings(), findNote(), namesAsked],
       [true, [['Flux RealisticExact match', '', 'DPM++ 2s a RF']], [['ddim_uniformExact match', '', 'DDIM']],
        ['Samplers', 'Schedule types'], 'Lists the names your images use that this WebUI does not have.', 0]);
+check('28. a sampler has two boxes, a schedule type one, under their names',
+      [Array.from(table()?.querySelectorAll('.mm-settings-map-cols') || []).map((c) => Array.from(c.children).map((s) => s.textContent)),
+       ['samplers', 'schedule_types'].map((g) => nameRows(g)[0]?.querySelectorAll('button').length)],
+      [[['Name in the image', 'Images', 'Sampler', 'Schedule type'], ['Name in the image', 'Images', 'Send as']], [2, 1]]);
 check('21. Send as: Not mapped, then what the box offers, in its order',
       ['fluxrealistic', 'ddimuniform'].map((key) => {
           boxFor(key)?.click();
@@ -1985,7 +2002,7 @@ await new Promise((resolve) => setTimeout(resolve, 60));
 check('21. an answer for a window opened again since is dropped', [findNote(), rowsOf('samplers').length, findButton()?.disabled],
       ['Lists the names your images use that this WebUI does not have.', 1, false]);
 // Sort by, on names whose two orders differ in both lists.
-const counted = (rows) => rows.map(([name, count]) => ({ name, key: nameKey(name), count }));
+const counted = (rows) => rows.map(([name, count]) => ({ ...tableRow(name), count }));
 namesAnswer = { success: true, samplers: counted([['res_16s', 9], ['DPM2 a', 7], ['res_2m', 5], ['deis_2m', 3]]),
                 schedule_types: counted([['linear_quadratic', 8], ['beta57', 2]]) };
 const BY_COUNT = [['res16s', 'dpm2a', 'res2m', 'deis2m', 'fluxrealistic'], ['linearquadratic', 'beta57', 'ddimuniform']];
@@ -2128,6 +2145,67 @@ boxFor('res2m')?.click();
 $('#mm_settings').dispatchEvent(new window.Event('cancel', { cancelable: true }));
 await waitFor('the window closed over an open list', () => !$('#mm_settings').open);
 check('27. the window closed: the list gone with it', Boolean(menu()), false);
+// A sampler's two boxes (28): its name is whole, a schedule type at its end included.
+$('[data-act="cancel"]')?.click();
+namesAnswer = { success: true, samplers: counted([['DPM2 a', 9], ['DPM2 a Karras', 8], ['euler_capitanZiT', 7]]), schedule_types: [] };
+await reopen({ section: 'send' });
+await find();
+const FROM_IMAGE = ['From the image', true, 'Pick a sampler first.'];
+check('28. what each box says at first: greyed with no sampler to go with, and where the name gives one; the sampler a name holds filled in, unmarked',
+      [rowsOf('samplers').map(([name, , use]) => [name, use]), ['dpm2a', 'dpm2akarras', 'eulercapitanzit', 'fluxrealistic'].map(typeSays)],
+      [[['DPM2 a', ''], ['DPM2 a Karras', ''], ['euler_capitanZiT', 'Euler'], ['Flux RealisticExact match', 'DPM++ 2s a RF']],
+       [FROM_IMAGE, ['Karras', true, 'The name gives Karras, which this WebUI has.'], ['Not mapped', false, ''], ['From the image', false, '']]]);
+boxFor('eulercapitanzit')?.click();
+const heldSampler = choiceTexts();
+boxFor('eulercapitanzit')?.click();
+check('28. a name that holds a sampler of yours is never missing: no Not mapped to pick', heldSampler, CHOICES.samplers.offered);
+sendAs('dpm2a', 'Euler a');
+check('28. a sampler picked: its schedule type can be, and says so to a screen reader',
+      [typeSays('dpm2a'), typeBox('dpm2a')?.getAttribute('aria-label')], [['From the image', false, ''], 'Schedule type for DPM2 a: From the image']);
+typeBox('dpm2a')?.click();
+check('28. pressed: From the image, then what the box offers, under a name of its own',
+      [choiceTexts(), menu()?.querySelector('[role="listbox"]')?.getAttribute('aria-label')], [['From the image', ...CHOICES.schedule_types.offered], 'Schedule type for DPM2 a']);
+typeBox('dpm2a')?.click();
+typeBox('eulercapitanzit')?.click();
+check('28. for a name whose own is missing: Not mapped first', choiceTexts()[0], 'Not mapped');
+typeBox('eulercapitanzit')?.click();
+pickType('dpm2a', 'Beta');
+pickType('eulercapitanzit', 'Karras');
+sendAs('dpm2akarras', 'Heun');
+check('28. picked: each in its own box, the focus on it, the sampler\'s left alone',
+      [sentAs(boxFor('dpm2a')), typeSays('dpm2a')[0], typeBox('dpm2a')?.getAttribute('aria-label'), sentAs(boxFor('eulercapitanzit')), typeSays('eulercapitanzit')[0], typeSays('dpm2akarras')],
+      ['Euler a', 'Beta', 'Schedule type for DPM2 a: Beta', 'Euler', 'Karras', ['Karras', true, 'The name gives Karras, which this WebUI has.']]);
+await saveStandIns();
+check('28. saved: the schedule types in a part of their own, the sampler filled in not kept', posted.at(-1),
+      { [STAND_INS]: '{"sampler_types":{"DPM2 a":"Beta","euler_capitanZiT":"Karras"},"samplers":{"DPM2 a":"Euler a","DPM2 a Karras":"Heun"}}' });
+SETTINGS[STAND_INS].value = posted.at(-1)?.[STAND_INS] ?? '';
+await reopen({ section: 'send' });
+check('28. opened again: all as saved, a row for a name with a schedule type alone too',
+      [rowsOf('samplers').map(([name, , use]) => [name, use]), ['dpm2a', 'eulercapitanzit'].map((k) => typeSays(k)[0]), status()],
+      [[['Flux RealisticExact match', 'DPM++ 2s a RF'], ['DPM2 a', 'Euler a'], ['DPM2 a Karras', 'Heun'], ['euler_capitanZiT', 'Euler']], ['Beta', 'Karras'], '']);
+sendAs('eulercapitanzit', 'Euler a');
+sendAs('eulercapitanzit', 'Euler');
+check('28. another sampler for a name that holds one, and its own again: no change, its schedule type kept', [status(), typeSays('eulercapitanzit')[0]], ['', 'Karras']);
+sendAs('dpm2a', '');
+check('28. the sampler taken back: its schedule type with it, the box greyed again', typeSays('dpm2a'), FROM_IMAGE);
+pickType('eulercapitanzit', 'Not mapped');
+await saveStandIns();
+check('28. and neither saved', posted.at(-1), { [STAND_INS]: '{"samplers":{"DPM2 a Karras":"Heun"}}' });
+SETTINGS[STAND_INS].value = '{"sampler_types":{"DPM2 a":"Gone type","euler_capitanZiT":"Gone type"},"samplers":{"DPM2 a":"Gone sampler"}}';
+await reopen({ section: 'send' });
+check('28. gone from this WebUI: each said on its row, and still chosen; with no sampler left to go with, greyed',
+      [rowsOf('samplers').map(([name]) => name), typeSays('dpm2a'), typeSays('eulercapitanzit')],
+      [['Flux RealisticExact match', 'DPM2 a Gone sampler is not in this WebUI now: not used Gone type is not in this WebUI now: not used',
+        'euler_capitanZiT Gone type is not in this WebUI now: not used'], ['Gone type', true, 'Pick a sampler first.'], ['Gone type', false, '']]);
+typeBox('eulercapitanzit')?.click();
+check('28. and a choice of its list still', choiceTexts().slice(0, 2), ['Not mapped', 'Gone type']);
+menuKey('Escape');
+SETTINGS[STAND_INS].value = '{"sampler_types":{"heunpp2_gpu":"Beta"},"samplers":{"heunpp2":"Heun"}}';
+await reopen({ section: 'send' });
+pickType('heunpp2', 'Karras');
+await saveStandIns();
+check('28. another spelling\'s schedule type changed: kept under that spelling, one row for both', [rowsOf('samplers').length, posted.at(-1)],
+      [2, { [STAND_INS]: '{"sampler_types":{"heunpp2_gpu":"Karras"},"samplers":{"heunpp2":"Heun"}}' }]);
 SETTINGS[STAND_INS].value = '{"samplers":{"deis_2m":"RES4LYF deis_2m"}}';
 await reopen({ section: 'send' });
 boxFor('deis2m')?.click();

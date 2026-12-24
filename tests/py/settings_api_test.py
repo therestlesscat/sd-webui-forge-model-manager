@@ -563,14 +563,14 @@ restore = forge_names.install(forge_host, forge_names.neo())
 opts.data[STAND_INS] = '{"samplers":{"heunpp2_gpu":"Heun"}}'
 choices = get().get('stand_ins') or {}
 check('21. with it this WebUI\'s lists, the exact matches and the names chosen for, by group',
-      {g: [len(c['offered']), [e['name'] for e in c['exact']], c['chosen']] for g, c in choices.items()},
-      {'samplers': [20, ['Flux Realistic', 'Euler Ancestral CFG++'], {'heunpp2_gpu': 'heunpp2'}],
-       'schedule_types': [12, ['ddim_uniform'], {}]})
+      {g: [len(c['offered']), *([e['name'] if isinstance(e, dict) else e for e in c[of]] for of in ('exact', 'chosen'))] for g, c in choices.items()},
+      {'samplers': [20, ['Flux Realistic', 'Euler Ancestral CFG++'], ['heunpp2_gpu']],
+       'schedule_types': [12, ['ddim_uniform'], []]})
 opts.data[STAND_INS] = ''
 opened = lambda names: client.get('/model-manager/settings', params={'names': names}).json()
-asked = {g: c.get('asked') for g, c in (opened('[{"name": "DPM2 a", "kind": "sampler"}, {"name": "Euler", "kind": "sampler"}]')
+asked = {g: [r['name'] if isinstance(r, dict) else r for r in c.get('asked') or []] for g, c in (opened('[{"name": "DPM2 a", "kind": "sampler"}, {"name": "Euler", "kind": "sampler"}]')
                                         .get('stand_ins') or {}).items()}
-check('24. opened by a notice\'s link: the names it carries that this WebUI lacks', asked, {'samplers': {'DPM2 a': 'dpm2a'}, 'schedule_types': {}})
+check('24. opened by a notice\'s link: the names it carries that this WebUI lacks', asked, {'samplers': ['DPM2 a'], 'schedule_types': []})
 check('24. a link whose names are no JSON opens the window all the same (guard)', opened('not json').get('success'), True)
 restore()
 for why, (value, words) in {
@@ -582,10 +582,11 @@ for why, (value, words) in {
         'a name of nothing': ('{"samplers": {" ": "Euler a"}}', 'each name in samplers')}.items():
     code, answer = post({STAND_INS: value})
     check('19. it refuses %s, saying why' % why, (code, words in answer.get('errors', {}).get(STAND_INS, '')), (400, True))
-code, answer = post({STAND_INS: '{ "schedule_types": {"ddim_uniform": ""}, "samplers": {"heunpp2": "Gone sampler", "DPM2 a": "Euler a"} }'})
+code, answer = post({STAND_INS: '{ "schedule_types": {"ddim_uniform": ""}, "samplers": {"heunpp2": "Gone sampler", "DPM2 a": "Euler a"}, '
+                                '"sampler_types": {"DPM2 a": "Beta"} }'})
 check('19. a good one is saved, sorted, with no spaces - a stand-in this WebUI does not have now included',
       (code, opts.data.get(STAND_INS)),
-      (200, '{"samplers":{"DPM2 a":"Euler a","heunpp2":"Gone sampler"},"schedule_types":{"ddim_uniform":""}}'))
+      (200, '{"sampler_types":{"DPM2 a":"Beta"},"samplers":{"DPM2 a":"Euler a","heunpp2":"Gone sampler"},"schedule_types":{"ddim_uniform":""}}'))
 code, answer = post({STAND_INS: '{"samplers": {}, "schedule_types": {}}'})
 check('19. nothing chosen is saved as nothing', (code, opts.data.get(STAND_INS)), (200, ''))
 

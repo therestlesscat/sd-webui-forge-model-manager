@@ -14,15 +14,18 @@ RES4LYF's `linear/euler` and the like, which add noise at each step.
 
 And the names the person chose a stand-in for, as the setting keeps them
 (`read_stand_ins`): JSON text, a sampler's and a schedule type's apart, each
-name as the image writes it with this WebUI's name to use, or "" for an exact
-match turned off. How names are compared, and what a stand-in does to a Send,
-is send.py's (`_with_exact`, `with_names_here`).
+name as the image writes it - a sampler's whole, any schedule type at its end
+included - with this WebUI's name to use, or "" for an exact match turned off;
+and, beside a sampler's, the schedule type for an image that gives none this
+WebUI has (`sampler_types`). How names are compared, and what a stand-in does
+to a Send, is send.py's (`_with_exact`, `_sent_as`).
 """
 import json
 from typing import Any, Dict, Optional, Tuple
 
 STAND_INS_SETTING = "model_manager_send_stand_ins"
-GROUPS = ("samplers", "schedule_types")
+# In the order the text holds them, sorted as its names are.
+GROUPS = ("sampler_types", "samplers", "schedule_types")
 
 # The names of one sampler, this WebUI's label among them.
 EXACT_SAMPLERS = (
@@ -67,7 +70,7 @@ def check_stand_ins(text: Any) -> Tuple[Optional[str], Any]:
         # RecursionError: edited by hand, nested thousands deep.
         return "must be JSON text", None
     if not isinstance(data, dict) or set(data) - set(GROUPS):
-        return "must hold samplers and schedule_types alone", None
+        return "must hold samplers, sampler_types and schedule_types alone", None
     kept = {}
     for group in GROUPS:
         names = data.get(group) or {}

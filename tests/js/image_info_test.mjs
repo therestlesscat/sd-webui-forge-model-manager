@@ -164,6 +164,10 @@ const MAPPED = { ...READ, mm_sampler: 'DPM2 a', mm_sampler_as: 'Euler a', mm_sch
 draw(MAPPED, { reading: true });
 check('26. a Civitai gallery\'s panel shows the stand-ins Send will use (#507)', [field('Sampler'), field('Schedule type')],
       ['DPM2 a \u2192 Euler a', 'beta57 \u2192 Beta']);
+draw({ ...MAPPED, mm_scheduler: null, meta: { sampler: 'DPM2 a' } }, { reading: true });
+check('28. no schedule type in the image, one picked beside its sampler: a row for it', field('Schedule type'), 'none \u2192 Beta');
+draw({ ...MAPPED, mm_scheduler: null, mm_scheduler_as: undefined, meta: { sampler: 'DPM2 a' } }, { reading: true });
+check('    and none with none picked (guard)', field('Schedule type') === undefined, true);
 draw(MAPPED);
 check('26. your own generation\'s, what it was made with alone (guard)', [field('Sampler'), field('Schedule type')], ['DPM2 a', 'beta57']);
 

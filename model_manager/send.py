@@ -1654,8 +1654,8 @@ def _offered(samplers: List[Any], schedulers: List[Any]) -> Dict[str, List[str]]
 def stand_ins() -> Dict[str, Dict[str, str]]:
     """
     What the person chose Send to use for a name this WebUI lacks (#507), by
-    `_name_key`, of the setting's two groups: the sampler or schedule type, or
-    "" for an exact match turned off. One the box does not offer now - its
+    `_name_key`, of the setting's groups: the sampler or schedule type, or ""
+    for an exact match turned off. One the box does not offer now - its
     extension gone, or hidden in Forge's settings - is left out, as if never
     chosen.
     """
@@ -1664,36 +1664,144 @@ def stand_ins() -> Dict[str, Dict[str, str]]:
     if not any(chosen.values()):
         return chosen
     offered = _offered(*own_lists())
+    offered["sampler_types"] = offered["schedule_types"]
     return {group: {_name_key(n): use for n, use in names.items() if not use or use in offered[group]}
             for group, names in chosen.items()}
 
 
+def _full_lists(own: tuple) -> tuple:
+    """Forge's lists (`own_lists`), each entry known by every exact match,
+    whatever the person chose: what a row of the settings' table starts as."""
+    return _with_exact(own[0], EXACT_SAMPLERS, {}), _with_exact(own[1], EXACT_SCHEDULERS, {})
+
+
+def _sampler_row(name: Any, own: tuple, full: tuple) -> Optional[Dict[str, Any]]:
+    """
+    A sampler's text, whole as an image gives it, as the settings' table has a
+    row for it (#507): `as`, the sampler it is sent as with nothing chosen - an
+    exact match, or the one its name holds before a schedule type this WebUI
+    lacks, Euler for `euler_capitanZiT` - else None; `exact`, whether the whole
+    name is that sampler's; `type`, the schedule type at its end as this WebUI
+    lists it; and `ending`, that one as written where this WebUI lacks it. None
+    for a text Forge's own names read whole, which is never chosen for.
+    """
+    if not _truthy(name) or _sampler_named(name, own[0]):
+        return None
+    labels, types = ([_label(e) for e in entries] for entries in own)
+    split = split_sampler(name, *own)
+    if split["sampler"] in labels and (split["scheduler"] is None or split["scheduler"] in types):
+        return None
+    split = split_sampler(name, *full)
+    exact, end = _sampler_named(name, full[0]), split["scheduler"]
+    return {"as": exact or (split["sampler"] if split["sampler"] in labels else None), "exact": bool(exact),
+            "type": end if end in types else None, "ending": end if end and end not in types else None}
+
+
+def _table_row(name: str, group: str, own: tuple, full: tuple) -> Dict[str, Any]:
+    """A row of the settings' table (#507): the name, the `key` every spelling
+    of it shares, and what it is with nothing chosen - a sampler's as
+    `_sampler_row` reads it, a schedule type's its exact match."""
+    if group == "samplers":
+        about = _sampler_row(name, own, full) or {"as": None, "exact": False, "type": None, "ending": None}
+    else:
+        found = match_scheduler(name, full[1])
+        about = {"as": found, "exact": bool(found)}
+    return {"name": name, "key": _name_key(name), **about}
+
+
+def _picks() -> tuple:
+    """What the person chose (`stand_ins`), last, after the lists a name is
+    looked up by for it: Forge's own, those with every exact match, and the
+    schedule types less the exact matches chosen otherwise for."""
+    own, chosen = own_lists(), stand_ins()
+    return own, _full_lists(own), _with_exact(own[1], EXACT_SCHEDULERS, chosen["schedule_types"]), chosen
+
+
+def _sent_as(given: Dict[str, Any], picks: tuple, pasted: Any = None, settled: bool = False) -> Dict[str, Any]:
+    """
+    What a Send uses for the sampler and schedule type an image gives
+    (`_line_names`), with what the person chose for them (#507, `_picks`):
+    `sampler` and `scheduler`, None for one this WebUI has nothing for;
+    `stand_ins`, what was chosen and used, for the notice; `rows`, the settings'
+    table's for what is still missing, for the notice's link; and what each
+    stand-in replaces, `sampler_for` and `scheduler_for`, for the card.
+
+    A sampler is looked up by its whole text, as its row shows it, a schedule
+    type at its end included. The schedule type chosen beside it comes last:
+    where the image gives none, or one that comes to nothing here - not known
+    under any name, nor chosen for in the table's other list - and never where
+    the usual settings `settled` it. `pasted`: the one Forge's own paste reads
+    in the text.
+    """
+    own, full, less, chosen = picks
+    labels, types = ([_label(e) for e in entries] for entries in own)
+    whole, own_type = given["sampler"], given["Schedule type"] or given["scheduler"]
+    named, row, key = sampler_and_scheduler(given, full[0], less), _sampler_row(whole, own, full), _name_key(whole)
+    was = sampler = named["sampler"] if named["sampler"] in labels else None
+    pick = chosen["samplers"].get(key) if row else None
+    # "" turns off a match of the whole name; a sampler of yours inside a name is no match to turn off.
+    if row and (pick or (pick == "" and row["exact"])):
+        sampler = pick or None
+    scheduler = next((s for s in (pasted, named["scheduler"], None if own_type or not row else row["type"]) if s in types), None)
+    by_type = by_row = None
+    if not scheduler and own_type:
+        scheduler = by_type = chosen["schedule_types"].get(_name_key(own_type)) or None
+    if not scheduler and sampler and row and not settled:
+        scheduler = by_row = chosen["sampler_types"].get(key) or None
+    used, rows = [], []
+    if sampler and (sampler != was or (by_row and not own_type)):
+        # The schedule type too, where no field of the image's own gives one.
+        used.append({"name": str(whole), "kind": "sampler", "as": sampler,
+                     **({"with": scheduler} if scheduler and not own_type else {})})
+    if own_type and (by_type or by_row):
+        used.append({"name": str(own_type), "kind": "schedule type", "as": scheduler})
+    ending = row["ending"] if row and not own_type else None
+    if _truthy(whole) and (not sampler or (ending and not scheduler)):
+        rows.append({"name": str(whole), "kind": "sampler"})
+    if own_type and not scheduler:
+        rows.append({"name": str(own_type), "kind": "schedule type"})
+    replaced = None
+    if sampler and sampler != was:
+        # As the card names it, less a schedule type at its end: this WebUI's
+        # name for the sampler inside it, else as written.
+        replaced = was if was and not row["exact"] else str(whole)[:None if was else len(str(named["sampler"]))]
+    return {"sampler": sampler, "scheduler": scheduler, "stand_ins": used, "rows": rows, "sampler_for": replaced,
+            "scheduler_for": str(own_type or ending or "") if by_type or by_row else None}
+
+
+def type_beside(name: Any) -> Optional[str]:
+    """The schedule type chosen beside a sampler this WebUI lacks (#507), for a
+    kept press that gives none this WebUI has; None for none."""
+    own, full, _, chosen = _picks()
+    return chosen["sampler_types"].get(_name_key(name)) or None if _sampler_row(name, own, full) else None
+
+
 def stand_in_choices(asked: Any = None) -> Dict[str, Dict[str, Any]]:
     """
-    What the settings' table is drawn from (#507), by the setting's groups:
-    `offered`, what a name can be sent as; `exact`, each name known by an exact
-    match, with the one it is sent `as`; `chosen`, the names the setting
-    holds; and `asked`, those of the names a notice's link opened the table
-    for - `{name, kind}`, as `missing_names` gives them - that this WebUI still
-    lacks. Each name with its `key`, one for every spelling of it, as
-    `names_to_choose_for` gives them.
+    What the settings' table is drawn from (#507), by its two lists:
+    `offered`, what a name can be sent as; and three lists of rows
+    (`_table_row`): `asked`, those of the names a notice's link opened the
+    table for - `{name, kind}`, as `_sent_as` gives them - that this WebUI
+    still lacks; `exact`, the names known by an exact match; and `chosen`, the
+    names the setting holds.
     """
     from .forge_host import setting
     own = own_lists()
+    full = _full_lists(own)
     offered, chosen = _offered(*own), read_stand_ins(setting(STAND_INS_SETTING))
     choices = {}
-    wanted: Dict[str, Dict[str, str]] = {group: {} for group in _GROUP.values()}
+    wanted: Dict[str, List[str]] = {group: [] for group in _GROUP.values()}
     for entry in asked if isinstance(asked, list) else []:
         name, kind = (entry.get("name"), entry.get("kind")) if isinstance(entry, dict) else (None, None)
         if kind in _GROUP and isinstance(name, str) and _bare(name) and not (
-                _sampler_named(name, own[0]) if kind == "sampler" else match_scheduler(name, own[1])):
-            wanted[_GROUP[kind]][name] = _name_key(name)
-    for group, entries, same in zip(_GROUP.values(), own, (EXACT_SAMPLERS, EXACT_SCHEDULERS)):
-        exact = [{"name": name, "key": _name_key(name), "as": label}
-                 for (label, others), (_, known) in zip(entries, _with_exact(entries, same, {}))
-                 for name in known[len(others):]]
-        choices[group] = {"offered": offered[group], "exact": exact,
-                          "chosen": {name: _name_key(name) for name in chosen[group]}, "asked": wanted[group]}
+                not _sampler_row(name, own, full) if kind == "sampler" else match_scheduler(name, own[1])):
+            wanted[_GROUP[kind]].append(name)
+    for group, entries, known in zip(_GROUP.values(), own, full):
+        lists = {"asked": wanted[group],
+                 "exact": [n for (_, others), (_, names) in zip(entries, known) for n in names[len(others):]],
+                 "chosen": [*chosen[group], *(n for n in chosen["sampler_types"] if group == "samplers" and n not in chosen[group])]}
+        choices[group] = {"offered": offered[group],
+                          **{of: [_table_row(name, group, own, full) for name in names] for of, names in lists.items()}}
     return choices
 
 
@@ -1702,20 +1810,27 @@ def names_to_choose_for(counted: Sequence[tuple]) -> Dict[str, List[Dict[str, An
     The names among `counted` - (sampler, schedule type, scheduler, how many)
     as images give them - the settings' table has a row for (#507), whatever
     the person has chosen: those this WebUI lacks, and those it knows by an
-    exact match alone. By the setting's groups, the most used first; spellings
-    of one name are one row, under the spelling used most, with the `key` a
-    row is found by. `undefined`, which Civitai writes for a sampler it does
-    not know, is no name.
+    exact match alone. A sampler's text is a row whole, as the image writes it,
+    also where only the schedule type at its end is missing; the other list has
+    the schedule types images give in a field of their own. By the table's two
+    lists, the most used first; spellings of one name are one row
+    (`_table_row`), under the spelling used most. `undefined`, which Civitai
+    writes for a sampler it does not know, is no name.
     """
     own = own_lists()
+    full = _full_lists(own)
     found: Dict[str, Dict[str, Dict[str, int]]] = {group: {} for group in _GROUP.values()}
     for sampler, schedule_type, scheduler, count in counted:
-        for entry in missing_names({"Sampler": sampler, "Schedule type": schedule_type, "scheduler": scheduler}, *own):
-            if entry["name"].lower() != "undefined":
-                spelt = found[_GROUP[entry["kind"]]].setdefault(_name_key(entry["name"]), {})
-                spelt[entry["name"]] = spelt.get(entry["name"], 0) + count
-    return {group: sorted(({"name": max(spelt, key=lambda n: (spelt[n], n)), "key": key, "count": sum(spelt.values())}
-                           for key, spelt in names.items()), key=lambda row: (-row["count"], row["name"].lower()))
+        fields = {"Sampler": sampler, "Schedule type": schedule_type, "scheduler": scheduler}
+        given = _line_names(fields)
+        own_type = given["Schedule type"] or given["scheduler"]
+        for group, name in {("samplers", str(sampler)) if entry["kind"] == "sampler" or not own_type
+                            else ("schedule_types", str(own_type)) for entry in missing_names(fields, *own)}:
+            if name.lower() != "undefined":
+                spelt = found[group].setdefault(_name_key(name), {})
+                spelt[name] = spelt.get(name, 0) + count
+    return {group: sorted(({**_table_row(max(spelt, key=lambda n: (spelt[n], n)), group, own, full), "count": sum(spelt.values())}
+                           for spelt in names.values()), key=lambda row: (-row["count"], row["name"].lower()))
             for group, names in found.items()}
 
 
@@ -1781,15 +1896,20 @@ def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
     way Forge's own paste does not read (`_pasted_names`), written as this
     WebUI lists it - one of its other names, an exact match - and a name that
     holds both as two fields, as ER SDE and beta57 for `er_sde_beta57`, so the
-    notice names the half that is missing; for that half the person's stand-in,
-    named in `stand_ins` for the notice. Last, so the usual settings are in the
-    text already: a sampler they replaced is not looked up. A Civitai image's
-    text is built with this WebUI's names; a generation's own is as its WebUI
-    wrote it. A line Forge's paste reads is left byte for byte, and so is one
-    with nothing more found.
+    notice names the half that is missing; and what the person chose for a name
+    this WebUI lacks (`_sent_as`), named in `stand_ins` for the notice, with
+    the table's `rows` for what is still missing. Last, so the usual settings
+    are in the text already: a sampler they replaced is not looked up. A
+    Civitai image's text is built with this WebUI's names, so what the image
+    itself gives comes beside it, as `given`; a generation's own text is as its
+    WebUI wrote it. A line Forge's paste reads is left byte for byte, and so is
+    one with nothing more found.
     """
-    own = own_lists()
-    if not own[0]:
+    image_gives = found.get("given")
+    found = {key: value for key, value in found.items() if key != "given"}
+    picks = _picks()
+    own = picks[0]
+    if not own[0] or not settings_line(found.get("text")):
         return found
     samplers, schedulers = ([_label(e) for e in entries] for entries in own)
     # Unquoted, as Forge's paste reads them: `_field` quotes a name with a comma.
@@ -1803,22 +1923,25 @@ def with_names_here(found: Dict[str, Any]) -> Dict[str, Any]:
         sampler = written[:len(str(sampler or ""))] or written
     if read["scheduler"] in schedulers:
         scheduler = read["scheduler"]
-    chosen, used = stand_ins(), []
-    for entry in missing_names(fields, *lists):
-        use = chosen[_GROUP[entry["kind"]]].get(_name_key(entry["name"]))
-        if use:
-            used.append({**entry, "as": use})
-            sampler, scheduler = (use, scheduler) if entry["kind"] == "sampler" else (sampler, use)
-    if (read["sampler"] in samplers and scheduler == read["scheduler"]) or read == {"sampler": sampler, "scheduler": scheduler}:
+    here = _sent_as(_line_names(image_gives or fields), picks, pasted=read["scheduler"],
+                    settled="schedule_type" in (found.get("usual_text") or {}))
+    sampler, scheduler = here["sampler"] or sampler, here["scheduler"] or scheduler
+    if here["rows"]:
+        found["rows"] = here["rows"]
+    # A sampler of yours inside a name chosen for is one Forge reads too, and not the one to send.
+    if (read["sampler"] in samplers and scheduler == read["scheduler"] and here["sampler_for"] is None) \
+            or read == {"sampler": sampler, "scheduler": scheduler}:
         return found
     write = {}
     if sampler != (given["sampler"] or ""):
         write["sampler"] = sampler
     if scheduler and scheduler != given["Schedule type"]:
         write["schedule_type"] = scheduler
-    if used:
-        # The schedule type is set after the paste too, from the answer.
-        found = {**found, "stand_ins": used, "scheduler": scheduler if scheduler in schedulers else found["scheduler"]}
+    if here["stand_ins"]:
+        found["stand_ins"] = here["stand_ins"]
+    # The schedule type is set after the paste too, from the answer.
+    if here["scheduler"] and (here["stand_ins"] or found["scheduler"] not in schedulers):
+        found["scheduler"] = here["scheduler"]
     return {**found, "text": with_usual_line(found["text"], write)} if write else found
 
 
@@ -1829,6 +1952,17 @@ def forge_upscalers() -> List[str]:
         return hires_upscalers()
     except Exception:
         return []
+
+
+def _given(data: Dict[str, Any], meta: Dict[str, Any], usual: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    The sampler and schedule type of a text built from an image's data, under
+    the names its line would give them, before the build read the one for the
+    other (#507): `meta`, the usual settings in it, with the sampler as the
+    `data` writes it where they left it alone.
+    """
+    return {"Sampler": (meta if "sampler" in (usual or {}) else data).get("sampler"),
+            "Schedule type": meta.get("Schedule type"), "scheduler": meta.get("scheduler")}
 
 
 def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]] = None,
@@ -1855,8 +1989,8 @@ def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]]
     if record is None:
         return None
     samplers, schedulers = forge_lists()
-    meta = with_usual_meta(civitai_meta(record, source.get("frames"), bool(source.get("video"))), usual,
-                           samplers, schedulers)
+    data = civitai_meta(record, source.get("frames"), bool(source.get("video")))
+    meta = with_usual_meta(data, usual, samplers, schedulers)
     prompts = [source.get("prompt") if source.get("prompt") is not None else meta.get("prompt"),
                source.get("negative_prompt") if source.get("negative_prompt") is not None
                else meta.get("negativePrompt")]
@@ -1870,6 +2004,7 @@ def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]]
         # The two prompts the text holds, for prompt_problem (#315).
         "prompts": prompts,
         "scheduler": image_scheduler(meta, samplers, schedulers) or "Automatic",
+        "given": _given(data, meta, usual),
         "hires": had_hires(meta),
         # For Forge's Clip Skip setting (#318): none for Flux, which takes
         # only CLIP's final summary and so changes nothing by it.
@@ -1883,7 +2018,7 @@ def civitai_settings(db, source: Dict[str, Any], usual: Optional[Dict[str, Any]]
 # ------------------------------------------------- the card's reading
 
 def card_reading(meta: Any, samplers: List[str], schedulers: List[str],
-                 chosen: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, Any]:
+                 picks: Optional[tuple] = None) -> Dict[str, Any]:
     """
     The sampler and schedule type an image's card shows (#302): its
     `Schedule type`; else its `scheduler` (#308); else its sampler's name
@@ -1892,20 +2027,20 @@ def card_reading(meta: Any, samplers: List[str], schedulers: List[str],
     given (`sampler_and_scheduler`). Ported from the card's own
     reading (imageTextHtml in image_card.mjs), and written on each image
     beside its level (`stamp_readings`), as the page reads the level.
-    `chosen`: the person's stand-ins (#507). A name Send finds missing here
-    (`missing_names`) that has one is shown as Send names it, with the
-    stand-in beside it: `mm_sampler_as`, `mm_scheduler_as`.
+    `picks`: the person's stand-ins (#507, `_picks`). A name Send replaces
+    with one (`_sent_as`) is shown with it beside: `mm_sampler_as`,
+    `mm_scheduler_as` - that alone for an image that gives no schedule type.
     """
     meta = meta if isinstance(meta, dict) else {}
     named = sampler_and_scheduler(meta, samplers, schedulers)
     reading = {"mm_sampler": named["sampler"], "mm_scheduler": named["scheduler"]}
-    if chosen and any(chosen.values()):
-        fields = {"Sampler": meta.get("sampler"), "Schedule type": meta.get("Schedule type"), "scheduler": meta.get("scheduler")}
-        for entry in missing_names(fields, samplers, schedulers):
-            use = chosen[_GROUP[entry["kind"]]].get(_name_key(entry["name"]))
-            if use:
-                key = "mm_sampler" if entry["kind"] == "sampler" else "mm_scheduler"
-                reading.update({key: entry["name"], key + "_as": use})
+    if picks and picks[0][0] and any(picks[-1].values()):
+        here = _sent_as(_line_names({**meta, "Sampler": meta.get("sampler")}), picks)
+        for key, kind in (("mm_sampler", "sampler"), ("mm_scheduler", "scheduler")):
+            if here[kind + "_for"] is not None:
+                reading.update({key: here[kind + "_for"] or None, key + "_as": here[kind]})
+            elif here[kind]:
+                reading[key] = here[kind]
     return reading
 
 
@@ -1914,13 +2049,18 @@ def stamp_readings(images: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict
     the page draws a card of is stamped with its level (nsfw.stamp_levels)."""
     if images:
         samplers, schedulers = forge_lists()
-        chosen = stand_ins()
+        # A page's images share a few names: each is read once.
+        picks, read = _picks(), {}
         for image in images:
             if isinstance(image, dict):
                 # An image kept in memory may have been stamped before, with a stand-in since taken back.
                 image.pop("mm_sampler_as", None)
                 image.pop("mm_scheduler_as", None)
-                image.update(card_reading(image.get("meta"), samplers, schedulers, chosen))
+                meta = image.get("meta") if isinstance(image.get("meta"), dict) else {}
+                names = {key: meta.get(key) for key in ("sampler", "Schedule type", "scheduler")}
+                if repr(names) not in read:
+                    read[repr(names)] = card_reading(names, samplers, schedulers, picks)
+                image.update(read[repr(names)])
     return images
 
 
@@ -2129,7 +2269,9 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
         infotext = renamed(prompts_only_text(meta, samplers, schedulers, usual), source.get("renames"))
         text = infotext
         meta = prompts_only_data(meta)
+        given = _given(meta, with_usual_meta(meta, usual, samplers, schedulers), usual)
     else:
+        given = None
         text = with_usual_line(renamed(infotext, source.get("renames")), usual) if infotext else ""
     # The paste's event sets the schedule type the line was given: none where
     # the text has no settings line to give the usual ones to.
@@ -2146,6 +2288,7 @@ def generation_settings(db, source: Dict[str, Any], into: bool = False,
         "text": _mended(sent, *prompts) if sent and source.get("mend") else sent,
         "prompts": prompts,
         "scheduler": scheduler or "Automatic",
+        **({"given": given} if given else {}),
         "hires": had_hires(meta),
         # Neo writes `Clip skip` into its own text for SD 1.x alone.
         "clip_skip": clip_skip_value(_text_field(infotext, "Clip skip")),

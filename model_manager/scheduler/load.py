@@ -322,36 +322,47 @@ def with_usual(tab: str, named: Dict[str, Any], usual: Dict[str, Any]) -> Dict[s
     return named
 
 
-def with_names_here(tab: str, named: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, List[Dict[str, str]]], List[str]]:
+def with_names_here(tab: str, named: Dict[str, Any], usual: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, List[Dict[str, str]]], List[str]]:
     """
     A kept press with its sampler and schedule type as this WebUI has them
     (#507, send.name_here): another WebUI sharing the database may have made
     it, and a name its box does not offer was set as it was, for Generate to
-    stop on.
+    stop on. The schedule type chosen beside a sampler goes in where the press
+    has none this WebUI has, Automatic being none, as in a pasted text - but
+    not over the `usual` settings' own.
 
     Returns:
         (the named inputs; for the notice, the `stand_ins` used and the names
         `lacking` here; the ids of the controls those would have been set in,
         which keep what is on screen)
     """
-    from ..send import name_here
+    from ..send import name_here, type_beside
     named = copy.deepcopy(named)
     said: Dict[str, List[Dict[str, str]]] = {"stand_ins": [], "lacking": []}
     kept: List[str] = []
-    kinds = {tab + "_sampling": "sampler", tab + "_scheduler": "schedule type"}
-    for controls in (named.get("scripts") or {}).values():
-        for entry in controls:
-            kind = kinds.get(entry.get("id"))
-            if not kind:
-                continue
-            here, chosen = name_here(entry.get("value"), kind)
-            if here is None and entry.get("value") is not None:
-                said["lacking"].append({"name": str(entry["value"]), "kind": kind})
-                kept.append(entry["id"])
-                continue
-            if chosen:
-                said["stand_ins"].append({"name": str(entry["value"]), "kind": kind, "as": here})
-            entry["value"] = here
+    boxes = {entry.get("id"): entry for controls in (named.get("scripts") or {}).values() for entry in controls}
+    sampler, beside = None, None
+    for box, kind in ((tab + "_sampling", "sampler"), (tab + "_scheduler", "schedule type")):
+        entry = boxes.get(box)
+        if entry is None:
+            continue
+        given = entry.get("value")
+        here, chosen = name_here(given, kind)
+        if kind == "sampler" and here is not None:
+            sampler, beside = {"name": str(given), "kind": kind, "as": here}, type_beside(given)
+        elif kind == "schedule type" and beside and here in (None, "Automatic") and not (usual or {}).get("schedule_type"):
+            here, chosen = beside, given not in (None, "Automatic")
+            if not chosen:
+                # None of the press's own: said with the sampler it is beside.
+                sampler["with"] = beside
+                said["stand_ins"] = [sampler]
+        if here is None and given is not None:
+            said["lacking"].append({"name": str(given), "kind": kind})
+            kept.append(entry["id"])
+            continue
+        if chosen:
+            said["stand_ins"].append({"name": str(given), "kind": kind, "as": here})
+        entry["value"] = here
     return named, said, kept
 
 
@@ -522,7 +533,7 @@ def generation_values(tab: str, generation_id: int, image_id: Optional[int],
         gone = []
     if usual:
         named = with_usual(tab, named, usual)
-    named, said, kept = with_names_here(tab, named)
+    named, said, kept = with_names_here(tab, named, usual)
     shown, skipped, notes = _values_for(tab, named, skip)
     for at, control in enumerate(components[1:]):
         if getattr(control, "elem_id", None) in kept:
@@ -1067,6 +1078,9 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                 # The stand-ins in it for names this WebUI lacks (#507).
                 if found.get("stand_ins"):
                     answer["stand_ins"] = found["stand_ins"]
+                # And the settings' table's rows for those still missing, for the notice's link.
+                if found.get("rows"):
+                    answer["rows"] = found["rows"]
                 if not found["text"]:
                     # Nothing to paste - Forge's paste of an empty text pastes the
                     # last run's settings (params.txt): into img2img the picture
