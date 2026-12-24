@@ -155,7 +155,8 @@ class Scope:
     The images a level holds: the NSFW switch's mode (gallery.nsfw_mode), a
     search's words, the groups opened above it, each (grouping, key), and the
     images, versions and models a search names (#336) - an empty list naming
-    none. `levels` and `mine_hidden` are the level filter's picks (#440):
+    none - and the samplers and schedule types, as images write them (#509):
+    None names none, an empty one is a name no image gives. `levels` and `mine_hidden` are the level filter's picks (#440):
     given - a list, empty where only Hidden is picked - they decide what is
     shown in place of the mode. The Filters menu's picks (#444), each a list
     of which any lets an image through, an empty one no filter - by the
@@ -171,6 +172,8 @@ class Scope:
     images: List[int] = field(default_factory=list)
     versions: List[int] = field(default_factory=list)
     models: List[int] = field(default_factory=list)
+    samplers: Optional[Tuple[str, ...]] = None
+    schedulers: Optional[Tuple[str, ...]] = None
     levels: Optional[List[int]] = None
     mine_hidden: bool = False
     base_models: List[str] = field(default_factory=list)
@@ -216,6 +219,13 @@ def _scope_sql(scope: Scope, hide: bool) -> Tuple[str, List[str], Dict[str, Any]
     if scope.models:
         where.append(_BY_MODELS)
         args["models"] = json.dumps(scope.models)
+    if scope.samplers is not None:
+        where.append("p.id IN (SELECT image_id FROM image_params WHERE sampler IN (SELECT value FROM json_each(:samplers)))")
+        args["samplers"] = json.dumps(scope.samplers)
+    if scope.schedulers is not None:
+        where.append("p.id IN (SELECT image_id FROM image_params WHERE schedule_type IN (SELECT value FROM json_each(:schedulers)) "
+                     "OR scheduler IN (SELECT value FROM json_each(:schedulers)))")
+        args["schedulers"] = json.dumps(scope.schedulers)
     # The Filters menu's (#444): each by the image's gallery model, its versions
     # named first, as an opened Base model group is - joined to every image,
     # the commercial use took 493 ms against 175 at 357,086 images.

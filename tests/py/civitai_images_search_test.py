@@ -75,7 +75,7 @@ for version in facts['version_ids']:
     db.clear_version_images(version)
 
 
-def image(image_id, prompt=None, negative=None, loras=(), when='2026-01-02T12:00:00.000Z', size=(512, 768), level=1):
+def image(image_id, prompt=None, negative=None, loras=(), when='2026-01-02T12:00:00.000Z', size=(512, 768), level=1, **settings):
     meta = None
     if prompt is not None or negative is not None or loras:
         meta = {'civitaiResources': [{'type': 'LORA', 'modelVersionId': v, 'modelId': v // 10, 'name': f'Lora{v}',
@@ -84,16 +84,20 @@ def image(image_id, prompt=None, negative=None, loras=(), when='2026-01-02T12:00
             meta['prompt'] = prompt
         if negative is not None:
             meta['negativePrompt'] = negative
+        meta.update(settings)
     return {'id': image_id, 'url': f'https://image.civitai.com/x/{image_id}.jpeg', 'width': size[0],
             'height': size[1], 'browsingLevel': level, 'createdAt': when, 'meta': meta}
 
 
 IMAGES = {
-    1001: image(1001, 'a red fox in snow', 'blurry', [501], '2026-01-02T12:00:00.000Z'),
-    1002: image(1002, 'a red fox, sunset', 'lowres', [501, 502], '2026-01-02T13:00:00.000Z'),
-    1003: image(1003, 'blue sky over hills', 'red', [], '2026-01-03T12:00:00.000Z', (1024, 1024)),
-    1004: image(1004, '100% cotton_shirt', '', [502, 501], '2026-01-03T13:00:00.000Z', (1024, 1024), level=8),
-    1005: image(1005, 'a red  fox in   snow', None, [501], '2026-01-04T00:30:00.000Z'),
+    1001: image(1001, 'a red fox in snow', 'blurry', [501], '2026-01-02T12:00:00.000Z', sampler='DPM2 a'),
+    1002: image(1002, 'a red fox, sunset', 'lowres', [501, 502], '2026-01-02T13:00:00.000Z', sampler='dpm2_a'),
+    1003: image(1003, 'blue sky over hills', 'red', [], '2026-01-03T12:00:00.000Z', (1024, 1024), sampler='Euler',
+                **{'Schedule type': 'beta57'}),
+    1004: image(1004, '100% cotton_shirt', '', [502, 501], '2026-01-03T13:00:00.000Z', (1024, 1024), level=8,
+                sampler='Euler a', scheduler='Beta_57'),
+    1005: image(1005, 'a red  fox in   snow', None, [501], '2026-01-04T00:30:00.000Z', sampler='Euler a',
+                **{'Schedule type': 'Karras'}),
     1006: image(1006, None, None, [], '2026-01-04T23:30:00.000Z'),
 }
 db.store_images(V0, 1, [IMAGES[i] for i in (1001, 1002, 1003)])
@@ -211,6 +215,28 @@ grouping('prompt')
 check('a key narrows a grouped level: only the groups holding a match, each counting its matches - '
       'the groups kept for the same grouping unsearched are not reused',
       sorted(grouping('prompt', search=f'version:{V2}').values()), [('', 1)])
+
+# ------------------------------------------------------------ by sampler and schedule type (#509)
+check('sampler: the images whose data gives it, however either is spelt, in quotes or not',
+      [found(search=text)[0] for text in ('sampler:"DPM2 a"', 'sampler:dpm2_a', 'SAMPLER:"dpm2 A"')], [[1001, 1002]] * 3)
+check('sampler: the whole name, not a part of it', found(search='sampler:euler')[0], [1003])
+check('scheduler: a schedule type in either field', found(search='scheduler:beta57')[0], [1003, 1004])
+check('either again adds', (found(search='sampler:"DPM2 a" sampler:Euler')[0], found(search='scheduler:beta57 scheduler:karras')[0]),
+      ([1001, 1002, 1003], [1003, 1004, 1005]))
+check('with a word, an id or each other: all must hold',
+      [found(search=text)[0] for text in ('sampler:"DPM2 a" sunset', 'scheduler:beta57 image:1004,1001', 'sampler:Euler scheduler:beta57',
+                                          'sampler:"DPM2 a" scheduler:beta57')], [[1002], [1004], [1003], []])
+check('a name no image gives finds nothing', (found(search='sampler:heunpp2')[0], found(search='scheduler:heunpp2')[0]), ([], []))
+check('the names are read once each, however many images give them',
+      attempt('names', lambda: (sorted(db.image_samplers()), sorted(db.image_schedule_types()))),
+      (['DPM2 a', 'Euler', 'Euler a', 'dpm2_a'], ['Beta_57', 'Karras', 'beta57']))
+check('with no name it is a word, and in quotes a phrase', (found(search='sampler:')[0], found(search='"fox sampler:Euler"')[0]), ([], []))
+check('in a group: only its own', [members('size', key, search='scheduler:beta57 sampler:"DPM2 a" sampler:Euler')
+                                   for key, (name, _) in sorted(grouping('size').items())], [[1003], []])
+check('grouped, the groups kept for one name are not another\'s',
+      [sorted(grouping('prompt', search=text).values()) for text in ('sampler:"DPM2 a"', 'sampler:Euler', 'scheduler:beta57', 'scheduler:Karras')],
+      [[('a red fox in snow', 1), ('a red fox, sunset', 1)], [('blue sky over hills', 1)],
+       [('100% cotton_shirt', 1), ('blue sky over hills', 1)], [('a red fox in snow', 1)]])
 
 # ------------------------------------------------------------ what a level joins (#434)
 # On this thread's connection, made anew for each: a request runs on another,

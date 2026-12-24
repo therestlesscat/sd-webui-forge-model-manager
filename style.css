@@ -5917,6 +5917,21 @@ textarea.mm-settings-input {
     font-variant-numeric: tabular-nums;
 }
 
+/* The count is the way to its images: the row's own words underlined, not a field's small grey link. */
+.mm-settings-map-images .mm-settings-link {
+    padding: 0;
+    font: inherit;
+}
+
+.mm-settings-map-images .mm-settings-link:enabled {
+    color: inherit;
+}
+
+.mm-settings-map-images .mm-settings-link:disabled {
+    text-decoration: none;
+    cursor: default;
+}
+
 .mm-settings-map-row .mm-dialog-select {
     width: 100%;
     overflow: hidden;

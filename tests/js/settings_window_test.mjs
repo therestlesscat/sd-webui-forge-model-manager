@@ -2,7 +2,7 @@
 // applies, saving only what changed - and telling the Settings page, whose
 // Apply button would otherwise send back the values it loaded with.
 import { readFileSync } from 'fs';
-import { ROOT, answerQuestions, call, checker, escape, forgeRefreshButtons, mountTab, sharedModule, startTab, tabMarkup }
+import { ROOT, answerQuestions, call, checker, escape, forgeRefreshButtons, mountTab, sharedModule, startTab, tabEntries, tabMarkup }
     from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
@@ -1061,6 +1061,8 @@ const present = () => Array.from(document.querySelectorAll('.mm-settings-section
 const reopen = async (options) => {
     confirmAnswer = true;
     $('[data-act="cancel"]').click();
+    // Closed first: Discard is answered a moment later, and would close the window opened again.
+    await waitFor('the window closed', () => !$('#mm_settings').open);
     await call('settings.open', options);
 };
 await reopen();
@@ -1872,6 +1874,11 @@ const sendAs = (key, value) => {
     choices().find((o) => o.textContent === (value || 'Not mapped'))?.click();
 };
 const mapped = (key) => Boolean(boxFor(key)?.closest('.mm-settings-folder-target'));
+// The names found stay from one opening to the next (#509): a notice's link starts the table afresh.
+const openAfresh = async () => {
+    await reopen({ focus: STAND_INS, names: '[]' });
+    await reopen({ section: 'send' });
+};
 const find = async () => {
     findButton()?.click();
     await waitFor('the names', () => findButton() && !findButton().disabled);
@@ -1948,7 +1955,7 @@ check('22. Save sends the text the server writes: sorted, no spaces, the one tur
       { [STAND_INS]: '{"samplers":{"DPM2 a":"Euler a","heunpp2_gpu":"Heun"},"schedule_types":{"ddim_uniform":""}}' });
 
 SETTINGS[STAND_INS].value = '{"samplers":{"deis_2m":"RES4LYF deis_2m","heunpp2":"Heun"},"schedule_types":{"ddim_uniform":""}}';
-await reopen({ section: 'send' });
+await openAfresh();
 check('21. opened again: what was chosen, with no names read until the button is pressed',
       [rowsOf('samplers'), rowsOf('schedule_types'), status()],
       [[['Flux RealisticExact match', '', 'DPM++ 2s a RF'],
@@ -1963,7 +1970,7 @@ sendAs('heunpp2', 'Euler');
 await saveStandIns();
 check('22. another picked for it: kept under the spelling it was saved under, and the gone one kept too', posted.at(-1),
       { [STAND_INS]: '{"samplers":{"deis_2m":"RES4LYF deis_2m","heunpp2":"Euler"},"schedule_types":{"ddim_uniform":""}}' });
-await reopen({ section: 'send' });
+await openAfresh();
 await find();
 table()?.querySelector('.mm-settings-reset')?.click();
 check('22. Reset: every pick gone, the exact matches as they are, the names found still there',
@@ -1973,13 +1980,13 @@ check('22. Reset: every pick gone, the exact matches as they are, the names foun
 await saveStandIns();
 check('22. saved as nothing', posted.at(-1), { [STAND_INS]: '' });
 SETTINGS[STAND_INS].value = '{"schedule_types":{"DDIM Uniform":""}}';
-await reopen({ section: 'send' });
+await openAfresh();
 check('22. an exact match turned off under another spelling of its name: off in its row', rowsOf('schedule_types'), [['ddim_uniform', '', '']]);
 sendAs('ddimuniform', 'DDIM');
 await saveStandIns();
 check('22. and on again, with nothing left of it', posted.at(-1), { [STAND_INS]: '' });
 
-await reopen({ section: 'send' });
+await openAfresh();
 namesAnswer = { success: false, error: "this WebUI's samplers could not be read" };
 await find();
 check('21. it could not: why, in the same place, the rows as they were',
@@ -1992,7 +1999,7 @@ await find();
 check('21. pressed again, it could, and no name is missing: said', [findNote(), rowsOf('samplers')],
       ['This WebUI has every sampler and schedule type your images name.', [['Flux RealisticExact match', '0', 'DPM++ 2s a RF']]]);
 namesAnswer = null;
-await reopen({ section: 'send' });
+await openAfresh();
 namesHeld = new Promise((resolve) => { releaseNames = resolve; });
 findButton()?.click();
 await reopen({ section: 'send' });
@@ -2008,7 +2015,7 @@ namesAnswer = { success: true, samplers: counted([['res_16s', 9], ['DPM2 a', 7],
 const BY_COUNT = [['res16s', 'dpm2a', 'res2m', 'deis2m', 'fluxrealistic'], ['linearquadratic', 'beta57', 'ddimuniform']];
 const BY_NAME = [['deis2m', 'dpm2a', 'fluxrealistic', 'res2m', 'res16s'], ['beta57', 'ddimuniform', 'linearquadratic']];
 const bothLists = () => [namesIn('samplers'), namesIn('schedule_types')];
-await reopen({ section: 'send' });
+await openAfresh();
 check('25. Sort by, with no counts to sort by yet: greyed', sortBy(), [['Most images', 'true', true], ['Name', 'false', true]]);
 await find();
 check('25. the names found: the most used first, and Sort by can be pressed', [bothLists(), sortBy()],
@@ -2031,8 +2038,12 @@ check('25. nor does Reset change the order', [bothLists(), sortBy(), sentAs(boxF
 sortButtons()[0]?.click();
 check('25. Most images again: the most used first', [bothLists(), sortBy().map(([, pressed]) => pressed)], [BY_COUNT, ['true', 'false']]);
 sortButtons()[1]?.click();
+sendAs('dpm2a', 'Euler a');
 await reopen({ section: 'send' });
-check('25. opened again: Most images, as at first', sortBy().map(([, pressed]) => pressed), ['true', 'false']);
+check('30. opened again: the names found and their order stay, the unsaved pick does not',
+      [bothLists(), headings(), sortBy().map(([, pressed]) => pressed), findNote(), sentAs(boxFor('dpm2a')), status()],
+      [BY_NAME, ['Samplers (5)', 'Schedule types (3)'], ['false', 'true'], 'Names in your images that this WebUI does not have.', '', '']);
+await openAfresh();
 // The search over the two lists.
 const EULERS = CHOICES.samplers.offered.filter((name) => /euler/i.test(name));
 const nameSearch = () => table()?.querySelector('[data-stand-in-search]');
@@ -2069,7 +2080,9 @@ searchFor('');
 check('26. emptied: every name again', [bothLists(), headings(), noMatch()], [BY_NAME, ['Samplers (5)', 'Schedule types (3)'], ['', '']]);
 searchFor('2m');
 await reopen({ section: 'send' });
-check('26. opened again: no search', [nameSearch()?.value, headings()], ['', ['Samplers', 'Schedule types']]);
+check('30. opened again: the search over them stays too', [nameSearch()?.value, bothLists(), headings()],
+      ['2m', [['deis2m', 'res2m'], []], ['Samplers (2 of 5)', 'Schedule types (0 of 3)']]);
+await openAfresh();
 
 // The search in Send as.
 await find();
@@ -2148,7 +2161,7 @@ check('27. the window closed: the list gone with it', Boolean(menu()), false);
 // A sampler's two boxes (28): its name is whole, a schedule type at its end included.
 $('[data-act="cancel"]')?.click();
 namesAnswer = { success: true, samplers: counted([['DPM2 a', 9], ['DPM2 a Karras', 8], ['euler_capitanZiT', 7]]), schedule_types: [] };
-await reopen({ section: 'send' });
+await openAfresh();
 await find();
 const FROM_IMAGE = ['From the image', true, 'Pick a sampler first.'];
 check('28. what each box says at first: greyed with no sampler to go with, and where the name gives one; the sampler a name holds filled in, unmarked',
@@ -2179,7 +2192,7 @@ await saveStandIns();
 check('28. saved: the schedule types in a part of their own, the sampler filled in not kept', posted.at(-1),
       { [STAND_INS]: '{"sampler_types":{"DPM2 a":"Beta","euler_capitanZiT":"Karras"},"samplers":{"DPM2 a":"Euler a","DPM2 a Karras":"Heun"}}' });
 SETTINGS[STAND_INS].value = posted.at(-1)?.[STAND_INS] ?? '';
-await reopen({ section: 'send' });
+await openAfresh();
 check('28. opened again: all as saved, a row for a name with a schedule type alone too',
       [rowsOf('samplers').map(([name, , use]) => [name, use]), ['dpm2a', 'eulercapitanzit'].map((k) => typeSays(k)[0]), status()],
       [[['Flux RealisticExact match', 'DPM++ 2s a RF'], ['DPM2 a', 'Euler a'], ['DPM2 a Karras', 'Heun'], ['euler_capitanZiT', 'Euler']], ['Beta', 'Karras'], '']);
@@ -2192,7 +2205,7 @@ pickType('eulercapitanzit', 'Not mapped');
 await saveStandIns();
 check('28. and neither saved', posted.at(-1), { [STAND_INS]: '{"samplers":{"DPM2 a Karras":"Heun"}}' });
 SETTINGS[STAND_INS].value = '{"sampler_types":{"DPM2 a":"Gone type","euler_capitanZiT":"Gone type"},"samplers":{"DPM2 a":"Gone sampler"}}';
-await reopen({ section: 'send' });
+await openAfresh();
 check('28. gone from this WebUI: each said on its row, and still chosen; with no sampler left to go with, greyed',
       [rowsOf('samplers').map(([name]) => name), typeSays('dpm2a'), typeSays('eulercapitanzit')],
       [['Flux RealisticExact match', 'DPM2 a Gone sampler is not in this WebUI now: not used Gone type is not in this WebUI now: not used',
@@ -2201,18 +2214,18 @@ typeBox('eulercapitanzit')?.click();
 check('28. and a choice of its list still', choiceTexts().slice(0, 2), ['Not mapped', 'Gone type']);
 menuKey('Escape');
 SETTINGS[STAND_INS].value = '{"sampler_types":{"heunpp2_gpu":"Beta"},"samplers":{"heunpp2":"Heun"}}';
-await reopen({ section: 'send' });
+await openAfresh();
 pickType('heunpp2', 'Karras');
 await saveStandIns();
 check('28. another spelling\'s schedule type changed: kept under that spelling, one row for both', [rowsOf('samplers').length, posted.at(-1)],
       [2, { [STAND_INS]: '{"sampler_types":{"heunpp2_gpu":"Karras"},"samplers":{"heunpp2":"Heun"}}' }]);
 SETTINGS[STAND_INS].value = '{"samplers":{"deis_2m":"RES4LYF deis_2m"}}';
-await reopen({ section: 'send' });
+await openAfresh();
 boxFor('deis2m')?.click();
 check('27. a pick that is gone from this WebUI: still a choice, after Not mapped', choiceTexts().slice(0, 2), ['Not mapped', 'RES4LYF deis_2m']);
 menuKey('Escape');
 SETTINGS[STAND_INS].value = '';
-await reopen({ section: 'send' });
+await openAfresh();
 namesAnswer = null;
 // Opened by the notice's link: a row for each name it says is missing. The
 // window closed first: a question about unsaved picks still up holds the focus.
@@ -2220,7 +2233,12 @@ $('[data-act="cancel"]').click();
 await waitFor('the window closed', () => !$('#mm_settings').open);
 const LINK = JSON.stringify([{ name: 'DPM2 a&b', kind: 'sampler' }, { name: 'heunpp2', kind: 'sampler' }, { name: 'beta57', kind: 'schedule type' }]);
 SETTINGS[STAND_INS].value = '{"samplers":{"heunpp2_gpu":"Gone sampler"}}';
+await reopen({ section: 'send' });
+await find();
+sortButtons()[1]?.click();
+searchFor('deis');
 await reopen({ focus: STAND_INS, names: LINK });
+check('30. by a notice\'s link: no search left to hide the names it asks for', [nameSearch()?.value, headings()], ['', ['Samplers', 'Schedule types']]);
 check('24. opened by a notice\'s link: the server asked with its names, each in a row of its list, first',
       [namesOpenedWith, rowsOf('samplers').map(([name]) => name), rowsOf('schedule_types').map(([name]) => name)],
       [LINK, ['DPM2 a&b', 'heunpp2 Gone sampler is not in this WebUI now: not used', 'Flux RealisticExact match'],
@@ -2257,6 +2275,39 @@ check('21. this WebUI\'s samplers unread: said, with no table that would call ev
       [table()?.querySelector('.mm-settings-wide-ctl')?.textContent.trim(), Boolean(findButton())],
       ["This WebUI's samplers could not be read; the console says why.", false]);
 choicesUnread = false;
+
+// The count is the way to a row's images (#509), in the Civitai Images tab.
+const showImages = (key) => boxFor(key)?.closest('.mm-settings-map-row').querySelector('.mm-settings-map-images button');
+await openAfresh();
+await find();
+check('29. the Civitai Images tab off: each count greyed, saying why; a row no image gives has none to press',
+      [showImages('dpm2a')?.textContent, showImages('dpm2a')?.disabled, showImages('dpm2a')?.title, Boolean(showImages('fluxrealistic'))],
+      ['412', true, 'The Civitai Images tab has not started yet', false]);
+document.body.insertAdjacentHTML('beforeend', tabMarkup('model_manager/ui/tab_gallery.py'));
+document.body.insertAdjacentHTML('afterbegin', '<div id="tabs"><button id="tab_gallery_tab-button" class="selected">Civitai Images</button></div>');
+await startTab('gallery');
+const searched = [];
+(await tabEntries('gallery.mjs')).showSearch = (text) => { searched.push([text, $('#mm_settings').open]); };
+check('29. on: it can be pressed, and says what it does', [showImages('dpm2a')?.disabled, showImages('dpm2a')?.title],
+      [false, 'Show the images that give DPM2 a, in Civitai Images']);
+showImages('dpm2a')?.click();
+await waitFor('the sampler\'s images', () => searched.length);
+check('29. a sampler\'s count: its search, the window closed first', searched, [['sampler:"DPM2 a"', false]]);
+await reopen({ section: 'send' });
+showImages('beta57')?.click();
+await waitFor('the schedule type\'s images', () => searched.length > 1);
+check('29. a schedule type\'s', searched.at(-1), ['scheduler:"beta57"', false]);
+await reopen({ section: 'send' });
+sendAs('dpm2a', 'Euler a');
+confirmAnswer = false;
+showImages('dpm2a')?.click();
+await new Promise((resolve) => setTimeout(resolve, 60));
+check('29. a pick not saved, and Keep editing: the window stays, with the pick, and no tab is opened',
+      [searched.length, $('#mm_settings').open, sentAs(boxFor('dpm2a'))], [2, true, 'Euler a']);
+confirmAnswer = true;
+showImages('dpm2a')?.click();
+await waitFor('the images after Discard', () => searched.length > 2);
+check('29. Discard: they are shown', searched.at(-1), ['sampler:"DPM2 a"', false]);
 await reopen();
 
 // Remove, then the box typed in and emptied: Save still removes the key

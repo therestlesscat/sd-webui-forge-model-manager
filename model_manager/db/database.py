@@ -1017,6 +1017,14 @@ class ModelsDatabase:
         """The samplers and schedule types the stored Civitai images give, counted. See db/images_ops.py."""
         return self._images.image_sampler_counts()
 
+    def image_samplers(self) -> List[str]:
+        """Every sampler the stored Civitai images name, as written (#509). See db/images_ops.py."""
+        return self._images.image_names("sampler")
+
+    def image_schedule_types(self) -> List[str]:
+        """Every schedule type, in either of the fields that give one."""
+        return self._images.image_names("schedule_type", "scheduler")
+
     def generation_sampler_counts(self) -> List[tuple]:
         """The same of your generations. See db/generations_ops.py."""
         return self._generations.generation_sampler_counts()

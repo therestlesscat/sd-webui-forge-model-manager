@@ -30,7 +30,7 @@ from ..gallery import (IMAGES_PER_REQUEST, NSFW, SAFE, gallery_page_size, mm_ima
                        nsfw_shown)
 from ..model_dirs import held_here
 from ..nsfw import LEVEL_PICKS, stamp_levels, user_level
-from ..send import stamp_readings
+from ..send import _name_key, stamp_readings
 from ..comfy_graph import fill_images
 from ..console import say, say_failure
 from ..civitai import period_starts, random_images
@@ -115,7 +115,7 @@ def ordered_groups(seed: int, group: str, scope: Scope, level, signature: Tuple[
     # Every part of the scope, by hand: a request differing only in one left
     # out would be answered with the groups kept for another.
     kept = (group, seed, nsfw_mode(scope.nsfw), tuple(scope.words), tuple(scope.opened), tuple(scope.images),
-            tuple(scope.versions), tuple(scope.models),
+            tuple(scope.versions), tuple(scope.models), scope.samplers, scope.schedulers,
             None if scope.levels is None else tuple(scope.levels), scope.mine_hidden, scope.filters(), scope.order,
             signature)
     with _lock:
@@ -314,7 +314,14 @@ def filter_picks(base_models: str = "", commercial: str = "", types: str = "",
     return picked
 
 
-def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search: str,
+def _as_written(names: List[str], given: Callable) -> Optional[Tuple[str, ...]]:
+    """The names searched for as the images write them, among `given()`: compared
+    as the settings' list of missing names compares them (#507). None for none."""
+    keys = {_name_key(name) for name in names}
+    return tuple(sorted(name for name in given() if _name_key(name) in keys)) if keys else None
+
+
+def _level_scope(db, nsfw: Any, group: str, in_group: str, in_subgroup: str, search: str,
                  picks: Optional[Tuple[List[int], bool]] = None,
                  filters: Optional[Dict[str, List[str]]] = None, order: str = SHUFFLED) -> Tuple[Scope, Optional[str]]:
     """
@@ -332,6 +339,8 @@ def _level_scope(nsfw: Any, group: str, in_group: str, in_subgroup: str, search:
         opened.append((grouping, group_key(grouping, text)))
     scope = Scope(nsfw_mode(nsfw), terms.words, opened, images=terms.images,
                   versions=terms.versions, models=terms.models,
+                  samplers=_as_written(terms.samplers, db.image_samplers),
+                  schedulers=_as_written(terms.schedulers, db.image_schedule_types),
                   levels=picks[0] if picks else None, mine_hidden=bool(picks and picks[1]), **(filters or {}),
                   order=order)
     return scope, (chain[len(opened)] if len(opened) < len(chain) else None)
@@ -361,7 +370,7 @@ def browse_page(db, seed: int, nsfw: Any, page: int, group: str = "",
     size = gallery_page_size()
     page = max(int(page or 1), 1)
     offset = (page - 1) * size
-    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks, filters, order)
+    scope, grouping = _level_scope(db, nsfw, group, in_group, in_subgroup, search, picks, filters, order)
     # Before the level: what is kept is worked out again when it changed since.
     signature = db.gallery_signature(scope.order) if grouping else ()
     # The level read once, its counts and its page or groups from it (#283).
@@ -416,7 +425,7 @@ def rated_tile(db, seed: int, nsfw: Any, image_id: int, group: str = "",
     filled by the seed's score whatever the page's order (#444): it finds one
     image, which no order changes.
     """
-    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks, filters)
+    scope, grouping = _level_scope(db, nsfw, group, in_group, in_subgroup, search, picks, filters)
     with db.gallery_level(seed, scope) as read:
         counts = read.counts()
         found = None if grouping else read.find(image_id)
@@ -503,7 +512,7 @@ def more_from_civitai(stop: threading.Event, send: Callable[[Dict[str, Any]], No
         failed: why each version passed over failed;
         on_civitai: how many versions have more now.
     """
-    scope, grouping = _level_scope(nsfw, group, in_group, in_subgroup, search, picks, filters, order)
+    scope, grouping = _level_scope(db, nsfw, group, in_group, in_subgroup, search, picks, filters, order)
     seed = gallery_seed(db)
     versions = versions_with_more(db, scope)
     count = mm_images_page_size()

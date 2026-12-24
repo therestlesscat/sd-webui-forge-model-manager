@@ -418,7 +418,8 @@ SETTINGS: Tuple[Setting, ...] = (
             "image gives none, or one this WebUI does not have. A name that is one of yours under another name is "
             "filled in already: ComfyUI's ddim_uniform is DDIM. So is the sampler in a name that holds one of yours: "
             "Euler for euler_capitanZiT. Every other name starts as Not mapped, because another sampler makes a "
-            "different picture. A checkpoint's usual settings use your picks in the same way.",
+            "different picture. Press the number of images beside a name to see them in the Civitai Images tab. "
+            "A checkpoint's usual settings use your picks in the same way.",
             (SEND,), on_page=False),
     Setting("model_manager_send_choose_checkpoint", "send", "checkbox", "Choose the checkpoint at every Send",
             "Choose the checkpoint at every Send",

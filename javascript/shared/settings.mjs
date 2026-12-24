@@ -38,6 +38,7 @@ const { ask: askUser, openDialog } = await shared('dialog.mjs');
 const { refreshWebUiModelList } = await shared('forge.mjs');
 const { showNotice } = await shared('notices.mjs');
 const { openMove } = await shared('folder_move.mjs');
+const { linkTo, open: openTab } = await shared('loading.mjs');
 const { closeSearchMenu, nameMatches, openSearchMenu } = await shared('search_menu.mjs');
 
 // Forge's refresh, pressed from the presets' Refresh, waits on the watcher of
@@ -220,8 +221,9 @@ function createSettings() {
     const previewDrawn = {};         // what each preview last drew, to skip redrawing it
     // Find names in your library (#507): the names the last press found,
     // whether one is under way, why it failed, and what the lists are sorted
-    // by - 'count' or 'name'. Gone with the opening.
-    let names = { found: null, looking: false, error: '', by: 'count', search: '' };
+    // by - 'count' or 'name'. Kept from one opening to the next (#509).
+    const NO_NAMES = { found: null, looking: false, error: '', by: 'count', search: '' };
+    let names = NO_NAMES;
     let keyTests = 0;                // a key test's answer is shown only if nothing changed since
     // The database file's space and backups, under Database file (#287).
     const upkeep = createUpkeep(() => root?.querySelector('#mm_settings_upkeep') || null);
@@ -984,6 +986,15 @@ function createSettings() {
             + gone.join('');
     }
 
+    /** How many images give a row's name: a button that shows them, by the Civitai Images tab's search for it (#509). */
+    function imagesOf(group, row) {
+        const count = (row.count || 0).toLocaleString('en');
+        if (!row.count) return names.found ? count : '';
+        const search = `${group === 'samplers' ? 'sampler' : 'scheduler'}:"${row.name}"`;
+        return `<button type="button" class="mm-settings-link" data-show-images="${escapeHtml(search)}"${
+            linkTo('gallery', `Show the images that give ${row.name}, in Civitai Images`)}>${count}</button>`;
+    }
+
     function standInLists() {
         return STAND_IN_GROUPS.map(([group, title, boxes]) => {
             const all = standInRows(group);
@@ -997,7 +1008,7 @@ function createSettings() {
             };
             const rowOf = (row) => `<div class="mm-settings-folder-row mm-settings-map-row${sentAs(group, row) ? ' mm-settings-folder-target' : ''}">
                     <span class="mm-settings-folder-path" data-stand-in-name>${standInName(group, row)}</span>
-                    <span class="mm-settings-map-images">${names.found ? (row.count || 0).toLocaleString('en') : ''}</span>
+                    <span class="mm-settings-map-images">${imagesOf(group, row)}</span>
                     ${boxes.map(([part]) => boxOf(row, part)).join('')}</div>`;
             return `<div class="mm-settings-map-group" data-stand-in-group="${group}">
                 <div class="mm-settings-folder-type">${title}${names.found ? ` (${counts})` : ''}</div>
@@ -1716,6 +1727,9 @@ function createSettings() {
             redrawField(key);
         } else if (act === 'modules-refresh') {
             refreshModules();
+        } else if (t.dataset?.showImages) {
+            // The window closes first, asking if anything is unsaved: kept open, no tab is opened behind it.
+            close()?.then((closed) => closed && openTab('gallery', 'showSearch', t.dataset.showImages));
         } else if (act === 'find-names') {
             findNames();
         } else if (act === 'sort-names') {
@@ -1824,7 +1838,9 @@ function createSettings() {
         modulesPending = true;
         modulesRefreshing = false;
         presetsError = '';
-        names = { found: null, looking: false, error: '', by: 'count', search: '' };
+        // The names found stay, with their order and search (#509) - but for a
+        // notice's link: the names it asks for would be lost among them.
+        names = { ...(asked ? NO_NAMES : names), looking: false, error: '' };
         const table = fetch('/model-manager/settings/modules', { cache: 'no-store' })
             .then((r) => r.json())
             .then((answer) => (answer.success ? takeModules(answer.presets) : null))

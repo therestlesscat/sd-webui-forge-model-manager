@@ -111,6 +111,14 @@ check('generation: takes a list, in the Generations tab',
 check('and is a word in the Civitai Images tab, as task: is',
       levels_module.search_terms('generation:4', tasks=False).words, ['generation:4'])
 
+# sampler: and scheduler: are the Civitai Images tab's alone (#509).
+SAMPLERS = 'fox sampler:"DPM2 a" SCHEDULER:beta57 sampler:deis'
+check('sampler: and scheduler: are words in the Generations tab',
+      terms(SAMPLERS)[:2], (['fox', 'sampler:"DPM2', 'a"', 'SCHEDULER:beta57', 'sampler:deis'], None))
+images_tab = levels_module.search_terms(SAMPLERS, tasks=False)
+check('and names in the Civitai Images tab: in quotes or not, in any case, each again adding',
+      (images_tab.words, getattr(images_tab, 'samplers', None), getattr(images_tab, 'schedulers', None)), (['fox'], ['DPM2 a', 'deis'], ['beta57']))
+
 # ------------------------------------------------------------ searching
 check('no search shows every image', found(''), everything)
 check('generation: shows those generations whole',

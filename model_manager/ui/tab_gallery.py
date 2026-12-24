@@ -83,7 +83,7 @@ def create_gallery_ui():
                     <!-- Search: Enter searches; emptied, it shows everything again (#283) -->
                     <input type="search" id="gal_search" class="gen-search gal-library-only" data-action="gallery.search"
                            placeholder="Search prompts, or image:12 version:345 model:67" aria-label="Search Civitai's images"
-                           title="Every word must be in an image's prompt or negative prompt; a &quot;quoted phrase&quot; as one. image:12,13 - those Civitai images. version:345 - the images made with that Civitai version, as any resource, or shown in its gallery; model:67 - of any version of that model. Several ids: any of them; words and keys together: all.">
+                           title="Every word must be in an image's prompt or negative prompt; a &quot;quoted phrase&quot; as one. image:12,13 - those Civitai images. version:345 - the images made with that Civitai version, as any resource, or shown in its gallery; model:67 - of any version of that model. sampler:&quot;DPM2 a&quot; or scheduler:beta57 - the images whose data gives that sampler or schedule type. Several ids: any of them; words and keys together: all.">
                     <span class="gen-tool-group">
                     <!-- Order (#444, #360): Shuffled - the seed's - or an order of the
                          images' own, kept in this browser; filled by gallery.mjs -->

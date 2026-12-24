@@ -270,7 +270,8 @@ window's Tabs group.
 
 - **Order**: shuffled by a seed - the same seed, the same order; **New seed**, a new
   shuffle - or newest first, oldest first, by their checkpoint's name, or by image id
-- **Search** the prompts, as in the Generations tab. **Show in Civitai Images**, in a
+- **Search** the prompts, as in the Generations tab, or by what an image was made with:
+  `sampler:"DPM2 a"`, `scheduler:beta57`. **Show in Civitai Images**, in a
   model's details in the Model Manager and the Civitai Browser, opens the tab on that
   model's images
 - **Load more from Civitai**, at the end of what a search for a model or a version finds,
