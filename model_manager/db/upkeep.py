@@ -35,6 +35,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from ..console import say
+from ..disk_room import size_text
 from ..jobs import jobs
 from . import database
 
@@ -60,17 +61,6 @@ _JOBS = (("sync", "Sync with Civitai"), ("images", "Sync images"),
 _STAMP = r"(\d{8}_\d{6})"
 # images_cache.db's copies, from v4 (migrations._migrate_to_v4).
 _CACHE_BACKUP = re.compile(r"images_cache\.db\.backup_" + _STAMP + r"$", re.IGNORECASE)
-
-
-def size_text(count: int) -> str:
-    """Bytes as the page shows them (formatBytes in core.mjs): "1.79 GB"."""
-    if count >= 1073741824:
-        return f"{count / 1073741824:.2f} GB"
-    if count >= 1048576:
-        return f"{count / 1048576:.2f} MB"
-    if count >= 1024:
-        return f"{count / 1024:.2f} KB"
-    return f"{count} B"
 
 
 def _bytes(path: str) -> int:

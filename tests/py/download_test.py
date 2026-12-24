@@ -876,6 +876,9 @@ check('a waiting one cancelled never starts, and keeps its row until dismissed',
       [states(queue)[603], queue._waiting(), order(queue)], [('cancelled', None), [], [600, 601, 603, 602]])
 queue.queue_download(604, CHECKPOINT, version(id=604))
 queue.queue_download(605, CHECKPOINT, version(id=605))
+kept_605 = os.path.join(WORK, 'kept_605.safetensors.partial')
+open(kept_605, 'wb').close()
+queue._jobs[F(605)]['partial_path'] = kept_605
 check('paused while waiting, it is not waiting, and keeps its row',
       [queue.pause(F(605)), states(queue)[605], queue._waiting(), order(queue)[-2:]],
       [True, ('paused', None), [F(604)], [604, 605]])

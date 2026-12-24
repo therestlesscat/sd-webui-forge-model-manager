@@ -33,6 +33,7 @@ from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
 from .civitai import api_key_from_settings, paid_access_info
+from .disk_room import disk_of, size_text
 from .file_identity import NAMED_IN_PROMPTS
 from .forge_host import DEFAULTS, setting
 from .hashing import HashResult
@@ -71,6 +72,10 @@ RANGE_TRIES = 3
 # storage holds each connection to about 60 MB/s, so this much takes half a
 # second, and a new connection's setup is a small share.
 PART_MIN = 32 * 1024 * 1024
+# Left free on a download's disk (#221), as what else writes there fails on a
+# full one: images, the library, and Forge's settings file, which a save empties
+# before it writes it.
+KEEP_FREE = 100 * 1024 * 1024
 # How many times the storage may refuse a stretch before the rest is fetched in
 # long parts instead - and a part, before the download pauses, saying why.
 PART_TRIES = 3
@@ -765,9 +770,11 @@ class DownloadService:
                     return
             if job.get("version_data") is None:
                 return
+            # Carried on from its own .partial alone: one paused before its first
+            # byte starts afresh, whatever another file of its name left there.
+            resume = job.pop("resume", False) and self._kept_partial(job) is not None
             self.download_version(job["version_id"], job["model_data"], job["version_data"],
-                                  job.get("file_index"), key if key >= 0 else None,
-                                  resume=job.pop("resume", False))
+                                  job.get("file_index"), key if key >= 0 else None, resume=resume)
         except Exception as e:
             progress = self._active_downloads.get(key)
             if progress:
@@ -2337,6 +2344,41 @@ class DownloadService:
         progress.error = why
         return False
 
+    def _no_room(self, job: Dict[str, Any], partial_path: str, size: int) -> Optional[str]:
+        """
+        Why a download does not fit on its disk, before its first byte (#221);
+        None when it does, or when its size or the disk's room is not known.
+        It needs its size less what it has already - in parts, one part more
+        while they are joined - and leaves KEEP_FREE. The downloads running on
+        the same disk are still to fill part of what is free: that part is
+        theirs, so two that fit one at a time do not both start. The sum and
+        counting this one are one step, under the lock, so two starting at
+        once see each other; the disk is asked before it, as a slow one would
+        hold the lock, and what is written in between is within KEEP_FREE.
+        """
+        disk = disk_of(os.path.dirname(partial_path)) if size > 0 else None
+        if disk is None:
+            return None
+        need, whole = max(0, size - _partial_bytes(partial_path)), size
+        parts = _part_count(partial_path)
+        if parts > 1 and os.path.getsize(partial_path) < size:
+            need, whole = need + size // parts, size + size // parts
+        with self._lock:
+            theirs = 0
+            for other, running in self._active_downloads.items():
+                on, takes = (self._jobs.get(other) or {}).get("room", (None, 0))
+                if on == disk.id:
+                    theirs += max(0, takes - running.downloaded_bytes)
+            short = need + KEEP_FREE + theirs - disk.free
+            if short <= 0 or not need:               # needing nothing, it is whole and only to be put in place
+                job["room"] = (disk.id, whole)
+                return None
+        more = " more" if need < size else ""
+        free = (f"Of the {size_text(disk.free)} free, the downloads running now still need {size_text(theirs)}"
+                if theirs else f"{size_text(disk.free)} is free")
+        return (f"Not enough room on {disk.name} for this file. It needs {size_text(need)}{more}. {free}, and "
+                f"{size_text(KEEP_FREE)} is always left free. Make {size_text(short)} more room there, then press Resume.")
+
     def _refused(self, key: int, job: Dict[str, Any], progress: DownloadProgress, why: str,
                  kept: Optional[str]) -> DownloadProgress:
         """
@@ -2651,6 +2693,21 @@ class DownloadService:
                     else f"File already exists: {file_name}, and Civitai lists no SHA-256 to compare it with")
                 return progress
 
+            # Its disk has room for what is left of it, or nothing is fetched (#221).
+            listed = int((file_info.get("sizeKB") or 0) * 1024)
+            short = self._no_room(job, target_path + PARTIAL, listed)
+            if short:
+                if not kept:
+                    # Placed afresh by Resume: another folder may be picked in Model folders meanwhile.
+                    # Its .partial, where it had one, is gone: deleted by hand, to make room, say.
+                    job.pop("folder", None)
+                    job.pop("partial_path", None)
+                    progress.downloaded_bytes = 0
+                progress.total_bytes = progress.total_bytes or listed
+                if not self._stopped(progress, target_path + PARTIAL):
+                    self._pause_saying(progress, short)
+                return progress
+
             api_key = api_key_from_settings()
 
             headers = {"User-Agent": "SD-WebUI-Forge-Model-Manager/1.0"}
@@ -2687,7 +2744,7 @@ class DownloadService:
                     say(f"{file_name}'s parts do not add up, one is missing: starting it again")
                     _remove_partial(partial_path)
                     kept_parts = 0
-                connections = self._parts_for(int((file_info.get("sizeKB") or 0) * 1024), partial_path)
+                connections = self._parts_for(listed, partial_path)
                 # Kept in the database while it runs, so a restart - or a crash -
                 # leaves it paused, to be resumed, rather than a stray .partial.
                 job["partial_path"] = partial_path
@@ -2760,6 +2817,7 @@ class DownloadService:
                 # The claim is the moments before the .partial is recorded;
                 # a paused download keeps the name by its .partial.
                 self._jobs.get(key, {}).pop("claim", None)
+                self._jobs.get(key, {}).pop("room", None)       # its disk is written to no more
                 ended = progress.status in ("complete", "error", "cancelled")
                 if ended:
                     self._jobs.get(key, {}).pop("partial_path", None)
