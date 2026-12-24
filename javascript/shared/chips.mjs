@@ -416,12 +416,20 @@ function missingChipState(chip) {
         return { busy: true, unavailable: true, note: 'not on Civitai',
                  title: `${chip.title}: ${job.error || 'Civitai does not have it'}` };
     }
-    if (job && ['starting', 'pending', 'downloading', 'paused', 'finishing'].includes(job.status)) {
+    // Paused: a press resumes it, and the chip says why where there is a reason (#221): its first
+    // sentence, as the tooltip has all of it.
+    if (job && job.status === 'paused') {
+        const percent = Number(job.percent) || 0;
+        const why = job.error ? `paused: ${shortReason(job.error.split(/\. |\.$/)[0])}` : `paused at ${percent}%`;
+        return { busy: false, mark: job.error ? CHIP_MARKS.failed : CHIP_MARKS.download, progress: percent, resume: job.file,
+                 note: `${why}, click to resume`, title: `${chip.title}: ${job.error || why}` };
+    }
+    if (job && ['starting', 'pending', 'downloading', 'finishing'].includes(job.status)) {
         const finishing = job.status === 'finishing';
         const percent = finishing ? 100 : Number(job.percent) || 0;
         return { busy: true, mark: finishing || !percent ? CHIP_MARKS.busy : CHIP_MARKS.download,
                  progress: percent,
-                 note: finishing ? 'adding to library...' : job.status === 'paused' ? `paused, ${percent}%`
+                 note: finishing ? 'adding to library...'
                      : job.status === 'starting' ? 'starting' : job.status === 'pending' ? 'queued'
                      : percent ? `downloading, ${percent}%` : 'downloading',
                  title: `Downloading the missing ${what} ${chip.title}` };
@@ -445,7 +453,7 @@ function missingChipState(chip) {
         // Why, in words - it was only in the tooltip - cut short; the
         // tooltip keeps all of it.
         const why = String(job.error || job.status);
-        const short = why.length > CHIP_REASON_LENGTH ? `${why.slice(0, CHIP_REASON_LENGTH)}...` : why;
+        const short = shortReason(why);
         return { busy: false, mark: CHIP_MARKS.failed, note: `download failed${short ? `: ${short}` : ''}, click to retry`,
                  title: `${chip.title}: ${why || 'the download failed'}` };
     }
@@ -717,8 +725,9 @@ function promptBoxes(tab) {
              negative: gradioApp().querySelector(`#${tab}_neg_prompt textarea`) };
 }
 
-// A failed download's reason is shown on its chip up to this many characters.
+// Why a download failed or paused is shown on its chip up to this many characters.
 const CHIP_REASON_LENGTH = 60;
+const shortReason = (why) => (why.length > CHIP_REASON_LENGTH ? `${why.slice(0, CHIP_REASON_LENGTH)}...` : why);
 
 // Each chip's mark, beside its colour: whether it is here, can be
 // downloaded, or cannot - so it reads without telling the colours apart -
@@ -800,7 +809,9 @@ function onResourceChipClick(tab, event) {
     const chip = button && !button.disabled && resourceChips[tab]?.[Number(button.dataset.chip)];
     if (!chip) return;
     if (!chip.installed) {
-        downloadChip(chip);
+        const { resume } = missingChipState(chip);
+        if (resume) downloads()?.control('resume', resume);
+        else downloadChip(chip);
         return;
     }
     // Out of whichever prompt has it - it may have been moved by hand -

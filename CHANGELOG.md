@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.112 - A paused download, resumed where you see it
+
+*24 December 2026*
+
+A download can be paused by you, by a restart, or by itself when it cannot go on. An image's Resources dialog and the chips under the prompt now say why, or how far it got where there is no reason, and each has a way to resume it.
+
+- **0.112.0** (build 1074) - In an image's Resources dialog, a paused download's row has a Resume button and says "Paused at 40%", with the reason after it where the download paused by itself. Its chip under the prompt says the reason, or how far it got where there is none, and a press resumes it. Before, the row said "Paused, 40%" and nothing else, the chip was greyed out, and Resume was only in the downloads list, in the Model Manager and the Civitai Browser. Download all counts the paused rows and resumes them, those you paused yourself included. When a Send has stopped for a checkpoint whose download is paused, the line beside Send says so once Choose the checkpoint to send with is unticked; it said it was waiting for the download to finish. A row or a chip shows what came of Resume at once, not at the next look at the downloads list. In that list too, a press of Resume, Pause or another of its buttons that fails now says so in a notice, with the server's reason; it did nothing and said nothing. And a download that finished within a second before such a press is no longer missed: its row could stay on "Setting up...", with Forge's lists not refreshed. Nor does an answer that comes late put a finished one back to downloading (#221).
+
 ## 0.111 - Samplers and schedule types under another tool's name
 
 *22 December 2026*

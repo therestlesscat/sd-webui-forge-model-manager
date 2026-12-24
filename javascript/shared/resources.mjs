@@ -25,7 +25,7 @@ const shared = (name) => {
     return asked.get(url);
 };
 const { TIMING, apiCall, escapeHtml, dataAttributes, formatBytes, formatDay, formatNumber, safeId, safeUrl, withStandIn } = await shared('core.mjs');
-const { ON_ITS_WAY, downloads, downloadState, onItsWay, whenDownloading } = await shared('downloads.mjs');
+const { ON_ITS_WAY, downloadControl, downloads, downloadState, onItsWay, whenDownloading } = await shared('downloads.mjs');
 const { openMetaModal, closeMetaModal, closeViewer } = await shared('viewer.mjs');
 const { available, open } = await shared('loading.mjs');
 const { familyName, fetchUiOptions } = await shared('ui_options.mjs');
@@ -904,6 +904,7 @@ function sendStatus() {
     const { reason, why, gaveUp } = resourcesSend;
     const checkpoint = imageCheckpointRow();
     const job = checkpoint && rowDownload(checkpoint);
+    if (job?.status === 'paused') return { text: 'The checkpoint\'s download is paused: press Resume on its row above.' };
     if (job && ON_ITS_WAY.has(job.status)) return { text: 'Waiting for the checkpoint\'s download to finish…' };
     // Landed, and the check it set off not answered yet: Forge is next. The
     // reason was still the last answer's, and on 7880 the line said "not in
@@ -2033,7 +2034,6 @@ function resourceNameHtml(resource) {
 function onItsWayText({ status, percent }) {
     if (status === 'starting') return 'Starting...';
     if (status === 'pending') return 'Queued';
-    if (status === 'paused') return `Paused, ${percent}%`;
     if (status === 'finishing') return 'Adding to library...';
     return percent ? `${percent}%` : 'Downloading...';
 }
@@ -2149,8 +2149,8 @@ function standInSendText({ name, away }) {
 /**
  * A row of the dialog, decided once (#451): its Download cell - short states and buttons - the
  * facts of its status line, and whether it would offer a download were downloads running, which
- * the line at the top asks of every row - and, where its cell is a download button, what that
- * button's press asks for (`press`, which Download all presses, #222). One tree, so the cell, the
+ * the line at the top asks of every row - and, where its cell is a download button or Resume, what
+ * that button's press asks for (`press`, which Download all presses, #222). One tree, so the cell, the
  * status line and Download all never disagree.
  */
 function resourceRowState(resource) {
@@ -2214,6 +2214,15 @@ function resourceRowState(resource) {
         return state;
     }
     const failed = job && (job.status === 'error' || job.status === 'cancelled');
+    // Paused - by the person, by itself, or before a restart: Resume here, and why where there is a
+    // reason (#221). The row read "Paused, 0%" alone, Resume and the reason only in the downloads list.
+    if (job && job.status === 'paused') {
+        state.cell = downloadControl('resume', job.file, 'Resume', 'Carry on from where it stopped', { kind: 'primary' });
+        state.rowFact = { kind: job.error ? 'warn' : 'muted', text: `Paused at ${job.percent}%${job.error ? `. ${job.error}` : ''}` };
+        state.press = { resume: job.file };
+        state.size = pressSize(resource, civitai);
+        return state;
+    }
     if (job && !failed) {
         state.cell = `<span class="mm-res-state">${onItsWayText(job)}</span>`;
         state.size = pressSize(resource, civitai);
@@ -2315,9 +2324,9 @@ function redrawDownloadsOff() {
 // ------------------------------------------- Download all (#222)
 // Every row's own download button pressed for the person, top to bottom, one after another: the
 // same press each button makes (`press`, resourceRowState), so the rows and Download all never
-// disagree about what is offered. Shown while any row offers one, a single row included, so the
-// press is in the same place whatever the image lacks. In the header, beside the close button, so
-// nothing under it moves as it shows and goes.
+// disagree about what is offered. A paused download's is its Resume (#221). Shown while any row
+// offers one, a single row included, so the press is in the same place whatever the image lacks.
+// In the header, beside the close button, so nothing under it moves as it shows and goes.
 
 // The passes running, by the dialog they were pressed in (`resourcesRequest`): a dialog opened since
 // draws its own count, and a press there runs beside the first.
@@ -2376,8 +2385,9 @@ function redrawDownloadAll() {
  * pressed in turn as its own button presses it, the next once its press has been answered - so
  * the downloads queue in that order and Civitai is asked one question at a time. A row pressed
  * meanwhile - by hand, or from a chip - is skipped, whatever came of that press: its record has
- * changed since the pass took the rows. Closing the dialog, or opening it for another image, does
- * not stop it: the press asked for these.
+ * changed since the pass took the rows. A paused one resumed meanwhile keeps its record: its row is
+ * read again here, and offers no press once it is on its way (#221). Closing the dialog, or opening
+ * it for another image, does not stop it: the press asked for these.
  */
 async function downloadAll() {
     const request = resourcesRequest;
@@ -2400,7 +2410,8 @@ async function downloadAll() {
             if (askingVersions.size) await modelsAsked;
             const press = resourceRowState(row).press;
             if (!press) continue;
-            await downloadResource(press.versionId, press.modelId, press.hash, { newest: press.newest });
+            if (press.resume) await downloads()?.control('resume', press.resume);
+            else await downloadResource(press.versionId, press.modelId, press.hash, { newest: press.newest });
         }
     } finally {
         downloadAllPasses.delete(request);

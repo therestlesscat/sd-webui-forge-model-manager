@@ -21,9 +21,10 @@ const shared = (name) => {
 const { TIMING, apiCall, escapeHtml, dataAttributes, safeId, safeUrl, setText, formatBytes, formatDay } = await shared('core.mjs');
 const { apiKeyIsMissing, ignoredTag } = await shared('ui_options.mjs');
 const { refreshWebUiModelLists } = await shared('forge.mjs');
+const { showNotice } = await shared('notices.mjs');
 
-/** Forge's lists are refreshed in line, as each batch lands (#321): through forge.mjs. */
-export const STARTS = ['forge.mjs'];
+/** Forge's lists are refreshed in line, as each batch lands (#321): through forge.mjs. A press that failed is told by a notice (#221). */
+export const STARTS = ['forge.mjs', 'notices.mjs'];
 
 // ------------------------------------------------------ a version to download
 // Both tabs show a version that is not in the library the same way: what it
@@ -139,7 +140,8 @@ export function downloadState(fileId) {
     if (!status) return null;
     const item = list.progress(fileId) || {};
     return { status: status === 'complete' && !item.synced ? 'finishing' : status,
-             percent: Math.floor(item.percent || 0), error: item.error || null };
+             // One paused as its last bytes came says "Paused. It is whole…" (#390): what draws it says Paused itself (#221).
+             percent: Math.floor(item.percent || 0), error: (item.error || '').replace(/^Paused\. /, '') || null };
 }
 
 /**
@@ -326,8 +328,8 @@ function ordinal(n) {
     return `${n}${suffix}`;
 }
 
-/** A small button in a download's row: downloads.control, as the panel's Pause all. */
-function downloadControl(action, fileId, label, title, { disabled = false, kind = 'secondary' } = {}) {
+/** A small button in a download's row, here and in the Resources dialog: downloads.control, as the panel's Pause all. */
+export function downloadControl(action, fileId, label, title, { disabled = false, kind = 'secondary' } = {}) {
     return `<button class="mm-btn mm-btn-small ${kind}" title="${escapeHtml(title)}" ${disabled ? 'disabled' : ''}
                     data-action="downloads.control" data-control="${escapeHtml(action)}"`
         + `${dataAttributes({ fileId: downloadKey(fileId) })}>${label}</button>`;
@@ -526,10 +528,18 @@ function createDownloads(scope) {
         }
     }
 
-    async function tick() {
+    let asked = 0;               // looks, numbered as they are asked, and a control's answers, as they come
+    let newest = 0;              // the newest taken in
+    /** A look at the list; or a control's `answer`, taken in as one, with all that a landing in it sets off (#221). */
+    async function tick(answer = null) {
+        const number = ++asked;
         try {
-            const result = await apiCall({ endpoint: '/model-manager/civitai/download/progress' });
+            const result = answer || await apiCall({ endpoint: '/model-manager/civitai/download/progress' });
             if (!result.success || !result.downloads) return;
+            // One that comes after a newer one says what was: a download landed since would be put
+            // back to downloading, with no look to come once nothing else runs.
+            if (number < newest) return;
+            newest = number;
             // The list is the server's: one it no longer has is gone here too.
             const listed = new Set(result.downloads.map((dl) => dl.file_id));
             for (const id of Object.keys(items)) {
@@ -576,6 +586,9 @@ function createDownloads(scope) {
         }
     }
 
+    /** A press of Resume, Pause or another of the list's buttons that came to nothing, and why. */
+    const refused = (why) => showNotice(`Nothing was changed in the downloads: ${why || 'the server did not answer'}.`);
+
     function told() {
         for (const callback of changed) {
             try { callback(); } catch (e) { console.error('[ModelManager] Download callback:', e); }
@@ -591,7 +604,7 @@ function createDownloads(scope) {
             return () => { if (completed.includes(callback)) completed.splice(completed.indexOf(callback), 1); };
         },
         onBatchDone: (callback) => { batchDone.push(callback); },
-        /** Called after each look at the list, and when one is added to it. */
+        /** Called after each look at the list, after a control's answer, and when one is added or dismissed. */
         onChange: (callback) => { changed.push(callback); },
         /** Rows drawn between two looks too: `shows(fileId)` whether one is on screen, `draw()` them. */
         onQuickLook: (shows, draw) => { quickRows.push({ shows, draw }); },
@@ -677,17 +690,13 @@ function createDownloads(scope) {
                 form.append('file_id', fileId);
                 const response = await fetch('/model-manager/civitai/download/control', { method: 'POST', body: form });
                 const result = await response.json();
-                if (result.success && result.downloads) {
-                    sequence = result.downloads.map((d) => d.file_id);
-                    for (const dl of result.downloads) {
-                        if (!dismissed.has(dl.file_id) || !finished(dl)) items[dl.file_id] = dl;
-                    }
-                    render();
-                    if (Object.values(items).some(running)) follow();
-                }
+                await tick(result);          // the dialog's rows and the chips too, not at the next look (#221)
+                if (Object.values(items).some(running)) follow();
+                if (!result.success) refused(result.error);
                 return result;
             } catch (e) {
                 console.error('[ModelManager] Download control error:', e);
+                refused();
                 return { success: false, error: String(e) };
             }
         },

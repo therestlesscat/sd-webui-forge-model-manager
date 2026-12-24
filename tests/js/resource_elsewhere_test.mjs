@@ -184,8 +184,8 @@ check('1. at 40%: filled to 40%, its line says so', [chipState(7001).progress, c
 
 // ----------------------------------------------- 3: paused elsewhere
 browser(7003, 1, { status: 'paused', percent: 40 });
-await waitFor('the paused one', () => chipState(7003).line === 'paused, 40%', TRIES);
-check('3. a download paused in the Browser: "paused, 40%"', [chipState(7003).disabled, chipState(7003).line], [true, 'paused, 40%']);
+await waitFor('the paused one', () => chipState(7003).line === 'paused at 40%, click to resume', TRIES);
+check('3. a download paused in the Browser: says so, and a press resumes it', [chipState(7003).disabled, chipState(7003).line], [false, 'paused at 40%, click to resume']);
 
 // ------------------------------------------------- 4: it lands
 const asksAtLanding = imageResourceAsks;

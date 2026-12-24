@@ -106,10 +106,10 @@ await pause(150);
 check('an answer slow to come: no second ask beside it', asks - before, 0);
 // Paused meanwhile, as a look says: the old answer does not bring it back.
 answer = () => [dl(6001, 41, { status: 'paused' }), dl(6002, 5)];
-await waitFor('the pause', () => words(6001) === 'Paused, 41%', 200);
+await waitFor('the pause', () => words(6001) === 'Resume', 200);
 release();
 await pause(50);
-check('    and what a look said since stands', words(6001), 'Paused, 41%');
+check('    and what a look said since stands', words(6001), 'Resume');
 
 // The end is the look's: what a landing sets off happens once.
 answer = () => [dl(6001, 90)];
