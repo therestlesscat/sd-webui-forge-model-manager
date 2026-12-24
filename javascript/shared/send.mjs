@@ -1511,6 +1511,15 @@ export function usualNotice(usual, applied) {
     return `Sent with ${name}'s usual settings: ${words.join(', ')}.`;
 }
 
+/**
+ * That an image names no sampler (#508), by the server's `no_sampler`: what
+ * the paste set the tab to instead, and whether a schedule type was given.
+ */
+function noSamplerNotice({ sampler, schedule_type: scheduleType, typed }) {
+    return typed ? `This image names no sampler: ${sampler} is used instead, with ${scheduleType}.`
+                 : `This image names no sampler or schedule type: ${sampler} and ${scheduleType} are used instead.`;
+}
+
 /** The names the settings' table holds (#507): `undefined`, which Civitai writes for a sampler it does not know, is none. */
 const mappable = ({ name, kind }) => ['sampler', 'schedule type'].includes(kind) && String(name).toLowerCase() !== 'undefined';
 
@@ -2075,6 +2084,7 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             // it; the files the loader kept the current choice for, after.
             const said = [];   // markup: the names escaped, a setting a link to it (#320)
             if (usual) said.push(escapeHtml(usualNotice(usual, answer.usual)));
+            if (answer.no_sampler) said.push(escapeHtml(noSamplerNotice(answer.no_sampler)));
             said.push(...namesNotice({ stand_ins: answer.stand_ins, lacking: answer.unavailable, rows: answer.rows }));
             if (answer.missing?.length) {
                 said.push(escapeHtml(`${listNames(answer.missing)} ${answer.missing.length === 1 ? 'is' : 'are'} not in `

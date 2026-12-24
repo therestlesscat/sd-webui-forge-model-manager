@@ -1925,7 +1925,9 @@ def with_names_here(found: Dict[str, Any], whole: Any = None) -> Dict[str, Any]:
     itself gives comes beside it, as `given`; a generation's own text is as its
     WebUI wrote it. `whole`: the name the usual settings' sampler is looked up
     by, where they are in the text (`usual_here`). A line Forge's paste reads is
-    left byte for byte, and so is one with nothing more found.
+    left byte for byte, and so is one with nothing more found. `no_sampler`,
+    where the line names none (#508), for the notice: whether it names a
+    schedule type.
     """
     image_gives = found.get("given")
     found = {key: value for key, value in found.items() if key != "given"}
@@ -1937,6 +1939,9 @@ def with_names_here(found: Dict[str, Any], whole: Any = None) -> Dict[str, Any]:
     # Unquoted, as Forge's paste reads them: `_field` quotes a name with a comma.
     fields = image_text.line_params(found.get("text"), RE_PARAM)
     given, lists = _line_names(fields), forge_lists()
+    # `Undefined` is none too (`_line_names`): Civitai's word for one it does not know.
+    if not _truthy(given["sampler"]):
+        found["no_sampler"] = {"typed": bool(given["Schedule type"] or given["scheduler"])}
     read, named = _pasted_names(given, own[1]), sampler_and_scheduler(given, *lists)
     sampler, scheduler = named["sampler"], named["scheduler"]
     if sampler not in samplers:

@@ -299,6 +299,17 @@ check('    a name holding markup is carried as it is written', noticeLinks,
 check('    `undefined`, which cannot be chosen for: only that it is missing',
       [await noticesOf({ pasted: true, unavailable: [{ name: 'undefined', kind: 'sampler' }] }), noticeLinks],
       [['undefined (sampler) is not in this WebUI.'], []]);
+// An image that names no sampler (#508): said, with what the tab was set to instead.
+check('508. no sampler and no schedule type: both that are used instead',
+      await noticesOf({ pasted: true, no_sampler: { typed: false, sampler: 'Euler', schedule_type: 'Automatic' } }),
+      ['This image names no sampler or schedule type: Euler and Automatic are used instead.']);
+check('     a schedule type given: the sampler used, with it',
+      await noticesOf({ pasted: true, no_sampler: { typed: true, sampler: 'DPM++ 2M', schedule_type: 'Simple' } }),
+      ['This image names no sampler: DPM++ 2M is used instead, with Simple.']);
+check('     beside a schedule type this WebUI lacks, in one notice',
+      await noticesOf({ pasted: true, no_sampler: { typed: true, sampler: '<b>E</b>', schedule_type: 'Automatic' }, unavailable: [BETA57] }),
+      ['This image names no sampler: <b>E</b> is used instead, with Automatic. '
+       + 'beta57 (schedule type) is not in this WebUI. Choose what Send uses instead.']);
 planAnswer = { ...NO_PLAN, inputs: true };
 const REPLAYED = { replayed: true, generation: 1, skipped: [], notes: [] };
 check('23. after a kept press', await noticesOf({ ...REPLAYED, stand_ins: USED.slice(0, 1) }),

@@ -68,8 +68,10 @@ def install(host, lists):
 
 def parsed(text, lists):
     """A text's settings line as each WebUI's parse_generation_parameters gives
-    it, unquoted, with what it fills in: Neo a sampler and Simple, the original Automatic."""
-    fields = {k.strip(): v.strip() for k, v in _PARAM.findall(text.strip().split('\n')[-1])}
+    it, unquoted, with what it fills in: Neo a sampler and Simple, the original Automatic.
+    Civitai's Undefined is Euler and Simple to both."""
+    last = text.strip().split('\n')[-1].replace('Sampler: Undefined,', 'Sampler: Euler, Schedule type: Simple,')
+    fields = {k.strip(): v.strip() for k, v in _PARAM.findall(last)}
     fields = {k: json.loads(v) if len(v) > 1 and v[0] == v[-1] == '"' else v for k, v in fields.items()}
     original_forge = ('HeunPP2', ['heunpp2']) in lists[0]
     filled = {'Schedule type': 'Automatic'} if original_forge else {'Sampler': 'Euler', 'Schedule type': 'Simple'}

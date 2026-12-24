@@ -838,6 +838,23 @@ def after_paste(tab: str, values: List[Any], outputs: List[Any], names: List[Opt
         values[names.index("enable_hr")] = False
 
 
+def sampler_set(tab: str, values: List[Any], outputs: List[Any]) -> Dict[str, str]:
+    """
+    The sampler and schedule type a paste set on the tab (#508), as its
+    controls take them; {} where it set either to nothing. Read, not known: for
+    a text that names no sampler, Neo's paste sets Euler, the original Forge's
+    the first of its list.
+    """
+    was_set = {}
+    for key, control in (("sampler", f"{tab}_sampling"), ("schedule_type", f"{tab}_scheduler")):
+        value = next((v for v, c in zip(values, outputs) if getattr(c, "elem_id", None) == control), None)
+        value = value.get("value") if isinstance(value, dict) else value
+        if not value:
+            return {}
+        was_set[key] = str(value)
+    return was_set
+
+
 # ------------------------------------------------------- a picture sent in
 
 # A Civitai original fetched for img2img (#299): at most this big, this long.
@@ -1104,6 +1121,10 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                                                         other_model=bool(found.get("other_model")))
                 after_paste(tab, values, outputs, list(names), found["scheduler"], found["hires"])
                 answer.update({"pasted": True, "missing": missing, "unavailable": lacking})
+                # The image names no sampler (#508): what the tab was set to instead, for the notice.
+                instead = sampler_set(tab, values, outputs) if found.get("no_sampler") else {}
+                if instead:
+                    answer["no_sampler"] = {**found["no_sampler"], **instead}
                 answer.update(clip_skip_override(tab, values, outputs, found.get("clip_skip")))
                 if into:
                     sized = "Size-1" in parse_generation_parameters(found["text"])

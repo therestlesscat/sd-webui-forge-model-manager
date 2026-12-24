@@ -772,6 +772,65 @@ check('10. a paste\'s answer holds the stand-in used, and nothing is missing', a
 check('11. a kept press\'s holds the stand-in used and the name with none', attempt(lambda: told(there)),
       {'pasted': None, 'replayed': True, 'stand_ins': [{**LACKS[0], 'as': 'Euler a'}], 'unavailable': None, 'lacking': LACKS[1:]})
 stand_ins[0] = ''
+# An image that names no sampler (#508): the answer says what the tab was set
+# to instead, read off the paste - each WebUI's own, as its paste gives it.
+import model_manager.usual_settings as usual_settings    # noqa: E402
+db.store_images(facts['version_ids'][0], page=3, images=[
+    {'id': 990010 + n, 'url': 'https://example.invalid/i/%d.jpeg' % (990010 + n), 'width': 512, 'height': 768,
+     'browsingLevel': 1, 'createdAt': '2026-01-01T00:00:00.000Z',
+     'meta': {'prompt': 'a lighthouse', 'steps': 8, 'cfgScale': 1, 'seed': 1, **more}}
+    for n, more in enumerate(({}, {'scheduler': 'simple'}, {'sampler': 'Euler a'}, {'sampler': 'DPM2 a'},
+                              {'sampler': 'Undefined'}, {'scheduler': 'my_own'}, {'Schedule type': 'Automatic'}, {'sampler': '_simple'}))])
+BARE, TYPED, NAMED, LACKED, UNDEFINED, OWN_TYPE, AUTOMATIC, TYPE_ALONE = range(990010, 990018)
+
+
+def instead(lists, image, usual=None):
+    """What a Send's answer says of no sampler, and what it names as missing."""
+    def paste_both(text):
+        return paste_func(text) + [{'__type__': 'update', 'value': v}
+                                   for v in forge_names.pasted(forge_names.parsed(text, lists), lists)]
+
+    paste_both.__name__ = 'paste_func'
+    fields = infotext_utils.paste_fields['txt2img']['fields']
+    held, chosen = (list(fields), PASTE.outputs, PASTE.fn), usual_settings.chosen
+    fields += [(SAMPLING, 'Sampler'), (SCHEDULE, 'Schedule type')]
+    PASTE.outputs, PASTE.fn = PASTE_OUTPUTS + [SAMPLING, SCHEDULE], paste_both
+    SCHEDULE.choices = [(label, label) for label, _ in lists[1]]
+    usual_settings.chosen = lambda *a: usual
+    restore = forge_names.install(forge_host, lists)
+    try:
+        got = json.loads(load._loader('txt2img', list(range(generate_count)), extras)(
+            json.dumps({'source': {'kind': 'civitai', 'image': image}, 'nonce': 'n'}))[-1])
+        return got.get('no_sampler'), [m['name'] for m in got.get('unavailable', ['not pasted'])]
+    except Exception as e:                               # noqa: BLE001
+        return 'raised %s: %s' % (type(e).__name__, e)
+    finally:
+        restore()
+        fields[:], PASTE.outputs, PASTE.fn = held
+        usual_settings.chosen = chosen
+        del SCHEDULE.choices
+
+
+def was(sampler, schedule_type, typed):
+    return {'typed': typed, 'sampler': sampler, 'schedule_type': schedule_type}
+
+
+NEO_LISTS, ORIGINAL_LISTS = forge_names.neo(), forge_names.original()
+check('508. an image with no sampler and no schedule type: the answer names the Euler and Automatic the tab was set to',
+      instead(NEO_LISTS, BARE), (was('Euler', 'Automatic', False), []))
+check('     with a schedule type: that it gave one, and which was set', instead(NEO_LISTS, TYPED), (was('Euler', 'Simple', True), []))
+check('     the original Forge\'s paste: its own first sampler, DPM++ 2M', instead(ORIGINAL_LISTS, BARE), (was('DPM++ 2M', 'Automatic', False), []))
+check('     a schedule type this WebUI lacks: what was set for it, beside the name that is missing',
+      instead(NEO_LISTS, OWN_TYPE), (was('Euler', 'Automatic', True), ['my_own']))
+check('     Automatic is no schedule type given', instead(NEO_LISTS, AUTOMATIC), (was('Euler', 'Automatic', False), []))
+check('     a sampler\'s name that holds a schedule type alone', instead(NEO_LISTS, TYPE_ALONE), (was('Euler', 'Simple', True), []))
+check('     the pick\'s usual settings give a schedule type alone: still no sampler',
+      instead(NEO_LISTS, BARE, {'schedule_type': 'Beta'}), (was('Euler', 'Beta', True), []))
+check('     they give the sampler: nothing said (guard)', instead(NEO_LISTS, BARE, {'sampler': 'Euler a'}), (None, []))
+check('     a sampler and no schedule type: nothing said (guard)', instead(NEO_LISTS, NAMED), (None, []))
+check('     a sampler this WebUI lacks: named as missing, and nothing more (guard)', instead(NEO_LISTS, LACKED), (None, ['DPM2 a']))
+check('     Undefined, Civitai\'s word for one it does not know: no sampler', instead(NEO_LISTS, UNDEFINED), (was('Euler', 'Automatic', False), []))
+
 # Before either paste reads the text, each ADetailer detector is given this
 # WebUI's name for it (#328): a Civitai image's text and a generation's own.
 # ADetailer's detector boxes are among the fields Forge's paste sets, and the

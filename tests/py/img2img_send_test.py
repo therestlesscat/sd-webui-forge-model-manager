@@ -241,6 +241,22 @@ check('and its scheduler and Hires fix set in the same event: none named, Automa
 values, answer = asked(source={'kind': 'civitai', 'image': 41}, into={**INTO, 'picture': {'url': 'x'}})
 check('into a mode: the mode set, the size the text\'s', [value(values, 'mode'), value(values, 'width'), answer.get('mode')],
       [2, SKIP, 2])
+# No sampler named (#508): what is said to be used is read off img2img's own controls.
+own_paste, own_extras = load.paste_values, list(EXTRAS)
+EXTRAS[:] = [types.SimpleNamespace(elem_id=i) for i in ('txt2img_sampling', 'txt2img_scheduler', 'img2img_sampling', 'img2img_scheduler')]
+load.paste_values = lambda *args, **kwargs: (
+    [SKIP] * len(KEPT) + [gr.update(value=v) for v in ('LCM', 'Karras', 'Euler', 'Simple')], [], [])
+import model_manager.forge_host as forge_host            # noqa: E402
+import forge_names                                       # noqa: E402
+restore_names = forge_names.install(forge_host, forge_names.neo())
+check('508. an image with no sampler, into img2img: what its own two controls were set to',
+      asked(source={'kind': 'civitai', 'image': 41})[1].get('no_sampler'),
+      {'typed': False, 'sampler': 'Euler', 'schedule_type': 'Simple'})
+load.paste_values = lambda *args, **kwargs: ([SKIP] * (len(KEPT) + len(EXTRAS)), [], [])
+check('     a paste that set neither: nothing is said to be used (guard)',
+      asked(source={'kind': 'civitai', 'image': 41})[1].get('no_sampler'), None)
+restore_names()
+load.paste_values, EXTRAS[:] = own_paste, own_extras
 values, answer = asked(source={'kind': 'civitai', 'image': 99})
 check('an image the library has no record of: said, nothing pasted', [answer.get('error'), answer.get('pasted')],
       ['The image is not in the library', None])
