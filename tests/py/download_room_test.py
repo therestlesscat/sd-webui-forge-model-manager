@@ -1,12 +1,15 @@
 """
 Room on the disk a download is written to (#221): asked before its first byte,
 counting what the downloads running there still need. One that does not fit is
-paused with nothing fetched, where it was fetched until the disk was full.
+paused with nothing fetched, where it was fetched until the disk was full. And
+a disk that fills while a file is written: paused, what came kept but for its
+end, where it was all removed.
 
 The disk is a stand-in: a number of bytes, less the files under its folder and
 what "another program" took; a write past it fails as a full disk's does, with
 what fitted written. Nothing here reaches Civitai.
 """
+import _winapi
 import hashlib
 import os
 import shutil
@@ -108,6 +111,8 @@ if disk_room:
 class OnDisk:
     """An unfinished file: what does not fit is refused, what fits of it written."""
     one_at_a_time = threading.Lock()
+    broken = None                                        # a size past which a write fails for another reason: (size, error)
+    filled = None                                        # what happens as a write is refused for want of room
 
     def __init__(self, path, handle):
         self.path, self.handle = path, handle
@@ -122,11 +127,15 @@ class OnDisk:
         return getattr(self.handle, name)
 
     def write(self, block):
+        if OnDisk.broken and os.path.getsize(self.path) >= OnDisk.broken[0]:
+            raise OnDisk.broken[1]
         with OnDisk.one_at_a_time:                       # two parts told of the same room wrote past the disk's end
             disk = disk_at(self.path)
             room = max(0, disk.size - disk.used())
             written = self.handle.write(block[:room])
         if len(block) > room:
+            if OnDisk.filled:
+                OnDisk.filled()
             raise OSError(28, 'No space left on device')
         return written
 
@@ -165,6 +174,11 @@ class Session:
         name = url.rsplit('/', 1)[1]
         asked = (headers or {}).get('Range')
         requests_of.append((name, asked))
+        if unanswered.pop(name, None):
+            raise real_requests.exceptions.ConnectionError('no answer')
+        if name in held and held[name][0] < 0:           # held before it answers at all
+            reached[name].set()
+            held[name][1].wait(10)
         body = bodies[name]
         start, end = 0, len(body) - 1
         if asked:
@@ -178,6 +192,7 @@ class Session:
 
 ds.requests = types.SimpleNamespace(Session=Session, exceptions=real_requests.exceptions)
 bodies, requests_of, held, reached = {}, [], {}, {}
+unanswered = {}                                          # files whose next request is not answered
 
 
 def version(n, size, listed=True, short=0):
@@ -202,7 +217,7 @@ def fresh(free, at_once=2, parts=True):
 
 
 def hold(n, at):
-    """The storage stops sending file n at this byte, until let go."""
+    """The storage stops sending file n at this byte, until let go; below 0, it does not answer."""
     name = 'f%d.safetensors' % n
     held[name], reached[name] = (at, threading.Event()), threading.Event()
     return held[name][1], reached[name]
@@ -239,6 +254,49 @@ def whole(n, folder=LORA):
 
 def unfinished():
     return sorted(n for d, _, names in os.walk(MODELS) for n in names if '.partial' in n)
+
+
+def kept_file(n):
+    return os.path.join(LORA, 'f%d.safetensors.partial' % n)
+
+
+def sizes(n):
+    """What a download keeps, file by file."""
+    return {name[len('f%d.safetensors.partial' % n):]: os.path.getsize(os.path.join(LORA, name)) for name in unfinished()}
+
+
+in_order = ds.DownloadService._download_in_order
+WAYS = {'one connection': (False, in_order), 'in order': (True, in_order),
+        'in parts': (True, lambda self, u, p, h, pr, c, resumed=False: self._download_parts(u, p, h, pr, 4, resumed=resumed))}
+
+
+def by(way):
+    """A file fetched this way from here on: whether several connections may, for `fresh`."""
+    parts, ds.DownloadService._download_in_order = WAYS[way]
+    return parts
+
+
+def fills(way, n, room, then=None):
+    """File n, of 300 bytes, on its way with 50 written, when another program leaves this much room; `then`, as it is full."""
+    s = fresh(1000, parts=by(way))
+    let_go, came = hold(n, 50)
+    key = press(s, n, 300)
+    until(lambda: s.get_progress(key).downloaded_bytes >= 50)
+    one.others = 1000 - one.used() - room
+    OnDisk.filled = then and (lambda: then(s, key))
+    let_go.set()
+    s.wait()
+    OnDisk.filled = None
+    return s, key
+
+
+def room_again(s, key):
+    """Resume, once there is room: the first byte it asked for."""
+    one.others, before = 0, len(requests_of)
+    held.clear()
+    s.resume(key)
+    s.wait()
+    return min([int(r[6:].split('-')[0]) for _, r in requests_of[before:] if r] or [0])
 
 
 # ------------------------------------------------------ before the first byte
@@ -367,6 +425,30 @@ s.wait()
 check('6. and that room is kept for it while it runs: it is joined, and one started beside it waits',
       [state(s, split_up), whole(37), state(s, beside)], ['complete', True, 'paused'])
 
+# In its place, and only being added to the library: it takes no more room, its joining's neither.
+s = fresh(1000)
+let_go, came = hold(53, 100)
+filed = press(s, 53, 300)
+came.wait(10)
+s.pause(filed)
+let_go.set()
+s.wait()
+for end, first_byte, last_byte in (('', 0, 150), ('.3', 150, 225), ('.4', 225, 250)):
+    with real_open(os.path.join(LORA, 'f53.safetensors.partial' + end), 'wb') as part:
+        part.write(bodies['f53.safetensors'][first_byte:last_byte])
+held.clear()
+adding, added = threading.Event(), threading.Event()
+s._sync_downloaded_file = lambda *a, **k: (adding.set(), added.wait(10))
+s.resume(filed)
+adding.wait(10)
+one.others = 1000 - one.used() - 100
+beside = press(s, 54, 100)
+until(lambda: s.get_progress(beside).downloaded_bytes >= 100 or state(s, beside) == 'paused')
+check('6. one joined and only being added to the library takes no more room: one that fits beside it comes',
+      [state(s, filed), s.get_progress(beside).downloaded_bytes], ['finishing', 100])
+added.set()
+s.wait()
+
 # Its .partial deleted by hand, to make room: nothing of it is kept, so it is as one not begun.
 s = fresh(400)
 let_go, came = hold(44, 200)
@@ -382,6 +464,42 @@ s.wait()
 check('6. one whose kept file was deleted needs all of it again, shows none of it, holds no folder, and is back after a restart',
       ['It needs 300 B. 200 B is free' in why(s, emptied), s.get_progress(emptied).downloaded_bytes, s.busy_in([MODELS]), restarted()],
       [True, 0, None, [(emptied, 'paused', 0)]])
+# The same with room for it: it counts for all of the file from its first moment, not once Civitai answers.
+s = fresh(1000)
+let_go, came = hold(55, 200)
+emptied = press(s, 55, 300)
+until(lambda: s.get_progress(emptied).downloaded_bytes >= 200)
+s.pause(emptied)
+let_go.set()
+s.wait()
+os.remove(kept_file(55))
+let_go, came = hold(55, -1)
+one.others = 500
+s.resume(emptied)
+came.wait(10)
+beside = press(s, 56, 300)
+until(lambda: state(s, beside) == 'paused' or s.get_progress(beside).downloaded_bytes)
+let_go.set()
+s.wait()
+check('6. and with room for it, it counts for all of it at once: one that no longer fits beside it waits',
+      [state(s, emptied), whole(55), state(s, beside)], ['complete', True, 'paused'])
+# In parts, and the .partial alone deleted: its other parts are of no use, and none is left behind.
+s = fresh(1000)
+let_go, came = hold(57, 100)
+emptied = press(s, 57, 300)
+came.wait(10)
+s.pause(emptied)
+let_go.set()
+s.wait()
+os.remove(kept_file(57))
+for end in ('.3', '.4'):
+    with real_open(kept_file(57) + end, 'wb') as part:
+        part.write(b'x' * 75)
+one.others = 800
+s.resume(emptied)
+s.wait()
+check('6. one in parts whose .partial alone was deleted, with no room: paused, and none of its parts is left behind',
+      [state(s, emptied), unfinished()], ['paused', []])
 
 s = fresh(500)
 let_go, came = hold(7, 100)
@@ -470,6 +588,157 @@ for sha, held_back in ((True, 'room'), (False, 'room'), (False, 'waiting')):
     check('21. paused before its first byte (%s), then resumed beside bytes of another file: it starts afresh%s'
           % (held_back, '' if sha else ', where no SHA-256 would tell'), [state(s, 100045), whole(45)], ['complete', True])
 
+for way in ('one connection', 'in order'):
+    for sha in (True, False):
+        s = fresh(1000, parts=by(way))
+        one_version = version(58, 300)
+        if not sha:
+            one_version['files'][0]['hashes'] = {}
+        with real_open(kept_file(58), 'wb') as stray:
+            stray.write(b'x' * 100)
+        unanswered['f58.safetensors'] = True
+        s.queue_download(58, {'id': 5, 'name': 'M', 'type': 'LORA'}, one_version)
+        s.wait()
+        check('21. %s, a first try that is not answered, beside bytes of another file: the second starts afresh%s'
+              % (way, '' if sha else ', where no SHA-256 would tell'), [state(s, 100058), whole(58)], ['complete', True])
+
+# ------------------------------------------------ the disk fills on the way
+NONE_LEFT = '%s ran out of room while this file came. %s. Make room there, then press Resume, or Cancel in the downloads list to remove it.'
+FULL = '%s ran out of room while this file came. What was downloaded is kept%s. Make room there, then press Resume, or Cancel in the downloads list to remove it.'
+for way in WAYS:
+    s, filled = fills(way, 20, 120)
+    check('13. %s, the disk fills on the way: paused, what came kept, and says so' % way,
+          [state(s, filled), sum(sizes(20).values()), s.get_progress(filled).downloaded_bytes, why(s, filled)],
+          ['paused', 170, 170, FULL % (drive, '')])
+    check('13. %s: it is back after a restart' % way, restarted(), [(filled, 'paused', 170)])
+    first_byte = room_again(s, filled)
+    check('13. %s: Resume once there is room fetches the rest, the file whole' % way,
+          [state(s, filled), whole(20), first_byte > 0, unfinished()], ['complete', True, True, []])
+    s, filled = fills(way, 25, 120, lambda s, key: setattr(one, 'says', 'an error'))
+    check('13. %s, the disk full and not saying what is free: paused, all that came kept' % way,
+          [state(s, filled), sum(sizes(25).values()), why(s, filled)], ['paused', 170, FULL % ('The disk', '')])
+
+# Not even the file could be made: nothing is kept, so it is as one not begun.
+for refused in ('its folder', 'its file'):
+    s = fresh(1000)
+    if refused == 'its folder':
+        shutil.rmtree(MODELS)
+        make, os.makedirs = os.makedirs, lambda *a, **k: (_ for _ in ()).throw(OSError(28, 'No space left on device'))
+    else:
+        make, opened, ds.open = os.makedirs, ds.open, lambda *a, **k: (_ for _ in ()).throw(OSError(28, 'No space left on device'))
+    unmade = press(s, 49, 300)
+    s.wait()
+    os.makedirs = make
+    if refused == 'its file':
+        ds.open = opened
+    check('13. no room to make even %s: paused, holds no folder, and is back after a restart' % refused,
+          [state(s, unmade), s.busy_in([MODELS]), restarted(), why(s, unmade)],
+          ['paused', None, [(unmade, 'paused', 0)], NONE_LEFT % (drive, 'Nothing of it was fetched')])
+    os.makedirs(LORA, exist_ok=True)
+    s.resume(unmade)
+    s.wait()
+    check('13. and Resume gives the whole file', [state(s, unmade), whole(49)], ['complete', True])
+
+s = fresh(1000, at_once=1)
+let_go, came = hold(23, 50)
+filled, waiting = press(s, 23, 300), press(s, 24, 100)
+until(lambda: s.get_progress(filled).downloaded_bytes >= 50)
+one.others = 1000 - one.used() - 120
+let_go.set()
+s.wait()
+check('13. and the next one waiting is asked for room in its turn: paused too, nothing of it asked for',
+      [state(s, filled), state(s, waiting), fetched(24)], ['paused', 'paused', []])
+
+
+def joining(n, then=None, taken=False):
+    """
+    File n, fetched in four parts, on a disk with 40 bytes left as they are
+    joined; `then`, once the join was refused. With `taken`, there is room for
+    one part, and another program takes what it frees.
+    """
+    s = fresh(1000, parts=by('in parts'))
+    join, remove = s._join_parts, os.remove
+
+    def removed(path):
+        remove(path)
+        one.others += 75
+
+    def short_of_room(paths, hasher):
+        one.others = 1000 - one.used() - (115 if taken else 40)
+        if taken:
+            os.remove = removed
+        try:
+            return join(paths, hasher)
+        finally:
+            os.remove = remove
+            if then:
+                then()
+    s._join_parts = short_of_room
+    key = press(s, n, 300)
+    s.wait()
+    s._join_parts = join
+    return s, key
+
+
+s, joined = joining(21)
+check('14. the disk fills as parts are joined: paused, every part kept, no byte of it held twice',
+      [state(s, joined), sizes(21), s.get_progress(joined).downloaded_bytes, why(s, joined)],
+      ['paused', {'': 75, '.2': 75, '.3': 75, '.4': 75}, 300, FULL % (drive, '')])
+before = len(requests_of)
+s.resume(joined)
+s.wait()
+check('14. Resume with no room yet: says what the joining needs, and asks for nothing',
+      [state(s, joined), 'It needs 75 B more. 40 B is free' in why(s, joined), len(requests_of) - before], ['paused', True, 0])
+room_again(s, joined)
+check('14. and Resume once there is room joins them', [state(s, joined), whole(21), unfinished()], ['complete', True, []])
+
+# The last bytes of a part, still in memory when it was removed, are lost with the write refused after them.
+s, joined = joining(47, lambda: os.truncate(kept_file(47), 140), taken=True)
+check('14. the .partial shorter than the parts it stands for: left as it is, and the rest of them kept',
+      [state(s, joined), sizes(47)], ['paused', {'': 140, '.3': 75, '.4': 75}])
+room_again(s, joined)
+check('14. and Resume fetches what it lacks, the file whole', [state(s, joined), whole(47)], ['complete', True])
+handles = []
+
+
+def held_by_another(path):
+    """As a program holds it that lets it be read alone: it cannot be cut or removed."""
+    handles.append(_winapi.CreateFile(path, 0x80000000, 1, 0, 3, 0x80, 0))
+
+
+def let_go_of():
+    while handles:
+        _winapi.CloseHandle(handles.pop())
+
+
+s, joined = joining(48, lambda: held_by_another(kept_file(48)))
+let_go_of()
+check('14. the .partial held by another program just then: paused all the same, nothing lost',
+      [state(s, joined), sizes(48)], ['paused', {'': 115, '.2': 75, '.3': 75, '.4': 75}])
+room_again(s, joined)
+check('14. and Resume joins them, the file whole', [state(s, joined), whole(48), unfinished()], ['complete', True, []])
+
+BROKEN, REFUSED = OSError(5, 'Input/output error'), PermissionError(13, 'Permission denied')
+for way, at, error in (('one connection', 50, BROKEN), ('in order', 50, REFUSED), ('in parts', 50, BROKEN),
+                       ('in parts, as they are joined', 100, REFUSED)):
+    s = fresh(1000, parts=by(way.split(',')[0]))
+    OnDisk.broken = (at, error)
+    failed = press(s, 22, 300)
+    s.wait()
+    OnDisk.broken = None
+    check('15. %s, a write refused for another reason: an error, what came removed, as before' % way,
+          [state(s, failed), error.strerror in why(s, failed), unfinished()], ['error', True, []])
+by('in order')
+
+# Whole and in its place, but no room for the record beside it: an error, as before, and the file stays.
+s = fresh(1000)
+write_record, ds.write_civitai_info = ds.write_civitai_info, lambda *a: (_ for _ in ()).throw(OSError(28, 'No space left on device'))
+placed = press(s, 36, 300)
+s.wait()
+ds.write_civitai_info = write_record
+check('15. no room for the record beside a file that is in its place: an error saying so, the file kept',
+      [state(s, placed), 'No space left' in why(s, placed), whole(36)], ['error', True, True])
+
 # ------------------------------------------ some room is always left there
 ds.KEEP_FREE = KEPT_FREE
 s = fresh(100 * 1024 * 1024 + 299)
@@ -482,7 +751,61 @@ s = fresh(100 * 1024 * 1024 + 300)
 tight = press(s, 27, 300)
 s.wait()
 check('16. it leaves just that: it comes', [state(s, tight), whole(27)], ['complete', True])
+
+ds.KEEP_FREE = 100
+BUT = ', but for its last %s: that room is left for what else is saved there'
+for way in WAYS:
+    s, filled = fills(way, 28, 160)
+    check('16. %s, the disk fills on the way: the end of what came is given back, and it says how much' % way,
+          [state(s, filled), one.size - one.used(), sum(sizes(28).values()), s.get_progress(filled).downloaded_bytes, why(s, filled)],
+          ['paused', 100, 110, 110, FULL % (drive, BUT % '100 B')])
+    first_byte = room_again(s, filled)
+    check('16. %s: Resume goes on from there, the file whole' % way,
+          [state(s, filled), whole(28), first_byte > 0, unfinished()], ['complete', True, True, []])
+
+for then, kept in ((None, {'': 75, '.2': 75, '.3': 75, '.4': 15}),
+                   (lambda: held_by_another(kept_file(33) + '.4'), {'': 75, '.2': 75, '.3': 15, '.4': 75})):
+    s, joined = joining(33, then)
+    check('16. in parts, as they are joined%s: the last that can be cut gives its end' % (', the last one held by another program' if then else ''),
+          [state(s, joined), sizes(33), why(s, joined)], ['paused', kept, FULL % (drive, BUT % '60 B')])
+    let_go_of()
+    room_again(s, joined)
+    check('16. and Resume fetches that end, and joins them', [state(s, joined), whole(33), unfinished()], ['complete', True, []])
+
+# Its folder on a disk of its own, which fills, beside one with room.
+s = fresh(1000)
+split[0] = True
+let_go, came = hold(51, 50)
+filled = press(s, 51, 300, kind='VAE')
+until(lambda: s.get_progress(filled).downloaded_bytes >= 50)
+two.others = 1000 - two.used() - 160
+let_go.set()
+s.wait()
+check('16. the disk that fills is the one asked: its end given back there', [state(s, filled), two.size - two.used()], ['paused', 100])
+
+ds.KEEP_FREE = 400
+for way in WAYS:
+    s, filled = fills(way, 34, 160)
+    gave, back = [state(s, filled), sum(sizes(34).values()), one.size - one.used(), why(s, filled)], restarted()
+    room_again(s, filled)
+    check('16. %s, a small one, all of it given back: still paused, back after a restart, and Resume gives the whole file' % way,
+          [gave, back, state(s, filled), whole(34)], [['paused', 0, 210, NONE_LEFT % (drive, 'The 210 B that had come was removed: that room is left for what else is saved there')], [(filled, 'paused', 0)], 'complete', True])
 ds.KEEP_FREE = 0
+
+# ------------------------------- Cancel or Pause pressed just as the disk fills
+for way in WAYS:
+    s, filled = fills(way, 29, 120, lambda s, key: s.cancel(key))
+    check('17. %s, Cancel pressed as the disk fills: cancelled, nothing left of it' % way,
+          [state(s, filled), unfinished()], ['cancelled', []])
+    s, filled = fills(way, 35, 120, lambda s, key: s.pause(key))
+    check('17. %s, Pause pressed as the disk fills: paused by the press, what came kept' % way,
+          [state(s, filled), sum(sizes(35).values()), why(s, filled)], ['paused', 170, ''])
+    for button, ends, left in (('cancel', 'cancelled', 0), ('pause', 'paused', 170)):
+        s, filled = fills(way, 52, 120, lambda s, key: asking.__setitem__(0, lambda: getattr(s, button)(key)))
+        asking[0] = None
+        check('17. %s, %s pressed while the full disk is asked what is free: it wins too' % (way, button.title()),
+              [state(s, filled), sum(sizes(52).values()), why(s, filled) in ('', 'Download cancelled')], [ends, left, True])
+by('in order')
 
 # ------------------------------- Cancel or Pause pressed while the disk is asked
 for button, ends in (('cancel', 'cancelled'), ('pause', 'paused')):

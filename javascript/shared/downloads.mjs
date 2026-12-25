@@ -18,7 +18,7 @@ const shared = (name) => {
     }
     return asked.get(url);
 };
-const { TIMING, apiCall, escapeHtml, dataAttributes, safeId, safeUrl, setText, formatBytes, formatDay } = await shared('core.mjs');
+const { TIMING, apiCall, escapeHtml, dataAttributes, safeId, safeUrl, setText, formatBytes, sizeText, formatDay } = await shared('core.mjs');
 const { apiKeyIsMissing, ignoredTag } = await shared('ui_options.mjs');
 const { refreshWebUiModelLists } = await shared('forge.mjs');
 const { showNotice } = await shared('notices.mjs');
@@ -339,7 +339,7 @@ export function downloadControl(action, fileId, label, title, { disabled = false
 function renderDownloadItem(dl, prefix) {
     const status = dl.status || 'pending';
     const percent = dl.percent?.toFixed(1) || 0;
-    const downloaded = formatBytes(dl.downloaded_bytes || 0);
+    const downloaded = sizeText(dl.downloaded_bytes);
     const total = formatBytes(dl.total_bytes || 0);
     // finishing: on disk, being added to the library. Not complete until
     // it is, so that Complete and "Show in MM" arrive together.

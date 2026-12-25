@@ -2768,9 +2768,9 @@ try:
     filled = service.download_version(731, CHECKPOINT, in_parts(731, BIG))
 finally:
     del ds.open
-check('the disk fills up: an error saying so, what was written removed, no connection left open',
-      [filled.status, 'No space left' in (filled.error or ''), part_files(731), PartsSession.open_now],
-      ['error', True, [], 0])
+check('the disk fills up: paused saying so, what was written kept, no connection left open',
+      [filled.status, 'What was downloaded is kept' in (filled.error or ''), part_files(731), PartsSession.open_now],
+      ['paused', True, ['parts_731.safetensors.partial'], 0])
 
 # Left in parts by a version before 0.105.1: only what no part holds is fetched.
 lay_parts(732, 75, 75, 37, 37)

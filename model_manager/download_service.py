@@ -33,7 +33,7 @@ from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, field
 
 from .civitai import api_key_from_settings, paid_access_info
-from .disk_room import disk_of, size_text
+from .disk_room import disk_of, is_full, size_text
 from .file_identity import NAMED_IN_PROMPTS
 from .forge_host import DEFAULTS, setting
 from .hashing import HashResult
@@ -1421,14 +1421,15 @@ class DownloadService:
         # waiting for the download to finish. `hashed`: how many of the file's
         # bytes are in it, so a try that keeps them reads nothing again.
         hasher, hashed = hashlib.sha256(), 0
+        wrote = False
 
         try:
             for attempt in range(max_retries):
                 try:
                     # The first attempt starts where it was asked to - a fresh
                     # download never takes up a stale .partial - and each retry
-                    # from what the attempts before it kept (#291).
-                    offset = ((resume_from if attempt == 0 else os.path.getsize(target_path))
+                    # from what the attempts before it kept (#291), once one wrote.
+                    offset = ((os.path.getsize(target_path) if wrote else resume_from)
                               if os.path.exists(target_path) else 0)
                     # What a resume already has is read first, before Civitai
                     # is asked, so no connection waits on it (#492).
@@ -1494,6 +1495,7 @@ class DownloadService:
                         # refused download leaves no empty folder behind.
                         os.makedirs(os.path.dirname(target_path), exist_ok=True)
                         with open(target_path, 'ab' if offset else 'wb') as f:
+                            wrote = True
                             for chunk in response.iter_content(chunk_size=chunk_size):
                                 if self._is_paused(progress.file_id):
                                     # Kept, to be resumed from: nothing removed.
@@ -1575,6 +1577,8 @@ class DownloadService:
                     failure = f"Download failed after {max_retries} attempts: {_said(e)}"
 
                 except Exception as e:
+                    if is_full(e):
+                        return self._pause_full(progress, target_path)
                     progress.status = "error"
                     progress.error = f"Download error: {e}"
                     if os.path.exists(target_path):
@@ -2163,8 +2167,8 @@ class DownloadService:
                 try:
                     outcome = self._fetch_part(i, parts, bounds[i], paths[i], url, headers, storage,
                                                progress, hasher if i == 0 else None, response, stopped, pbar)
-                except Exception as e:                 # a full disk, say: the download fails, as today
-                    outcome = ("error", f"Download error: {e}")
+                except Exception as e:
+                    outcome = ("full", "") if is_full(e) else ("error", f"Download error: {e}")
                 if outcome is not None:
                     with lock:
                         stopped.setdefault("why", outcome)
@@ -2196,12 +2200,25 @@ class DownloadService:
             kind, message = why
             if kind == "pause":
                 return self._pause_saying(progress, message)
+            if kind == "full":
+                return self._pause_full(progress, partial_path)
             _remove_partial(partial_path)
             progress.status = "error"
             progress.error = message
             return False
 
-        refused = self._join_parts(paths, hasher)
+        try:
+            refused = self._join_parts(paths, hasher)
+        except OSError:
+            # What a join cut short had added of a part still there whole: a
+            # full disk held those bytes twice (#221).
+            still = next((i for i in range(1, parts) if os.path.exists(paths[i])), None)
+            if still is not None and os.path.getsize(partial_path) > bounds[still][0]:
+                try:
+                    os.truncate(partial_path, bounds[still][0])
+                except OSError:
+                    pass                             # another program reads it: a resume takes them off
+            raise
         if refused:
             number, error = refused
             return self._pause_saying(progress, f"Another program has part {number} of {progress.file_name} "
@@ -2343,6 +2360,38 @@ class DownloadService:
         progress.status = "paused"
         progress.error = why
         return False
+
+    def _pause_full(self, progress: DownloadProgress, partial_path: str) -> bool:
+        """
+        The disk filled while a download was written (#221): paused, with what
+        it has kept but for its end, given back until KEEP_FREE is free there.
+        A resume goes on from each file's size, so the end can go.
+        """
+        disk = disk_of(os.path.dirname(partial_path))
+        if not os.path.exists(partial_path):
+            # No room to make even the file: as one not begun, which a restart brings back.
+            with self._lock:
+                (self._jobs.get(progress.file_id) or {}).pop("partial_path", None)
+        if self._stopped(progress, partial_path):        # heard last: a slow disk takes its time to answer
+            return False
+        given, short = 0, KEEP_FREE - disk.free if disk else 0
+        for path in reversed([partial_path] + [f"{partial_path}.{n}" for n in _part_numbers(partial_path)]):
+            size = os.path.getsize(path) if os.path.exists(path) else 0
+            cut = min(size, short - given)
+            if cut > 0:
+                try:
+                    os.truncate(path, size - cut)
+                except OSError:
+                    continue                         # another program reads it: kept whole, the next one gives
+                given += cut
+        progress.downloaded_bytes = _partial_bytes(partial_path)
+        left = "that room is left for what else is saved there"
+        came = (f"What was downloaded is kept{f', but for its last {size_text(given)}: {left}' if given else ''}"
+                if progress.downloaded_bytes else
+                f"The {size_text(given)} that had come was removed: {left}" if given else "Nothing of it was fetched")
+        return self._pause_saying(progress, f"{disk.name if disk else 'The disk'} ran out of room while this file came. "
+                                            f"{came}. Make room there, then press Resume, "
+                                            "or Cancel in the downloads list to remove it.")
 
     def _no_room(self, job: Dict[str, Any], partial_path: str, size: int) -> Optional[str]:
         """
@@ -2695,14 +2744,18 @@ class DownloadService:
 
             # Its disk has room for what is left of it, or nothing is fetched (#221).
             listed = int((file_info.get("sizeKB") or 0) * 1024)
+            if not kept:
+                # Its .partial, where it had one, is gone: deleted by hand, to
+                # make room, say. Parts beside it are of no use without it.
+                gone = job.pop("partial_path", None)
+                if gone:
+                    _remove_parts(gone)
+                progress.downloaded_bytes = 0
             short = self._no_room(job, target_path + PARTIAL, listed)
             if short:
                 if not kept:
                     # Placed afresh by Resume: another folder may be picked in Model folders meanwhile.
-                    # Its .partial, where it had one, is gone: deleted by hand, to make room, say.
                     job.pop("folder", None)
-                    job.pop("partial_path", None)
-                    progress.downloaded_bytes = 0
                 progress.total_bytes = progress.total_bytes or listed
                 if not self._stopped(progress, target_path + PARTIAL):
                     self._pause_saying(progress, short)
@@ -2779,6 +2832,7 @@ class DownloadService:
                 partial_path = None              # kept and paused, or gone as the progress says
                 return progress
             partial_path = None
+            job.pop("room", None)                # nor is there a join to come
             # Under its name now: being added, which a download of the same
             # name meanwhile finds there and is answered by (#395).
             progress.status = "finishing"
@@ -2799,6 +2853,9 @@ class DownloadService:
             return progress
 
         except Exception as e:
+            if partial_path and is_full(e):
+                self._pause_full(progress, partial_path)
+                return progress
             say_failure(f"Download error: {e}")
             if partial_path and checked and os.path.exists(partial_path):
                 # Whole and checked, not yet in place: kept, never deleted (#390).

@@ -129,6 +129,10 @@ server = structuredClone(ALL).map((d) => (d.version_id === 4 ? dl(4, 'paused', {
 await waitFor('the paused one with its reason', () => text(4)?.includes('Resume to try'));
 check('a paused one with a reason: how far it got, and why',
       [text(4), buttons(4)], [`Paused - 40.00 MB / 100.00 MB · ${WHY}`, [['Resume', false], ['Cancel', false]]]);
+// Paused before its first byte, for want of room (#221): nothing has come, which is known.
+server = structuredClone(ALL).map((d) => (d.version_id === 4 ? dl(4, 'paused', { error: WHY, downloaded_bytes: 0 }) : d));
+await waitFor('the paused one with nothing of it', () => !text(4)?.includes('40.00 MB'));
+check('a paused one with nothing downloaded yet: 0 B of its size', text(4), `Paused - 0 B / 100.00 MB · ${WHY}`);
 server = structuredClone(ALL);
 await waitFor('the reason gone again', () => text(4) === 'Paused - 40.00 MB / 100.00 MB');
 

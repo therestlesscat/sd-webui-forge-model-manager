@@ -1,7 +1,9 @@
 """
-The room on the disk a download is written to (#221), asked before its first
-byte, and sizes as text, for whatever says how much room there is.
+The room on the disk a download is written to (#221): asked before its first
+byte, a disk that fills while it is written told from any other failure, and
+sizes as text, for whatever says how much room there is.
 """
+import errno
 import os
 import shutil
 from typing import NamedTuple, Optional
@@ -45,6 +47,11 @@ def _name(folder: str, device: int) -> str:
         except OSError:
             continue
     return folder
+
+
+def is_full(error: BaseException) -> bool:
+    """Whether a write was refused because its disk is full."""
+    return isinstance(error, OSError) and error.errno == errno.ENOSPC
 
 
 def size_text(count: int) -> str:
