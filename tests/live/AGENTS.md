@@ -187,3 +187,11 @@ test (live.8).
   `civitai/client.py`), all in one line. A download pressed just after a
   model was opened stood at Queued for some 20 s behind the page's own
   look-ups (#221): wait, before calling it a fault.
+- **env.23** **The Playwright test browser hides the page's scrollbars**
+  (`--hide-scrollbars`), so a check of a page's width, or of how many columns
+  fit, shows nothing wrong on either side. Read `innerWidth -
+  document.documentElement.clientWidth` first, on a page taller than its
+  window: 0 there, and the check proves nothing. A browser of the check's own,
+  launched in the same script with `ignoreDefaultArgs: ['--hide-scrollbars']`
+  and closed in a `finally`, showed 15 px; CDP's
+  `Emulation.setScrollbarsHidden` changed nothing (#510).

@@ -448,6 +448,19 @@ git-ignored: a probe is local, and written again when needed.
   page holds several, old markup beside new. Measure a row a change adds to at
   a phone's width too: #501's second button left a model's name 27 px in a
   420 px panel, one letter a line, where nothing was wrong at 700 or 1,200.
+- **One iframe is every window width, in one run.** Its width set from the
+  page around it, #510's probe laid the grid out at 721 widths, 1200 to 1920
+  px, and the fault showed at 60 of them: at a few widths picked by hand it
+  may not show at all. A place is compared on the screen, not inside the box
+  measured, which can slide whole. `--headless=new` draws a scrollbar, 15 px.
+  `--force-device-scale-factor=1.1` shows what whole pixels hide: `innerWidth
+  - clientWidth` was part of a pixel off there, and 3 of the 721 widths still
+  failed.
+- **A probe that times something runs on the real clock.** Under
+  `--virtual-time-budget` every time read 0.0 ms, and without it `--dump-dom`
+  prints as the page loads, before the probe is done. A picture the probe's
+  own server answers only after 11 s (`<img src="/slow">`) held the load until
+  the times were in (#510).
 - **Radios on one page share their pressed state by name.** A probe that draws
   several copies of one radio group shows only the last copy pressed: #363's
   bar, drawn once per tab and mode, measured right as each copy was added,

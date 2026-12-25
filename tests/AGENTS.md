@@ -337,6 +337,13 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   `.model-card.owned` a border and requires each of its selectors, with
   `.selected`, in the selected rule; each break fails it. A separate later
   rule naming the selected Owned card still passes (2026-12-01).
+- **A check that reads a style rule compares the whole value.** #510's check
+  that two parts add a room to their `right` asked whether the value held
+  `var(--mm-page-bar, 0px)`, and passed with the `+` turned into a `-`. Its
+  list of every part with `position: fixed` missed one written `fixed
+  !important` (both a build review's breaks), and read `.gen-menu,
+  .gen-menu-panel` as one name. A value is read with its `!important`, and a
+  list of selectors is split (2026-12-25).
 - **A failure report the console cannot print hides the failure.** A check
   expecting the settings' ⚙ failed on HEAD, and printing it crashed the
   suite on Windows' console (cp1252) before any FAIL line; `download_test`
