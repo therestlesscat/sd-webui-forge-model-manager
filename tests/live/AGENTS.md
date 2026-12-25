@@ -171,3 +171,19 @@ test (live.8).
 - **env.20** **A live check that downloads reads where the file will go
   first**: Model folders' `targets`, in `/model-manager/settings`. 7880 also
   loads folders other WebUIs use.
+- **env.21** **A live check of a full disk makes one.** On Windows, a virtual
+  disk of 600 MB, which the owner creates from an administrator's prompt
+  (`diskpart /s <file>`) and detaches after, given to 7880 as `--lora-dir`
+  alone: what Neo fetches at its start then lands elsewhere (env.18). Its
+  room is taken by growing a file beside the download. That comes late at
+  Civitai's speed: set to act at 40 MB, it acted at 131 MB of a 163 MB LoRA,
+  so a case of little downloaded is set to act at the first MB. With no
+  administrator, the download code alone runs against a 40 MB tmpfs in WSL
+  (`unshare -rm`). Each showed what the suite's stand-in disk did not: a
+  trace in the console for a pause that is handled, and "Unknown" for 0 bytes
+  in the downloads list (#221).
+- **env.22** **With no API key, as in settings of a check's own (env.18),
+  Civitai is asked once in 2 s after the first five** (`UNAUTH_RATE`,
+  `civitai/client.py`), all in one line. A download pressed just after a
+  model was opened stood at Queued for some 20 s behind the page's own
+  look-ups (#221): wait, before calling it a fault.

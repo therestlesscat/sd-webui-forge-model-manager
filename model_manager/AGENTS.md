@@ -829,7 +829,10 @@ LoRAs from); anything that shows one says whose it is (a whole path).
   refused too, and the file was left on disk with nothing naming it - a
   review caught it, and the live check on 7880 showed it. Only the parts
   join, removing an unheld file, really deleted. A path that cleans up after
-  a refusal is read for what Windows refuses it too.
+  a refusal is read for what Windows refuses it too. The file's shortening is
+  refused too where that program shares reading alone: `os.truncate` raises
+  `PermissionError` (errno 13) under both Pythons, and goes through where it
+  shares writing as well (probe, 2026-12-24, #221).
 
 ## Kept elsewhere, and true here too
 
