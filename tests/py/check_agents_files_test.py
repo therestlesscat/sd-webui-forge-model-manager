@@ -131,8 +131,9 @@ check('an agents file that imports another fails, naming the line',
       ([A + ':%d: an @ line imports ' % (NUMBERED.count('\n') + 2) + B + ' into every session that loads this file'], 1))
 
 RP = '.reverse-ponytail/'
-SETUP = ("## reverse-ponytail\n\nThis project follows reverse-ponytail's loop: the core, the adapters it "
-         "chose, its local workflow and its settings, loaded here in this order:\n\n")
+SETUP = ("## reverse-ponytail\n\nThis project follows reverse-ponytail's loop: the core's `LOOP.md`, "
+         "which says when to read the rules of each step, the adapters it chose, its local workflow "
+         "and its settings, loaded here in this order:\n\n")
 CORE = '# The loop\n\nThe rest is in the project\'s own files: its `' + A + '` or CLAUDE.md.\n'
 LOCAL = '# Local workflow\n\n- <a id="localrule.1.x"></a>**localrule.1.x:** The root `' + A + '` holds the rest, and `' + A + '`, "Versions".\n'
 LOCAL_BG = '# Backgrounds\n\n- **localrule.1.x:** As the ' + A + ' files said.\n'

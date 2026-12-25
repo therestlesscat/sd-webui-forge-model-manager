@@ -68,8 +68,9 @@ LOCAL_BACKGROUND = os.path.join(ROOT, '.reverse-ponytail', 'WORKFLOW-BACKGROUND.
 CORE = os.path.join(ROOT, '.reverse-ponytail', 'core', 'WORKFLOW.md')
 # reverse-ponytail's block in the root CLAUDE.md, as its setup writes it: this,
 # then one import a line.
-SETUP_BLOCK = ("## reverse-ponytail\n\nThis project follows reverse-ponytail's loop: the core, the adapters it "
-               "chose, its local workflow and its settings, loaded here in this order:\n\n")
+SETUP_BLOCK = ("## reverse-ponytail\n\nThis project follows reverse-ponytail's loop: the core's `LOOP.md`, "
+               "which says when to read the rules of each step, the adapters it chose, its local workflow "
+               "and its settings, loaded here in this order:\n\n")
 SETUP_IMPORT = re.compile(r'@(\.reverse-ponytail/\S+)$')
 # `WORKFLOW.md`, 5.4 - a step's rule by its number, A.2 for the agents' part -
 # wrapped across lines, comment markers and all, as a REFERENCE may be.
