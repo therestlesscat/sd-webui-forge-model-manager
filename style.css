@@ -1,8 +1,12 @@
 /* Model Manager Styles */
 
-/* Body scroll lock when modal is open */
+/* Body scroll lock when modal is open. The room its scrollbar took is kept
+   (holdPage in core.mjs, #510): Gradio's body is as wide as the window, its
+   padding outside that and written on it as 0. */
 body.mm-modal-open {
     overflow: hidden !important;
+    box-sizing: border-box;
+    padding-right: var(--mm-page-bar, 0px) !important;
 }
 
 /* Main container */
@@ -3232,7 +3236,8 @@ body.mm-modal-open {
 .mm-scroll-to-top {
     position: fixed;
     bottom: 56px;
-    right: 30px;
+    /* Placed against the window, which the held page's padding does not reach. */
+    right: calc(30px + var(--mm-page-bar, 0px));
     width: 48px;
     height: 48px;
     border-radius: 50%;
@@ -4654,7 +4659,8 @@ button.mm-banner-link {
    two at once sat on top of each other. */
 .mm-notices {
     position: fixed;
-    right: 16px;
+    /* As the scroll-to-top button's. */
+    right: calc(16px + var(--mm-page-bar, 0px));
     bottom: 16px;
     z-index: 10000;
     display: flex;

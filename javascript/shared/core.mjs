@@ -173,13 +173,51 @@ const holding = new Set();
 
 /**
  * Hold the page still while `who` is open over it, or let it go: the page
- * scrolls again only once nothing holds it. `who`: 'viewer', 'dialog' (the
- * metadata and Resources window), 'settings'.
+ * scrolls again only once nothing holds it. `who`: 'viewer', or 'dialogs' -
+ * every dialog, the settings window included.
+ *
+ * The hold hides the page's scrollbar, so the page is padded by the room it
+ * took (style.css), in the same step: the page got wider by it, and a grid
+ * short of one more column by less than that got it while a window was open
+ * (#510). Read as the first hold begins, and not again by one over it: by then
+ * there is no scrollbar to read.
  */
 export function holdPage(who, held) {
+    const before = holding.size > 0;
     if (held) holding.add(who);
     else holding.delete(who);
-    document.body.classList.toggle('mm-modal-open', holding.size > 0);
+    const now = holding.size > 0;
+    if (now === before) return;
+    const { body } = document;
+    if (now) {
+        body.style.setProperty('--mm-page-bar', `${scrollbarRoom()}px`);
+        body.classList.add('mm-modal-open');
+        return;
+    }
+    // Let go, the page is laid out without its scrollbar first: a grid the
+    // browser places can be a row shorter then, and near the page's end the
+    // browser cuts the scroll to it. Put back at once, whatever the page's
+    // own scroll-behavior is.
+    const at = window.scrollY;
+    body.classList.remove('mm-modal-open');
+    body.style.removeProperty('--mm-page-bar');
+    if (window.scrollY !== at) window.scrollTo?.({ top: at, behavior: 'instant' });
+}
+
+/**
+ * How much room the page's scrollbar takes, unrounded: the window's width with
+ * it, 100vw, less the page's own. 0 where it takes none, or the page is too
+ * short to have one. innerWidth and clientWidth are whole numbers: at 110% the
+ * room read from them was part of a pixel off, and a grid could still change.
+ */
+function scrollbarRoom() {
+    const widthOf = (element) => element.getBoundingClientRect?.()?.width || 0;
+    const ruler = document.createElement('div');
+    ruler.style.cssText = 'position: fixed; width: 100vw; height: 0; visibility: hidden;';
+    document.body.appendChild(ruler);
+    const room = widthOf(ruler) - widthOf(document.documentElement);
+    ruler.remove();
+    return Math.max(0, room);
 }
 
 export function setText(element, text) {
