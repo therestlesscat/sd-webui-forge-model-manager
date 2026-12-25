@@ -574,11 +574,14 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   ports.** At 959, break runs of two suites close together hung in
   `client.get`, with about 10,000 of 16,384 ports in TIME_WAIT; the cause
   was inferred, not traced (#434). A big loop calls the endpoint's function.
-- **`timeout` from WSL does not stop a Windows `node.exe`.** It ends the WSL
-  side; the suite runs on. Three hung copies of one suite kept running after
-  their runs timed out. Find them by command line - `Get-CimInstance
-  Win32_Process` with the suite's name in `CommandLine`, from `powershell.exe`
-  - and stop only those (`taskkill.exe /F /PID`).
+- **`timeout` from WSL does not stop the suites.** It ends the WSL side and
+  the runner; a suite the runner had started, a `python.exe` or a `node.exe`,
+  runs on, for seconds or until it is stopped. Three hung copies of one suite
+  kept running after their runs timed out. Find them by command line -
+  `Get-CimInstance Win32_Process` with the suite's name in `CommandLine`, from
+  `powershell.exe` - and stop only those (`taskkill.exe /F /PID`) before the
+  next run: `download_test`, started while a cut run's copy of it still ran,
+  failed at once with `FileExistsError` on its own folder (2026-12-25).
 - **Windows' Node wakes an idle timer on its clock's tick, 15.5 ms apart.**
   Measured with `node.exe`: 0, 1 or 10 ms take 15.2-15.5 ms, 16 ms takes
   29.7, 50 ms takes 62.2. A look every 50 ms slept 62; a 20 ms sleep, 31.

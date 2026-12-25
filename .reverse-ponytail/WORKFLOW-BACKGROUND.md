@@ -150,6 +150,10 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 
 - **[localrule.26.learningscommit](WORKFLOW.md#localrule.26.learningscommit): no review of a learnings round.** #495's learnings were written on the owner's yes, staged, and put to the owner's review in agent-review before their commit, as step 6 and step 8 would have a code commit. The owner (2026-12-13): "new local rule, there's no agent review or code review by me for learning changes. make changes, ask if i want to commit and commit if yes." #494's learnings had already been committed without the review on the owner's word.
 
+*Learned on the update to core 0.26.2.154, 2026-12-25:*
+
+- **[localrule.54.whenread](WORKFLOW.md#localrule.54.whenread): the same words, read too late.** The core had taken in eleven local rules, and since 0.26.0.152 a step's rules are read when the step starts. The agent compared the eleven with the core's text sentence by sentence, found them all there, kept two for when they are read, and offered nine as remove. One of the nine, that a run whose counts a message will give writes its output to a file, had been taken as read in time: the core has it in step 6, which starts once a commit's code is written. The owner agreed to all nine. The build review found that steps 2 and 5 ask for such runs too; it was put to the owner again, and stays as a phrase of the Work folder setting (fcadd4c).
+
 <a id="background.agents"></a>
 
 ## A. Agents in the loop
