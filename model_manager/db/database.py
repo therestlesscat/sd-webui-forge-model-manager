@@ -17,6 +17,7 @@ WHAT LIVES WHERE
 Connections are per-thread: scans and syncs run on several threads at once and
 SQLite objects cannot cross between them.
 """
+import json
 import os
 import sqlite3
 import threading
@@ -595,6 +596,24 @@ class ModelsDatabase:
     def generation_input_files(self, generation_id: int) -> Dict[str, str]:
         """A generation's kept source and layer files (#34), by Forge's input name."""
         return self._generations.input_files(generation_id)
+
+    def generation_sent_from(self, generation_ids) -> Dict[int, Tuple[str, int]]:
+        """The image each of these generations was sent from (#108)."""
+        return self._generations.sent_from_of(generation_ids)
+
+    def paths_of_generation_images(self, image_ids) -> Dict[int, str]:
+        """Where each of these images of yours is, of those still there."""
+        return self._generations.paths_of_images(image_ids)
+
+    def civitai_images_shown(self, image_ids) -> set:
+        """Which of these Civitai images the Civitai Images tab can show: those
+        in the gallery of a version with a file in the library."""
+        with self._cursor() as cursor:
+            cursor.execute("SELECT DISTINCT g.image_id FROM image_galleries g "
+                           "WHERE g.image_id IN (SELECT value FROM json_each(?)) "
+                           "AND EXISTS (SELECT 1 FROM files f WHERE f.version_id = g.version_id)",
+                           (json.dumps(sorted(image_ids)),))
+            return {row[0] for row in cursor.fetchall()}
 
     def generation_input_files_of(self, generation_ids) -> Dict[int, Dict[str, str]]:
         """The kept source and layer files of each of these generations (#34)."""

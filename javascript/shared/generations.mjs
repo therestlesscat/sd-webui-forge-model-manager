@@ -26,10 +26,64 @@ const { escapeHtml, safeId, saveFile } = await shared('core.mjs');
 const { showNotice } = await shared('notices.mjs');
 const { IMAGE_PLACEHOLDER_SVG, mediaFallback } = await shared('media.mjs');
 const { nsfwBadge } = await shared('nsfw.mjs');
+const { linkTo, open } = await shared('loading.mjs');
+const { tabItem } = await shared('menu.mjs');
 // The rating row, in a module of its own since the Civitai Images tab draws it
 // too (#361): it imports no module of your generations' (#283).
 const { ratingRowHtml } = await shared('rating.mjs');
 export { ratingRowHtml };
+
+// --------------------------------------------- the image it was sent from
+// What one of your images was sent from (#108), as the server names it: a
+// Civitai image, or one of your own, in `sent_from`. The image that was sent,
+// not the whole chain: that image's own says what it was sent from.
+
+const onCivitai = (from) => `https://civitai.com/images/${safeId(from.image)}`;
+
+/** The tab that shows the image it was sent from, or '': a Civitai image no version here shows, one of yours deleted. */
+function sentFromTab(from) {
+    if (from?.kind === 'civitai_image') return from.shown ? 'gallery' : '';
+    return from?.name ? 'generations' : '';
+}
+
+/** Shows the image it was sent from in its own tab, through the loading module (#184). */
+export function showSentFrom(image) {
+    const tab = sentFromTab(image?.sent_from);
+    return tab ? open(tab, 'showSearch', `image:${safeId(image.sent_from.image)}`) : false;
+}
+
+/** The viewers' "Sent from" row, after Made, with its buttons: none for an image that names none. `action` shows it (showSentFrom). */
+export function sentFromRows(image, action) {
+    const from = image?.sent_from;
+    if (!from) return [];
+    const tab = sentFromTab(from), civitai = from.kind === 'civitai_image';
+    const buttons = [
+        tab ? `<button type="button" class="mm-btn secondary mm-btn-small" data-action="${escapeHtml(action)}"${linkTo(tab,
+            civitai ? 'Search the Civitai Images tab for it' : 'Search the Generations tab for it')}>${civitai ? 'Show in Civitai Images'
+            : 'Show in Generations'}</button>` : '',
+        civitai ? `<button type="button" class="mm-btn secondary mm-btn-small" data-open-url="${onCivitai(from)}">View on Civitai</button>` : '',
+    ].join('');
+    return [['Sent from', civitai ? `Civitai image ${safeId(from.image)}` : from.name ? `Your image ${from.name}` : 'One of your images, deleted since',
+             buttons ? `<div class="mm-info-object">${buttons}</div>` : '']];
+}
+
+/**
+ * The same links in a tile's ⋯ menu; `show` shows the image given in its tab.
+ * None for a group, whose images can come from many, nor for a task whose
+ * images shown were sent from different ones.
+ */
+export function sentFromItems(tile, show) {
+    const images = tile?.kind === 'group' ? [] : tile?.images || [];
+    const from = images[0]?.sent_from;
+    if (!from || images.some((image) => image.sent_from?.kind !== from.kind || image.sent_from.image !== from.image)) return [];
+    const tab = sentFromTab(from), civitai = from.kind === 'civitai_image';
+    return [
+        ...(tab ? [tabItem(tab, { label: `Show the image it was sent from in ${civitai ? 'Civitai Images' : 'Generations'}`,
+                                  run: () => show(images[0]) })] : []),
+        ...(civitai ? [{ label: 'View the image it was sent from on Civitai',
+                         run: () => window.open(onCivitai(from), '_blank', 'noopener') }] : []),
+    ];
+}
 
 // ------------------------------------------------------------------ saving
 // Save image (#130): one of your images saved as its own file, from the route

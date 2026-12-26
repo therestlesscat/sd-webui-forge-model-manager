@@ -70,7 +70,7 @@ const {
 const {
     ratingRowHtml, keptViews, selectBarHtml, bulkDeleteQuestion, deleteManyGenerations, bulkDeleteReport,
     generationImageHtml, requestRating, requestImageDelete, requestGenerationDelete, pickRange,
-    FILE_GONE, generationSaveUrl, generationSaveHtml, saveMany,
+    FILE_GONE, generationSaveUrl, generationSaveHtml, saveMany, sentFromRows, sentFromItems, showSentFrom,
 } = await shared('generations.mjs');
 
 // The notice of a newer version beside the header's: it draws itself.
@@ -1320,11 +1320,12 @@ async function deleteSelected() {
 
 /**
  * What a tile's menu offers: an image's Resources (#362), Save image (#130)
- * and its sends into img2img (#299), then its checkpoint, if its images share
- * one, and the LoRAs they used.
+ * and its sends into img2img (#299), then the image it was sent from (#108),
+ * its checkpoint, if its images share one, and the LoRAs they used.
  */
 function tileMenu(tile) {
-    return [...saveManyItems(tile), ...resourcesItems(tile), ...saveItems(tile), ...img2imgItems(tile), ...menuFor(tile)];
+    return [...saveManyItems(tile), ...resourcesItems(tile), ...saveItems(tile), ...img2imgItems(tile),
+            ...sentFromItems(tile, (image) => showSource(tile, image)), ...menuFor(tile)];
 }
 
 /**
@@ -1459,6 +1460,13 @@ function showCivitaiImages(file, tile) {
     closeViewer();
     previousPlace.remember(placeOf(tile));
     return open('gallery', 'showSearch', `version:${file.version_id}`);
+}
+
+/** The image this one was sent from (#108), in the tab that shows it. */
+function showSource(tile, image) {
+    closeViewer();
+    previousPlace.remember(placeOf(tile, image));
+    return showSentFrom(image);
 }
 
 // ------------------------------------------------------------- the viewer
@@ -1617,6 +1625,7 @@ function infoHtml(tile, image, url) {
     const generation = generationOf(tile, image);
     return imageInfoHtml(image, {
         rows: [['Made', [formatWhen(generation.created_at, 'medium'), generation.mode].filter(Boolean).join(' · ')],
+               ...sentFromRows(image, 'generations.showSentFrom'),
                ['Checkpoint', (generation.checkpoint_path || '').split(/[\\/]/).pop()]],
         buttons: `<div class="mm-dialog-buttons mm-info-buttons">
             ${image.infotext ? `<button type="button" class="mm-btn secondary mm-btn-small"
@@ -1891,6 +1900,10 @@ work.provide('generations.view', ({ tile, image = 0 }) => viewTile(Number(tile),
 work.provide('generations.menu', ({ tile }, button) => openTileMenu(Number(tile), button));
 work.provide('generations.send', ({ tile }) => sendTile(Number(tile)));
 work.provide('generations.previousPosition', () => previousPlace.restore());
+work.provide('generations.showSentFrom', () => {
+    const { tile, image } = viewerAt(viewerIndex());
+    return image ? showSource(tile, image) : false;
+});
 work.provide('generations.delete', ({ tile }) => deleteTile(Number(tile)));
 // Not markup's: for code, and tests - grouping by a chain, the next part now,
 // and how many columns a wide image spans.

@@ -1508,6 +1508,23 @@ class GenerationsOps:
                        (path,))
         return ([] if cursor.fetchone() or not path else [path]), gone
 
+    # --------------------------------- the image a generation was sent from
+
+    def sent_from_of(self, generation_ids: Iterable[int]) -> Dict[int, Tuple[str, int]]:
+        """The image each of these generations names (#108): {generation: (kind, id)}, of those that name one."""
+        ids = json.dumps(list(dict.fromkeys(int(i) for i in generation_ids)))
+        with self._cursor() as cursor:
+            cursor.execute("SELECT id, sent_from, sent_image_id FROM generations WHERE sent_from IS NOT NULL "
+                           "AND id IN (SELECT value FROM json_each(?))", (ids,))
+            return {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
+
+    def paths_of_images(self, image_ids: Iterable[int]) -> Dict[int, str]:
+        """Where each of these images of yours is, of those still there."""
+        with self._cursor() as cursor:
+            cursor.execute("SELECT id, path FROM generation_images WHERE id IN (SELECT value FROM json_each(?))",
+                           (json.dumps(sorted(image_ids)),))
+            return {row[0]: row[1] for row in cursor.fetchall()}
+
     # ------------------------------------------------- synced from folders
 
     def held_paths(self) -> set:

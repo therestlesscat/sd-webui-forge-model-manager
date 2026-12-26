@@ -143,10 +143,10 @@ function rowsOf(value) {
             <td>${escapeHtml(written(item))}</td></tr>`).join('');
 }
 
-/** A field outside the groups, by its shape. `key` names it in the data, `name` on the page. */
-function fieldHtml(key, name, value) {
+/** A field outside the groups, by its shape. `key` names it in the data, `name` on the page; `under` is markup drawn under its value. */
+function fieldHtml(key, name, value, under = '') {
     const shape = shapeOf(value);
-    const titled = (inner) => `<div class="mm-info-field"><div class="mm-info-heading">${nameHtml(name)}</div>${inner}</div>`;
+    const titled = (inner) => `<div class="mm-info-field"><div class="mm-info-heading">${nameHtml(name)}</div>${inner}${under}</div>`;
     if (shape.kind === 'empty') return '';
     if (shape.kind === 'plain') return titled(`<div class="mm-info-value">${escapeHtml(written(shape.value))}</div>`);
     if (shape.kind === 'list') return titled(`<div class="mm-info-value">${escapeHtml(shape.value.map(written).join(', '))}</div>`);
@@ -189,8 +189,8 @@ function groupHtml(title, className, fields) {
 }
 
 /**
- * The panel for an image: `rows` the gallery's own, each a name and a value,
- * drawn first; `buttons` its markup, drawn last; `reading` whether the
+ * The panel for an image: `rows` the gallery's own, each a name and a value -
+ * and the markup of its buttons, where it has any - drawn first; `buttons` its markup, drawn last; `reading` whether the
  * sampler and schedule type are the server's reading (`mm_sampler`,
  * `mm_scheduler`, #302), with the stand-in Send uses for one this WebUI
  * lacks (#507) - the three Civitai galleries. The server writes one
@@ -244,7 +244,7 @@ export function imageInfoHtml(image, { rows = [], buttons = '', reading = false 
         ${resources.length ? `<div class="mm-info-heading">Resources</div>
             <div class="mm-info-resources">${resources.map((resource) => renderResource(resource)).join('')}</div>` : ''}
         <div class="mm-info-fields">
-            ${own.map(([name, value]) => fieldHtml(name, name, value)).join('')}
+            ${own.map(([name, value, under]) => fieldHtml(name, name, value, under)).join('')}
             ${fields.join('')}
         </div>
         ${groupHtml('Hires fix', 'mm-image-hires', hires)}

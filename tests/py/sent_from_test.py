@@ -1,7 +1,8 @@
 """
 The image a generation was sent from, as it is kept (#108): the columns v52
-adds, and what Force sync and a removed copy do to the ids they name. The
-page's half is tests/js/sent_from_test.mjs; a press's, generation_replay_test
+adds, what Force sync and a removed copy do to the ids they name, and what
+the page is told of them. The page's half is tests/js/sent_from_test.mjs, and
+where it shows it sent_from_links_test.mjs; a press's, generation_replay_test
 and generation_inputs_test.
 """
 import contextlib
@@ -27,7 +28,7 @@ fails = []
 
 def stopped(kind, error, trace):
     """What failed before a crash is said with it."""
-    print('\n'.join('FAIL ' + f for f in fails + [f'the suite stopped: {kind.__name__}: {error}']))
+    print('\n'.join('FAIL ' + f for f in fails + [f'the suite stopped: {kind.__name__}: {error}']), flush=True)
     os._exit(1)
 
 
@@ -132,6 +133,50 @@ with db._cursor() as cursor:
     recorded_twice._carry_sent(cursor, db._generations, early, kept)
 check('recorded twice: what was sent from the early copy names the kept one\'s image, and that takes the early one\'s own',
       (sent(from_early), sent(kept)), (('generation_image', images_of(kept)[0]), ('civitai_image', 77)))
+
+# ------------------------------------------ as the page is told of them
+from fastapi import FastAPI                                          # noqa: E402
+from fastapi.testclient import TestClient                            # noqa: E402
+from model_manager.api import generations as told                    # noqa: E402
+connection.execute("INSERT INTO models (id, name, type) VALUES (3, 'm', 'Checkpoint')")
+connection.execute("INSERT INTO versions (id, model_id, version_name) VALUES (7, 3, 'here'), (8, 3, 'not here')")
+connection.execute("INSERT INTO files (file_path, file_name, version_id) VALUES ('C:/m/a.safetensors', 'a', 7)")
+connection.execute("INSERT INTO image_galleries (version_id, image_id, page) VALUES (7, 4101, 0), (8, 4101, 0), (8, 4102, 0)")
+OUT = 'C:/made/'
+rows = [generation([OUT + '0.png', OUT + '00.png'], synced=False, sent_from='civitai_image', sent_image_id=4101),
+        generation([OUT + '1.png'], synced=False, sent_from='civitai_image', sent_image_id=4102),
+        generation([OUT + '2.png'], synced=False, sent_from='civitai_image', sent_image_id=4103),
+        generation([OUT + '3.png'], synced=False, sent_from='generation_image', sent_image_id=now[B]),
+        generation([OUT + '4.png'], synced=False, sent_from='generation_image', sent_image_id=first[C]),
+        generation([OUT + '5.png'], synced=False)]
+made = db.record_generations(rows)
+for g in made:
+    connection.execute("INSERT INTO generation_resources (image_id, generation_id, role, position, name, file_path) "
+                       "SELECT id, generation_id, 'checkpoint', 0, 'a', 'C:/m/a.safetensors' FROM generation_images WHERE generation_id = ?", (g,))
+connection.commit()
+WANT = [{'kind': 'civitai_image', 'image': 4101, 'shown': True}, {'kind': 'civitai_image', 'image': 4102, 'shown': False},
+        {'kind': 'civitai_image', 'image': 4103, 'shown': False}, {'kind': 'generation_image', 'image': now[B], 'name': 'b.png'},
+        {'kind': 'generation_image', 'image': first[C], 'name': None}, 'no word']
+check('each: a Civitai image in a gallery here, one in a gallery of a version not here, one in none; one of yours, one deleted; none',
+      [told._sent_views(db, made).get(g, 'no word') for g in made], WANT)
+by_generation = lambda images: [next((i.get('sent_from', 'no word') for i in images if i['generation_id'] == g), 'no image') for g in made]
+tiles = told.browse_page(db, 'all', 1)['tiles']
+check('    on the Generations tab\'s tiles', by_generation([i for tile in tiles for i in tile['images']]), WANT)
+check('    on each image of a batch', [i.get('sent_from') for tile in tiles for i in tile['images'] if i['generation_id'] == made[0]], [WANT[0]] * 2)
+grouped = [tile for tile in told.browse_page(db, 'all', 1, group='model')['tiles'] if tile['kind'] == 'group']
+check('    on a group\'s, each image its own', all(i.get('sent_from', 'no word') == WANT[made.index(i['generation_id'])] for tile in grouped for i in tile['images'] if i['generation_id'] in made)
+      and any(len({i['generation_id'] for i in tile['images']}) > 2 for tile in grouped), True)
+check('    in a model\'s Your generations', by_generation([i for card in told.generation_page(db, 'C:/m/a.safetensors', 'all', False)['generations'] for i in card['images']]), WANT)
+app = FastAPI()
+told.get_models_db = lambda: db
+told.register(app)
+shown = TestClient(app).get(f'/model-manager/generations/{made[0]}/images?nsfw_images=all').json()
+check('    and where every image of a batch is asked for', [i.get('sent_from') for i in shown.get('images', [shown])], [WANT[0]] * 2)
+statements = []
+connection.set_trace_callback(statements.append)
+told._sent_views(db, made)
+connection.set_trace_callback(None)
+check('read once each for a page: the generations, the Civitai images, yours', len([s for s in statements if s.lstrip().startswith('SELECT')]), 3)
 
 db.close()
 shutil.rmtree(WORK, ignore_errors=True)

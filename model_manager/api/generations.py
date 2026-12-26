@@ -39,7 +39,7 @@ from .common import failed, gate
 from ..console import say
 # A generation's send plan is Send's, for every source (#302).
 from ..send import stamp_readings
-from .. import generation_inputs, thumbnails
+from .. import generation_inputs, sent_from, thumbnails
 
 # The images a card shows before "Show images".
 PREVIEW_IMAGES = 4
@@ -150,10 +150,29 @@ def _kept_views(db, generation_ids) -> Dict[int, Dict[str, Any]]:
     return views
 
 
-def _image(row: Dict[str, Any], kept: Optional[Dict[int, Dict[str, Any]]] = None) -> Dict[str, Any]:
+def _sent_views(db, generation_ids) -> Dict[int, Dict[str, Any]]:
+    """
+    The image each of these generations was sent from (#108), as the viewers
+    and the menu name it: its kind and id; of a Civitai image whether the
+    Civitai Images tab can show it (`shown`); of one of your own its file's
+    name, None once it is deleted. Read once each, for a page of images.
+    """
+    named = db.generation_sent_from(generation_ids)
+    ids = {kind: {i for k, i in named.values() if k == kind} for kind in (sent_from.CIVITAI, sent_from.OWN)}
+    shown = db.civitai_images_shown(ids[sent_from.CIVITAI]) if ids[sent_from.CIVITAI] else set()
+    paths = db.paths_of_generation_images(ids[sent_from.OWN]) if ids[sent_from.OWN] else {}
+    return {generation: {"kind": kind, "image": image,
+                         **({"shown": image in shown} if kind == sent_from.CIVITAI
+                            else {"name": os.path.basename(paths[image].replace("\\", "/")) if image in paths else None})}
+            for generation, (kind, image) in named.items()}
+
+
+def _image(row: Dict[str, Any], kept: Optional[Dict[int, Dict[str, Any]]] = None,
+           sent: Optional[Dict[int, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """An image as the page draws one: its generation data as a Civitai
     image's meta, its level stamped as every image the page gets is; with
-    `kept` (_kept_views), what its generation's press started from."""
+    `kept` (_kept_views), what its generation's press started from, and
+    `sent` (_sent_views), the image it was sent from."""
     level = row.get("user_nsfw_level")
     from_prompt = level is None
     try:
@@ -189,6 +208,7 @@ def _image(row: Dict[str, Any], kept: Optional[Dict[int, Dict[str, Any]]] = None
         # Only where its generation kept them: every other image's answer
         # stays as it was.
         **({"inputs": (kept or {})[row["generation_id"]]} if row["generation_id"] in (kept or {}) else {}),
+        **({"sent_from": (sent or {})[row["generation_id"]]} if row["generation_id"] in (sent or {}) else {}),
     }
 
 
@@ -203,12 +223,13 @@ def _cards(db, by_generation: Dict[int, List[Dict[str, Any]]], whole: bool = Fal
     end = None if whole else PREVIEW_IMAGES
     images = db.get_generation_images([r["id"] for rows in by_generation.values() for r in rows[:end]])
     kept = _kept_views(db, drawn)
+    sent = _sent_views(db, drawn)
     cards = []
     for generation_id, rows in by_generation.items():
         card = dict(generations.get(generation_id) or {"id": generation_id})
         card["matching_count"] = len(rows)
         card.update(shared_levels(rows))
-        made = stamp_readings([_image(images[r["id"]], kept) for r in rows[:end] if r["id"] in images])
+        made = stamp_readings([_image(images[r["id"]], kept, sent) for r in rows[:end] if r["id"] in images])
         card["images"] = made[:PREVIEW_IMAGES]
         if whole:
             card["all"] = made
@@ -446,7 +467,8 @@ def _tiles(db, level, kind: str, by: Optional[str], section: Optional[str],
     values = _group_values(db, by, [u["u"] for u in units]) if by else {}
     sections = _group_values(db, section, [u["s"] for u in units]) if section else {}
 
-    kept = _kept_views(db, {r["generation_id"] for rows in previews.values() for r in rows})
+    drawn = {r["generation_id"] for rows in previews.values() for r in rows}
+    kept, sent = _kept_views(db, drawn), _sent_views(db, drawn)
     tiles = []
     for key, entry in zip(part, units):
         rows = previews.get(key) or []
@@ -457,7 +479,7 @@ def _tiles(db, level, kind: str, by: Optional[str], section: Optional[str],
         tile = {
             "kind": kind,
             "generation": {k: generation_row.get(k) for k in TILE_FIELDS},
-            "images": [{**_image(images[r["id"]], kept), "checkpoint_path": r["checkpoint_path"],
+            "images": [{**_image(images[r["id"]], kept, sent), "checkpoint_path": r["checkpoint_path"],
                         "checkpoint": file_ref(r["checkpoint_path"], known),
                         "loras": [file_ref(p, known) for p in image_loras.get(r["id"], [])]}
                        for r in rows if r["id"] in images],
@@ -1080,9 +1102,9 @@ def _register(app: FastAPI):
             rows = db.generation_scope_rows(Scope(files=files, generation=generation_id))
             shown, _ = _filtered(rows, nsfw, hide_promptless)
             images = db.get_generation_images([r["id"] for r in shown])
-            kept = _kept_views(db, [generation_id])
+            kept, sent = _kept_views(db, [generation_id]), _sent_views(db, [generation_id])
             return JSONResponse({"success": True,
-                                 "images": stamp_readings([_image(images[r["id"]], kept) for r in shown
+                                 "images": stamp_readings([_image(images[r["id"]], kept, sent) for r in shown
                                                            if r["id"] in images])})
         except Exception as e:
             say(f"Generation images error: {e}")

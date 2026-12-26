@@ -66,7 +66,7 @@ const {
 const {
     selectBarHtml, bulkDeleteQuestion, deleteManyGenerations, bulkDeleteReport, ratingRowHtml, keptViews,
     generationImageHtml, requestRating, requestImageDelete, requestGenerationDelete, pickRange, generationSaveHtml,
-    saveMany,
+    saveMany, sentFromRows, showSentFrom,
 } = await shared('generations.mjs');
 const {
     paidAccessLabel, isPaid, onSiteOnly, ON_SITE_ONLY, primaryFileIndex, renderDownloadControls, showChosenFile, downloads,
@@ -2896,7 +2896,8 @@ const generationViewerSource = {
         // server reading, which the server writes on some answers' images
         // and not on others - one generation read two ways.
         return imageInfoHtml(image, {
-            rows: [['Made', [when, card.mode].filter(Boolean).join(' · ')]],
+            rows: [['Made', [when, card.mode].filter(Boolean).join(' · ')],
+                   ...sentFromRows(image, 'modelManager.showSentFrom')],
             buttons: `<div class="mm-dialog-buttons mm-info-buttons">
                 ${image.infotext ? `<button type="button" class="mm-btn secondary mm-btn-small"
                     data-copy="${escapeHtml(image.infotext)}">Copy infotext</button>` : ''}
@@ -3863,6 +3864,14 @@ work.provide('modelManager.deleteGeneration', ({ generation }) => deleteGenerati
 work.provide('modelManager.showInCivitaiBrowser', () => showInCivitaiBrowser());
 work.provide('modelManager.showInCivitaiImages', () => showInCivitaiImages());
 work.provide('modelManager.restoreScrollPosition', () => previousPlace.restore());
+// The image one of your images was sent from (#108), in the tab that shows it.
+work.provide('modelManager.showSentFrom', () => {
+    const { image } = generationViewerImages()[viewerIndex()] || {};
+    if (!image) return false;
+    previousPlace.remember(`#mm_images [data-view-generation-image="${Number(image.id)}"]`);
+    closeViewer();
+    return showSentFrom(image);
+});
 
 /**
  * Started by the loading module once Gradio has drawn the tab (#183): what is
