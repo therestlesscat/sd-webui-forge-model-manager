@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.114 - The results always match the filters, and one press resets them
+
+*26 December 2026*
+
+A filter changed while results were on screen left the page showing one search and asking for another. Any change of a filter now clears the results, in the Model Manager and the Civitai Browser, until you load or search again. And one button puts the search text, every filter and the sort back to their defaults.
+
+- **0.114.0** (build 1092) - Changing any filter in the Model Manager or the Civitai Browser clears the results, and a line says to press Load Models, Search or Draw. Before, the old results stayed, and Next went on from their place with the new filters: in the Model Manager that could be an empty "Page 8/3". Save Search in the Model Manager now keeps Checkpoint Type and Commercial Use, which it left out: press it once more to add them to a search saved before. And deleting the last model on the last page shows the page before it, where the grid was left empty with no page buttons (#512).
+
 ## 0.113 - Your generations say which image they were sent from
 
 *25 December 2026*

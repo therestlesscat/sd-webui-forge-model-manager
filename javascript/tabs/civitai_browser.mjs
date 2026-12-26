@@ -208,7 +208,7 @@ const cardSize = createCardSize({ containerId: 'civitai_browser_app', logTag: 'C
 // settings each time a model opens.
 work.listen(window, 'mm-settings-saved', (e) => {
     refreshUiOptions().then(syncSfwOnlyEnabled);
-    // Drawn again at once; the results on the page stay until Search (#341).
+    // Drawn again at once; the results on the page go only where Type now asks for other kinds (#512).
     if ((e.detail?.changed || []).includes('model_manager_combine_lora_kinds')) {
         showLoraKinds(e.detail.settings.model_manager_combine_lora_kinds?.value === true);
     }
@@ -245,6 +245,8 @@ work.provide('cardPreview.model_manager_civitai_card_size', cardPreview);
 // cursors[1] = nextCursor from page 1 (use to fetch page 2)
 let cursors = [""];
 let hasMorePages = true;
+// askedBy() of the results on screen, or on their way; null with none.
+let resultsBy = null;
 
 // In-flight streaming search, so a new search can cancel the old one
 let activeStream = null;
@@ -457,6 +459,7 @@ function drawOptions() {
         { box: box('cb_hide_on_site'), counts: !lucky },
         { name: `Paid and Early Access: ${paid === 'only' ? 'Only' : 'Hide'}`, on: paid !== 'show', counts: !lucky },
     ]);
+    followFilters();
 }
 work.listen(document, 'change', (event) => {
     if (event.target?.closest?.('#cb_options_panel')) drawOptions();
@@ -724,6 +727,7 @@ async function drawModels() {
     const controller = new AbortController();
     activeStream = controller;
 
+    resultsBy = askedBy();
     const filters = drawFilters();
     const under = JSON.stringify(filters);
     const params = new URLSearchParams();
@@ -733,7 +737,8 @@ async function drawModels() {
 
     // A draw that brings no page goes back to the drawn page it was pressed on,
     // else the last one - or leaves the models of a search that landed over it.
-    const before = drawnPages[(shownDraw() || drawnPages.length) - 1] || [];
+    // Pages of other filters are not put back: changing those cleared them.
+    const before = (under === pagesUnder && drawnPages[(shownDraw() || drawnPages.length) - 1]) || [];
     const goBack = () => {
         if (!currentModels.length) currentModels = before;
         // Ticks made on it are of its own filters, not of this draw's. A search
@@ -835,9 +840,11 @@ function targetedLookup(query) {
 async function showModelById(modelId, versionId = null) {
     // Which images are safe depends on the NSFW prompt words too.
     isLoading = true;
+    const by = resultsBy;
     updateStatus(`Loading model ${modelId}...`);
     try {
         const data = await apiCall({ endpoint: `/model-manager/civitai/models/${modelId}` });
+        if (resultsBy !== by) return;    // a draw under other filters came since: the page is its
         if (!data.success || !data.model) {
             currentModels = [];
             opensOn = new Map();
@@ -869,7 +876,7 @@ async function showModelById(modelId, versionId = null) {
         console.error('[CivitaiBrowser] Targeted lookup failed:', e);
         updateStatus(`Could not load model ${modelId}: ${e.message}`);
     } finally {
-        isLoading = false;
+        loadEnded();
     }
 }
 
@@ -1033,7 +1040,7 @@ async function showModelsByIds(models, versions) {
         updateStatus(`Could not look these up on Civitai: ${e.message}`);
     } finally {
         status.done();
-        isLoading = false;
+        loadEnded();
     }
 }
 
@@ -1058,6 +1065,7 @@ async function searchModels(page = 1) {
     // Cards draw with the settings' image size (#192): its answer first -
     // for every search, the saved one a page opens with included.
     await uiOptions();
+    resultsBy = askedBy();
 
     // A targeted lookup is not a search: it names the model outright, so the
     // filters, the cursors and the prompt filter all have nothing to say.
@@ -1093,7 +1101,7 @@ async function searchModels(page = 1) {
         try {
             await searchModelsStreaming(page, cursors[cursorIndex] || "");
         } finally {
-            isLoading = false;
+            loadEnded();
         }
         return;
     }
@@ -1101,6 +1109,7 @@ async function searchModels(page = 1) {
     isLoading = true;
 
     const filters = getFilters();
+    const by = resultsBy;
     updateStatus('Searching...');
 
     try {
@@ -1111,6 +1120,7 @@ async function searchModels(page = 1) {
         };
 
         const result = await apiCall({ endpoint: '/model-manager/civitai/models', params });
+        if (resultsBy !== by) return;    // a draw under other filters came since: the page is its
 
         if (result.success) {
             // Apply card size from API response
@@ -1145,7 +1155,7 @@ async function searchModels(page = 1) {
         console.error('[CivitaiBrowser] Search error:', e);
         updateStatus(`Error: ${e.message}`);
     } finally {
-        isLoading = false;
+        loadEnded();
     }
 }
 
@@ -1184,7 +1194,8 @@ function renderGrid() {
     renderSharedGrid({
         gridId: 'cb_grid',
         cards: currentModels.map((model, index) => renderCard(model, index)),
-        empty: isStreaming ? filteringMessage() : 'No models found.',
+        empty: isStreaming ? filteringMessage()
+            : resultsBy === null ? "Click 'Search' to browse Civitai models." : 'No models found.',
         pagination,
     });
 }
@@ -2294,6 +2305,7 @@ function selectTag(tagName) {
         input.style.display = selectedTag ? 'none' : '';
         if (!selectedTag) input.focus?.();
     }
+    followFilters();
 }
 
 // Text typed but never chosen still counts at Search, as it always has, and
@@ -2713,6 +2725,38 @@ function applySearch(filters) {
     syncCheckpoint();
     syncSfwOnlyEnabled();
     drawOptions();
+}
+
+// ------------------------------------------------ results follow their filters
+// Any change of a filter clears the results (#512): each page is asked for
+// by the filters as they then are, so Next asked Civitai for the new ones
+// from the old search's place in its list.
+
+/** The filters as they are, to compare - the types sorted, as Civitai's own list puts them in another order once it is in. */
+const askedBy = () => JSON.stringify({ ...currentSearch(), types: typeValues().sort().join(',') });
+
+/** After any change of a filter: results of other filters go - at the end of a load, where one runs. */
+function followFilters() {
+    if (resultsBy === null || askedBy() === resultsBy) return;
+    activeStream?.abort();           // a page being checked, a draw: of the filters before
+    if (isLoading) return;
+    activeStream = null;             // a draw called off puts no page back
+    isStreaming = false;
+    resultsBy = null;
+    currentModels = [];
+    renderGrid();
+    updateStatus(`The filters changed. Press ${feelingLucky() ? 'Draw' : 'Search'} to see the new results.`);
+}
+for (const type of ['change', 'input']) {
+    work.listen(document, type, (event) => {
+        if (event.target?.closest?.('.cb-filters')) followFilters();
+    });
+}
+
+/** A search, a page or a lookup over: its results stay only where no filter changed meanwhile. */
+function loadEnded() {
+    isLoading = false;
+    followFilters();
 }
 
 async function saveCbSearch() {

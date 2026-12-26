@@ -208,6 +208,8 @@ releaseSaved();
 await waitFor('the saved search on the buttons', () => choice('mm_civitai') === 'Yes');
 check('497. Model Manager, a saved search put back: each menu button says its dropdown\'s value',
       [choice('mm_civitai'), choice('mm_newer_version'), $('mm_civitai').value], ['Yes', 'Available', 'Yes']);
+check('113.     saved before Save Search kept Checkpoint Type and Commercial Use, it leaves both as they are',
+      [$('mm_checkpoint_type').value, document.querySelectorAll('#mm_commercial_panel input[checked]').length], ['', 6]);
 check('497.     Base model says the saved base model, and Options counts Only Show Models with SFW images, marked',
       [choice('mm_base_model'), $('mm_base_model').value, ...optionsText()], ['Pony', 'Pony', '(1)', true]);
 check('497. each of the eleven pick menus listens for clicks and keys on the document\'s way down',

@@ -208,36 +208,37 @@ check('12. model 22, downloaded while it ran, shows Owned on the page put back',
 $('cb_period').value = 'Day';
 answers = [{ models: [], draw: { listed: true, matches: 0 } }];
 await press('search');
-check('12. a draw under other filters that finds nothing: the pages stay, on the one it was pressed on',
-      [ids(), strip(), status()], [pageOf(2), on('1 2 3 4', '2', true, true), 'No models match these filters.']);
+check('12. a draw under other filters that finds nothing: no page of the filters before is put back (#512)',
+      [ids(), strip(), status()], [[], null, 'No models match these filters.']);
 answers = [{ models: [], draw: { rate_limited: true, matches: null, asked: 3500, requests: 1 } }];
 await press('search');
-check('12. a draw Civitai cut short with nothing found: the status counts its models, not the page\'s put back',
-      [ids(), status().startsWith('Drew 0 models at random')], [pageOf(2), true]);
+check('12. a draw Civitai cut short with nothing found: the status counts its models',
+      [ids(), status().startsWith('Drew 0 models at random')], [[], true]);
 $('cb_period').value = 'AllTime';
+await draw();
+check('12. a draw under the first filters again: the pages drawn under them are there, and it is the next', strip(), on('1 2 3 4 5', '5', true, true));
 
 // ----------------------------------------------------------- the box unticked
-await pressPage(4);
 tick('civitaiBrowser.feelingLucky', false);
 check('13. the box unticked on the last draw: Next has nothing to draw, Prev still goes back',
-      strip(), on('1 2 3 4', '4', true, false));
+      strip(), on('1 2 3 4 5', '5', true, false));
 await press('prevPage');
-check('13. and does', ids(), pageOf(3));
+check('13. and does', ids(), pageOf(4));
 
 // -------------------------------------------- a search and a lookup between
 searchFails = true;
 await press('search');
 check('14. a search that fails leaves the drawn page, its strip still the draws\'',
-      [status(), ids(), strip()?.pages], ['Error: Civitai is down', pageOf(3), '1 2 3 4']);
+      [status(), ids(), strip()?.pages], ['Error: Civitai is down', pageOf(4), '1 2 3 4 5']);
 await press('prevPage');
-check('14. and it still goes back', [ids(), status()], [pageOf(2), 'Showing 3 models (draw 2 of 4)']);
+check('14. and it still goes back', [ids(), status()], [pageOf(3), 'Showing 3 models (draw 3 of 5)']);
 searchFails = false;
 await press('search');
 check('15. a search shows its own pages, not the draws\'', [ids(), strip()], [[801, 802, 803], on('1 2', '1', false, true)]);
 tick('civitaiBrowser.feelingLucky', true);
 await draw();
 check('15. the next draw under the same filters comes after those before the search: the server still leaves them out',
-      strip(), on('1 2 3 4 5', '5', true, true));
+      strip(), on('1 2 3 4 5 6', '6', true, true));
 await openTab('civitaiBrowser', 'showModel', 'model:901');
 await settle();
 check('16. a model shown from another tab is no draw: no strip', [ids(), strip()], [[901], null]);
@@ -246,7 +247,7 @@ $('cb_nsfw').checked = false;
 $('cb_search').value = '';
 tick('civitaiBrowser.feelingLucky', true);
 await draw();
-check('16. with that box put back, the draw after it still has those before', strip()?.pages, '1 2 3 4 5 6');
+check('16. with that box put back, the draw after it still has those before', strip()?.pages, '1 3 4 5 6 7');
 await openTab('civitaiBrowser', 'showModel', 'model:901');
 await settle();
 $('cb_search').value = '';
@@ -347,12 +348,12 @@ tick('civitaiBrowser.feelingLucky', false);
 $('cb_min_size').value = '9';
 $('cb_max_size').value = '2';
 await press('search');
-check('23. a search refused leaves the drawn page', [status(), cards().length], ['File size: Min is larger than Max.', 3]);
+check('23. a search refused, its size changed: the page drawn before is cleared', [status(), cards().length], ['File size: Min is larger than Max.', 0]);
 $('cb_min_size').value = '';
 $('cb_max_size').value = '';
 tick('civitaiBrowser.feelingLucky', true);
 await press('startOver');
-check('23. Start over after it: the models stay with no strip, not one whose Next does nothing', [cards().length, strip()], [3, null]);
+check('23. Start over after it: no strip', [cards().length, strip()], [0, null]);
 await draw();
 letGo = hold();
 await press('search');
@@ -364,8 +365,8 @@ await draw();
 check('24. and the next one page 2', strip()?.pages, '1 2');
 
 // ------------------------------------------- ticks on a page put back
-// A draw under other filters that brought nothing left the ticks made on the
-// page it put back to its own filters: the next draw under the page's lost them.
+// A draw that brought nothing left the ticks made on the page it put back to
+// itself: the next draw lost them.
 const click = (i) => cards()[i]?.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true }));
 const count = () => $('cb_select_bar')?.querySelector('.mm-select-count')?.textContent.trim();
 const period = $('cb_period').value;
@@ -373,22 +374,19 @@ const nothing = { models: [], draw: { listed: true, matches: 0, shown_total: 0 }
 tick('civitaiBrowser.selecting', true);
 for (const [what, answer] of [['finds nothing', nothing], ['fails', { error: 'Civitai is down' }]]) {
     await press('selectClear');
-    $('cb_period').value = 'Day';
     answers = [answer];
     await press('search');
     click(0);
     click(1);
-    $('cb_period').value = period;
     await draw();
-    check(`25. a draw under other filters that ${what}, two ticks on the page put back, a draw under the page's own: they stay`,
+    check(`25. a draw that ${what}, two ticks on the page put back, the next draw: they stay`,
           [count(), strip()?.pages.length > 3], ['2 models selected', true]);
     $('cb_period').value = 'Day';
     answers = [answer];
     await press('search');
-    answers = [answer];
-    click(2);
-    await press('search');
-    check(`25. and a second one under the other filters clears them`, count(), '0 models selected');
+    check(`25. and one under other filters clears them`, count(), '0 models selected');
+    $('cb_period').value = period;
+    await draw();
 }
 
 // ------------------------------------ Start over with nothing left out
@@ -399,8 +397,8 @@ check('26. models left out: Start over can be pressed', [$('cb_start_over_btn').
 $('cb_period').value = 'Day';
 answers = [nothing];
 await press('search');
-check('26. pages kept, the server leaving nothing out: it cannot, and says why, not that nothing was drawn', [strip() !== null, $('cb_start_over_btn').disabled, $('cb_start_over_btn').title],
-      [true, true, 'No drawn model is left out now: there is nothing to start over from.']);
+check('26. pages kept, the server leaving nothing out: it cannot, and says why, not that nothing was drawn', [$('cb_start_over_btn').disabled, $('cb_start_over_btn').title],
+      [true, 'No drawn model is left out now: there is nothing to start over from.']);
 $('cb_period').value = period;
 tick('civitaiBrowser.selecting', false);
 

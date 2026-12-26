@@ -173,6 +173,8 @@ let currentPage = 1;
 let totalPages = 1;
 let totalModels = 0;
 let pageSize = 0;  // the server's, from the Models per page setting
+// askedBy() of the results on screen, or on their way; null with none.
+let resultsBy = null;
 
 // Card sizing (default values, updated from API)
 // The cards' size as the server last gave it, applied when it changes (shared/grid.mjs).
@@ -282,6 +284,7 @@ function drawOptions() {
         { box: document.getElementById('mm_preview_show_nsfw'), counts: false },
         { box: document.getElementById('mm_sfw_only'), counts: true },
     ]);
+    followFilters();
 }
 work.listen(document, 'change', (event) => {
     if (event.target?.closest?.('#mm_options_panel')) drawOptions();
@@ -301,7 +304,7 @@ work.listen(window, 'mm-settings-saved', (e) => {
         previewLeastNsfwInitialized = true;
         previewLeastNsfwUserTouched = false;
     }
-    // Drawn again at once; the grid on the page stays until Load Models (#341).
+    // Drawn again at once; the grid on the page goes only where Type now asks for other kinds (#512).
     if (changed.includes('model_manager_combine_lora_kinds')) {
         showLoraKinds(e.detail.settings.model_manager_combine_lora_kinds?.value === true);
     }
@@ -476,6 +479,7 @@ function updateNsfwDisplay() {
     }
     // Its menu button's whole text, on hover (#497).
     titleMenuButton(display.closest('button'));
+    followFilters();                 // the ticks under Use max level follow the press a moment after its change
 }
 
 // Update Commercial Use display text
@@ -630,6 +634,7 @@ async function loadModels(page = 1) {
 
         // No page_size: the server uses the Models per page setting.
         const filters = getFilters();
+        resultsBy = askedBy();
         filters.page = page;
         filters.pinned = gridTab === 'pinned';
         const data = await apiCall({ endpoint: '/model-manager/models', params: filters });
@@ -674,6 +679,7 @@ async function loadModels(page = 1) {
         isLoading = false;
         if (loadBtn) loadBtn.disabled = false;
         loaded();
+        followFilters();             // a filter changed while it loaded
     }
     return drawn;
 }
@@ -820,7 +826,7 @@ function renderModelGrid(models) {
     renderSharedGrid({
         gridId: 'mm_grid',
         cards: (models || []).map((model, index) => mmCard(model, index)),
-        empty: gridTab === 'pinned'
+        empty: !gridLoaded ? "Click 'Load Models' to browse your models." : gridTab === 'pinned'
             ? 'No pinned models match your filters. Pin a model with the 📌 on its card to keep it in this tab.'
             : 'No models found matching your filters.',
         // The library's page count is known: the server gives the total.
@@ -2266,6 +2272,8 @@ async function deleteModel(scope = 'version', file = null) {
     if (failed.length < targets.length) {
         closeDetails();
         await loadModelsNow();
+        // The last page's last model gone: the page before it, not an empty one with no way back.
+        if (!currentModels.length && currentPage > 1) await loadModels(totalPages);
     }
     if (failed.length) {
         setStatus(withLeft(`Delete failed for ${failed.join('; ')}`), true);
@@ -3325,7 +3333,8 @@ async function showModel(query) {
         // Where the jump lands (#263): the model's details.
         return '#mm_details';
     }
-    if (currentModels.length === 0) {
+    // Not where a filter changed meanwhile and cleared what it found.
+    if (currentModels.length === 0 && gridLoaded) {
         // A file looked up by its path is named by its file name.
         const what = query.startsWith('path:') ? query.slice(5).split(/[\\/]/).pop() : query;
         setStatus(`Nothing found for "${what}". It may not be downloaded, or the database needs a refresh.`, true);
@@ -3482,6 +3491,8 @@ function currentSearchFilters() {
         nsfw_use_max: document.getElementById('mm_nsfw_use_max')?.checked || false,
         preview_least_nsfw: previewLeastNsfwFromCheckbox(),
         sfw_only: document.getElementById('mm_sfw_only')?.checked || false,
+        checkpoint_type: document.getElementById('mm_checkpoint_type')?.value || '',
+        commercial_use: [],
         nsfw_levels: []
     };
 
@@ -3490,7 +3501,40 @@ function currentSearchFilters() {
     nsfwCheckboxes.forEach(cb => {
         if (cb.checked) filters.nsfw_levels.push(cb.value);
     });
+    document.querySelectorAll('#mm_commercial_panel input[type="checkbox"][value]').forEach(cb => {
+        if (cb.checked) filters.commercial_use.push(cb.value);
+    });
     return filters;
+}
+
+// ------------------------------------------------ results follow their filters
+// Any change of a filter clears the results (#512): Next asked for page 8 of
+// a list with 3, as each page is asked for by the filters as they then are.
+
+/** The filters as they are, to compare - the preview box apart, which only says which pictures the cards show. */
+function askedBy() {
+    return JSON.stringify({ ...currentSearchFilters(), preview_least_nsfw: null });
+}
+
+/** After any change of a filter: results of other filters go - at the end of a load, where one runs. */
+function followFilters() {
+    if (resultsBy === null || isLoading || askedBy() === resultsBy) return;
+    // As the tab starts: no cards or counts, and Pinned loads nothing.
+    resultsBy = null;
+    currentModels = [];
+    currentPage = 1;
+    totalModels = 0;
+    gridTabCounts = null;
+    gridLoaded = false;
+    updateGridTabs();
+    renderModelGrid([]);
+    setStatus('The filters changed. Press Load Models to see the new results.');
+}
+// After what the press itself changes: a click on the highest NSFW level unticks it for a moment.
+for (const type of ['change', 'input']) {
+    work.listen(document, type, (event) => {
+        if (event.target?.closest?.('.model-manager-filters')) tabScope.later(followFilters, 0);
+    });
 }
 
 async function saveSearchFilters() {
@@ -3621,6 +3665,14 @@ function applySearchFilters(filters) {
         if (Object.prototype.hasOwnProperty.call(filters, 'sort_order')) document.getElementById('mm_sort_order').value = filters.sort_order;
         if (Object.prototype.hasOwnProperty.call(filters, 'allow_derivatives')) document.getElementById('mm_allow_derivatives').value = filters.allow_derivatives;
         if (Object.prototype.hasOwnProperty.call(filters, 'allow_different_license')) document.getElementById('mm_allow_different_license').value = filters.allow_different_license;
+        // Both kept since #113: a search saved before leaves them as they are.
+        if (Object.prototype.hasOwnProperty.call(filters, 'checkpoint_type')) document.getElementById('mm_checkpoint_type').value = filters.checkpoint_type;
+        if (Object.prototype.hasOwnProperty.call(filters, 'commercial_use')) {
+            document.querySelectorAll('#mm_commercial_panel input[type="checkbox"][value]').forEach(cb => {
+                cb.checked = filters.commercial_use?.includes(cb.value) || false;
+            });
+            updateCommercialDisplay();
+        }
         drawPickMenus();
 
         const sfwOnly = document.getElementById('mm_sfw_only');

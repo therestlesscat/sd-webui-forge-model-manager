@@ -124,7 +124,8 @@ cards a page holds, and their size.
   bookmarked, a newer version available, a minimum number of versions, file size, and
   licence terms (commercial use, sharing merges or derivative models, applying a different
   license to them). **Save Search** keeps them, and the tab opens with them; a right-click
-  on it forgets them. The grid shows nothing until **Load Models**
+  on it forgets them. The grid shows nothing until **Load Models**, and a changed filter
+  clears it until the next one
 - **Sort** by name, file size, file modified, published, scanned, downloaded, updated,
   rating, download count or image count, either way round
 - **New version**: a card whose model Civitai has published a version newer than any you
@@ -181,7 +182,8 @@ Search Civitai without leaving the WebUI, and download into the right model fold
 
 - **Search** by name, type (one or several), checkpoint type, base model, tag, period,
   file size and sort order, with results streamed in as they are found. **Save Search**
-  keeps the search, and runs it the first time the tab is opened
+  keeps the search, and runs it the first time the tab is opened. A changed filter clears
+  the results until the next Search
 - **Owned**: models you already have are marked, with a jump to them in the Model Manager,
   and a New version badge, as in the Model Manager, where Civitai has a newer one. A card
   stands for its model's newest version - the picture and base model it shows, and the

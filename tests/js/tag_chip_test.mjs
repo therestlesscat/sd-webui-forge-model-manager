@@ -158,7 +158,8 @@ $('cb_tag_chip_remove').dispatchEvent(new window.Event('click', { bubbles: true 
           [chipShown(), input.value, searched.length - before], [false, 'trees', 1]);
     holdModels = null;
     releaseModels();
-    await waitFor('the held search to end', () => $('cb_status').textContent.startsWith('Showing'));
+    // The tag typed is a filter changed (#512): what that search found is of other filters.
+    await waitFor('the held search to end', () => $('cb_status').textContent.startsWith('The filters changed'));
     input.value = '';
 }
 

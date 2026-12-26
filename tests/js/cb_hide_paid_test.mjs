@@ -247,9 +247,8 @@ check('Early Access: the badge says so, its tooltip and the Access row say until
       ['Early Access', `Early Access until ${formatDay(EA_END)}.`, `Early Access until ${formatDay(EA_END)}`,
        `Early Access until ${formatDay(EA_END)}.`]);
 
-// The search sets a card's version as it streams in: Show pressed while the
-// page fills, before its card has come, changes none, nor once the grid is
-// drawn again, here by Select.
+// The search sets a card's version as it streams in, and the grid drawn again,
+// here by Select, keeps it.
 let releaseCards;
 held = new Promise((resolve) => { releaseCards = resolve; });
 streamLines = oneCard(OLDER_PAID());
@@ -258,14 +257,13 @@ $('cb_status').textContent = '';
 $('cb_search_btn').dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the Only stream to open', () => asked.length === 1);
 await new Promise((resolve) => setTimeout(resolve, 30));
-press('show');
 releaseCards();
 held = null;
 await waitFor('the held Only search to finish', () => status().startsWith('Showing'));
 $('cb_select').checked = true;
 $('cb_select').dispatchEvent(new window.Event('change', { bubbles: true }));
 await new Promise((resolve) => setTimeout(resolve, 30));
-check('Show pressed while Only fills, the card coming after: it stands for its paid version, drawn again too',
+check('a card of an Only page stands for its paid version, drawn again too',
       drawn(), ['paid72', 'Pony', 'Paid']);
 $('cb_select').checked = false;
 $('cb_select').dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -306,9 +304,9 @@ $('cb_hide_owned').checked = false;
 check('Only alone', await firstWords(), 'Keeping only paid and Early Access models...');
 
 // ------------------------------------ a part pressed while the page fills
-// The words follow the part the search started with: Show pressed meanwhile
-// changes neither the grid's own text, drawn again by Select ticked, nor the
-// lines.
+// The words are the part's the search started with, the grid's own text drawn
+// again by Select ticked too. Another part pressed meanwhile is a filter
+// changed (#512): the page is called off, and what it found goes with it.
 let release;
 held = new Promise((resolve) => { release = resolve; });
 streamLines = [
@@ -321,7 +319,6 @@ $('cb_status').textContent = '';
 $('cb_search_btn').dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the stream to open', () => asked.length === 1);
 await new Promise((resolve) => setTimeout(resolve, 30));
-press('show');
 $('cb_select').checked = true;
 $('cb_select').dispatchEvent(new window.Event('change', { bubbles: true }));
 await new Promise((resolve) => setTimeout(resolve, 30));
@@ -329,10 +326,22 @@ const gridWords = $('cb_grid').textContent.replace(/\s+/g, ' ').trim();
 release();
 held = null;
 await waitFor('the held search to finish', () => status().startsWith('Showing'));
-check('Show pressed while Only fills: the end line still counts the free models',
+check('an Only page\'s end line counts the free models',
       status(), 'Showing 0 models (page 1) - skipped 9 free models');
-check('nor did the grid\'s own text, drawn again meanwhile, turn to another part\'s',
+check('and the grid\'s own text, drawn again meanwhile, is Only\'s',
       gridWords, 'Keeping only paid and Early Access models...');
+held = new Promise((resolve) => { release = resolve; });
+streamLines = oneCard(OLDER_PAID());
+asked.length = 0;
+$('cb_search_btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+await waitFor('the stream to open', () => asked.length === 1);
+await new Promise((resolve) => setTimeout(resolve, 30));
+press('show');
+release();
+held = null;
+await waitFor('the Only page to be called off', () => status().startsWith('The filters changed'));
+check('Show pressed while Only fills: the page is called off, no card of it left',
+      document.querySelectorAll('#cb_grid .model-card').length, 0);
 $('cb_select').checked = false;
 $('cb_select').dispatchEvent(new window.Event('change', { bubbles: true }));
 

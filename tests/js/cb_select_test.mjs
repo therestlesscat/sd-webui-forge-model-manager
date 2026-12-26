@@ -453,7 +453,6 @@ let releasePage;
 holdPage = new Promise((resolve) => { releasePage = resolve; });
 act('civitaiBrowser.nextPage');
 await new Promise((resolve) => setTimeout(resolve, 30));
-$('cb_search').value = 'cats';
 act('civitaiBrowser.search');
 holdPage = null;
 releasePage();

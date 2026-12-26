@@ -332,7 +332,8 @@ that the WebUI does not - and ask a real browser ("Probes").
 trusting stored hashes while a file is unchanged; the walk every sync starts
 with; the no-clobber rule on both tables; what a sync may and may not delete;
 what Civitai fails on, tried again at a sync's end; the console and the sync's
-log; trained-versus-merged inference; the NSFW rule and the licence filters;
+log; trained-versus-merged inference; the NSFW rule and the licence filters; a
+changed filter clearing the results;
 the not-found memo; the sync dialog, driven through the shipped module against
 the markup the tab actually serves.
 

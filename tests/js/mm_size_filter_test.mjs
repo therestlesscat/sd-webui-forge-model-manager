@@ -11,7 +11,7 @@ const { check, waitFor, done } = checker();
 
 const listed = [];
 const saves = [];
-let savedOnServer = { min_size: '1.5', max_size: '8' };
+let savedOnServer = { min_size: '1.5', max_size: '8', checkpoint_type: 'Merge', commercial_use: ['Image', 'Rent'] };
 globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     if (href.includes('/model-manager/saved-search')) {
@@ -51,6 +51,9 @@ check('in Advanced filters, a range: min and max, in one box named File size (GB
       sizeBox?.querySelector('.filter-caption')?.textContent], [true, true, 'File size (GB)']);
 await waitFor('the saved search', () => $('mm_min_size').value === '1.5');
 check('a saved search restores the range', [$('mm_min_size').value, $('mm_max_size').value], ['1.5', '8']);
+check('113. and Checkpoint Type and Commercial Use, kept since #113, on their buttons too',
+      [$('mm_checkpoint_type').value, $('mm_checkpoint_type_btn')?.querySelector('.filter-menu-choice')?.textContent,
+       $('mm_commercial_display').textContent], ['Merge', 'Merge', '2 of 6']);
 // Saved before Newer Version (#218), it has no value for it: Any.
 check('a search saved before Newer Version leaves it at Any', $('mm_newer_version')?.value, '');
 
@@ -68,6 +71,8 @@ $('mm_max_size').value = '6.5';
 $('mm_save_search_btn').dispatchEvent(new window.Event('click', { bubbles: true }));
 await waitFor('the save', () => saves.length > 0);
 check('Save Search keeps it', [saves.at(-1).filters.min_size, saves.at(-1).filters.max_size], ['2', '6.5']);
+check('113. and Checkpoint Type and Commercial Use', [saves.at(-1).filters.checkpoint_type, saves.at(-1).filters.commercial_use],
+      ['Merge', ['Image', 'Rent']]);
 
 // "Only Show Models with SFW images" too: it was left on, and Show model in
 // Model Manager, from a generation, found "nothing" for a model with an
