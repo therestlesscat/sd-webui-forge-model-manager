@@ -414,5 +414,11 @@ check('486.     only where calc-size() is known: no browser without it draws the
       [sel for sel, body in RULES if sel in (GROUP, TWO, WRAP, ANCHOR, BUTTON, LISTS)],
       [GROUP, TWO, WRAP, ANCHOR, BUTTON, LISTS])
 
+# ------------------------------------------------- the page numbers (#275)
+# Gradio gives a button in a tab 4px under it, and the last child none, with
+# !important: centred in their row, the last number sat 2px under the others.
+check('275. every page number has the same room under it, whatever Gradio gives a button',
+      [r['margin-bottom'] for r in rule_of('.mm-page-num') if 'margin-bottom' in r], ['0 !important'])
+
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

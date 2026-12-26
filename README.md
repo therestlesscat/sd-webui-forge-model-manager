@@ -205,7 +205,8 @@ Search Civitai without leaving the WebUI, and download into the right model fold
   random from all of Civitai, every model the Type, Checkpoint Type, Base Model, Tag,
   Period and NSFW filters allow as likely as any other; the search text, the sort and the
   checks above are set aside. Each Draw leaves out the models the draws before it showed
-  and every model already in your library; **Start over** forgets what was shown
+  and every model already in your library. The page numbers under the models go back to the
+  pages drawn before; **Start over** forgets them, and what was shown
 - **Select**: tick models on any page of your search, or across draws, then **Download
   selected**: each one's newest version joins the downloads queue
 - A model's images are read live from Civitai, a page at a time, with Load More, and have

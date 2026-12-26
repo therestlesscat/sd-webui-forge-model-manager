@@ -181,7 +181,7 @@ def create_civitai_browser_ui():
                         <span class="filter-tool-group filter-tool-buttons">
                             <span class="filter-buttons-set" id="cb_lucky_set">
                                 <label class="mm-checkbox-label" id="cb_lucky_label"
-                                       title="Search becomes Draw: a page of models drawn at random from all of Civitai, every model the filters allow equally likely. It uses Type, Checkpoint Type, Base model, Tag, Period and Include NSFW models; the search text, the sort, the file size, the checks in Options made after the search and the paid switch are set aside while it is ticked. A draw leaves out the models drawn before it, under the same filters, and those in your library.">
+                                       title="Search becomes Draw: a page of models drawn at random from all of Civitai, every model the filters allow equally likely. It uses Type, Checkpoint Type, Base model, Tag, Period and Include NSFW models; the search text, the sort, the file size, the checks in Options made after the search and the paid switch are set aside while it is ticked. A draw leaves out the models drawn before it, under the same filters, and those in your library. The page numbers under the models go back to the pages drawn before.">
                                     <input type="checkbox" id="cb_lucky" data-action="civitaiBrowser.feelingLucky"> I'm feeling lucky
                                 </label>
                                 <button type="button" id="cb_start_over_btn" class="mm-btn secondary" style="display: none" disabled

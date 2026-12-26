@@ -165,11 +165,16 @@ const PAID_CARD = 'mm_paid_card';
 // waits, are dropped once it is not the newest.
 let pageRequest = 0;
 // In I'm feeling lucky a draw is the next page: ticks stay while the draw's
-// filters do. The filters the ticks' draws were made under, how many draws
-// since, and which of them the grid shows - 0 for a search's page.
+// filters do. The filters the ticks' draws were made under.
 let drawnUnder = null;
-let drawCount = 0;
-let gridDraw = 0;
+// The pages drawn (#275), in the order drawn, each the models its cards are
+// drawn from: the page strip goes back to them. Kept until Start over, or
+// until a draw under other filters brings a page (pagesUnder: the filters they
+// were drawn under) - the server leaves their models out about as long.
+let drawnPages = [];
+let pagesUnder = null;
+/** Which drawn page the grid shows, from 1 - or 0: a search's, a lookup's, or none. */
+const shownDraw = () => drawnPages.indexOf(currentModels) + 1;
 // The gallery is a list of pages, as the Model Manager's is, but live: each
 // the next page of Civitai's, before the switches filter it, and Load More
 // adds the next (model_manager/gallery.py). Nothing is kept on the server;
@@ -470,7 +475,7 @@ function paidPassedOver(count) {
 // search ignores the ids a draw asks for - the sort, and the checks made
 // here, which cost requests per model. A draw leaves out the models the
 // draws before it showed and those the library has (#191): Start over, beside
-// it, forgets what was shown.
+// it, forgets what was shown. The page strip goes back to the pages drawn (#275).
 const NOT_IN_A_DRAW = "Not used while I'm feeling lucky is ticked.";
 // The models the draws have shown under the filters drawn last, as the
 // server counts them: what Start over would forget.
@@ -524,8 +529,11 @@ function syncLucky() {
         if (startOver.style.display !== display) startOver.style.display = display;
         if (startOver.disabled !== !shownTotal) startOver.disabled = !shownTotal;
         setTitle(startOver, shownTotal
-            ? `Forget the ${modelCount(shownTotal)} drawn so far, so they can be drawn again.`
-            : 'Nothing drawn yet: there is nothing to start over from.');
+            ? `Forget the ${modelCount(shownTotal)} drawn so far, and their pages, so they can be drawn again.`
+            // Pages kept over a draw that found nothing under other filters,
+            // where the server has let go of the models it left out.
+            : drawnPages.length ? 'No drawn model is left out now: there is nothing to start over from.'
+                : 'Nothing drawn yet: there is nothing to start over from.');
     }
 }
 work.afterUpdate(syncLucky);
@@ -538,8 +546,16 @@ async function startOver() {
         const data = await response.json();
         if (!data.success) throw new Error(data.error || 'the server did not forget them');
         shownTotal = 0;
+        // The cards stay with no strip: a search that landed while they were
+        // drawn would give them its own.
+        if (shownDraw()) {
+            cursors = [""];
+            hasMorePages = false;
+        }
+        drawnPages = [];
         syncLucky();
-        updateStatus(`Forgot the ${modelCount(forgot)} drawn so far: they can be drawn again.`);
+        renderGrid();
+        updateStatus(`Forgot the ${modelCount(forgot)} drawn so far, and their pages: they can be drawn again.`);
     } catch (e) {
         console.error('[CivitaiBrowser] Start over error:', e);
         updateStatus(`Error: ${e.message}`);
@@ -643,8 +659,10 @@ async function searchModelsStreaming(page, cursor) {
         console.error('[CivitaiBrowser] Stream error:', e);
         updateStatus(`Error: ${e.message}`);
     } finally {
-        if (activeStream === controller) activeStream = null;
-        if (!finished) {
+        // Superseded by a draw: the grid is that one's.
+        const latest = activeStream === controller;
+        if (latest) activeStream = null;
+        if (!finished && latest) {
             // stream cut short - show whatever arrived rather than nothing
             isStreaming = false;
             renderGrid();
@@ -706,16 +724,30 @@ async function drawModels() {
     const controller = new AbortController();
     activeStream = controller;
 
+    const filters = drawFilters();
+    const under = JSON.stringify(filters);
     const params = new URLSearchParams();
-    Object.entries(drawFilters()).forEach(([k, v]) => {
+    Object.entries(filters).forEach(([k, v]) => {
         if (v !== undefined && v !== null && v !== '' && v !== false) params.append(k, v);
     });
 
+    // A draw that brings no page goes back to the drawn page it was pressed on,
+    // else the last one - or leaves the models of a search that landed over it.
+    const before = drawnPages[(shownDraw() || drawnPages.length) - 1] || [];
+    const goBack = () => {
+        if (!currentModels.length) currentModels = before;
+        // Ticks made on it are of its own filters, not of this draw's. A search
+        // that called the draw off has said which are its own.
+        if (!controller.signal.aborted) drawnUnder = shownDraw() ? pagesUnder : null;
+        isStreaming = false;
+        renderGrid();
+        refreshOwnership();          // of the page put back, as showDraw's
+    };
     currentModels = [];
     currentPage = 1;
     opensOn = new Map();
     pageRequest++;                   // newer than any lookup still waiting
-    // A draw is one page: nothing comes before or after it.
+    // Civitai has no cursor for a draw: its page strip is drawnPages'.
     cursors = [""];
     hasMorePages = false;
     isStreaming = true;
@@ -736,13 +768,21 @@ async function drawModels() {
                 updateStatus(describeDrawProgress(evt));
             } else if (evt.type === 'done') {
                 finished = true;
-                currentModels = evt.models || [];
-                isStreaming = false;
+                const models = evt.models || [];
                 if (typeof evt.draw?.shown_total === 'number') shownTotal = evt.draw.shown_total;
+                if (models.length) {
+                    if (under !== pagesUnder) drawnPages = [];
+                    pagesUnder = under;
+                    drawnPages.push(models);
+                    currentModels = models;
+                    isStreaming = false;
+                    renderGrid();
+                    askOnSite(cardVersions());
+                } else {
+                    goBack();
+                }
                 syncLucky();
-                renderGrid();
-                askOnSite(cardVersions());
-                updateStatus(describeDraw(currentModels.length, evt.draw || {}));
+                updateStatus(describeDraw(models.length, evt.draw || {}));
             } else if (evt.type === 'error') {
                 throw new Error(evt.error);
             }
@@ -752,12 +792,22 @@ async function drawModels() {
         console.error('[CivitaiBrowser] Draw error:', e);
         updateStatus(`Error: ${e.message}`);
     } finally {
-        if (activeStream === controller) activeStream = null;
-        if (!finished) {
-            isStreaming = false;
-            renderGrid();
-        }
+        // Superseded by a newer draw or a streamed search: the grid is that one's.
+        const latest = activeStream === controller;
+        if (latest) activeStream = null;
+        if (!finished && latest) goBack();
     }
+}
+
+/** Go back to a page drawn before, or on to one after it (#275): as it was drawn, nothing asked of Civitai. */
+function showDraw(number) {
+    const models = drawnPages[number - 1];
+    if (!models || models === currentModels) return;
+    currentModels = models;
+    renderGrid();
+    closeDetails();
+    updateStatus(`Showing ${modelCount(models.length)} (draw ${number} of ${drawnPages.length})`);
+    refreshOwnership();              // what came to the library, or left it, since the page was drawn
 }
 
 // Search models using cursor-based pagination
@@ -1116,17 +1166,26 @@ function cardImage(version) {
 
 // Render model grid
 function renderGrid() {
+    const strip = { goTo: 'civitaiBrowser.goToPage', prev: 'civitaiBrowser.prevPage', next: 'civitaiBrowser.nextPage' };
+    const draw = shownDraw();
+    let pagination = '';
+    if (draw) {
+        // The drawn pages, and Next on the last one draws another.
+        const hasNext = draw < drawnPages.length || feelingLucky();
+        if (drawnPages.length > 1 || hasNext) {
+            pagination = renderGridPagination({ current: draw, last: drawnPages.length, hasNext, ...strip });
+        }
+    } else if (!isStreaming && (cursors.length > 1 || hasMorePages)) {
+        // Civitai's page count is not known: the pages are the ones a cursor
+        // leads to - so far as this search has been - and there is another
+        // while Civitai hands back a cursor for it.
+        pagination = renderGridPagination({ current: currentPage, last: cursors.length, hasNext: hasMorePages, ...strip });
+    }
     renderSharedGrid({
         gridId: 'cb_grid',
         cards: currentModels.map((model, index) => renderCard(model, index)),
         empty: isStreaming ? filteringMessage() : 'No models found.',
-        // Civitai's page count is not known: the pages are the ones a cursor
-        // leads to - so far as this search has been - and there is another
-        // while Civitai hands back a cursor for it.
-        pagination: !isStreaming && (cursors.length > 1 || hasMorePages) ? renderGridPagination({
-            current: currentPage, last: cursors.length, hasNext: hasMorePages,
-            goTo: 'civitaiBrowser.goToPage', prev: 'civitaiBrowser.prevPage', next: 'civitaiBrowser.nextPage',
-        }) : '',
+        pagination,
     });
 }
 
@@ -2058,7 +2117,7 @@ function pickCard(index, on, shift) {
     for (let i = from; i <= to; i++) {
         const model = currentModels[i];
         if (!model?.id) continue;
-        if (on) picked.set(model.id, { model, page: gridDraw || currentPage, index: i });
+        if (on) picked.set(model.id, { model, page: shownDraw() || currentPage, index: i });
         else picked.delete(model.id);
     }
     lastPicked = index;
@@ -2067,7 +2126,7 @@ function pickCard(index, on, shift) {
 
 function selectAllOnPage() {
     currentModels.forEach((model, index) => {
-        if (model?.id) picked.set(model.id, { model, page: gridDraw || currentPage, index });
+        if (model?.id) picked.set(model.id, { model, page: shownDraw() || currentPage, index });
     });
     showTicks();
 }
@@ -2719,10 +2778,8 @@ function search() {
         const under = JSON.stringify(drawFilters());
         if (under !== drawnUnder) {
             clearPicks();
-            drawCount = 0;
             drawnUnder = under;
         }
-        gridDraw = ++drawCount;
         lastPicked = -1;             // a shift-click's range is one draw's
         drawModels();
         return;
@@ -2735,21 +2792,30 @@ function search() {
     commitTypedTag();
     clearPicks();                    // every search starts with no ticks
     drawnUnder = null;
-    gridDraw = 0;
     // A search starts at page 1 with only the pages it has been to: a
     // filtered page's cursor holds what the filters found then, not now.
     cursors = [""];
-    hasMorePages = true;
+    // Until the search lands and says so: one that fails or is refused leaves
+    // the cards there, and a Next under them would lead nowhere.
+    hasMorePages = false;
     searchModels(1);
 }
 function prevPage() {
     lastPicked = -1;                 // a shift-click's range is one page's
+    const draw = shownDraw();
+    if (draw) return showDraw(draw - 1);
     if (currentPage > 1) {
         searchModels(currentPage - 1);
     }
 }
 function nextPage() {
     lastPicked = -1;
+    const draw = shownDraw();
+    if (draw) {
+        if (draw < drawnPages.length) showDraw(draw + 1);
+        else if (feelingLucky()) search();
+        return;
+    }
     // Can go next if there are more pages AND we have a cursor for it
     if (hasMorePages && cursors[currentPage]) {
         searchModels(currentPage + 1);
@@ -2757,6 +2823,7 @@ function nextPage() {
 }
 function goToPage(page) {
     lastPicked = -1;
+    if (shownDraw()) return showDraw(page);
     // Can navigate to any page we have a cursor for
     if (page >= 1 && page <= cursors.length && page !== currentPage) {
         searchModels(page);
@@ -2770,7 +2837,6 @@ async function showModel(query) {
     savedSearchDone = true;
     clearPicks();
     drawnUnder = null;
-    gridDraw = 0;
     await showTab('civitaiBrowser');
     const search = document.getElementById('cb_search');
     if (search) search.value = query;
@@ -2786,6 +2852,7 @@ async function showModel(query) {
     const lucky = document.getElementById('cb_lucky');
     if (lucky) lucky.checked = false;
     syncLucky();
+    if (shownDraw()) renderGrid();   // its Next draws no more, should the lookup be dropped (#462)
 
     await searchModels(1);
     // Where the jump lands (#263): the model's details - or, none found,
@@ -2814,7 +2881,10 @@ function showInCivitaiImages(modelId) {
 work.provide('civitaiBrowser.search', () => search());
 work.provide('civitaiBrowser.toggleTypeDropdown', () => typeList?.toggle());
 work.provide('civitaiBrowser.toggleOptions', () => optionsList?.toggle());
-work.provide('civitaiBrowser.feelingLucky', () => syncLucky());
+work.provide('civitaiBrowser.feelingLucky', () => {
+    syncLucky();
+    if (shownDraw()) renderGrid();   // Next on the last drawn page draws, while it is ticked
+});
 work.provide('civitaiBrowser.startOver', () => startOver());
 // Selecting, a click on a card ticks it instead (the listener beside Select).
 work.provide('civitaiBrowser.openModel', ({ index }) => (selecting ? undefined : openCard(Number(index))));

@@ -3,7 +3,7 @@
 // Ticked, Search becomes Draw: a page of models drawn at random from those
 // Civitai's own filters allow. What a draw cannot use - the text, the sort,
 // the checks made here - is greyed out and not sent, and keeps what it holds
-// for when the box is unticked. A draw is one page: no page strip.
+// for when the box is unticked. Its page strip is cb_drawn_pages_test's (#275).
 import { ROOT, act, checker, mountTab, startTab, tick } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_civitai_browser.py');
@@ -158,7 +158,7 @@ check('with Civitai\'s own filters', [sent.searchParams.get('types'), sent.searc
 check('and nothing a draw cannot use',
       ['query', 'sort', 'require_prompt', 'sfw_only', 'min_size_gb', 'cursor', 'paid', 'hide_paid'].filter((k) => sent.searchParams.has(k)), []);
 check('the models drawn fill the grid', cards(), 2);
-check('with no page strip: a draw is one page', pageStrip(), 0);
+check('with a page strip of one page: the pages drawn, not a search\'s (#275)', pageStrip(), 1);
 check('the status line says what it cost', status(),
       'Drew 2 models at random from about 600,000 that match - 250 ids asked in 2 requests');
 
@@ -174,14 +174,14 @@ check('the status line says what it left out', status(),
       + 'Left out: 40 seen before, 1,060 in your library');
 check('Start over can be pressed now, saying what it forgets',
       [startOver()?.disabled, startOver()?.title],
-      [false, 'Forget the 42 models drawn so far, so they can be drawn again.']);
+      [false, 'Forget the 42 models drawn so far, and their pages, so they can be drawn again.']);
 if (startOver()) {
     act('civitaiBrowser.startOver');
     await waitFor('Start over', () => forgotten.length === 1);
     await waitFor('the status', () => status().startsWith('Forgot'));
 }
 check('it asks the server to forget them, by POST', forgotten, ['POST']);
-check('says so', status(), 'Forgot the 42 models drawn so far: they can be drawn again.');
+check('says so', status(), 'Forgot the 42 models drawn so far, and their pages: they can be drawn again.');
 check('and has nothing left to forget', startOver()?.disabled, true);
 
 async function drawWith(draw, models = []) {

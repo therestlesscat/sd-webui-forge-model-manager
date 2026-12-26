@@ -1453,6 +1453,9 @@ body.mm-modal-open {
 .mm-page-num {
     min-width: 36px;
     height: 36px;
+    /* Gradio gives a button 4px under it, and the last child none: the last
+       number sat 2px lower than the rest. */
+    margin-bottom: 0 !important;
     padding: 0;
     border: 1px solid var(--border-color-primary, #374151);
     border-radius: 6px;

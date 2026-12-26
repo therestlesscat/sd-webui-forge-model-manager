@@ -277,6 +277,20 @@ posted.length = 0;
 await act('civitaiBrowser.downloadSelected');
 check('pressed draw by draw, each in its order', pressed(), [11, 13, 21, 23]);
 
+// Select all on the second drawn page, then a tick on the first, gone back to
+// (#275). 21 and 23 are on their way already, and are not asked for again.
+posted.length = 0;
+act('civitaiBrowser.selectAll');
+const turn = (name) => document.querySelector(`#cb_grid [data-action="civitaiBrowser.${name}"]`)?.dispatchEvent(
+    new window.Event('click', { bubbles: true }));
+turn('prevPage');
+await drawn(1);
+click(1);
+await act('civitaiBrowser.downloadSelected');
+check('275. Select all on a drawn page, then a tick on the one before: in the order drawn', pressed(), [12, 22]);
+turn('nextPage');
+await drawn(2);
+
 click(1);
 $('cb_period').value = 'Month';
 act('civitaiBrowser.search');
