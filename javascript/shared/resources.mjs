@@ -301,9 +301,9 @@ export function mergeImageResources(img, resolved, finished) {
     const meta = img.meta || {};
     const civitai = meta.civitaiResources || [];
     const legacy = meta.resources || [];
-    // A LoRA tagged in both prompts: the negative prompt's tag, as its chip
-    // goes back into the negative prompt (#202).
-    const tags = [...promptLoras({ prompt: meta.negativePrompt }), ...promptLoras({ prompt: meta.prompt })];
+    // A row shows one tag: of a LoRA tagged in both prompts, the positive
+    // prompt's, whose weight its chip's tooltip gives too (#294).
+    const tags = promptLoras(meta);
 
     const byVersion = new Map();
     // Whether a checkpoint's hash has no answer yet: the dialog draws no row for it as text

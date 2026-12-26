@@ -654,16 +654,16 @@ check('    the same rows, each tag as the prompt wrote it (#202): Civitai\'s, th
       [subLine(9101), subLine(9103), panel().querySelector('.mm-res-unresolved .mm-res-tag')?.textContent],
       ['LoRA · <lora:grainremover_v090:0.6:lbw=X>', 'LoRA · <lora:FilmGrain:0.7:1.2>', '<lora:goodhands:1.25@0,0@0.5>']);
 document.querySelector('#mm_meta_modal')?.close();
-// One tagged in both prompts shows the negative prompt's tag, the prompt its
-// chip goes back into; one tagged in the negative alone, its own; one tagged
-// with nothing after its name, as it is, not at the list's weight (#202).
+// One tagged in both prompts shows the positive prompt's tag (#294); one tagged in
+// the negative alone, its own; one tagged with nothing after its name, as it
+// is, not at the list's weight (#202).
 await showImageResources({ meta: { prompt: 'a lighthouse <lora:bothlora:0.8> <lora:barelora>',
     negativePrompt: 'blurry <lora:bothlora:-0.5:lbw=Y> <lora:neglora:-1>',
     resources: [{ type: 'lora', name: 'bothlora' }, { type: 'lora', name: 'neglora' }, { type: 'lora', name: 'barelora', weight: 0.7 }] } }, null);
 await waitFor('the rows', () => !!panel() && !panel().textContent.includes('Looking up'));
-check('    rows Civitai does not know: a tag in both prompts the negative\'s, one in the negative alone, one with nothing after its name',
+check('    rows Civitai does not know: a tag in both prompts the positive\'s, one in the negative alone, one with nothing after its name',
       Array.from(panel().querySelectorAll('.mm-res-unresolved .mm-res-tag')).map((t) => t.textContent),
-      ['<lora:bothlora:-0.5:lbw=Y>', '<lora:neglora:-1>', '<lora:barelora>']);
+      ['<lora:bothlora:0.8>', '<lora:neglora:-1>', '<lora:barelora>']);
 document.querySelector('#mm_meta_modal')?.close();
 await showImageResources({ meta: { prompt: 'a lighthouse', civitaiResources: [
     { type: 'LORA', name: 'Grain Remover', modelVersionId: 9101 }, { type: 'Checkpoint', name: 'Anime Base', modelVersionId: 9102 }] } }, null);

@@ -113,11 +113,13 @@ function sameNameNote(missing, listed) {
  * Returns { chips, renames }: a chip is { key, kind, name, weight, written,
  * installed, where, title, versionId, modelId, hash }, `name` being what goes
  * in the prompt - the file's stem, which Forge always knows it by. `where` is
- * the prompt the image had it in, else the positive one. `written`, on a
+ * the prompt the image had it in, 'positive' or 'negative', or 'both' (#294);
+ * 'positive' where neither names it. `written`, on a
  * LoRA a prompt's tag names - by the file's name or one the image used for it,
  * in the prompt it goes to - is what that tag holds after the name, and
  * its weight is the tag's: a resource list can give none, or the first number
- * alone (#202). versionId, modelId
+ * alone (#202). In both, they are the positive prompt's, and `inNegative` the
+ * negative's { weight, written }. versionId, modelId
  * and hash are what the image names it by, for downloading one that is not
  * installed; any may be null. `sameName`, on an installed one, is what it says
  * of a missing one of its name (sameNameNote). renames: [{ from, to }].
@@ -287,23 +289,26 @@ export function collectResourceChips(meta, files, gallery = null, missing = null
         chips.delete(chip.key);
     }
 
-    let negative = (meta && meta.negativePrompt) || '';
-    for (const { from, to } of renames) negative = renameLoraTags(negative, from, to);
+    const renamed = (text) => renames.reduce((out, { from, to }) => renameLoraTags(out, from, to), text || '');
+    const texts = { positive: renamed(meta && meta.prompt), negative: renamed(meta && meta.negativePrompt) };
     const tagsIn = { positive: promptLoras({ prompt: meta && meta.prompt }),
                      negative: promptLoras({ prompt: meta && meta.negativePrompt }) };
     const result = [...chips.values()].map(({ aliases, said, ...chip }) => {
-        // The prompt the image had it in, by any name the image used for it -
-        // a LoRA's infotext name too - and, for a LoRA, its tag there (#202).
+        // The prompts the image had it in, by any name the image used for it -
+        // a LoRA's infotext name too - and, for a LoRA, its tag in each (#202).
         const known = [chip.name, ...aliases, ...(chip.kind === 'lora' && said ? [said] : [])];
-        const named = known.some((n) => promptHasChip(negative, { ...chip, name: n }));
-        const where = named ? 'negative' : 'positive';
-        if (chip.kind === 'lora') {
-            const names = known.map((n) => String(n).toLowerCase());
-            const tag = tagsIn[where].find((t) => names.includes(t.name.toLowerCase()));
-            if (tag) Object.assign(chip, { weight: tag.weight, written: tag.written });
-        }
+        const names = known.map((n) => String(n).toLowerCase());
+        const held = ['positive', 'negative']
+            .filter((side) => known.some((n) => promptHasChip(texts[side], { ...chip, name: n })));
+        const tagIn = (side) => {
+            const tag = chip.kind === 'lora' && tagsIn[side].find((t) => names.includes(t.name.toLowerCase()));
+            return tag ? { weight: tag.weight, written: tag.written } : {};
+        };
+        const first = held[0] || 'positive';
+        const both = held.length > 1;
+        Object.assign(chip, tagIn(first), both ? { inNegative: tagIn('negative') } : {});
         chip.weight = chip.weight ?? (chip.kind === 'lora' ? DEFAULT_LORA_WEIGHT : null);
-        chip.where = where;
+        chip.where = both ? 'both' : first;
         return chip;
     });
     return { chips: result, renames };
@@ -753,7 +758,7 @@ export function showResourceChips(tab, chips) {
     const chipsHtml = resourceChips[tab].map((chip, index) => {
         if (pending && !chip.installed) return '';
         const notes = [chip.kind === 'lora' ? `weight ${chip.written || chip.weight}` : 'embedding',
-                       chip.where === 'negative' ? 'negative prompt' : ''].filter(Boolean);
+                       { negative: 'negative prompt', both: 'both prompts' }[chip.where]].filter(Boolean);
         const missing = stateOf(chip);
         const title = missing ? missing.title : `${chip.title} (${notes.join(', ')})`
             + (chip.substitute ? `: ${chip.substitute}, the newest, as the image's version is deleted from Civitai` : '');
@@ -814,15 +819,16 @@ function onResourceChipClick(tab, event) {
         else downloadChip(chip);
         return;
     }
-    // Out of whichever prompt has it - it may have been moved by hand -
-    // else into the one the image had it in.
+    // Out of every prompt that has it - it may have been moved by hand - else
+    // into each the image had it in, with its tag there (#294).
     const { positive, negative } = promptBoxes(tab);
-    const box = promptHasChip(positive?.value, chip) ? positive
-        : promptHasChip(negative?.value, chip) ? negative
-        : chip.where === 'negative' ? negative : positive;
-    if (!box) return;
-    box.value = toggleChip(box.value, chip);
-    box.dispatchEvent(new Event('input', { bubbles: true }));
+    const holding = [positive, negative].filter((box) => promptHasChip(box?.value, chip));
+    const into = { positive: [positive], negative: [negative], both: [positive, negative] }[chip.where];
+    for (const box of holding.length ? holding : into) {
+        if (!box) continue;
+        box.value = toggleChip(box.value, box === negative ? { ...chip, ...chip.inNegative } : chip);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     updateResourceChipStates(tab);
 }
 

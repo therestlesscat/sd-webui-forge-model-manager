@@ -2873,6 +2873,65 @@ check('and a small note under the chips says some were matched by name',
 delete library.names;
 click(row().querySelector('[data-chips-clear]'));
 
+// ------------------------------------ a resource in both prompts (#294)
+// A press took it out of the positive prompt alone: the chip stayed filled, as
+// if nothing had happened, and once it was out of both it came back in the
+// negative one alone. One press takes it out of both now, and the next puts
+// it back into each prompt the image had it in, with its own tag there.
+const typed = (box, text) => { box.value = text; box.dispatchEvent(new window.Event('input', { bubbles: true })); };
+const both = (name) => [positiveBox.value, negativeBox.value, chip(name).classList.contains('active')];
+IMAGE.meta = {
+    prompt: 'a cat, <lora:add_detail:0.8>, easynegative', steps: 20,
+    negativePrompt: 'blurry, <lora:add_detail:-0.5>, easynegative',
+    resources: [{ type: 'lora', name: 'add_detail', hash: 'AAAA' }, { type: 'embed', name: 'easynegative', hash: 'bbbb' }],
+};
+await send();
+await waitFor('the chips of both', () => Boolean(chip('add_detail')));
+check('each chip\'s tooltip says it is in both prompts', ['add_detail', 'easynegative'].map((n) => /both prompts/.test(chip(n).title)),
+      [true, true]);
+check('a LoRA\'s gives the positive prompt\'s weight', /weight 0\.8,/.test(chip('add_detail').title), true);
+// Gradio takes a box's new text from its input event alone.
+const told = [];
+const hear = { positive: () => told.push('positive'), negative: () => told.push('negative') };
+positiveBox.addEventListener('input', hear.positive);
+negativeBox.addEventListener('input', hear.negative);
+click(chip('add_detail'));
+check('each prompt box is told of the press', told, ['positive', 'negative']);
+positiveBox.removeEventListener('input', hear.positive);
+negativeBox.removeEventListener('input', hear.negative);
+check('a LoRA in both prompts: one press takes it out of both, and the chip empties', both('add_detail'),
+      ['a cat, easynegative', 'blurry, easynegative', false]);
+click(chip('add_detail'));
+check('the next puts it back into both, each with its own weight', both('add_detail'),
+      ['a cat, easynegative, <lora:add_detail:0.8>', 'blurry, easynegative, <lora:add_detail:-0.5>', true]);
+click(chip('easynegative'));
+check('an embedding in both prompts: one press takes it out of both', both('easynegative'),
+      ['a cat, <lora:add_detail:0.8>', 'blurry, <lora:add_detail:-0.5>', false]);
+click(chip('easynegative'));
+check('and the next puts it back into both', both('easynegative'),
+      ['a cat, <lora:add_detail:0.8>, easynegative', 'blurry, <lora:add_detail:-0.5>, easynegative', true]);
+typed(negativeBox, 'blurry');
+click(chip('add_detail'));
+click(chip('add_detail'));
+check('taken out of the negative by hand, then two presses: back in both, as the image had it', both('add_detail'),
+      ['a cat, easynegative, <lora:add_detail:0.8>', 'blurry, <lora:add_detail:-0.5>', true]);
+// One the image had in one prompt alone goes back there (#293), whatever was typed meanwhile.
+IMAGE.meta = { prompt: 'a cat', negativePrompt: 'blurry, <lora:add_detail:-0.5>', steps: 20,
+               resources: [{ type: 'lora', name: 'add_detail', hash: 'AAAA' }] };
+await send();
+await waitFor('the chip of one', () => Boolean(chip('add_detail')));
+click(chip('add_detail'));
+check('a LoRA in the negative prompt alone comes out of it', both('add_detail'), ['a cat', 'blurry', false]);
+click(chip('add_detail'));
+check('and goes back into it with its tag, the positive prompt untouched', both('add_detail'),
+      ['a cat', 'blurry, <lora:add_detail:-0.5>', true]);
+typed(positiveBox, 'a cat, <lora:add_detail:1>');
+click(chip('add_detail'));
+check('typed into the positive prompt too: one press takes both out', both('add_detail'), ['a cat', 'blurry', false]);
+click(chip('add_detail'));
+check('and the next puts back the image\'s one alone', both('add_detail'), ['a cat', 'blurry, <lora:add_detail:-0.5>', true]);
+click(row().querySelector('[data-chips-clear]'));
+
 // ------------------------------------------- one of your own generations
 // Sent back set up as it was made with, from its record - the checkpoint's
 // preset, the checkpoint, exactly the modules it loaded - the same for every

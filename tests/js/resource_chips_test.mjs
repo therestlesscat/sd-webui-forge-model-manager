@@ -322,10 +322,13 @@ check('a LoRA renamed to the file here keeps the image\'s text under the file\'s
       chipTag(collectResourceChips({ prompt: 'a, <lora:tagged:1:0.5>', hashes: { 'lora:tagged': 'FFFF00' } },
           { versions: {}, hashes: { ffff00: { version_id: 7, file_stem: 'local_name', file_type: 'LORA' } } }).chips[0]),
       '<lora:local_name:1:0.5>');
-check('a LoRA in both prompts goes back to the negative one, with the negative\'s tag',
-      (({ where, written }) => [where, written])(collectResourceChips(
-          { prompt: 'a cat, <lora:x:0.8>', negativePrompt: 'blurry, <lora:x:-0.5:lbw=Y>' }, heldX).chips[0]),
-      ['negative', '-0.5:lbw=Y']);
+const inBoth = (meta) => (({ where, weight, written, inNegative }) => [where, weight, written, inNegative])(
+    collectResourceChips(meta, heldX).chips[0]);
+check('a LoRA in both prompts is known by both, with its own tag in each (#294)',
+      inBoth({ prompt: 'a cat, <lora:x:0.8>', negativePrompt: 'blurry, <lora:x:-0.5:lbw=Y>' }),
+      ['both', 0.8, '0.8', { weight: -0.5, written: '-0.5:lbw=Y' }]);
+check('one in the negative alone has the negative\'s tag, and says nothing of a second',
+      inBoth({ prompt: 'a cat', negativePrompt: 'blurry, <lora:x:-0.5:lbw=Y>' }), ['negative', -0.5, '-0.5:lbw=Y', undefined]);
 const negativeOnly = collectResourceChips(
     { prompt: 'a cat', negativePrompt: 'blurry, <lora:UploaderName:-1>',
       civitaiResources: [{ type: 'lora', modelVersionId: 11, name: 'Detail Tweaker' }],
