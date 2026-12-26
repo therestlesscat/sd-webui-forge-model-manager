@@ -57,9 +57,9 @@ def found(html, marker):
 
 row = found(UI, '<div class="filter-toolbar">')
 TOOLBAR_ORDER = ('mm_search', 'mm_type_dropdown', 'mm_base_model', 'mm_nsfw_dropdown', 'mm_options_dropdown',
-                 'mm_sort_btn', 'mm_sync_btn', 'mm_sync_log_btn', 'mm_save_search_btn', 'mm_load_btn')
+                 'mm_sort_btn', 'mm_sync_btn', 'mm_sync_log_btn', 'mm_reset_btn', 'mm_save_search_btn', 'mm_load_btn')
 places = [row.find('id="%s"' % i) for i in TOOLBAR_ORDER]
-check('it holds Search, Type, Base model, NSFW, Options, Sort, then Sync, Log, Save Search and Load Models, in that order',
+check('it holds Search, Type, Base model, NSFW, Options, Sort, then Sync, Log, Reset filters, Save Search and Load Models, in that order',
       (min(places) >= 0, places == sorted(places)), (True, True))
 buttons = row[row.find('<span class="filter-tool-group filter-tool-buttons">'):] if 'filter-tool-buttons' in row else ''
 check('the buttons are a group of their own', bool(buttons) and all('id="%s"' % i in buttons for i in TOOLBAR_ORDER[6:]))
@@ -327,7 +327,7 @@ check('with no width of its own to beat the rule', ('style="flex: 1;"' in BASIC,
 search_at = CSS.find('.filter-search {')
 search_css = CSS[search_at:CSS.index('}', search_at)] if search_at >= 0 else ''
 check('the search box takes the room the rest leave, 200 px at least',
-      ('flex: 1 1 240px' in search_css, 'min-width: 200px' in search_css), (True, True))
+      ('flex: 1 1 200px' in search_css, 'min-width: 200px' in search_css), (True, True))
 
 # Controls of three different element types sit side by side in that row, so
 # the height is stated once rather than derived from padding - which is how
@@ -421,9 +421,9 @@ CB_UI_EARLY = io.open(os.path.join(ROOT, 'model_manager/ui/tab_civitai_browser.p
                       encoding='utf-8').read()
 cb_row = found(CB_UI_EARLY, '<div class="filter-toolbar">')
 CB_ORDER = ('cb_search', 'cb_type_dropdown', 'cb_base_model', 'cb_options_dropdown', 'cb_sort_menu_btn',
-            'cb_lucky_set', 'cb_select_label', 'cb_save_search_btn', 'cb_search_btn')
+            'cb_lucky_set', 'cb_select_label', 'cb_reset_btn', 'cb_save_search_btn', 'cb_search_btn')
 cb_places = [cb_row.find('id="%s"' % i) for i in CB_ORDER]
-check('the browser: one toolbar, Search, Type, Base model, Options, Sort, the lucky set, Select, Save Search, Search',
+check('the browser: one toolbar, Search, Type, Base model, Options, Sort, the lucky set, Select, Reset filters, Save Search, Search',
       (CB_UI_EARLY.count('<div class="filter-toolbar">'), min(cb_places) >= 0, cb_places == sorted(cb_places)),
       (1, True, True))
 cb_buttons = cb_row[cb_row.find('filter-tool-buttons'):] if 'filter-tool-buttons' in cb_row else ''

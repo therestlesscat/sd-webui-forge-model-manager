@@ -305,7 +305,7 @@ check('497.     the toolbar is one row that wraps, its controls centred',
       [(r.get('display'), r.get('flex-wrap'), r.get('align-items')) for r in rule_of('.filter-toolbar')],
       [('flex', 'wrap', 'center')])
 check('497.     Search takes the room the rest leave, 200 px at least',
-      [(r.get('flex'), r.get('min-width')) for r in rule_of('.filter-search')], [('1 1 240px', '200px')])
+      [(r.get('flex'), r.get('min-width')) for r in rule_of('.filter-search')], [('1 1 200px', '200px')])
 check('497.     a group wraps as one, and inside itself only where it is wider than the tab',
       [(r.get('display'), r.get('flex-wrap'), r.get('max-width')) for r in rule_of('.filter-tool-group')],
       [('inline-flex', 'wrap', '100%')])

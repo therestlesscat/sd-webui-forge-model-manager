@@ -7430,7 +7430,7 @@ textarea.mm-settings-input {
 
 .filter-search {
     display: flex;
-    flex: 1 1 240px;
+    flex: 1 1 200px;
     min-width: 200px;
 }
 

@@ -154,6 +154,12 @@ def create_ui():
                         <span class="filter-tool-group filter-tool-buttons">
                             <button id="mm_sync_btn" class="mm-btn secondary mm-sync-btn" title="Read your model folders, then choose which models to refresh with Civitai, and how much of each">Sync</button>
                             <button id="mm_sync_log_btn" class="mm-btn secondary" style="display:none;" title="Show what the sync is doing, line by line">Log</button>
+                            <button type="button" id="mm_reset_btn" class="mm-btn secondary filter-icon-btn" disabled
+                                    data-action="modelManager.resetFilters" aria-label="Reset filters"
+                                    title="Reset filters: everything is at its default.">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h15l-5.8 6.8v6.2L8.8 19.5v-8.2z"/><path d="M15.5 15l5 5M20.5 15l-5 5"/></svg>
+                            </button>
                             <button type="button" id="mm_save_search_btn" class="mm-btn secondary filter-icon-btn"
                                     title="Save Search: save these filters as the search this tab opens with. Right-click to clear it."
                                     aria-label="Save Search: save these filters as the search this tab opens with. Right-click to clear it.">

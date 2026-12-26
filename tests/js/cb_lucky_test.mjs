@@ -62,9 +62,9 @@ const kids = (el) => Array.from(el?.children || []).map((c) => c.id);
 // The toolbar's buttons since #497: the lucky set (#281), Select alone - its
 // bar on the status line under the toolbar - then Save Search, what it says
 // to a screen reader, and Search.
-check('the toolbar\'s buttons: the lucky set, Select, then Save Search and Search',
+check('the toolbar\'s buttons: the lucky set, Select, then Reset filters, Save Search and Search',
       [row?.classList.contains('filter-tool-buttons'), kids(row)],
-      [true, ['cb_lucky_set', 'cb_select_label', 'cb_save_search_btn', 'cb_save_search_btn_said', 'cb_search_btn']]);
+      [true, ['cb_lucky_set', 'cb_select_label', 'cb_reset_btn', 'cb_save_search_btn', 'cb_save_search_btn_said', 'cb_search_btn']]);
 check('the lucky set holds the box and Start over; Select stands alone, in no set',
       [kids($('cb_lucky_set')), $('cb_select_set'), $('cb_select_label')?.closest('.filter-buttons-set')],
       [['cb_lucky_label', 'cb_start_over_btn'], null, null]);

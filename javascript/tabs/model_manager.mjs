@@ -47,6 +47,7 @@ const { NSFW_LEVELS } = await shared('nsfw.mjs');
 const { showNotes } = await shared('notes.mjs');
 const {
     savedSearch, saveSearch, sortBaseModels, sizeBound, flashSaveSearch, syncCheckpointType, drawOptionsButton,
+    drawResetButton,
 } = await shared('filters.mjs');
 const { tickList, titleMenuButton } = await shared('tick_list.mjs');
 const { pickMenu } = await shared('pick_menu.mjs');
@@ -184,6 +185,9 @@ const cardSize = createCardSize({ containerId: 'model_manager_app', logTag: 'Mod
 let previewLeastNsfwInitialized = false;
 let previewLeastNsfwUserTouched = false;
 let filterDefaultsPromise = null;
+// The setting behind Show NSFW Images In Model Preview, once the server has
+// said it: where Reset filters puts that box (#113).
+let previewSetting = null;
 
 
 // Sync with Civitai (shared/jobs.mjs), connected to this tab's
@@ -300,7 +304,8 @@ work.listen(window, 'mm-settings-saved', (e) => {
     const changed = e.detail?.changed || [];
     refreshUiOptions();
     if (changed.includes('model_manager_preview_least_nsfw')) {
-        setPreviewCheckboxFrom(e.detail.settings.model_manager_preview_least_nsfw.value);
+        previewSetting = Boolean(e.detail.settings.model_manager_preview_least_nsfw.value);
+        setPreviewCheckboxFrom(previewSetting);
         previewLeastNsfwInitialized = true;
         previewLeastNsfwUserTouched = false;
     }
@@ -647,6 +652,7 @@ async function loadModels(page = 1) {
 
             // Initialize preview_least_nsfw checkbox from setting on first load
             if (!previewLeastNsfwInitialized && data.preview_least_nsfw_setting !== undefined) {
+                previewSetting = Boolean(data.preview_least_nsfw_setting);
                 if (setPreviewCheckboxFrom(data.preview_least_nsfw_setting)) {
                     console.log(`[ModelManager] Initialized NSFW preview checkbox from setting `
                         + `preview_least_nsfw=${data.preview_least_nsfw_setting}`);
@@ -698,6 +704,7 @@ async function ensureFilterDefaults() {
                     cardSize.apply(Number(data.card_width), Number(data.card_height));
                 }
 
+                if (data.preview_least_nsfw !== undefined) previewSetting = Boolean(data.preview_least_nsfw);
                 if (!previewLeastNsfwInitialized && !previewLeastNsfwUserTouched && data.preview_least_nsfw !== undefined) {
                     if (setPreviewCheckboxFrom(data.preview_least_nsfw)) {
                         previewLeastNsfwInitialized = true;
@@ -3507,6 +3514,40 @@ function currentSearchFilters() {
     return filters;
 }
 
+// ------------------------------------------------------- Reset filters (#113)
+// The bar at its defaults, read from it as the tab binds it and before a
+// saved search fills it, so the markup alone says what they are.
+let startFilters = null;
+let startState = '';        // barState() then
+
+/** The bar to compare with its defaults: the preview box apart, as its setting comes later. */
+function barState() {
+    return JSON.stringify({ ...currentSearchFilters(), preview_least_nsfw: null,
+                            several: document.getElementById('mm_type_several')?.checked || false });
+}
+
+function drawReset() {
+    if (!startFilters) return;
+    // The preview box's default is its setting, once known.
+    drawResetButton('mm_reset_btn', barState() !== startState || previewLeastNsfwFromCheckbox() !== (previewSetting ?? true));
+}
+
+/**
+ * The search box, every filter and the sort back to their defaults. A saved
+ * search stays saved. Nothing is loaded: as after any other change of a
+ * filter, Load Models does that.
+ */
+function resetFilters() {
+    if (!startFilters) return;
+    const several = document.getElementById('mm_type_several');
+    if (several) several.checked = false;
+    applySearchFilters({ ...startFilters, preview_least_nsfw: null });
+    // The preview box goes by its setting: as it is known, or as the first load brings it.
+    previewLeastNsfwInitialized = previewSetting !== null;
+    previewLeastNsfwUserTouched = false;
+    setPreviewCheckboxFrom(previewSetting ?? true);
+}
+
 // ------------------------------------------------ results follow their filters
 // Any change of a filter clears the results (#512): Next asked for page 8 of
 // a list with 3, as each page is asked for by the filters as they then are.
@@ -3518,6 +3559,7 @@ function askedBy() {
 
 /** After any change of a filter: results of other filters go - at the end of a load, where one runs. */
 function followFilters() {
+    drawReset();
     if (resultsBy === null || isLoading || askedBy() === resultsBy) return;
     // As the tab starts: no cards or counts, and Pinned loads nothing.
     resultsBy = null;
@@ -3802,6 +3844,11 @@ function bindElements() {
 
     console.log('[ModelManager] Ready - click handlers bound');
 
+    // How the bar starts, for Reset filters: before the saved search fills it.
+    startFilters = currentSearchFilters();
+    startState = barState();
+    drawReset();
+
     // Load saved filters if available - Load Models waits for them.
     savedFiltersReady = loadSearchFilters().catch(() => false);
     loadBaseModelOptions();
@@ -3865,6 +3912,7 @@ work.provide('modelManager.toggleNsfwDropdown', () => nsfwList?.toggle());
 work.provide('modelManager.toggleCommercialDropdown', () => commercialList?.toggle());
 work.provide('modelManager.toggleTypeDropdown', () => typeList?.toggle());
 work.provide('modelManager.toggleOptions', () => optionsList?.toggle());
+work.provide('modelManager.resetFilters', () => resetFilters());
 work.provide('modelManager.selectModel', ({ index }) => selectModel(Number(index)));
 work.provide('modelManager.goToPage', ({ page }) => goToPage(Number(page)));
 work.provide('modelManager.prevPage', () => prevPage());

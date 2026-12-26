@@ -1,6 +1,6 @@
 /**
  * What both tabs' filter bars share: base models in order, the file size
- * boxes, a saved search and its button, and the Options button.
+ * boxes, a saved search and its button, Reset filters, and the Options button.
  */
 
 /**
@@ -74,6 +74,23 @@ export function flashSaveSearch(buttonId, text) {
         const status = document.getElementById(`${buttonId}_said`);
         if (status) status.textContent = '';
     }, 1500));
+}
+
+/**
+ * A tab's Reset filters button (#113): pressable only while the bar differs
+ * from its defaults, and saying so where it does not. Drawn on every change
+ * of a filter and after every update of the page, so written only where it
+ * differs.
+ */
+export function drawResetButton(buttonId, changed) {
+    const btn = document.getElementById(buttonId);
+    if (!btn) return;
+    if (btn.disabled === changed) btn.disabled = !changed;
+    const title = changed
+        ? 'Reset filters: empty the search box, and put every filter and the sort back to its default. '
+          + 'A saved search stays saved.'
+        : 'Reset filters: everything is at its default.';
+    if (btn.title !== title) btn.title = title;
 }
 
 /**

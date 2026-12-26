@@ -24,7 +24,10 @@ globalThis.fetch = async (url, init = {}) => {
     if (href.includes('/model-manager/models?') || href.endsWith('/model-manager/models')) {
         listed.push(new URL(href, 'http://webui').searchParams);
     }
-    return { ok: true, json: async () => ({ success: true, models: [], total: 0, page: 1, page_size: 20 }) };
+    // The settings' defaults do not come: the first load says the preview box's (#113).
+    if (href.includes('/model-manager/filter-defaults')) return { ok: true, json: async () => ({ success: false }) };
+    return { ok: true, json: async () => ({ success: true, models: [], total: 0, page: 1, page_size: 20,
+                                            preview_least_nsfw_setting: false }) };
 };
 
 await startTab('modelManager');
@@ -59,6 +62,7 @@ check('a search saved before Newer Version leaves it at Any', $('mm_newer_versio
 
 let asked = await load();
 check('Load Models asks for it, in GB', [asked.get('min_size_gb'), asked.get('max_size_gb')], ['1.5', '8']);
+await waitFor('the first load\'s word on the preview box', () => $('mm_preview_show_nsfw').checked);
 
 $('mm_min_size').value = '';
 $('mm_max_size').value = 'abc';
@@ -88,5 +92,11 @@ check('and the lookup asks for no SFW filter', listed.at(-1).has('sfw_only'), fa
 await waitFor('the answer', () => /Nothing found/.test($('mm_status')?.textContent || ''));
 check('found nowhere, it names the file, not the query it was looked up by',
       $('mm_status').textContent.includes('"some model.safetensors"'), true);
+
+// Reset filters knows the preview box's setting from the first load too, where
+// the settings' defaults did not come (#113).
+$('mm_preview_show_nsfw').checked = false;
+$('mm_reset_btn')?.dispatchEvent(new window.Event('click', { bubbles: true }));
+check('113. a reset puts the preview box back to its setting, as the first load said it', $('mm_preview_show_nsfw').checked);
 
 done();

@@ -46,6 +46,7 @@ const {
 const { showNotes } = await shared('notes.mjs');
 const {
     savedSearch, saveSearch, sortBaseModels, sizeBound, flashSaveSearch, syncCheckpointType, drawOptionsButton,
+    drawResetButton,
 } = await shared('filters.mjs');
 const { tickList } = await shared('tick_list.mjs');
 const { pickMenu } = await shared('pick_menu.mjs');
@@ -2287,11 +2288,13 @@ function renderTagDropdown() {
  *
  * A chosen tag is shown as a chip with an x, in place of the box, so it reads
  * as a filter in force rather than as text half typed. Clearing it brings the
- * empty box back, focused, for the next one. Civitai searches by one tag, so
- * there is only ever one chip.
+ * empty box back, focused, for the next one - but not where a saved search or
+ * Reset filters clears it. Civitai searches by one tag, so there is only ever
+ * one chip.
  */
-function selectTag(tagName) {
+function selectTag(tagName, { focus = true } = {}) {
     selectedTag = (tagName || '').trim();
+    tagRequest++;                    // a lookup still on its way would open its list under the box
     tagSuggestions = [];
     renderTagDropdown();
 
@@ -2303,7 +2306,7 @@ function selectTag(tagName) {
     if (chipBox) chipBox.style.display = selectedTag ? 'flex' : 'none';
     if (input) {
         input.style.display = selectedTag ? 'none' : '';
-        if (!selectedTag) input.focus?.();
+        if (!selectedTag && focus) input.focus?.();
     }
     followFilters();
 }
@@ -2607,6 +2610,10 @@ function init() {
             clearCbSearch();
         });
     }
+    // How the bar starts, for Reset filters: before the saved search fills it.
+    startSearch = currentSearch();
+    startState = barState();
+    drawReset();
     prepareSavedSearch();
 
     initTagInput();
@@ -2721,10 +2728,38 @@ function applySearch(filters) {
     }
     set('cb_min_size', 'min_size');
     set('cb_max_size', 'max_size');
-    if (Object.prototype.hasOwnProperty.call(filters, 'tag')) selectTag(filters.tag || '');
+    if (Object.prototype.hasOwnProperty.call(filters, 'tag')) selectTag(filters.tag || '', { focus: false });
     syncCheckpoint();
     syncSfwOnlyEnabled();
     drawOptions();
+}
+
+// ------------------------------------------------------- Reset filters (#113)
+// The bar at its defaults, read from it as the tab binds it and before the
+// saved search fills it, so the markup alone says what they are.
+let startSearch = null;
+let startState = '';        // barState() then
+
+/** The bar to compare with its defaults: what Save Search keeps, and Select several. */
+function barState() {
+    return JSON.stringify({ ...currentSearch(), several: document.getElementById('cb_type_several')?.checked || false });
+}
+
+function drawReset() {
+    if (startSearch) drawResetButton('cb_reset_btn', barState() !== startState);
+}
+
+/**
+ * The search box, every filter and the sort back to their defaults. A saved
+ * search stays saved, and I'm feeling lucky and Select stay as they are.
+ * Nothing is asked of Civitai: as after any other change of a filter, Search
+ * does that.
+ */
+function resetFilters() {
+    if (!startSearch) return;
+    const several = document.getElementById('cb_type_several');
+    if (several) several.checked = false;
+    applySearch(startSearch);
 }
 
 // ------------------------------------------------ results follow their filters
@@ -2737,6 +2772,7 @@ const askedBy = () => JSON.stringify({ ...currentSearch(), types: typeValues().s
 
 /** After any change of a filter: results of other filters go - at the end of a load, where one runs. */
 function followFilters() {
+    drawReset();
     if (resultsBy === null || askedBy() === resultsBy) return;
     activeStream?.abort();           // a page being checked, a draw: of the filters before
     if (isLoading) return;
@@ -2925,6 +2961,7 @@ function showInCivitaiImages(modelId) {
 work.provide('civitaiBrowser.search', () => search());
 work.provide('civitaiBrowser.toggleTypeDropdown', () => typeList?.toggle());
 work.provide('civitaiBrowser.toggleOptions', () => optionsList?.toggle());
+work.provide('civitaiBrowser.resetFilters', () => resetFilters());
 work.provide('civitaiBrowser.feelingLucky', () => {
     syncLucky();
     if (shownDraw()) renderGrid();   // Next on the last drawn page draws, while it is ticked
