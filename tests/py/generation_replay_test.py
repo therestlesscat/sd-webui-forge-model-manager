@@ -254,16 +254,19 @@ GENERATE.wired.clear()
 attempt(lambda: capture.wire_generate_record())
 wiring = GENERATE.wired[0] if GENERATE.wired else {}
 check('recording wires a listener of ours on Generate\'s click, with Generate\'s inputs, outside the queue',
-      (len(GENERATE.wired), wiring.get('inputs') == OWN.inputs, wiring.get('outputs'), wiring.get('queue')),
+      (len(GENERATE.wired), (wiring.get('inputs') or [])[:-1] == OWN.inputs, wiring.get('outputs'), wiring.get('queue')),
       (1, True, [], False))
 check('its page code waits for the run id Forge stores for the tab, and sends it',
       all(part in (wiring.get('js') or '') for part in ("'txt2img_task_id'", 'args[0] =', 'before')), True)
+check('and asks the page, for this tab, which image it was sent from (#108)',
+      ("tab: 'txt2img'" in (wiring.get('js') or ''), 'args[args.length - 1] = sent.note' in (wiring.get('js') or '')), (True, True))
 check("and Generate's own listener is still told apart from it",
       attempt(lambda: capture.generate_click('txt2img') is OWN), True)
 
 # The listener's server side: the press named, as Queue names a task, and
 # kept under the run's id, without its files.
-record = wiring.get('fn') or (lambda *a: None)
+pressed = wiring.get('fn') or (lambda *a: None)
+record = lambda *values: pressed(*values, '')
 press = ['task(abc)', 'a red apple', 'blurry', ['Style one'], 2, 3, r'_Hyper\realisticVision.safetensors',
          ['clearvaeSD15_v23.safetensors'], '', 6.5, 3.0, 0, -1, -1, True, r'_Hyper\realisticVision.safetensors', 0.6,
          3.0, 'Euler a', 'Karras', 25]
@@ -1087,8 +1090,8 @@ check('pressed for a checkpoint with no usual settings: each control handed back
       attempt(lambda: usual_wired['fn'](json.dumps({'checkpoint': 'none.safetensors', 'nonce': 'u1'}),
                                         *held_values)[:-1]), held_values)
 
-# ============================================= the image a tab was sent from (#108)
-from model_manager import send as send_module                          # noqa: E402
+# ============================================= the image a press was sent from (#108)
+from model_manager import send as send_module, sent_from              # noqa: E402
 PASTE.fn = paste_func
 PAGE.fns[1] = PASTE
 real_settings = send_module.settings
@@ -1106,7 +1109,38 @@ own = {'sent_from': 'generation_image', 'sent_image_id': second['id']}
 check('a Civitai image fills the tab: the answer names it', told_from({'kind': 'civitai', 'image': 4101}), SENT)
 check('one of your images: the one asked for, not the first',
       told_from({'kind': 'generation', 'generation': generation_id, 'image': second['id']}), own)
-send_module.settings = real_settings
+
+
+def press_with(text, job='task(sent)'):
+    attempt(lambda: pressed(*([job] + press[1:]), text))
+    return attempt(lambda: (capture.pressed_source(job), capture.pressed_inputs(job)))
+
+
+check('Generate pressed with it: kept for the run', attempt(lambda: press_with(json.dumps(SENT))[0]), SENT)
+check('    what the press was sent, as without it',
+      attempt(lambda: press_with(json.dumps(SENT))[1] == press_with('')[1] and bool(press_with('')[1])), True)
+check('    with none: none', attempt(lambda: press_with('')[0]), {})
+check('one of your images', attempt(lambda: press_with(json.dumps(own))[0]), own)
+for name, odd in {'not JSON': '{', 'a number': '5', 'an image that is no number': json.dumps({**SENT, 'sent_image_id': 'x'}),
+                  'another kind': json.dumps({**SENT, 'sent_from': 'task'}), 'no kind': json.dumps({'sent_image_id': 1}),
+                  'an image below 1': json.dumps({**SENT, 'sent_image_id': 0}),
+                  'a number past what the database holds': json.dumps({**SENT, 'sent_image_id': 2 ** 63}),
+                  'a number past any': '{"sent_from": "civitai_image", "sent_image_id": 1e999}', 'a text nested too deep': '[' * 100000}.items():
+    check('the page hands back what the server never made (%s): the press kept without it' % name,
+          attempt(lambda: (press_with(odd)[0], bool(press_with(odd)[1]))), ({}, True))
+real_selected, capture.selected_models = capture.selected_models, lambda: {'checkpoint': 'm.safetensors', 'modules': []}
+gr.Info = gr.Warning = lambda *a, **k: None
+queue_press = attempt(lambda: capture._handler('txt2img', OWN, [], list(OWN.inputs)))
+attempt(lambda: queue_press(types.SimpleNamespace(username=None), *(['', 'queued'] + press[2:]), json.dumps(SENT)))
+queued = max(r[0] for r in sqlite3.connect(db.db_path).execute('SELECT id FROM tasks'))
+check('Queue pressed: the task keeps it, in its own columns', attempt(lambda: sent_from.kept_on(db.get_task(queued))), SENT)
+check('    and nothing of it among its inputs', attempt(lambda: 'sent_from' in json.dumps(db.get_task(queued)['inputs'])), False)
+check('the task loaded into the tab: the answer names its image', told_from({'kind': 'task', 'task': queued}), SENT)
+from model_manager.scheduler import tasks as queue_tasks             # noqa: E402
+check('    Retry copies it with the task', attempt(lambda: sent_from.kept_on(queue_tasks.retried(db.get_task(queued), 'random'))), SENT)
+plain = db.add_task({'install': INSTALL_KEY, 'mode': 'txt2img', 'inputs': db.get_task(queued)['inputs']})
+check('    one that names none: no word of one', told_from({'kind': 'task', 'task': plain}), 'no word')
+send_module.settings, capture.selected_models = real_settings, real_selected
 
 # ============================================================ migration v36
 memory = sqlite3.connect(':memory:')

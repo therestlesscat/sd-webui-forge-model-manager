@@ -158,6 +158,9 @@ check('each file has its role: the library\'s file type names a VAE and a text e
 # source_id came with v38, and is empty for every generation the recorder wrote.
 whole = {g: db.get_generation(g) for g in before['whole']}
 check('v38\'s source_id is empty for each', {w.pop('source_id', 'absent') for w in whole.values()}, {None})
+# The image it was sent from came with v52 (#108), and none of these names one.
+check('v52\'s two columns are empty for each',
+      {w.pop(c, 'absent') for w in whole.values() for c in ('sent_from', 'sent_image_id')}, {None})
 # v39's thumbnail came with #5: none is made by a migration.
 check('v39\'s thumbnail is empty for each image',
       {i.pop('thumbnail', 'absent') for w in whole.values() for i in w.get('images', [])}, {None})

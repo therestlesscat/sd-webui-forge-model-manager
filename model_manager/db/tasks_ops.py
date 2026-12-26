@@ -43,7 +43,7 @@ ACTIVE = ("pending", "running", "paused")
 HISTORY = ("completed", "stopped", "failed", "cancelled")
 
 # Written when a task is queued; the rest is the queue's record of it.
-_QUEUED_COLUMNS = ("install", "forge", "mode", "inputs", "username", "retry_of")
+_QUEUED_COLUMNS = ("install", "forge", "mode", "inputs", "username", "retry_of", "sent_from", "sent_image_id")
 _JSON_COLUMNS = {"inputs"}
 
 # A task's checkpoint row as queued; its status and error are the queue's

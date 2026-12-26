@@ -12,6 +12,7 @@ structure keeps its version and moves the build on, and is not listed here.
 
 Send puts an image's settings in txt2img or img2img, and until now nothing tied what you then generated to that image. A generation now keeps which image it was sent from, through changes of the prompt and through the Queue, until none of that image's text is left in the prompt box. The image viewer says it, with links back.
 
+- **0.113.1** (build 1083) - A generation keeps the image it was sent from, through Generate, Queue, Generate and Queue for N checkpoints, Retry, and Load to UI of a queued task. Reading every image again in Sync images keeps what was sent from them. The database moves to a new version: if two WebUIs share one, update the extension in both before starting either. Nothing shows the image yet.
 - **0.113.0** (build 1082) - The page remembers which image Send filled txt2img or img2img from. It forgets it once none of that image's text is left in the prompt box, however it went. Nothing shows it yet.
 
 ## 0.112 - Downloads look at the disk first, and a paused one is resumed where you see it

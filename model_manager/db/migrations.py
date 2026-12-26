@@ -3063,6 +3063,35 @@ def _migrate_to_v51(cursor):
     print("[ModelManager] Migration to v51 complete")
 
 
+def _migrate_to_v52(cursor):
+    """
+    The image a generation was sent from (#108): `sent_from`, which kind -
+    'civitai_image' or 'generation_image' - and `sent_image_id`, that kind's
+    own id, on `generations`, and on `tasks` until a queued task's runs are
+    recorded. One index over both, of the generations that name an image: a
+    kind alone has two values, and is that index's first column. New columns,
+    empty: what older generations were sent from was not kept. The last of
+    those is noted (`sent_from_since`): of a later one the page knew, and one
+    that names none was sent from none.
+    """
+    print("[ModelManager] Migrating to v52: the image a generation was sent from...")
+    tables = {row[0] for row in cursor.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for table in ("generations", "tasks"):
+        if table not in tables:
+            continue
+        held = {row[1] for row in cursor.execute(f'PRAGMA table_info("{table}")')}
+        for name, kind in (("sent_from", "TEXT"), ("sent_image_id", "INTEGER")):
+            if name not in held:
+                cursor.execute(f'ALTER TABLE "{table}" ADD COLUMN {name} {kind}')
+    if "generations" in tables:
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_generations_sent ON generations(sent_from, sent_image_id) "
+                       "WHERE sent_from IS NOT NULL")
+        cursor.execute("INSERT OR IGNORE INTO schema_info (key, value) "
+                       "SELECT 'sent_from_since', last FROM (SELECT MAX(id) AS last FROM generations) "
+                       "WHERE last IS NOT NULL")
+    print("[ModelManager] Migration to v52 complete")
+
+
 def run_migrations(cursor, from_version: int, to_version: int,
                    db_path: str, db_dir: str, progress=None):
     """
@@ -3096,6 +3125,7 @@ def run_migrations(cursor, from_version: int, to_version: int,
         49: lambda c: _migrate_to_v49(c, db_path),
         50: _migrate_to_v50,
         51: _migrate_to_v51,
+        52: _migrate_to_v52,
     }
     # Each step is committed with its version (#391): a run that fails keeps
     # every step before the one that failed, and the next start goes on from

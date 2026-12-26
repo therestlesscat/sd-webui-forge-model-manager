@@ -174,7 +174,7 @@ check('an update after a redraw took the strip and the words puts both back',
 // The press's page code, as the server hands it to Gradio (capture._READ_SEVERAL),
 // puts the strip's list in its last input.
 const capture = readFileSync(`${ROOT}/model_manager/scheduler/capture.py`, 'utf8');
-const readSeveral = (0, eval)(capture.match(/_READ_SEVERAL = """([\s\S]*?)"""/)?.[1] || 'null');
+const readSeveral = (0, eval)(capture.match(/_READ_SEVERAL = """([\s\S]*?)"""/)?.[1].replace('%s', '') || 'null');
 check('the press reads the list and where it came from off the strip',
       typeof readSeveral === 'function' ? JSON.parse(readSeveral('a red apple', 20, '').at(-1) || 'null') : null,
       { names: NAMES, source: { task: 30 } });

@@ -108,6 +108,9 @@ api.prompt_levels.start_in_background = lambda: None
 api.update_check.start_in_background = lambda: None
 # Nor Civitai, for where Civitai mode's periods start (#485).
 api.period_starts.start_in_background = lambda: None
+# Nor the leftover models.db at this tree's root: behind, as after any schema
+# change (#108), it had the rest of the startup run in a thread, seen too late.
+api.database_behind = lambda: False
 switch(QUEUE, False)
 api.on_app_started(None, FastAPI())
 check('the Queue off: its tasks are not recovered at startup', len(recovered), 0)

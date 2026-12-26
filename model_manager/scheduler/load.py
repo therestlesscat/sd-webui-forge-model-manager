@@ -1137,6 +1137,10 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
             values, skipped, notes = task_values(tab, int(request.get("task")), skip=gr.update())
             values = kept_only(values)
             answer.update({"skipped": skipped, "notes": notes})
+            # Which image it was sent from, where it names one (#108).
+            named = sent_from.kept_on(get_models_db().get_task(int(request.get("task"))))
+            if named:
+                answer["sent_from"] = named
             if into:
                 answer.update({"mode": _into(values, list(names), into, True)})
             elif tab == "img2img":

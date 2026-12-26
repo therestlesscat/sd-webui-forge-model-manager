@@ -45,7 +45,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .. import generation_inputs
+from .. import generation_inputs, sent_from
 from ..console import say, say_failure
 from ..db import get_models_db
 from ..forge_host import (forge_name, generate_names, page_blocks, script_runner,
@@ -68,6 +68,9 @@ _found: Dict[str, Dict[str, Any]] = {}
 # until newer presses push them out.
 _pressed = Remembered(most=32)
 
+# The image each press was sent from (#108), by the same id.
+_sent = Remembered(most=32)
+
 # The canvases an img2img press's mode reads, as the press sent them (#34),
 # by the same id: the recorder keeps them as files once it records, and
 # takes them at the end of every run, recorded or not.
@@ -82,6 +85,7 @@ _held = Remembered(most=32)
 # new one. The time limit only says it never came: then no id goes, and
 # the generation is recorded without its inputs (10 of 10 read their own).
 _READ_RUN_ID = """async (...args) => {
+    %s
     const key = '%s_task_id';
     const read = () => { try { return localStorage.getItem(key); } catch (e) { return null; } };
     const before = read();
@@ -95,10 +99,23 @@ _READ_RUN_ID = """async (...args) => {
 }"""
 
 
+# Which image the tab was sent from (#108), asked of the page as the press is
+# made (javascript/shared/sent_from.mjs), into a hidden text box: the last
+# input, or the one before Queue for N checkpoints' list. Each of these
+# listeners has no output, whose value Gradio would hand on after the inputs.
+_ASK_SENT_FROM = """const sent = { tab: '%s' };
+    window.dispatchEvent(new CustomEvent('mm-sent-from', { detail: sent }));
+    args[args.length - %d] = sent.note || '';"""
+_READ_SENT_FROM = """(...args) => {
+    %s
+    return args;
+}"""
+
 # The page side of Queue for N checkpoints: the mode's list, from the strip
 # several mode keeps it on (javascript/shared/several.mjs), into the hidden
 # text box, the last input. No strip, no list: the press says so.
 _READ_SEVERAL = """(...args) => {
+    %s
     const strip = document.getElementById('mm_several_strip');
     args[args.length - 1] = (strip && strip.dataset.checkpoints) || '';
     return args;
@@ -167,6 +184,12 @@ def queue_inputs(own, others) -> List[Any]:
     return inputs
 
 
+def _sent_from_box():
+    """The hidden text box a press names its image in (#108)."""
+    import gradio as gr
+    return gr.Textbox(visible=False)
+
+
 def wire_queue_buttons(run_next: Optional[Callable] = None) -> None:
     """
     Give each Queue button Generate's inputs. Called inside a Blocks our
@@ -182,15 +205,17 @@ def wire_queue_buttons(run_next: Optional[Callable] = None) -> None:
             say(f"Queue: {tab}'s Generate was not found; its Queue button does nothing")
             continue
         inputs = queue_inputs(own, others)
-        found["queue"].click(fn=_handler(tab, own, others, inputs), inputs=inputs, outputs=[],
-                             show_progress="hidden")
+        sent = _sent_from_box()
+        several_js = _READ_SEVERAL % (_ASK_SENT_FROM % (tab, 2))
+        found["queue"].click(fn=_handler(tab, own, others, inputs), inputs=inputs + [sent], outputs=[],
+                             js=_READ_SENT_FROM % (_ASK_SENT_FROM % (tab, 1)), show_progress="hidden")
         if found.get("several") is not None and found.get("listing") is not None:
             found["several"].click(fn=_several_handler(tab, own, others, inputs),
-                                   inputs=inputs + [found["listing"]], outputs=[], js=_READ_SEVERAL,
+                                   inputs=inputs + [sent, found["listing"]], outputs=[], js=several_js,
                                    show_progress="hidden")
             if found.get("go") is not None and run_next is not None:
                 found["go"].click(fn=_several_handler(tab, own, others, inputs, run_next=run_next),
-                                  inputs=inputs + [found["listing"]], outputs=[], js=_READ_SEVERAL,
+                                  inputs=inputs + [sent, found["listing"]], outputs=[], js=several_js,
                                   show_progress="hidden")
 
 
@@ -199,8 +224,8 @@ def _handler(tab: str, own, others, inputs) -> Callable:
 
     def queue(request: gr.Request, *values):
         try:
-            _task_id, prompt = capture(tab, own, others, inputs, values,
-                                       getattr(request, "username", None))
+            _task_id, prompt = capture(tab, own, others, inputs, values[:-1],
+                                       getattr(request, "username", None), source=sent_from.read(values[-1]))
         except Exception as e:
             say_failure(f"Queue: could not queue {tab}: {e}")
             gr.Warning(f"Could not queue: {e}")
@@ -250,16 +275,19 @@ def wire_generate_record() -> None:
         if own is None:
             say(f"Generations: {tab}'s Generate was not found; its records keep no inputs")
             continue
-        found["generate"].click(fn=_recorder(tab, own), inputs=list(own.inputs), outputs=[],
-                                js=_READ_RUN_ID % tab, queue=False, show_progress="hidden")
+        found["generate"].click(fn=_recorder(tab, own), inputs=list(own.inputs) + [_sent_from_box()], outputs=[],
+                                js=_READ_RUN_ID % (_ASK_SENT_FROM % (tab, 1), tab), queue=False,
+                                show_progress="hidden")
 
 
 def _recorder(tab: str, own) -> Callable:
     def record(*values):
+        *values, sent = values or (None,)
         job = values[0] if values else None
         if not job:
             return
         try:
+            _sent[job] = sent_from.read(sent)
             _pressed[job] = name_inputs(tab, own.inputs, list(values), NoFiles())
         except Exception as e:
             say(f"Generations: could not name {tab}'s inputs for its record: {e}")
@@ -279,6 +307,13 @@ def pressed_inputs(job: Optional[str]) -> Optional[Dict[str, Any]]:
     """The named inputs of the press that started this run, taken: None if
     none was kept for it."""
     return _pressed.pop(job) if job else None
+
+
+def pressed_source(job: Optional[str]) -> Dict[str, Any]:
+    """The image the press that started this run was sent from (#108): {} if none.
+    Left for the press's next: a script - X/Y/Z plot, Prompts from file,
+    Loopback - makes several generations of one press, under one id."""
+    return (_sent.get(job) if job else None) or {}
 
 
 def pressed_images(job: Optional[str]) -> Dict[str, Any]:
@@ -318,8 +353,9 @@ def _several_handler(tab: str, own, others, inputs, run_next: Optional[Callable]
                 # one checkpoint, a script's choice over the row's (#393).
                 raise several.Refused("Tick two checkpoints or more. To generate with one, use Queue or Generate.")
             gone = several.gone_task(db, source)
-            task_id, prompt = capture(tab, own, others, inputs, values[:-1],
-                                      getattr(request, "username", None), checkpoints=rows)
+            task_id, prompt = capture(tab, own, others, inputs, values[:-2],
+                                      getattr(request, "username", None), checkpoints=rows,
+                                      source=sent_from.read(values[-2]))
         except several.Refused as e:
             gr.Warning(str(e))
             return
@@ -369,7 +405,8 @@ def _started(gr, run_next: Callable, task_id: int, count: str, shown: str) -> No
 
 
 def capture(tab: str, own, others, inputs: List[Any], values, username: Optional[str],
-            checkpoints: Optional[List[Dict[str, Any]]] = None) -> Tuple[int, str]:
+            checkpoints: Optional[List[Dict[str, Any]]] = None,
+            source: Optional[Dict[str, Any]] = None) -> Tuple[int, str]:
     """
     Store what Generate would be sent as a pending task: with the checkpoint
     and VAE / text encoders Forge has selected, or with `checkpoints`, the
@@ -391,6 +428,7 @@ def capture(tab: str, own, others, inputs: List[Any], values, username: Optional
             "install": INSTALL_KEY, "forge": forge_name(), "mode": tab, "inputs": named,
             "checkpoints": checkpoints,
             "username": username,
+            **(source or {}),
         })
     except Exception:
         shutil.rmtree(keeper.folder, ignore_errors=True)

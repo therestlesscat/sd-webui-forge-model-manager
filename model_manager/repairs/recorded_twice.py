@@ -121,6 +121,7 @@ def remove(db, ids: Iterable[int]) -> Dict[str, Any]:
         freed: set = set()
         for early, kept in pairs.items():
             _carry_over(cursor, early, kept)
+            _carry_sent(cursor, generations, early, kept)
             generations.remove(cursor, early, freed)
         generations.drop_unused_prompts(cursor, freed)
     return {"removed": sorted(pairs), "skipped": skipped}
@@ -151,6 +152,18 @@ def _carry_over(cursor, early: int, kept: int) -> None:
         WHERE generation_id = ? AND name NOT IN (
             SELECT name FROM generation_input_files WHERE generation_id = ?)
     """, (kept, early, kept))
+
+
+def _carry_sent(cursor, generations, early: int, kept: int) -> None:
+    """The image each was sent from (#108): what was sent from one of the
+    early copy's images names the kept generation's, of the same file; and the
+    image the early copy names, where the one kept names none."""
+    cursor.execute("SELECT e.id, k.id FROM generation_images e JOIN generation_images k "
+                   "ON k.generation_id = ? AND k.path = e.path COLLATE NOCASE WHERE e.generation_id = ?", (kept, early))
+    generations.sent_images_moved(cursor, dict(cursor.fetchall()))
+    cursor.execute("UPDATE generations SET (sent_from, sent_image_id) = "
+                   "(SELECT sent_from, sent_image_id FROM generations WHERE id = ?) "
+                   "WHERE id = ? AND sent_from IS NULL", (early, kept))
 
 
 def register(app, common) -> None:

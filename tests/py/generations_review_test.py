@@ -131,6 +131,14 @@ check('the Generations tab\'s note shows while there are early copies',
 
 # ---------------------------------------------------------------- removing
 files = sorted(os.listdir(OUT))
+# The early copy names an image, and one was sent from an image of its own (#108).
+row_of = lambda sql, *args: tuple(db._get_connection().execute(sql, args).fetchone())
+image_at = lambda g: row_of('SELECT id FROM generation_images WHERE generation_id = ? ORDER BY position LIMIT 1', g)[0]
+sent_later = record('2026-10-23T12:00:00', ['later.png'], prompt='sent from the early copy')
+files = sorted(os.listdir(OUT))
+db._get_connection().execute("UPDATE generations SET sent_from = 'civitai_image', sent_image_id = 77 WHERE id = ?", (pair_early,))
+db._get_connection().execute("UPDATE generations SET sent_from = 'generation_image', sent_image_id = ? WHERE id = ?", (image_at(pair_early), sent_later))
+db._get_connection().commit()
 answer = client.post('/model-manager/repairs/recorded-twice/remove',
                      data={'ids': '%d,%d,99999999' % (pair_early, chain[0])}).json()
 check('Remove takes the ticked ones, and says what it skipped',
@@ -140,6 +148,9 @@ check('their rows gone from every table',
       [count(t, 'generation_id IN (%d, %d)' % (pair_early, chain[0]))
        for t in ('generation_images', 'generation_details', 'task_generations')]
       + [count('generations', 'id IN (%d, %d)' % (pair_early, chain[0]))], [0, 0, 0, 0])
+sent_of = lambda g: row_of('SELECT sent_from, sent_image_id FROM generations WHERE id = ?', g)
+check('the image it was sent from goes to the generation kept, and what was sent from its image names that one\'s',
+      (sent_of(pair_kept), sent_of(sent_later)), (('civitai_image', 77), ('generation_image', image_at(pair_kept))))
 check('the generations kept whole', [db.get_generation(i)['image_count'] for i in (pair_kept, chain[2])], [4, 6])
 check('no image file deleted', sorted(os.listdir(OUT)), files)
 kept = {os.path.basename(i['path']): i['id'] for i in db.get_generation(pair_kept)['images']}

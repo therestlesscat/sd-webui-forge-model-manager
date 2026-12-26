@@ -156,7 +156,7 @@ def retried(task: Dict[str, Any], seed: str) -> Dict[str, Any]:
     if entry is not None and new is not None:
         # The Seed control can be a textbox, which sends text.
         entry["value"] = str(new) if isinstance(entry.get("value"), str) else new
-    copied = {column: task.get(column) for column in ("install", "forge", "mode", "username")}
+    copied = {column: task.get(column) for column in ("install", "forge", "mode", "username", "sent_from", "sent_image_id")}
     # Its checkpoints as queued; how each run ended is the original's.
     checkpoints = [{column: copy.deepcopy(row.get(column)) for column in ("checkpoint", "modules", "settings")}
                    for row in task.get("checkpoints") or []]

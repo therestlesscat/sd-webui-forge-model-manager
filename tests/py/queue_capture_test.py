@@ -329,18 +329,31 @@ del queue_button.wired, several_button.wired
 ran = []
 capture.wire_queue_buttons(lambda ids, alone=False: ran.append(ids) or {'first': ids, 'after': None})
 check("the Queue button is wired to Generate's inputs and its listeners'",
-      queue_button.wired['inputs'], capture.queue_inputs(own, others))
+      queue_button.wired['inputs'][:-1], capture.queue_inputs(own, others))
+sent_box = queue_button.wired['inputs'][-1]
+check('then to a hidden box its page code fills with the image the tab was sent from (#108)',
+      (getattr(sent_box, 'visible', None), "tab: 'txt2img'" in queue_button.wired['js'],
+       'args[args.length - 1] = sent.note' in queue_button.wired['js']), (False, True, True))
 check('it shows nothing while it captures', (queue_button.wired['outputs'], queue_button.wired['show_progress']),
       ([], 'hidden'))
-check('Queue for N checkpoints is wired to the same inputs, its hidden list last, filled by its page code (#400)',
-      (several_button.wired['inputs'], several_button.wired.get('js') == capture._READ_SEVERAL),
-      (capture.queue_inputs(own, others) + [listing], True))
+check('Queue for N checkpoints is wired to the same inputs, that box, its hidden list last, filled by its page code (#400)',
+      (several_button.wired['inputs'], 'args[args.length - 1] = (strip' in several_button.wired.get('js'),
+       'args[args.length - 2] = sent.note' in several_button.wired.get('js')),
+      (capture.queue_inputs(own, others) + [sent_box, listing], True, True))
 check('and shows nothing either', (several_button.wired['outputs'], several_button.wired['show_progress']),
       ([], 'hidden'))
 check('handed Run next, Generate for N checkpoints is wired as Queue for N, to a press of its own',
-      (go_button.wired['inputs'], go_button.wired.get('js') == capture._READ_SEVERAL, go_button.wired['outputs'],
+      (go_button.wired['inputs'], go_button.wired.get('js') == several_button.wired.get('js'), go_button.wired['outputs'],
        go_button.wired['show_progress'], go_button.wired['fn'] is not several_button.wired['fn']),
-      (capture.queue_inputs(own, others) + [listing], True, [], 'hidden', True))
+      (capture.queue_inputs(own, others) + [sent_box, listing], True, [], 'hidden', True))
+i_own = types.SimpleNamespace(fn=lambda: None, inputs=[], outputs=[], targets=[(i_generate._id, 'click')], js='submit')
+i_own.fn.__name__ = 'img2img'
+i_queue = Button('Queue', 'img2img_queue')
+held_found = dict(capture._found)
+capture._found['img2img'] = {'root': types.SimpleNamespace(fns={0: i_own}), 'generate': i_generate, 'queue': i_queue}
+capture.wire_queue_buttons()
+check("img2img's Queue asks for img2img's image (#108)", "tab: 'img2img'" in i_queue.wired['js'], True)
+capture._found.update(held_found)
 check('a tab whose Generate is not found is left unwired',
       hasattr(capture._found['img2img']['queue'], 'wired'), False)
 

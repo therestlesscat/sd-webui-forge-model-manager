@@ -61,7 +61,7 @@ import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import generation_inputs, thumbnails
+from . import generation_inputs, sent_from, thumbnails
 from .db import database_state, get_models_db
 from .forge_host import (available, closest_checkpoint, current_job, forge_name,
                          infotext_settings, installed_modules, loaded_model, loaded_modules,
@@ -70,7 +70,7 @@ from .image_text import line_params
 from .nsfw import generated_level
 from .console import say
 from .remembered import Remembered
-from .scheduler.capture import pressed_images, pressed_inputs
+from .scheduler.capture import pressed_images, pressed_inputs, pressed_source
 from .scheduler import runner as queue_runner
 from .scheduler.runner import queued_task
 from .tabs import TABS, on
@@ -240,7 +240,9 @@ def postprocess(p, processed) -> Optional[int]:
     # Taken by the owner whether or not this run is recorded: a run that
     # saves nothing holds no images after it (#34).
     held: Dict[str, Any] = {}
+    source: Dict[str, Any] = {}
     if generation.owner:
+        source = pressed_source(generation.job)
         _owners.pop(generation.job)
         held = pressed_images(generation.job)
     try:
@@ -255,7 +257,7 @@ def postprocess(p, processed) -> Optional[int]:
             return None
         if _newer_database():
             return None
-        return _write(p, processed, generation, held)
+        return _write(p, processed, generation, held, source)
     except Exception as e:
         _report("recording a generation", e)
         return None
@@ -587,7 +589,8 @@ def _at(values: Any, index: int) -> Any:
 
 # ----------------------------------------------------------------- writing
 
-def _write(p, processed, generation: _Generation, held: Optional[Dict[str, Any]] = None) -> int:
+def _write(p, processed, generation: _Generation, held: Optional[Dict[str, Any]] = None,
+           source: Optional[Dict[str, Any]] = None) -> int:
     db = get_models_db()
 
     batch_size = int(getattr(p, "batch_size", 1) or 1)
@@ -660,6 +663,10 @@ def _write(p, processed, generation: _Generation, held: Optional[Dict[str, Any]]
         "image_count": len(images),
         "prompt_nsfw_level": max(image["prompt_nsfw_level"] for image in images),
     })
+    # The image it was sent from (#108): the queued task's, or the press's own.
+    if generation.owner:
+        task_id = queued_task(generation.job)
+        row.update(sent_from.kept_on(db.get_task(task_id)) if task_id is not None else source or {})
 
     replaced_first = 0
     if into is not None and into[0] is not None:

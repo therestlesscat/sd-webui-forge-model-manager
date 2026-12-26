@@ -16,6 +16,7 @@ Each check runs on its own: on code without these, it fails by name.
 """
 import copy
 import dataclasses
+import json
 import os
 import shutil
 import sqlite3
@@ -145,7 +146,7 @@ capture._found.clear()
 capture._found['img2img'] = {'root': types.SimpleNamespace(fns={0: OWN}), 'generate': GENERATE,
                              'queue': None}
 capture.generate_listeners = lambda root, generate: (OWN, [])
-record = capture._recorder('img2img', OWN)
+record = lambda *values: capture._recorder('img2img', OWN)(*values, '')
 app = FastAPI()
 api_generations.register(app)
 api_scheduler.register(app)
@@ -503,6 +504,20 @@ opts.model_manager_generations_inputs_dir = '"%s"' % STORE
 check('a folder named in quotes is read without them', attempt(lambda: generation_inputs.folder()), os.path.normpath(STORE))
 opts.model_manager_generations_inputs_dir = STORE
 
+# The image a press was sent from (#108): on every generation its run makes.
+SENT = json.dumps({'sent_from': 'civitai_image', 'sent_image_id': 4101})
+sent_press = lambda job, text: capture._recorder('img2img', OWN)(*press_values(job, 0, init_img=picture((5, 6, 7, 255))), text)
+columns = lambda gid: tuple(db._get_connection().execute('SELECT sent_from, sent_image_id FROM generations WHERE id = ?', (gid,)).fetchone())
+attempt(lambda: sent_press('task(sent)', SENT))
+sent_id = attempt(lambda: run('task(sent)'))
+check('a press sent from an image: its generation names it', attempt(lambda: columns(sent_id)), ('civitai_image', 4101))
+check('    and nothing of it is among its inputs', attempt(lambda: 'sent_from' in json.dumps(db.get_generation(sent_id)['inputs'])), False)
+check('    and so does each the same press goes on to make: X/Y/Z plot, Prompts from file, Loopback', [attempt(lambda: columns(run('task(sent)'))) for _ in range(2)], [('civitai_image', 4101)] * 2)
+attempt(lambda: sent_press('task(sent none)', ''))
+check('one sent from none: none', attempt(lambda: columns(run('task(sent none)'))), (None, None))
+queued_id = db.add_task({'install': 'here', 'mode': 'img2img', 'inputs': {'fixed': {'prompt': 'q'}}, 'sent_from': 'generation_image', 'sent_image_id': 9})
+check('a queued task\'s run names the task\'s', attempt(lambda: columns(run('task(mmq-%d-1)' % queued_id))), ('generation_image', 9))
+
 # ========================================== 12. migration v43 to v44
 old = os.path.join(WORK, 'v43', 'models.db')
 os.makedirs(os.path.dirname(old))
@@ -519,7 +534,8 @@ conn.commit()
 # is compared by its other columns, not its SQL. v48's two settings tables
 # (#378), v49's task_checkpoints, v50's image_ratings (#361) and v51's
 # task_queue (#168) are new, and not compared.
-LATER = {'models': {'civitai_gone_at'}, 'downloads': set(), 'tasks': {'checkpoint', 'modules', 'run_next'}}
+LATER = {'models': {'civitai_gone_at'}, 'downloads': set(), 'tasks': {'checkpoint', 'modules', 'run_next', 'sent_from', 'sent_image_id'},
+         'generations': {'sent_from', 'sent_image_id'}}
 LATER_TABLES = ('image_params', 'generation_params', 'task_checkpoints', 'image_ratings', 'task_queue')
 
 

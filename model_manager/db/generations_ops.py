@@ -44,7 +44,7 @@ from .prompt_table import PromptTable, like_pattern, tidy  # noqa: F401 - tidy i
 
 # A generation's columns as the recorder hands them, by the table keeping them.
 _GENERATION_COLUMNS = ("created_at", "mode", "forge", "image_count", "prompt_nsfw_level",
-                       "user_nsfw_level", "source_id")
+                       "user_nsfw_level", "source_id", "sent_from", "sent_image_id")
 _GENERATION_DETAILS = ("checkpoint_path", "modules", "hr_checkpoint_path", "hr_modules",
                        "refiner_path", "infotext", "styles", "hr_prompt", "hr_negative_prompt",
                        "n_iter", "batch_size", "width", "height", "checkpoint_hash", "params",
@@ -1567,6 +1567,7 @@ class GenerationsOps:
                     cursor.execute("UPDATE generation_images SET user_nsfw_level = ? "
                                    "WHERE id = ? AND user_nsfw_level IS NULL", (row[0], kept))
                 paths += self._delete_image(cursor, copy, freed)[0]
+                self.sent_images_moved(cursor, {copy: kept})
             self.drop_unused_prompts(cursor, freed)
             return paths
 
@@ -1588,16 +1589,21 @@ class GenerationsOps:
             rated: Dict[str, int] = {}
             bare: Dict[str, int] = {}
             old: List[int] = []
+            was: Dict[int, str] = {}
+            names: Dict[str, Tuple[str, int]] = {}
             for start in range(0, len(paths), 500):
                 part = paths[start:start + 500]
                 cursor.execute(
                     "SELECT gi.id, gi.path, gi.user_nsfw_level, gi.prompt_nsfw_level, "
-                    "d.infotext IS NULL AND gi.prompt_id IS NULL "
+                    "d.infotext IS NULL AND gi.prompt_id IS NULL, g.sent_from, g.sent_image_id "
                     "FROM generation_images gi JOIN generations g ON g.id = gi.generation_id "
                     "LEFT JOIN generation_image_details d ON d.image_id = gi.id "
                     f"WHERE g.source_id IS NOT NULL AND gi.path COLLATE NOCASE IN ({', '.join('?' * len(part))})", part)
-                for image_id, path, user_level, prompt_level, no_text in cursor.fetchall():
+                for image_id, path, user_level, prompt_level, no_text, kind, sent in cursor.fetchall():
+                    if kind:
+                        names[path.lower()] = (kind, sent)
                     old.append(image_id)
+                    was[image_id] = path.lower()
                     if user_level is not None:
                         rated[path.lower()] = user_level
                     if no_text and prompt_level is not None:
@@ -1612,15 +1618,54 @@ class GenerationsOps:
                         image["prompt_nsfw_level"] = bare[image["path"].lower()]
                 if images:
                     generation["prompt_nsfw_level"] = max(image["prompt_nsfw_level"] for image in images)
+                # The image it names itself (#108), where its images agree on one.
+                named = {names[image["path"].lower()] for image in images if image["path"].lower() in names}
+                if len(named) == 1:
+                    generation["sent_from"], generation["sent_image_id"] = named.pop()
                 generation_id = self._record(cursor, generation, images, files)
                 written.append(generation_id)
                 cursor.executemany("UPDATE generation_images SET user_nsfw_level = ? "
                                    "WHERE generation_id = ? AND path = ?",
                                    [(rated[image["path"].lower()], generation_id, image["path"])
                                     for image in images if image["path"].lower() in rated])
+            self._sent_images_renumbered(cursor, was, written)
             # After the new rows: a prompt they name again keeps its number.
             self.drop_unused_prompts(cursor, freed)
             return written
+
+    def _sent_images_renumbered(self, cursor, was: Dict[int, str], written: List[int]) -> None:
+        """
+        Force sync wrote these images anew, each with a new id: what was sent
+        from one (#108) names its new row, by its path. `was`: each old id's
+        path. An image not written again keeps its old number, which no other
+        image ever takes: it reads as deleted.
+        """
+        named = self._sent_images_named(cursor)
+        if not named & was.keys():
+            return
+        now: Dict[str, int] = {}
+        for start in range(0, len(written), 500):
+            part = written[start:start + 500]
+            cursor.execute(f"SELECT path, id FROM generation_images WHERE generation_id IN ({', '.join('?' * len(part))})", part)
+            now.update((path.lower(), image_id) for path, image_id in cursor.fetchall())
+        self.sent_images_moved(cursor, {i: now[was[i]] for i in named & was.keys() if was[i] in now})
+
+    @staticmethod
+    def _sent_images_named(cursor) -> set:
+        """The ids of your images that a generation or a queued task was sent from."""
+        cursor.execute("SELECT sent_image_id FROM generations WHERE sent_from = 'generation_image' "
+                       "UNION SELECT sent_image_id FROM tasks WHERE sent_from = 'generation_image'")
+        return {row[0] for row in cursor.fetchall()}
+
+    @staticmethod
+    def sent_images_moved(cursor, moved: Dict[int, int]) -> None:
+        """What was sent from one of your images (#108) names the row it has now: {old id: new id}."""
+        cursor.executemany("UPDATE generations SET sent_image_id = ? WHERE sent_from = 'generation_image' "
+                           "AND sent_image_id = ?", [(new, old) for old, new in moved.items()])
+        # Tasks have no index of it: read once, not once for each image.
+        cursor.execute("SELECT id, sent_image_id FROM tasks WHERE sent_from = 'generation_image'")
+        cursor.executemany("UPDATE tasks SET sent_image_id = ? WHERE id = ?",
+                           [(moved[old], task) for task, old in cursor.fetchall() if old in moved])
 
     def source_id(self, folder: str) -> int:
         """The number a synced folder is known by, made the first time."""

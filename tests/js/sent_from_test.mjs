@@ -5,7 +5,8 @@
 //
 // linkedom has no beforeinput and no selection: `edit` does what a browser
 // does for one. The real keys were run in headless Edge.
-import { checker, mountTab, sendLoaders, startTab, sharedModule } from './harness.mjs';
+import { readFileSync } from 'node:fs';
+import { ROOT, checker, mountTab, sendLoaders, startTab, sharedModule } from './harness.mjs';
 
 const { window, document } = mountTab('model_manager/ui/tab_model_manager.py');
 const { check, waitFor, done } = checker();
@@ -52,7 +53,7 @@ const SENT = 'a lighthouse, night sky, <lora:foggy:0.8>';
 /** Gradio's own answer: the value set, and no event. */
 const silent = (text) => { box.value = text; };
 const FROM = { sent_from: 'civitai_image', sent_image_id: 4101 };
-/** What a press is handed. */
+/** What a press is handed, as the buttons' page code asks for it. */
 const pressed = (tab = 'txt2img') => {
     const sent = { tab };
     window.dispatchEvent(Object.assign(new window.Event('mm-sent-from'), { detail: sent }));
@@ -162,6 +163,30 @@ check('kept: the box drawn anew by Gradio with the same text', named(), true);
 
 // The box Gradio drew anew above: the one every later write is to.
 const box2 = () => boxOf('txt2img');
+
+// ---------------------------------------------------- the buttons' page code
+// As scheduler/capture.py hands it to Gradio, its places filled as it fills them.
+const python = readFileSync(`${ROOT}/model_manager/scheduler/capture.py`, 'utf8');
+const written = (name, ...values) => python.match(new RegExp(`${name} = \"\"\"([\\s\\S]*?)\"\"\"`))[1].replace(/%[sd]/g, () => values.shift());
+globalThis.CustomEvent ??= window.CustomEvent;
+// Forge stores the run's id a moment after the click: here at the third look.
+let looks = 0;
+globalThis.localStorage = { getItem: () => (looks += 1) > 2 ? 'task(new)' : 'task(old)' };
+const press = async (name, at, ...more) => {
+    const code = (0, eval)(written(name, written('_ASK_SENT_FROM', 'txt2img', at), ...more));
+    return (await code('', 'a prompt', ...Array(at).fill(''))).at(-at);
+};
+noteSent('txt2img', FROM);
+for (const [button, ...how] of [['Generate', '_READ_RUN_ID', 1, 'txt2img'], ['Queue', '_READ_SENT_FROM', 1], ['Queue for N checkpoints', '_READ_SEVERAL', 2]]) {
+    check(`${button}'s own page code is handed the image`, JSON.parse(await press(...how) || 'null'), FROM);
+}
+looks = 0;
+box2().value = 'a lighthouse, night sky';
+noteSent('txt2img', FROM);
+const pressing = press('_READ_RUN_ID', 1, 'txt2img');
+box2().value = 'a red door';
+check('Generate asks as it is pressed: a prompt written while it waits for the run is the next press\'s',
+      [JSON.parse(await pressing || 'null'), pressed()], [FROM, '']);
 
 // ---------------------------------------------------------------- the Sends
 const IMAGE = { id: 4101, url: 'https://example.invalid/1.jpeg', meta: { prompt: 'a lighthouse, night sky' } };

@@ -428,11 +428,14 @@ gr.Warning = lambda text: said.append(('warning', text))
 gr.Info = lambda text: said.append(('info', text))
 saved = []
 real_capture = capture.capture
-capture.capture = lambda tab, own, others, inputs, values, username, checkpoints=None: (
-    saved.append((tab, list(values), username, checkpoints)), (41, 'a red apple'))[1]
+sources = []
+capture.capture = lambda tab, own, others, inputs, values, username, checkpoints=None, source=None: (
+    saved.append((tab, list(values), username, checkpoints)), sources.append(source), (41, 'a red apple'))[-1]
 forge_host.selected_models = lambda: dict(SELECTED)
 capture.selected_models = forge_host.selected_models
-press = capture._several_handler('txt2img', None, [], ['prompt', 'steps'])
+SENT = {'sent_from': 'civitai_image', 'sent_image_id': 4101}
+several_press = capture._several_handler('txt2img', None, [], ['prompt', 'steps'])
+press = lambda request, *values: several_press(request, *values[:-1], json.dumps(SENT), values[-1])
 request = types.SimpleNamespace(username='someone')
 press(request, 'a red apple', 20,
       json.dumps({'names': ['photo.safetensors', 'flux.safetensors'], 'source': {'image': IMAGE}}))
@@ -440,6 +443,7 @@ check("the press saves one task with the list's rows, Generate's inputs without 
       [(t, v, u, [r['checkpoint'] for r in c]) for t, v, u, c in saved],
       [('txt2img', ['a red apple', 20], 'someone', ['photo.safetensors', 'flux.safetensors'])])
 check('and says so', said, [('info', 'Queued for 2 checkpoints: a red apple')])
+check('with the image the tab was sent from (#108)', sources, [SENT])
 said.clear()
 saved.clear()
 press(request, 'a red apple', 20, json.dumps({'names': ['gone.safetensors']}))
@@ -486,7 +490,8 @@ def run_next(ids, alone=False):
     if isinstance(answer, Exception):
         raise answer
     return answer
-go = capture._several_handler('txt2img', None, [], ['prompt', 'steps'], run_next=run_next)
+several_go = capture._several_handler('txt2img', None, [], ['prompt', 'steps'], run_next=run_next)
+go = lambda request, *values: several_go(request, *values[:-1], '', values[-1])
 LIST = json.dumps({'names': ['photo.safetensors', 'flux.safetensors'], 'source': {'image': IMAGE}})
 said.clear()
 saved.clear()
