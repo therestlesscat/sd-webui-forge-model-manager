@@ -115,6 +115,16 @@ missing. It sends `mm-sent-from-found` at its end now, and the tab asks again
 where it is, once it shows and no viewer is open over its tiles
 (`showSources`, `javascript/tabs/generations.mjs`).
 
+**A filter added to a tab's bar goes into its Save Search too** -
+`currentSearchFilters` and `applySearchFilters` in the Model Manager,
+`currentSearch` and `applySearch` in the Civitai Browser. Clearing the results
+when a filter changes (#512) and Reset filters (#113) read the bar through
+those alone. A filter left out of them changes the next page while the old
+results stay, and a reset leaves it as it is. No check finds it by itself:
+`filter_clears_test` and `filter_reset_test` name each filter by hand, so a new
+one is added to both. Save Search in the Model Manager had left out Checkpoint
+Type and Commercial Use, and no suite noticed (2026-12-26).
+
 ## The WebUI's rules, which are not obvious
 
 - **Both WebUIs tell their page to send no Referer**
