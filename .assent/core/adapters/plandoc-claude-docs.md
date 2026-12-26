@@ -2,7 +2,7 @@
 
 In Claude Code, a plan is a Claude Doc (`rule.plandoc`): the doc is the plan, and the owner comments on it there.
 
-- A new plan is a new doc, its title the issue's number and name; a new plan for an issue that already has a doc is a new root tab in it (`rule.newroottab`). Chat gets a short line and the doc's link.
+- A new plan is a new doc, its title the issue's number and name; a new plan for an issue that already has a doc is a new root tab in it (`rule.newroottab`). Chat gets a short line, and the doc's link once the round's review is dealt with, whatever a tool asks (`rule.planreview`).
 - The byline holds the date; a line under it names each round and what prompted it (`rule.editinplace`).
 - Each round is one write, after the owner's last read: read the doc since the last revision you wrote, list its comment threads, and replace only the blocks that change, never a whole tab. Every answer the owner typed in the doc is carried over.
 - When the owner says they responded, in any words, read the doc since your last revision and every comment thread before anything else (`rule.readall`). A revision that jumped past your own writes means someone else wrote.
