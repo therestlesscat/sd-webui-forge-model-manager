@@ -1,7 +1,8 @@
 """
 The image a generation was sent from, as it is kept (#108): the columns v52
-adds, what Force sync and a removed copy do to the ids they name, and what
-the page is told of them. The page's half is tests/js/sent_from_test.mjs, and
+adds, what Force sync and a removed copy do to the ids they name, what the
+page is told of them, and the search for the generations made before
+(repairs/sent_from_match.py). The page's half is tests/js/sent_from_test.mjs, and
 where it shows it sent_from_links_test.mjs; a press's, generation_replay_test
 and generation_inputs_test.
 """
@@ -11,6 +12,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -19,7 +21,10 @@ import webui_stub                                        # noqa: E402
 webui_stub.install() if hasattr(webui_stub, 'install') else None
 from model_manager.db import migrations                  # noqa: E402
 from model_manager.db.database import ModelsDatabase     # noqa: E402
+from model_manager.repairs import sent_from_match as match  # noqa: E402
 
+# Windows' console cannot print every letter a failure may hold.
+sys.stdout.reconfigure(errors='backslashreplace')
 WORK = os.path.join(ROOT, 'tests', 'work', 'sent_from')
 shutil.rmtree(WORK, ignore_errors=True)
 os.makedirs(WORK)
@@ -178,7 +183,298 @@ told._sent_views(db, made)
 connection.set_trace_callback(None)
 check('read once each for a page: the generations, the Civitai images, yours', len([s for s in statements if s.lstrip().startswith('SELECT')]), 3)
 
-db.close()
+# ------------------------------------------- the search: how alike two prompts are
+import math                                              # noqa: E402
+import random                                            # noqa: E402
+SEEN, TOTAL = {'girl': 99, 'hair': 49, 'a': 99, 'lantern': 1}, 99         # how many of 99 prompts have each word
+worth = lambda w: (math.log((1 + TOTAL) / (1 + SEEN.get(w, 0))) + 1) ** 2
+
+
+def cosine(a, b):
+    """How alike, worked out pair by pair from the words themselves."""
+    a, b = match.words(a), match.words(b)
+    return sum(worth(w) for w in a & b) / math.sqrt(sum(map(worth, a)) * sum(map(worth, b))) if a and b else 0.0
+
+
+def like(yours, civitai, seeded=()):
+    matcher = match.Matcher([yours], SEEN, TOTAL)
+    matcher.read(1, civitai, seeded)
+    return [round(alike, 6) for alike, _ in matcher.found.get(yours, [])]
+
+
+check('LoRA tags, weights, order, capitals and commas count for nothing',
+      like('a (red:1.2) door, <lora:foggy:0.8>, night', 'Night. <lora:other:1> door a red'), [1.0])
+check('    Chinese commas and stops too', sorted(match.words('a red door\uff0cnight\u3001sky\u3002')), ['a', 'door', 'night', 'red', 'sky'])
+check('a word every prompt has says little, a rare one a lot: "lantern" shared, 80% alike; "girl", not half', (worth('girl'), like('girl lantern', 'hair lantern'), like('girl lantern', 'girl umbrella')),
+      (1.0, [round(cosine('girl lantern', 'hair lantern'), 6)], []))
+check('    by hand: the two words\' weights are 1 and 4.912', round(worth('lantern') ** .5, 3), 4.912)
+check('under half alike: kept only with a seed in common', (like('girl lantern', 'girl umbrella', ['girl lantern']), like('girl lantern', 'girl umbrella', ['another'])), ([round(cosine('girl lantern', 'girl umbrella'), 6)], []))
+check('    with not a word in common, not even so', like('girl', 'umbrella', ['girl']), [])
+check('a prompt of LoRA tags alone is like none', like('<lora:foggy:0.8>', '<lora:foggy:0.8>', ['<lora:foggy:0.8>']), [])
+random.seed(4)
+pool = list(SEEN) + [f'w{n}' for n in range(8)]
+SEEN.update({f'w{n}': n * 9 for n in range(8)})
+texts = [' '.join(random.sample(pool, random.randint(1, 9))) for _ in range(260)]
+matcher = match.Matcher(texts[:130], SEEN, TOTAL)
+for n, text in enumerate(texts[130:]):
+    matcher.read(n, text)
+plain = {(t, n): round(cosine(t, u), 6) for t in texts[:130] for n, u in enumerate(texts[130:]) if cosine(t, u) >= .5}
+check('it finds what comparing every pair finds, as alike, and no other', {(t, n): round(alike, 6) for t, f in matcher.found.items() for alike, n in f} == plain and 100 < len(plain) < 10000, True)
+
+# -------------------------------------------------- the search: its points
+day = lambda n: f'2026-01-{n:02d}T00:00:00.000Z'
+KNOWN = {name: {} for name in ('settings_of_generations', 'checkpoints_of_generations', 'checkpoints_of_images', 'negatives_of_generations', 'negatives_of_images')}
+NAMED = []
+known = types.SimpleNamespace(generations_naming_civitai_images=lambda: list(NAMED), **{name: (lambda ids, held=held: {i: held[i] for i in ids if i in held}) for name, held in KNOWN.items()})
+image = lambda n, at=day(1), seed=None, steps=None, cfg=None, width=None, height=None: (at, n, seed, steps, cfg, width, height)
+LATE = '2026-02-01T10:00:00Z'
+
+
+def choose(todo, found, images, seeds=None, **more):
+    """What the search picks, for made-up generations and images: {generation: image}."""
+    for name, held in KNOWN.items():
+        held.clear()
+        held.update(more.get(name, {}))
+    return match.choose(todo, found, match.dated(images), seeds or {}, known)
+
+
+def worth_of(points, theirs=image(50), seeds=(), **more):
+    """What one thing in common is worth: a match with a prompt that lacks just these points of the 55, and none with a tenth less."""
+    alike = lambda short: (55 - points - short) / 60
+    return [choose([(1, LATE, 'a')], {'a': [(alike(short), 1)]}, {1: [theirs]}, {1: set(seeds)}, **more).get(1) for short in (0, .1)]
+
+
+both = lambda yours, civitai: {'checkpoints_of_generations': {1: yours}, 'checkpoints_of_images': {50: civitai}}
+mine = lambda *own: {'settings_of_generations': {1: own}}
+unwanted = lambda yours, civitai: {'negatives_of_generations': {1: yours}, 'negatives_of_images': {50: civitai}}
+MATCH, NO = [50, None], [None, None]
+check('the prompt alone: 55 of its 60 points is a match, 54.9 is not', worth_of(0), MATCH)
+check('the same seed: 25', (worth_of(25, image(50, seed=777), [9, 777]), worth_of(25, image(50, seed=777), [9])), (MATCH, NO))
+check('the same model: 5; its version too: 8; another model: none', [worth_of(p, **both({(8, 4)}, {(v, m)})) for p, v, m in ((5, 9, 4), (8, 8, 4), (5, 3, 2))], [MATCH, MATCH, NO])
+check('    two whose models are not known are not of one model', worth_of(5, **both({(18, None)}, {(28, None)})), NO)
+check('the same steps: 2; the same CFG: 1', [worth_of(2, image(50, steps=20), **mine(20, 7, 64, 96)), worth_of(1, image(50, cfg=7.0), **mine(20, 7, 64, 96))], [MATCH, MATCH])
+check('the same size: 2; its width alone, or its height: none', [worth_of(2, image(50, width=w, height=h), **mine(20, 7, 64, 96)) for w, h in ((64, 96), (64, 64), (96, 96))], [MATCH, NO, NO])
+check('a negative prompt that shares three words of four: 2; two of four, or none on one side: none', [worth_of(2, **unwanted('one two three four', t)) for t in ('One, two, three', 'one two', '')] + [worth_of(2, **unwanted('', ''))], [MATCH, NO, NO, NO])
+check('what neither side says is nothing in common', [worth_of(p, **mine(None, None, None, None)) for p in (2, 1)], [NO, NO])
+check('all of them, the prompt apart: 40, no match', choose([(1, LATE, 'a')], {'a': [(.24, 1)]}, {1: [image(50, seed=777, steps=20, cfg=7, width=64, height=96)]}, {1: {777}},
+      **both({(8, 4)}, {(8, 4)}), **mine(20, 7, 64, 96), **unwanted('one', 'one')), {})
+
+IMAGES = {1: [image(50, day(5), 111), image(60, day(2), 222)], 2: [image(70, day(1), 333)], 5: [image(90, day(9))]}
+pick = lambda likes, made=LATE, seeds=(), images=IMAGES: choose([(1, made, 'a')], {'a': likes}, images, {1: set(seeds)}).get(1)
+check('the most points, though another is newer', pick([(.95, 5), (1.0, 1)]), 50)
+check('    of several, the newest, of one prompt or of two as like', [pick([(1.0, 1)]), pick([(1.0, 1), (1.0, 5)]), pick([(1.0, 5), (1.0, 1)])], [50, 90, 90])
+check('a seed in common outweighs a likelier prompt, any image of the batch\'s', [pick([(1.0, 1), (.75, 2)], seeds=s) for s in ([333], [9, 10, 333], [9, 10])], [70, 70, 50])
+late = [(1, LATE, 'a'), (2, LATE, 'a'), (3, LATE, 'b'), (4, '2026-01-01T12:00:00Z', 'a')]
+check('the very same prompt made again with another seed: the image the seed found; another prompt goes by its own; one made before that image was uploaded too',
+      choose(late, {'a': [(1.0, 1), (.93, 2)], 'b': [(1.0, 1)]}, IMAGES, {1: {222}, 2: {5}, 3: {6}}), {1: 60, 2: 60, 3: 50, 4: 70})
+check('    its own seed first, where two were sent with one prompt', choose([(1, LATE, 'a'), (2, LATE, 'a')], {'a': [(1.0, 1)]}, IMAGES, {1: {111}, 2: {222}}), {1: 50, 2: 60})
+
+# Sent once, and its prompt changed from one generation to the next.
+near = lambda minutes, other='b', alike=.76: choose([(1, '2026-02-01T10:00:00Z', 'a'), (2, f'2026-02-01T{10 + minutes // 60:02d}:{minutes % 60:02d}:00Z', other)], {'a': [(alike, 1)], 'b': [(1.0, 1)]}, IMAGES).get(1)
+check('another prompt\'s generation half an hour away at most points to that Civitai prompt: 10', [near(30), near(31), near(30, alike=.749)], [50, None, None])
+check('    one before it as one after it', choose([(1, '2026-02-01T10:30:00Z', 'a'), (2, '2026-02-01T10:00:00Z', 'b')], {'a': [(.76, 1)], 'b': [(1.0, 1)]}, IMAGES), {1: 50, 2: 50})
+check('    itself, or one of the same prompt, does not', (pick([(.76, 1)]), choose([(1, LATE, 'a'), (2, LATE, 'a')], {'a': [(.76, 1)]}, IMAGES)), (None, {}))
+check('    nor one that has a match by such points alone', choose([(n, f'2026-02-01T10:{at}:00Z', t) for n, at, t in ((1, '00', 'b'), (2, '20', 'a'), (3, '40', 'c'))], {'b': [(1.0, 1)], 'a': [(.76, 1)], 'c': [(.76, 1)]}, IMAGES), {1: 50, 2: 50})
+rest = {**both({(8, 4)}, {(8, 4)}), **unwanted('one', 'one')}
+beside = [(1, LATE, 'a'), (2, LATE, 'b')]
+check('    with the model, its version and the negative prompt: 20 between them', [choose(beside, {'a': [(alike, 1)], 'b': [(1.0, 1)]}, {1: [image(50)]}, **rest).get(1) for alike in (35 / 60, 34.9 / 60)], [50, None])
+check('    and over an image whose prompt alone is a match, with as much and one point more', [choose(beside, {'a': [(1.0, 5), (alike, 1)], 'b': [(1.0, 1)]}, {1: [image(50)], 5: IMAGES[5]}, **rest).get(1) for alike in (39.9 / 60, 40.1 / 60)], [90, 50])
+NAMED.append(('2026-02-01T10:10:00Z', 'b', 60))
+check('    one that names an image already does; an image not among the alike says nothing', (pick([(.76, 1)]), NAMED.append(('2026-02-01T10:10:00Z', 'b', 4)) or NAMED.pop(0) and pick([(.76, 1)])), (50, None))
+NAMED.clear()
+os.environ['TZ'] = 'UTC'
+zone = lambda text, local=True: (lambda m: m and m.strftime('%m-%d %H:%M'))(match._moment(text, local))
+check('one uploaded after it was made is left out, a minute before is not',
+      [pick([(1.0, 1), (.95, 2)], made) for made in ('2026-01-02T00:01:00Z', '2026-01-01T23:59:00Z')], [60, 70])
+check('    with none before it, none', pick([(1.0, 1)], '2025-12-20T12:00:00Z'), None)
+check('dates in every shape stored, as UTC: Civitai\'s, one with its zone, one with no colon in it, none, no date',
+      [zone('2026-01-02T03:04:05.678Z', False), zone('2026-01-02T03:04:05-05:00'), zone('2026-01-02T03:04:05+0530'), zone('2026-01-02T03:04Z', False), zone('', False), zone('soon')],
+      ['01-02 03:04', '01-02 08:04', '01-01 21:34', '01-02 03:04', None, None])
+import datetime as real_dates                            # noqa: E402
+check('    a generation\'s own time is this computer\'s',
+      match._moment('2026-07-02T03:04:05', True), real_dates.datetime(2026, 7, 2, 3, 4, 5).astimezone(real_dates.timezone.utc))
+IMAGES[3], IMAGES[4] = [image(79, None), image(80, None), image(78, None)], [image(83, None), image(82, day(20))]
+check('an image with no date counts as the oldest', [pick([(1.0, 3)]), pick([(1.0, 4)])], [80, 82])
+
+with contextlib.redirect_stdout(io.StringIO()):
+    lib = ModelsDatabase(WORK, custom_db_path=os.path.join(WORK, 'search.db'))
+raw = lib._get_connection()
+ids = lib.record_generations([generation(['1.png', '1b.png'], 'a red door, <lora:foggy:0.8>, night sky', synced=False), generation(['2.png'], 'nothing like it at all'),
+                              generation(['3.png'], 'a red door, night sky', synced=False, sent_from='generation_image', sent_image_id=1)])
+check('a new library notes no last one: the search reads only what Sync images added',
+      ([(g, count) for g, _, _, count in lib.generations_naming_no_image()], raw.execute("SELECT value FROM schema_info WHERE key = 'sent_from_since'").fetchone()), ([(ids[1], 1)], None))
+raw.execute("INSERT INTO schema_info (key, value) VALUES ('sent_from_since', ?)", (str(ids[-1]),))
+raw.commit()
+later = lib.record_generations([generation(['4.png'], 'a red door, night sky', synced=False), generation(['5.png'], 'a red door, night sky')])
+lib.record_generations([generation(['6.png', '6b.png'], None), generation(['7.png'], None, synced=False)])       # no prompt: a synced batch of two; one recorded since
+raw.execute("INSERT INTO image_prompts (id, text, grouped_as, length) VALUES (1, 'A red door, night sky', 1, 21)")
+raw.execute("INSERT INTO image_prompts (id, text, grouped_as, length) VALUES (2, 'a red door, <lora:foggy:0.8>, night sky', 2, 39)")
+raw.execute("INSERT INTO images (id, prompt_id, negative_id, created_at) VALUES (900, 1, 2, '2026-01-01T00:00:00.000Z'), (899, 1, NULL, '2025-12-30T00:00:00.000Z'), (898, NULL, NULL, '2025-12-30T00:00:00.000Z')")
+raw.commit()
+
+
+state = lambda: [tuple(raw.execute('SELECT sent_from, sent_image_id FROM generations WHERE id = ?', (g,)).fetchone()) for g in ids + later]
+NONE = (None, None)
+cut = match.Search()
+cut.cancel()
+match.run(cut, lib)
+check('cancelled: nothing written', (cut.progress.state, state()), ('cancelled', [NONE, NONE, ('generation_image', 1), NONE, NONE]))
+# A generation of your own runs as it starts: waited for, half a second at a time.
+looks, match.LOOK_SECONDS = [], 0.001
+real_job, match.current_job = match.current_job, lambda: looks.append(1) or (len(looks) < 4 and 'task(mine)')
+job = match.Search()
+seen_waiting = []
+real_sleep, match.time.sleep = match.time.sleep, lambda s: seen_waiting.append((s, job.progress.waiting, job.progress.done))
+match.run(job, lib)
+match.time.sleep, match.current_job = real_sleep, real_job
+waited = match.Search()
+waited.cancelled = lambda: len(waits) >= 2
+waits = []
+match.current_job, match.time.sleep = (lambda: 'task(mine)'), (lambda s: waits.append(s) if len(waits) < 9 else 1 / 0)
+try:
+    match.run(waited, lib)
+except ZeroDivisionError:
+    pass
+match.time.sleep, match.current_job = real_sleep, real_job
+check('cancelled as it waits: ended at once', (waited.progress.state, waited.progress.waiting, len(waits)), ('cancelled', False, 2))
+check('it waits for a generation of yours, reading nothing meanwhile, and then goes on',
+      seen_waiting, [(0.001, True, 0)] * 3 + [(0.01, False, 2)] * 2)
+check('run: the older one like it, and one Sync images added, name the image; one that named another, and one recorded since, are left',
+      state(), [('civitai_image', 900), NONE, ('generation_image', 1), NONE, ('civitai_image', 900)])
+check('    and says how far it got, all in images: Civitai\'s that have a prompt, and yours, two of them one batch\'s', {k: v for k, v in job.progress.to_dict().items() if k not in ('started', 'finished')},
+      {'state': 'done', 'waiting': False, 'step': 2, 'done': 2, 'total': 2, 'images': 4, 'left_out': 2, 'named': 3, 'error': None})
+check('written over none: one named meanwhile keeps its own', (lib.name_sent_images([(901, ids[2])]), state()[2]), ([], ('generation_image', 1)))
+again = match.Search()
+match.run(again, lib)
+check('run again: nothing more to name', (again.progress.images, again.progress.named), (1, 0))
+
+# What the search reads of each side, from the tables themselves.
+raw.execute("INSERT INTO models (id, name, type) VALUES (4, 'm', 'Checkpoint'), (6, 'l', 'LORA')")
+raw.execute("INSERT INTO versions (id, model_id, version_name) VALUES (8, 4, 'v'), (9, 6, 'w')")
+raw.execute("INSERT INTO files (file_path, file_name, version_id) VALUES ('C:/m/own.safetensors', 'own', 8)")
+raw.execute("INSERT INTO resource_hashes (hash, version_id, model_id, checked_at) VALUES ('0123abcdef', 18, 4, 'x'), ('00000000ff', NULL, NULL, 'x')")
+raw.execute("INSERT INTO generation_resources (image_id, generation_id, role, position, name, file_path) VALUES (1, ?, 'checkpoint', 0, 'own', 'C:/m/own.safetensors'), (1, ?, 'lora', 0, 'own', 'C:/m/own.safetensors')", (ids[0], ids[1]))
+raw.execute("UPDATE generation_details SET checkpoint_hash = CASE generation_id WHEN ? THEN '0123ABCDEF' ELSE '00000000ff' END WHERE generation_id IN (?, ?)", (ids[2], ids[2], ids[1]))
+raw.execute("INSERT INTO image_params (image_id, seed, steps, cfg, width, height) VALUES (900, 77, 20, 7.5, 64, 96)")
+raw.execute("UPDATE images SET width = 640, height = 960 WHERE id IN (899, 900)")
+raw.execute("INSERT OR REPLACE INTO generation_params (generation_id, steps, cfg, width, height) VALUES (?, 9, 1.5, 32, 48)", (ids[0],))
+raw.execute("INSERT INTO generation_prompts (id, text, grouped_as) VALUES (700, 'blurry', 700)")
+raw.execute("UPDATE generations SET negative_id = 700 WHERE id = ?", (ids[0],))
+raw.execute("INSERT INTO image_resources (image_id, position, role, version_id, model_id) VALUES (900, 0, 'checkpoint', 28, 5), (900, 1, 'lora', 9, 6)")
+raw.execute("INSERT INTO image_galleries (version_id, image_id, page) VALUES (8, 900, 0), (9, 900, 0)")
+raw.execute("UPDATE generation_images SET seed = 0 WHERE generation_id = ?", (ids[0],))
+raw.execute("UPDATE generation_images SET seed = 77 WHERE generation_id = ?", (ids[1],))
+raw.commit()
+check('a generation\'s checkpoint, by its file or its hash; a LoRA is none', lib.checkpoints_of_generations(ids), {ids[0]: {(8, 4)}, ids[2]: {(18, 4)}})
+check('the prompts read: those an image has, with how many; not one that is only a negative prompt', lib.civitai_prompts_after(0, 10), [(1, 'A red door, night sky', 2)])
+check('a Civitai image\'s checkpoints: the one it names, and the one whose gallery shows it', lib.checkpoints_of_images([900, 901]), {900: {(28, 5), (8, 4)}})
+check('the seeds of a generation; 0 is none', lib.seeds_of_generations(ids[:2]), {ids[1]: {77}})
+check('an image\'s seed, steps, CFG and size: the size it was made at, else the file\'s', lib.images_of_prompts([1]), {1: [('2025-12-30T00:00:00.000Z', 899, None, None, None, 640, 960), ('2026-01-01T00:00:00.000Z', 900, 77, 20, 7.5, 64, 96)]})
+check('a generation\'s steps, CFG and size', lib.settings_of_generations([ids[0]]), {ids[0]: (9, 1.5, 32, 48)})
+check('the negative prompts, of those that have one', (lib.negatives_of_generations(ids[:2]), lib.negatives_of_images([899, 900])), ({ids[0]: 'blurry'}, {900: 'a red door, <lora:foggy:0.8>, night sky'}))
+check('the generations that name a Civitai image, and no other', lib.generations_naming_civitai_images(), [('2026-12-01T10:00:00', 'a red door, <lora:foggy:0.8>, night sky', 900), ('2026-12-01T10:00:00', 'a red door, night sky', 900)])
+
+# The images of the prompts alike are asked for part by part: by the end, a prompt's number can be another's.
+asked = []
+parts = {0: [(1, 'a red door', 1), (2, 'b', 1)], 2: [(3, 'a red door', 1)], 3: []}
+stand_in = types.SimpleNamespace(generations_naming_no_image=lambda: [(5, '2026-02-01T10:00:00', 'a red door', 1)], civitai_images_with_prompt=lambda: 3, generation_images_left_out=lambda: 0,
+    civitai_prompts_after=lambda last, n: asked.append(('part', last)) or parts[last], name_sent_images=lambda named: asked.append(named) or [g for _, g in named],
+    images_of_prompts=lambda ids: asked.append(('images', list(ids))) or {i: [('2026-01-01T00:00:00Z', 100 + i, None, None, None, None, None)] for i in ids},
+    generations_naming_civitai_images=lambda: [], **{name: lambda ids: {} for name in ['seeds_of_generations', *KNOWN]})
+match.run(match.Search(), stand_in)
+check('read through once for its words, then again to compare, each part\'s images asked for before the next is read', asked,
+      [('part', 0), ('part', 2), ('part', 3), ('part', 0), ('images', [1, 2]), ('part', 2), ('images', [3]), ('part', 3), [(103, 5)]])
+
+# A word's rarity is counted over the prompts, once each however many images have it. And a
+# prompt under half alike is still compared where an image of it has the generation's seed.
+told, real_matcher = [], match.Matcher
+match.Matcher = lambda texts, seen, total: told.append((dict(sorted(seen.items())), total)) or real_matcher(texts, seen, total)
+prompts = [(1, 'red red door', 5), (2, 'red kite', 1), (3, 'blue kite', 1)]
+seeded = types.SimpleNamespace(**{**vars(stand_in), 'generations_naming_no_image': lambda: [(5, LATE, 'red sea', 1), (6, LATE, 'blue sky', 1)],
+    'civitai_prompts_after': lambda last, n: [] if last else prompts, 'seeds_of_generations': lambda ids: {5: {777777}, 6: {888888}},
+    'images_of_prompts': lambda ids: {i: [('2026-01-01T00:00:00Z', 100 + i, 777777, 20, 7, 64, 96)] for i in ids}, 'settings_of_generations': lambda ids: {i: (20, 7, 64, 96) for i in ids},
+    'checkpoints_of_generations': lambda ids: {i: {(8, 4)} for i in ids}, 'checkpoints_of_images': lambda ids: {i: {(8, 4)} for i in ids}})
+asked.clear()
+match.run(match.Search(), seeded)
+match.Matcher = real_matcher
+check('how rare each word is: over the prompts, once each', told, [({'blue': 1, 'door': 1, 'kite': 2, 'red': 2}, 3)])
+SEEN, TOTAL = told[0]
+check('a prompt under half alike is taken with its seed, model and settings; with another seed it is not', ([c for c in (cosine('red sea', 'red kite'), cosine('blue sky', 'blue kite')) if not .29 < c < .5], asked), ([], [[(102, 5)]]))
+
+
+# To its end: what it reads part by part, the choice, then the writing. A
+# cancel at each step before the writing leaves all as it was, and a
+# generation begun at each is waited for.
+STEPS = ('1: part 0', '1: part 2', '1: part 3', '2: part 0', '2: part 2', '2: part 3', 'choosing')
+
+
+def walk(at, does):
+    """The search over those parts, `does` done as it reaches `at`: what it asked, and how it ended."""
+    asked.clear()
+    search = match.Search()
+    reach = lambda step, answer: (does(search) if step == at else None, asked.append(step), answer)[2]
+    walked = types.SimpleNamespace(**{**vars(stand_in), 'civitai_prompts_after': lambda last, n: reach(f'{search.progress.step}: part {last}', parts[last]),
+        'images_of_prompts': lambda ids: {i: [('2026-01-01T00:00:00Z', 100 + i, None, None, None, None, None)] for i in ids}, 'settings_of_generations': lambda ids: reach('choosing', {}),
+        'name_sent_images': lambda named: asked.append('written') or [g for _, g in named]})
+    match.run(search, walked)
+    return list(asked), search.progress.state
+
+
+check('a cancel at any step before it writes: nothing written',
+      [walk(step, lambda search: search.cancel()) for step in STEPS], [(list(STEPS[:n + 1]), 'cancelled') for n in range(7)])
+runs, naps = [], []
+match.current_job, match.time.sleep = (lambda: runs.pop() if runs else None), (lambda s: naps.append(s) if s == match.LOOK_SECONDS else None)
+check('a generation begun at any step: waited for before the next',
+      [(naps.clear(), runs.clear(), walk(step, lambda search: runs.extend(['task(mine)'] * 3)), len(naps))[2:] for step in STEPS], [((list(STEPS) + ['written'], 'done'), 3)] * 7)
+match.time.sleep, match.current_job = real_sleep, real_job
+# More than any one read or write takes: each of 1,100 has a prompt, and an image with its seed and a newer one without.
+with contextlib.redirect_stdout(io.StringIO()):
+    many = ModelsDatabase(WORK, custom_db_path=os.path.join(WORK, 'many.db'))
+lots = many._get_connection()
+text = lambda n: f'door{n} sky{n} sea{n}'
+several = many.record_generations([generation([f'{n}.png'], text(n)) for n in range(1100)])
+lots.executemany('UPDATE generation_images SET seed = ? WHERE generation_id = ?', [(500000 + n, g) for n, g in enumerate(several)])
+lots.executemany("INSERT INTO image_prompts (id, text, grouped_as, length) VALUES (?, ?, ?, 20)", [(n + 1, text(n), n + 1) for n in range(1100)])
+lots.executemany("INSERT INTO images (id, prompt_id, created_at) VALUES (?, ?, ?)", [(base + n, n + 1, f'2026-01-0{day}T00:00:00.000Z') for base, day in ((10000, 1), (20000, 2)) for n in range(1100)])
+lots.executemany("INSERT INTO image_params (image_id, seed) VALUES (?, ?)", [(10000 + n, 500000 + n) for n in range(1100)])
+lots.commit()
+search = match.Search()
+match.run(search, many)
+check('1,100 at once: each its own image, by its seed, and all counted',
+      ([(tuple(r)[0] or 0) - 10000 for r in lots.execute('SELECT sent_image_id FROM generations ORDER BY id')] == list(range(1100)), search.progress.named), (True, 1100))
+# A seed typed by hand is many an image's by chance: these of 100,000 and less count for nothing.
+lots.execute("UPDATE generations SET sent_from = NULL, sent_image_id = NULL")
+lots.executemany('UPDATE generation_images SET seed = ? WHERE generation_id = ?', [(n + 99000, g) for n, g in enumerate(several)])
+lots.execute('UPDATE image_params SET seed = seed - 401000')
+lots.commit()
+with contextlib.redirect_stdout(io.StringIO()):
+    match.run(match.Search(), many)
+check('    a seed of 100,000 or less counts for nothing: the newer image; one over it as before',
+      [(tuple(r)[0] or 0) - (10000 if n > 1000 else 20000) for n, r in enumerate(lots.execute('SELECT sent_image_id FROM generations ORDER BY id'))] == list(range(1100)), True)
+many.close()
+
+# As one of the long jobs: a second start joins the first, and a cancel is told to it.
+from model_manager.jobs import jobs                                  # noqa: E402
+import threading                                         # noqa: E402
+gate, reading = threading.Event(), threading.Event()
+stand_in.civitai_prompts_after = lambda last, n: reading.set() or gate.wait(20) and parts[last]
+asked.clear()
+check('nothing run yet', match.progress(), {'state': 'idle'})
+ran = [match.start(stand_in)['state'], reading.wait(20), match.start(stand_in)['state']]
+one = jobs.service(match.KIND)
+told_of = match.cancel()['state']
+gate.set()
+jobs.join(20)
+check('started, and joined by a second press; cancelled: ended so, nothing written',
+      (ran, jobs.service(match.KIND) is one, told_of, match.progress()['state'], asked), (['running', True, 'running'], True, 'running', 'cancelled', []))
+stand_in.civitai_images_with_prompt = lambda: 1 / 0
+match.start(stand_in)
+jobs.join(20)
+check('one that fails says why', [match.progress().get(k) for k in ('state', 'error', 'named')], ['failed', 'division by zero', 0])
+jobs.reset()
+
+for library in (db, lib):
+    library.close()
 shutil.rmtree(WORK, ignore_errors=True)
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')
 sys.exit(1 if fails else 0)

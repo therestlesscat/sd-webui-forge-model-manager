@@ -1510,6 +1510,48 @@ class GenerationsOps:
 
     # --------------------------------- the image a generation was sent from
 
+    def naming_no_image(self) -> List[Tuple[int, str, str, int]]:
+        """
+        The generations that name no image and may have been sent from one
+        (#108): with a prompt, and made before what they were sent from was
+        kept, or added by Sync images: (id, when it was made, its prompt, how
+        many images it has).
+        """
+        with self._cursor() as cursor:
+            cursor.execute("SELECT g.id, g.created_at, p.text, "
+                           "(SELECT COUNT(*) FROM generation_images i WHERE i.generation_id = g.id) FROM generations g "
+                           "JOIN generation_prompts p ON p.id = g.prompt_id WHERE g.sent_from IS NULL "
+                           "AND (g.source_id IS NOT NULL OR g.id <= COALESCE((SELECT CAST(value AS INTEGER) "
+                           "FROM schema_info WHERE key = 'sent_from_since'), 0))")
+            return [tuple(row) for row in cursor.fetchall()]
+
+    def naming_civitai_images(self) -> List[Tuple[str, str, int]]:
+        """The generations with a prompt that name a Civitai image: (when it was made, its prompt, the image)."""
+        with self._cursor() as cursor:
+            cursor.execute("SELECT g.created_at, p.text, g.sent_image_id FROM generations g "
+                           "JOIN generation_prompts p ON p.id = g.prompt_id WHERE g.sent_from = 'civitai_image'")
+            return [tuple(row) for row in cursor.fetchall()]
+
+    def images_left_out(self) -> int:
+        """How many images of those older or synced generations have no prompt, and so nothing to compare."""
+        with self._cursor() as cursor:
+            return cursor.execute("""
+                SELECT COUNT(*) FROM generation_images i JOIN generations g ON g.id = i.generation_id
+                WHERE g.prompt_id IS NULL AND g.sent_from IS NULL AND (g.source_id IS NOT NULL OR g.id <= COALESCE(
+                    (SELECT CAST(value AS INTEGER) FROM schema_info WHERE key = 'sent_from_since'), 0))""").fetchone()[0]
+
+    def name_sent_images(self, named: Sequence[Tuple[int, int]]) -> List[int]:
+        """Each (Civitai image, generation) found by its prompt, written where the generation still names none: which."""
+        written = []
+        with self._cursor() as cursor:
+            self._write_lock(cursor)
+            for image, generation in named:
+                cursor.execute("UPDATE generations SET sent_from = 'civitai_image', sent_image_id = ? "
+                               "WHERE id = ? AND sent_from IS NULL", (image, generation))
+                if cursor.rowcount:
+                    written.append(generation)
+        return written
+
     def sent_from_of(self, generation_ids: Iterable[int]) -> Dict[int, Tuple[str, int]]:
         """The image each of these generations names (#108): {generation: (kind, id)}, of those that name one."""
         ids = json.dumps(list(dict.fromkeys(int(i) for i in generation_ids)))

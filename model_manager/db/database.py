@@ -747,6 +747,105 @@ class ModelsDatabase:
         """Every image's (id, path, synced), oldest first; see GenerationsOps.image_paths()."""
         return self._generations.image_paths()
 
+    def generations_naming_no_image(self) -> List[Tuple[int, str, str, int]]:
+        """Those the search for their image reads (#108); see GenerationsOps.naming_no_image()."""
+        return self._generations.naming_no_image()
+
+    def generation_images_left_out(self) -> int:
+        """How many images the search cannot compare; see GenerationsOps.images_left_out()."""
+        return self._generations.images_left_out()
+
+    def name_sent_images(self, named) -> List[int]:
+        """What the search found; see GenerationsOps.name_sent_images()."""
+        return self._generations.name_sent_images(named)
+
+    def civitai_images_with_prompt(self) -> int:
+        """How many stored Civitai images have a prompt."""
+        with self._cursor() as cursor:
+            return cursor.execute("SELECT COUNT(*) FROM images WHERE prompt_id IS NOT NULL").fetchone()[0]
+
+    def civitai_prompts_after(self, prompt_id: int, count: int) -> List[Tuple[int, str, int]]:
+        """The next `count` of the Civitai images' prompts, by id: (id, text, how many images
+        have it). Their negative prompts, in the same table, are not among them."""
+        with self._cursor() as cursor:
+            return [tuple(r) for r in cursor.execute(
+                "SELECT id, text, (SELECT COUNT(*) FROM images i WHERE i.prompt_id = p.id) AS held "
+                "FROM image_prompts p WHERE id > ? AND held > 0 ORDER BY id LIMIT ?", (prompt_id, count)).fetchall()]
+
+    def images_of_prompts(self, prompt_ids) -> Dict[int, List[tuple]]:
+        """The Civitai images of each of these prompts: {prompt: [(uploaded, image, seed,
+        steps, CFG, width, height)]}, None where an image does not say."""
+        found: Dict[int, List[tuple]] = {}
+        ids = list(prompt_ids)
+        with self._cursor() as cursor:
+            for start in range(0, len(ids), 500):
+                part = ids[start:start + 500]
+                cursor.execute("SELECT i.prompt_id, i.created_at, i.id, s.seed, s.steps, s.cfg, COALESCE(s.width, i.width), "
+                               "COALESCE(s.height, i.height) FROM images i LEFT JOIN image_params s ON s.image_id = i.id "
+                               f"WHERE i.prompt_id IN ({', '.join('?' * len(part))})", part)
+                for prompt_id, *image in cursor.fetchall():
+                    found.setdefault(prompt_id, []).append(tuple(image))
+        return found
+
+    def settings_of_generations(self, generation_ids) -> Dict[int, tuple]:
+        """Each one's (steps, CFG, width, height)."""
+        return {generation: next(iter(several)) for generation, several in self._sets_of(
+            "SELECT generation_id, steps, cfg, width, height FROM generation_params WHERE generation_id IN ({ids})", generation_ids).items()}
+
+    def negatives_of_generations(self, generation_ids) -> Dict[int, str]:
+        """The negative prompt of each that has one."""
+        return {generation: next(iter(several)) for generation, several in self._sets_of(
+            "SELECT g.id, p.text FROM generations g JOIN generation_prompts p ON p.id = g.negative_id WHERE g.id IN ({ids})", generation_ids).items()}
+
+    def negatives_of_images(self, image_ids) -> Dict[int, str]:
+        """The negative prompt of each Civitai image that has one."""
+        return {image: next(iter(several)) for image, several in self._sets_of(
+            "SELECT i.id, p.text FROM images i JOIN image_prompts p ON p.id = i.negative_id WHERE i.id IN ({ids})", image_ids).items()}
+
+    def generations_naming_civitai_images(self) -> List[Tuple[str, str, int]]:
+        """Those that name one already; see GenerationsOps.naming_civitai_images()."""
+        return self._generations.naming_civitai_images()
+
+    def _sets_of(self, sql: str, ids) -> Dict[int, set]:
+        """{id: the values read for it}, of a statement whose `{ids}` are these."""
+        found: Dict[int, set] = {}
+        ids = list(ids)
+        with self._cursor() as cursor:
+            for start in range(0, len(ids), 400):
+                part = ids[start:start + 400]
+                cursor.execute(sql.format(ids=", ".join("?" * len(part))), part * sql.count("{ids}"))
+                for row in cursor.fetchall():
+                    found.setdefault(row[0], set()).add(row[1] if len(row) == 2 else tuple(row)[1:])
+        return found
+
+    def seeds_of_generations(self, generation_ids) -> Dict[int, set]:
+        """The seeds of each one's images. 0 is none: sites write it for a seed they do not say."""
+        return self._sets_of("SELECT generation_id, seed FROM generation_images WHERE generation_id IN ({ids}) AND seed > 0", generation_ids)
+
+    def checkpoints_of_generations(self, generation_ids) -> Dict[int, set]:
+        """Each one's checkpoint, {(version, model)}: by its file in the library, or by the hash it recorded."""
+        found = self._sets_of("""
+            SELECT r.generation_id, f.version_id, v.model_id FROM generation_resources r
+            JOIN files f ON f.file_path = r.file_path JOIN versions v ON v.id = f.version_id
+            WHERE r.role = 'checkpoint' AND r.generation_id IN ({ids})""", generation_ids)
+        hashes = self._sets_of("SELECT generation_id, LOWER(checkpoint_hash) FROM generation_details "
+                               "WHERE checkpoint_hash IS NOT NULL AND generation_id IN ({ids})", generation_ids)
+        known = self.resolved_hashes(sorted({h for held in hashes.values() for h in held}))
+        for generation, held in hashes.items():
+            for said in (known[h] for h in held if h in known):
+                if said["version_id"]:
+                    found.setdefault(generation, set()).add((said["version_id"], said["model_id"]))
+        return found
+
+    def checkpoints_of_images(self, image_ids) -> Dict[int, set]:
+        """Each Civitai image's checkpoints, {(version, model)}: those it names, and those whose gallery shows it."""
+        return self._sets_of("""
+            SELECT image_id, version_id, model_id FROM image_resources
+            WHERE role = 'checkpoint' AND version_id IS NOT NULL AND image_id IN ({ids})
+            UNION SELECT g.image_id, g.version_id, v.model_id FROM image_galleries g
+            JOIN versions v ON v.id = g.version_id JOIN models m ON m.id = v.model_id
+            WHERE m.type = 'Checkpoint' AND g.image_id IN ({ids})""", image_ids)
+
     def drop_synced_copies(self, copies) -> List[str]:
         """Remove synced copies of images kept by another path (#348); see
         GenerationsOps.drop_synced_copies()."""
