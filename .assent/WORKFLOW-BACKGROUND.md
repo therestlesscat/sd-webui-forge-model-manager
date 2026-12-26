@@ -72,6 +72,7 @@ A bullet that opens with a rule's key alone is from assent's draft of this local
 - **[localrule.49.costsnotquestions](WORKFLOW.md#localrule.49.costsnotquestions): a consequence asked as a question.** #168's plan (2026-12-06) asked, with three options, about one call per batch showing a queued task as four tiles in the Generations tab, where every tile still opened and sent; the owner: "i feel like we are just making more issues than fixing them and i'm disliking spewing out new issues more. this feels more like making issue sake of making one". #202's plan (2026-12-20), with every LoRA tag decided to go back as the image wrote it, asked whether the tags Forge cannot read - which make Forge unload every LoRA of that prompt, read in its code - should get an issue of their own; the owner: "why this is an issue of this extension, we should just put lora as provided to prompt, we cant fix whqat we dont know. also, how putting this as is not part of this issue? we are not fixing anything, we are putting what we got as is. it doesnt need new issue, nor new plan. it should have been covered by previous plan." The first lesson sat in one machine's memory until then ([rule.loopchange](core/WORKFLOW.md#rule.loopchange)).
 
 - **[localrule.59.noruleoption](WORKFLOW.md#localrule.59.noruleoption): two rounds on a design that was dropped (#113, #512, 2026-12-26).** Next, pressed after a filter was changed, mixed two searches. The plan's question 6 offered an issue of its own, or a fix by which Next kept the filters the results were found with. That fix raised questions 7 and 8, about which presses and which filters keep to the list, and a case the plan did not state: Next left out the check for SFW images while the banner said it was on. No draft offered clearing the results. The owner did: "any change of filters reset the search results", and, asked how, "why complexity, B". It replaced all three answers. The two plan reviews had taken 10.9 and 14.3 minutes, and 400,830 and 374,534 tokens. The owner on the whole: "this is too much time spent for this small of a task. feeling like you are chasing your own tail".
+- **[localrule.61.earlierissue](WORKFLOW.md#localrule.61.earlierissue): the dialog that followed #202 (#294, 2026-12-26).** #202 had a chip put a LoRA tagged in both prompts back into the negative one, and #294 changed that to both. Its plan listed the four calls of `collectResourceChips`, the function that held the choice. The Resources dialog showed the negative prompt's tag for the same reason, its comment ending "(#202)" (`javascript/shared/resources.mjs`, line 305 at 8bf2097), and calls no such function; a search by words found nothing. The build review found it, and the owner was asked what the dialog should show after the live check. `git grep '#202'` finds that line and the check that held it.
 
 <a id="background.postbuild"></a>
 
@@ -135,6 +136,7 @@ A bullet that opens with a rule's key alone is from assent's draft of this local
 ### Where these come from
 
 - **[localrule.57.ownuse](WORKFLOW.md#localrule.57.ownuse): what only use showed.** #108's five commits had passed the full test run, 182 deliberate breaks, a build review and a live check on both WebUIs. The owner then asked to have them on their own WebUI before reviewing, and an evening's use changed five things: a window that counted one thing as it ran and another at its end; a button that said Find and also wrote; images left out with no word of it; a tab that showed nothing new until Refresh; and the rule of the search itself (2026-12-25).
+- **[localrule.57.ownuse](WORKFLOW.md#localrule.57.ownuse): steps to see a fix.** #294 was a bug fix, and the owner was offered a try of it by a page reload, with no steps. Asked for their review, they wrote: "give me steps to repro this and then fix" (2026-12-26). The steps ran on the test WebUI, which still had the old code: the fault with a stored image that shows it, one file swapped by a script, the fix, and the file put back.
 
 <a id="background.afterlastcommit"></a>
 
@@ -155,6 +157,10 @@ A bullet that opens with a rule's key alone is from assent's draft of this local
 *Learned on #495, 2026-12-13:*
 
 - **[localrule.26.learningscommit](WORKFLOW.md#localrule.26.learningscommit): no review of a learnings round.** #495's learnings were written on the owner's yes, staged, and put to the owner's review in agent-review before their commit, as step 6 and step 8 would have a code commit. The owner (2026-12-13): "new local rule, there's no agent review or code review by me for learning changes. make changes, ask if i want to commit and commit if yes." #494's learnings had already been committed without the review on the owner's word.
+
+*From the owner, after #294, 2026-12-26:*
+
+- **[localrule.60.suggestcore](WORKFLOW.md#localrule.60.suggestcore): suggest what the core could take.** Core 0.28.4.169 has a lesson proposed for the core only when the owner asks. #294's learnings round, the first under it, proposed two lessons of the loop as local rules and did not say that the core could take them. The owner: "new local rule, always suggest what can be suggested to assent to add as core rule, update core rule, etc. this is local only rule."
 
 <a id="background.agents"></a>
 

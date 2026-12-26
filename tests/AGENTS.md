@@ -430,6 +430,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   hold is met before the change: "Group by" is inside "Group by (Model ›
   Day)", so a wait for the button to hold it passed before the click back to
   Nothing (#444, a plan review); it waits for the exact text.
+- **A check that reads a prompt box after a press does not see whether Gradio
+  was told.** The stand-in's box shows any text written to it; Gradio takes it
+  from the box's `input` event alone. With #294's event taken out, or sent to
+  the positive box alone, every check passed (its build review, 2026-12-26). A
+  check listens for `input` on each box the press changes.
 - **Text moved into a child is checked on the child, after a change.**
   `setText` writes only what differs (`core.mjs`), so at page load a write
   to the parent wipes nothing, and a check of the parent's `textContent`
@@ -615,6 +620,10 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   showed 7 lines, and some 90 had written their file in `tests/work/trace`.
   Read those files' times, and look for another session's tests in WSL
   (`ps -eo args`): beside them, runs of 48 s passed the minute (2026-12-25).
+- **A full run in a scratch tree needs `tests/work/test_times.json` copied
+  in.** Without it the slowest suites do not start first: the same tree was cut
+  at 60 s with 262 suites passed, and with the file passed whole in 46.8 s
+  (2026-12-26).
 - **Suites run in groups by name are listed once, first.** Each run rewrites
   `tests/work/test_times.json`: five groups sorted by it, one run after
   another, each passed, and together had run 248 of 362 suites. Compare what

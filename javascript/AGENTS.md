@@ -446,7 +446,11 @@ does not yet look at `gen-` rules.
   Gradio draws, and the box stays empty: #236's live check read "nothing
   pasted" after the card's Resources Send, which had pasted. Fill the box
   with other text through an input event first (Playwright's `fill`), then
-  wait for the Send's text (2026-12-21).
+  wait for the Send's text (2026-12-21). What Gradio holds of a prompt box is
+  read from its own requests: Neo's token counter posts the box's text 1 s
+  after an edit, while token counters are on (`javascript/token-counters.js`).
+  #294's live check compared those posts with both boxes after each press
+  (2026-12-26).
 - **The settings window hides the settings of tabs that are off.** On 7870
   it showed 30 of 62, the Send group disabled, and a first measurement of
   name wrapping missed the longest name, 62 characters. Each name written
