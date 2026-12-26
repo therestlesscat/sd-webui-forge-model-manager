@@ -2,8 +2,8 @@
 The rules for agents live in one AGENTS.md per folder, and each is found.
 
 The root AGENTS.md holds what spans the repository; a folder's holds the
-rules for its own code; reverse-ponytail's local workflow,
-`.reverse-ponytail/WORKFLOW.md`, holds this project's own rules of the loop
+rules for its own code; assent's local workflow,
+`.assent/WORKFLOW.md`, holds this project's own rules of the loop
 every change goes through, and with its backgrounds beside it is read as an
 AGENTS.md is. Claude
 Code reads a folder's AGENTS.md only through a CLAUDE.md beside it holding
@@ -13,7 +13,7 @@ naming the line, on:
 
   1. a folder's AGENTS.md with no CLAUDE.md beside it, or a CLAUDE.md that
      holds anything but `@AGENTS.md` - the root's may end with
-     reverse-ponytail's block, as its setup writes it: the heading, its one
+     assent's block, as its setup writes it: the heading, its one
      sentence, and its imports - or
      imports a file that is not there (the block's `settings.local.json`,
      this machine's own and git-ignored, may be missing);
@@ -42,8 +42,8 @@ naming the line, on:
      load that file into every session that loads this one.
 
 The local files are the local workflow and its backgrounds,
-`.reverse-ponytail/WORKFLOW-BACKGROUND.md`. reverse-ponytail's copy of the
-core, `.reverse-ponytail/core/`, is read only for the keys it defines (4):
+`.assent/WORKFLOW-BACKGROUND.md`. assent's copy of the
+core, `.assent/core/`, is read only for the keys it defines (4):
 written for any project, it names AGENTS.md files in general, and the
 plugin replaces it whole.
 
@@ -55,7 +55,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SKIP_DIRS = {'.git', '.claude', '.agent-review', 'node_modules', '__pycache__'}
-SKIP_PATHS = {os.path.join('tests', 'work'), os.path.join('.reverse-ponytail', 'core')}
+SKIP_PATHS = {os.path.join('tests', 'work'), os.path.join('.assent', 'core')}
 TEXT = ('.py', '.mjs', '.js', '.md', '.css', '.json', '.txt', '.yml', '.yaml', '.sh', '.html', '.bat')
 THIS = os.path.abspath(__file__)
 # `path/AGENTS.md`, "Name" - or the root's, `AGENTS.md` or AGENTS.md - with
@@ -63,15 +63,15 @@ THIS = os.path.abspath(__file__)
 REFERENCE = re.compile(r'`?((?:[\w.-]+/)*)AGENTS\.md`?,\s*(?:(?:#+|//+|\*)\s*)?"([^"]{1,240})"')
 WRAP = re.compile(r'\s*\n\s*(?:#+|//+|\*)?\s*')
 BACKGROUND = os.path.join(ROOT, 'BACKGROUND.md')
-LOCAL = os.path.join(ROOT, '.reverse-ponytail', 'WORKFLOW.md')
-LOCAL_BACKGROUND = os.path.join(ROOT, '.reverse-ponytail', 'WORKFLOW-BACKGROUND.md')
-CORE = os.path.join(ROOT, '.reverse-ponytail', 'core', 'WORKFLOW.md')
-# reverse-ponytail's block in the root CLAUDE.md, as its setup writes it: this,
+LOCAL = os.path.join(ROOT, '.assent', 'WORKFLOW.md')
+LOCAL_BACKGROUND = os.path.join(ROOT, '.assent', 'WORKFLOW-BACKGROUND.md')
+CORE = os.path.join(ROOT, '.assent', 'core', 'WORKFLOW.md')
+# assent's block in the root CLAUDE.md, as its setup writes it: this,
 # then one import a line.
-SETUP_BLOCK = ("## reverse-ponytail\n\nThis project follows reverse-ponytail's loop: the core's `LOOP.md`, "
+SETUP_BLOCK = ("## assent\n\nThis project follows assent's loop: the core's `LOOP.md`, "
                "which says when to read the rules of each step, the adapters it chose, its local workflow "
                "and its settings, loaded here in this order:\n\n")
-SETUP_IMPORT = re.compile(r'@(\.reverse-ponytail/\S+)$')
+SETUP_IMPORT = re.compile(r'@(\.assent/\S+)$')
 # `WORKFLOW.md`, 5.4 - a step's rule by its number, A.2 for the agents' part -
 # wrapped across lines, comment markers and all, as a REFERENCE may be.
 STEP = re.compile(r'`?WORKFLOW\.md`?,\s*(?:(?:#+|//+|\*)\s*)?((?:[1-9]\d*|A)\.\d+)\b')
@@ -157,28 +157,28 @@ for path in agents:
 for path in claudes:
     body = open(path, encoding='utf-8').read().strip()
     at_root = os.path.dirname(path) == ROOT
-    # The root's may end with reverse-ponytail's block, which loads its loop;
+    # The root's may end with assent's block, which loads its loop;
     # setup writes it, and it holds nothing of its own beyond that sentence.
     start = body.find(SETUP_BLOCK.split('\n')[0]) if at_root else -1
     if start >= 0:
         block, body = body[start:], body[:start].strip()
         lines = block[len(SETUP_BLOCK):].split('\n') if block.startswith(SETUP_BLOCK) else None
         if not lines or not all(SETUP_IMPORT.match(l) for l in lines):
-            fail(path, 1, "reverse-ponytail's block holds more than its setup writes: its heading, "
+            fail(path, 1, "assent's block holds more than its setup writes: its heading, "
                           'its sentence and its imports')
         for l in lines or []:
             m = SETUP_IMPORT.match(l)
-            if (m and m.group(1) != '.reverse-ponytail/settings.local.json'
+            if (m and m.group(1) != '.assent/settings.local.json'
                     and not os.path.isfile(os.path.join(ROOT, *m.group(1).split('/')))):
                 fail(path, 1, 'imports %s, which is not there' % m.group(1))
     if body != '@AGENTS.md':
-        fail(path, 1, 'a CLAUDE.md holds @AGENTS.md alone (the root\'s may end with reverse-ponytail\'s '
+        fail(path, 1, 'a CLAUDE.md holds @AGENTS.md alone (the root\'s may end with assent\'s '
                       'block); what it says belongs in AGENTS.md')
     if not os.path.isfile(os.path.join(os.path.dirname(path), 'AGENTS.md')):
         fail(path, 1, 'imports an AGENTS.md that is not there')
 
 # 2. A reference between the AGENTS.md files, and from BACKGROUND.md and
-# reverse-ponytail's local workflow and its backgrounds, names a rule its file
+# assent's local workflow and its backgrounds, names a rule its file
 # holds.
 read_as_agents = [p for p in (BACKGROUND, LOCAL, LOCAL_BACKGROUND) if os.path.isfile(p)]
 for path in agents + read_as_agents:

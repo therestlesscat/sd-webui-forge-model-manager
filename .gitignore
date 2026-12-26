@@ -45,3 +45,4 @@ htmlcov/
 /civitai_image_dates.local.json
 /.civitai_image_dates.*.tmp
 .reverse-ponytail/settings.local.json
+.assent/settings.local.json

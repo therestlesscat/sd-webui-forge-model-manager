@@ -9,14 +9,14 @@ numbered rule line is still named by its words, after the number. Before
 this, an entry whose rule had moved into a folder's agents file failed, and a
 number that was a rule line in two files passed.
 
-reverse-ponytail's loop sits under .reverse-ponytail/: its local workflow
+assent's loop sits under .assent/: its local workflow
 and that workflow's backgrounds are read as agents files; its copy of the
 core, written for any project, is read only for the keys it defines; and the
 root CLAUDE.md may end with the block its setup writes, importing them.
 Before this, the checker failed the copy's every mention of the agents files,
 the local workflow's too, and the root CLAUDE.md with the block.
 
-The root WORKFLOW.md, the loop before reverse-ponytail's, is gone: the root
+The root WORKFLOW.md, the loop before assent's, is gone: the root
 CLAUDE.md may no longer import it, a rule named by its number - the file's
 name, a comma, 5.4 - fails wherever it is written, and a key the agents files
 name - rule.publictext, localrule.6.library - has to be one the core's copy
@@ -130,8 +130,8 @@ check('an agents file that imports another fails, naming the line',
       run('agents-import', **{A: NUMBERED + '\n@' + B + '\n', B: BACK}),
       ([A + ':%d: an @ line imports ' % (NUMBERED.count('\n') + 2) + B + ' into every session that loads this file'], 1))
 
-RP = '.reverse-ponytail/'
-SETUP = ("## reverse-ponytail\n\nThis project follows reverse-ponytail's loop: the core's `LOOP.md`, "
+RP = '.assent/'
+SETUP = ("## assent\n\nThis project follows assent's loop: the core's `LOOP.md`, "
          "which says when to read the rules of each step, the adapters it chose, its local workflow "
          "and its settings, loaded here in this order:\n\n")
 CORE = '# The loop\n\nThe rest is in the project\'s own files: its `' + A + '` or CLAUDE.md.\n'
@@ -140,12 +140,12 @@ LOCAL_BG = '# Backgrounds\n\n- **localrule.1.x:** As the ' + A + ' files said.\n
 WITH_BLOCK = '@' + A + '\n\n' + SETUP + '@' + RP + 'core/' + W + '\n@' + RP + W + '\n@' + RP + 'settings.local.json\n'
 RP_TREE = {RP + 'core/' + W: CORE, RP + W: LOCAL, RP + 'WORKFLOW-BACKGROUND.md': LOCAL_BG}
 
-check('the root CLAUDE.md with reverse-ponytail\'s block after its import passes, its local settings missing',
+check('the root CLAUDE.md with assent\'s block after its import passes, its local settings missing',
       run('rp-block', **dict(RP_TREE, **{'CLAUDE.md': WITH_BLOCK})), ([], 0))
 
 check('the block with a line of its own added fails',
       run('rp-block-own', **dict(RP_TREE, **{'CLAUDE.md': WITH_BLOCK + 'And read the notes too.\n'})),
-      (["CLAUDE.md:1: reverse-ponytail's block holds more than its setup writes: its heading, "
+      (["CLAUDE.md:1: assent's block holds more than its setup writes: its heading, "
         'its sentence and its imports'], 1))
 
 check('the block importing a file that is not there fails, naming it',
@@ -183,12 +183,12 @@ check('the local backgrounds importing a file fails, naming the line',
 
 check('the block importing a file outside the folder fails as more than its setup writes',
       run('rp-block-outside', **dict(RP_TREE, **{'CLAUDE.md': WITH_BLOCK + '@' + A + '\n'})),
-      (["CLAUDE.md:1: reverse-ponytail's block holds more than its setup writes: its heading, "
+      (["CLAUDE.md:1: assent's block holds more than its setup writes: its heading, "
         'its sentence and its imports'], 1))
 
 check('a folder\'s CLAUDE.md with the block still holds its own import alone',
       run('rp-block-folder', **dict(RP_TREE, **{'sub/CLAUDE.md': WITH_BLOCK})),
-      (['sub/CLAUDE.md:1: a CLAUDE.md holds @' + A + ' alone (the root\'s may end with reverse-ponytail\'s '
+      (['sub/CLAUDE.md:1: a CLAUDE.md holds @' + A + ' alone (the root\'s may end with assent\'s '
         'block); what it says belongs in ' + A], 1))
 
 check('only the folder\'s own local settings may be missing: the shared settings may not',
@@ -201,7 +201,7 @@ check('another file under the folder still names the file and the rule (a guard:
 
 GONE = "of the root WORKFLOW.md, which is gone: name the rule's key"
 
-ALONE = ('CLAUDE.md:1: a CLAUDE.md holds @' + A + ' alone (the root\'s may end with reverse-ponytail\'s '
+ALONE = ('CLAUDE.md:1: a CLAUDE.md holds @' + A + ' alone (the root\'s may end with assent\'s '
          'block); what it says belongs in ' + A)
 
 check('the root CLAUDE.md importing the old loop file fails, the file there',

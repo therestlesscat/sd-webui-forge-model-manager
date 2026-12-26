@@ -1,23 +1,23 @@
-## reverse-ponytail
+## assent
 
-If your session-start text already holds the reverse-ponytail core's `LOOP.md` (Claude Code imports it, and Codex's plugin hook hands it), skip this block.
+If your session-start text already holds the assent core's `LOOP.md` (Claude Code imports it, and Codex's plugin hook hands it), skip this block.
 
 Otherwise, before any task, and again after a compaction, read these whole, in this order:
 
-1. `.reverse-ponytail/core/LOOP.md`: the loop's steps, which says when each step's rules, in `.reverse-ponytail/core/WORKFLOW.md`, are read. The cases each rule was learned from are in `.reverse-ponytail/core/WORKFLOW-BACKGROUND.md`: read a rule's background there when its edge is unclear, not at the start.
-2. Each file in `.reverse-ponytail/core/adapters/`: the procedures this project chose.
-3. `.reverse-ponytail/WORKFLOW.md`: this project's local workflow.
-4. `.reverse-ponytail/settings.json`, and `.reverse-ponytail/settings.local.json` if it exists: the values the adapters use.
+1. `.assent/core/LOOP.md`: the loop's steps, which says when each step's rules, in `.assent/core/WORKFLOW.md`, are read. The cases each rule was learned from are in `.assent/core/WORKFLOW-BACKGROUND.md`: read a rule's background there when its edge is unclear, not at the start.
+2. Each file in `.assent/core/adapters/`: the procedures this project chose.
+3. `.assent/WORKFLOW.md`: this project's local workflow.
+4. `.assent/settings.json`, and `.assent/settings.local.json` if it exists: the values the adapters use.
 
 # Working on this extension
 
-**Every change goes through reverse-ponytail's loop: its core,
-`.reverse-ponytail/core/WORKFLOW.md`, and this project's local workflow,
-`.reverse-ponytail/WORKFLOW.md`.**
+**Every change goes through assent's loop: its core,
+`.assent/core/WORKFLOW.md`, and this project's local workflow,
+`.assent/WORKFLOW.md`.**
 They hold the steps from taking an issue to committing, each with its rules;
 their backgrounds are in the `WORKFLOW-BACKGROUND.md` beside each, which
 nothing loads. The root `CLAUDE.md` imports the local workflow whole and, of
-the core, only `.reverse-ponytail/core/LOOP.md`, which says when to read each
+the core, only `.assent/core/LOOP.md`, which says when to read each
 step's rules.
 
 **A numbered rule's background, where it has one - the case it came from,
@@ -35,7 +35,7 @@ The loop's files hold the loop every change goes through; this file the rest
 of the working agreement and what spans the whole repository; each folder's
 holds the rules for its own code ("Folder files", under "Layout"). None is a
 file listing; `ls` does that better. A `CLAUDE.md` only imports the AGENTS.md
-beside it - the root's ends with reverse-ponytail's block, as its setup
+beside it - the root's ends with assent's block, as its setup
 writes it, which imports the loop's files - and holds nothing of its own:
 the root's once described the architecture as well, drifted, and named three
 modules that no longer existed.
@@ -46,8 +46,8 @@ Verified: its facts and numbers read from the source - the diff, a
 read-only query, a run - not remembered. Required: an agent working here
 would get something wrong without it. Adding value: the code, its comments
 and git history do not already say it. Not a duplicate: searched for in
-every AGENTS.md, the core (`.reverse-ponytail/core/WORKFLOW.md`), the local
-workflow, `BACKGROUND.md`, `.reverse-ponytail/WORKFLOW-BACKGROUND.md` and
+every AGENTS.md, the core (`.assent/core/WORKFLOW.md`), the local
+workflow, `BACKGROUND.md`, `.assent/WORKFLOW-BACKGROUND.md` and
 `tests/README.md`; an
 entry that covers it is updated instead. A proposed item says how it passed
 each. Of the #287
@@ -210,7 +210,7 @@ workflow, never to memory (rule.loopchange).
 
 | File | What it holds | Sections from here |
 | --- | --- | --- |
-| `.reverse-ponytail/`, at the root | reverse-ponytail's loop, every change's steps from an issue to a commit: the copy of its core under `core/`, never edited, which the plugin replaces whole; this project's local workflow, `WORKFLOW.md`, its own rules and the settings' values; and its backgrounds, `WORKFLOW-BACKGROUND.md`, which nothing loads. Not a folder's file: the root `CLAUDE.md` imports the core's `LOOP.md` and the local workflow. Until 2026-12-09 the loop was the root `WORKFLOW.md` | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right. Conventions: the commit message. Learned the hard way: one of Proving a change |
+| `.assent/`, at the root | assent's loop, every change's steps from an issue to a commit: the copy of its core under `core/`, never edited, which the plugin replaces whole; this project's local workflow, `WORKFLOW.md`, its own rules and the settings' values; and its backgrounds, `WORKFLOW-BACKGROUND.md`, which nothing loads. Not a folder's file: the root `CLAUDE.md` imports the core's `LOOP.md` and the local workflow. Until 2026-12-09 the loop was the root `WORKFLOW.md` | How to work here: Asking, and changing; Commits, pushes and issues; two of Getting it right. Conventions: the commit message. Learned the hard way: one of Proving a change |
 | `model_manager/AGENTS.md` | The Python package: what each module is for, and what its parts assume | Layout: `model_manager/`; Where each rule lives; The library: files, versions and rows; Civitai: sync and downloads; The page; Your generations; Two WebUIs: everything has to work in both; Known gaps; Proving a change; The data; The code; The environment |
 | `model_manager/db/AGENTS.md` | Everything that touches SQLite: tables, migrations, queries | Where each rule lives; The library: files, versions and rows; Civitai's images; Your generations; Proving a change; The data; The code |
 | `model_manager/civitai/AGENTS.md` | What Civitai's API does that its documentation does not say | Civitai: sync and downloads; The data |

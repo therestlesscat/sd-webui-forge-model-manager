@@ -8,8 +8,8 @@ case a new rule line was learned from. "This file" in one of the first is
 that file, and a section named in quotes with no file is one of its
 sections, as it stood then. Until 2026-12-09 this file also held the root `WORKFLOW.md`'s
 backgrounds; the loop's backgrounds are now in
-`.reverse-ponytail/core/WORKFLOW-BACKGROUND.md` and
-`.reverse-ponytail/WORKFLOW-BACKGROUND.md`. Nothing loads this file: a
+`.assent/core/WORKFLOW-BACKGROUND.md` and
+`.assent/WORKFLOW-BACKGROUND.md`. Nothing loads this file: a
 rule's number leads here. It is long: find an entry by its label, then read
 from there.
 
