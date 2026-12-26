@@ -325,6 +325,11 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   hash alone passed, as a dialog earlier in the same check had stored that
   file's size (`civitaiSizes`); with that dialog's question to Civitai
   failing, the break failed the check (2026-12-21).
+  And an answer still out can wipe what the break adds: #268's check that a
+  row on its way has no MM yet pressed Download before the library had
+  answered. The answer redrew the row, and a break that listed the version at
+  the press passed the whole suite. With the answer in first, it failed five
+  checks (a build review's break, 2026-12-26).
   So is one an existing check already fails: it shows nothing the new check
   adds. #397's "no trim" break failed the old "nor is a box of spaces alone"
   too; a break in Test's request failed the new check alone. A break for a

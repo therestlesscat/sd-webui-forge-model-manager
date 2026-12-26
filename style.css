@@ -2434,7 +2434,7 @@ body.mm-modal-open {
 }
 
 /* In a narrow window, a phone's, the name has a line of its own, the buttons the one under it (#268):
-   beside them it had 20 px at a 500 px window, and 68 with one button. */
+   beside them it had 29 px at a 500 px window, and 77 with one button. */
 @media (max-width: 640px) {
     .mm-res-row {
         flex-wrap: wrap;

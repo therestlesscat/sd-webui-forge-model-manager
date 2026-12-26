@@ -260,7 +260,12 @@ Type and Commercial Use, and no suite noticed (2026-12-26).
   that writes even the same text again changes the page and schedules itself:
   four of ours did, and every extension's callbacks ran four times a second,
   without end. Write only what differs - `setText` / `setTitle` in
-  `core.mjs` - and `quiet_updates_test.mjs` finds any that does not.
+  `core.mjs` - and `quiet_updates_test.mjs` finds any that does not. Markup
+  with a button is compared as the browser reads it back, through a detached
+  element (`redrawOpen` in `resources.mjs`): `disabled` comes back as
+  `disabled=""` and `&#39;` as `'`, so `el.innerHTML !== html` can be true
+  every time. linkedom keeps `disabled` bare, so a suite does not show that
+  one (headless Edge, #268).
 - **A tab switch keeps the page's one scroll.** A jump from deep in a gallery
   opened the other tab at that depth: its loading bar shrank the page to
   about 2,100 px, the view was clamped to its bottom, and Chrome's scroll

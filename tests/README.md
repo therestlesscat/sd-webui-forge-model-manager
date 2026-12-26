@@ -453,6 +453,10 @@ git-ignored: a probe is local, and written again when needed.
   page holds several, old markup beside new. Measure a row a change adds to at
   a phone's width too: #501's second button left a model's name 27 px in a
   420 px panel, one letter a line, where nothing was wrong at 700 or 1,200.
+  A dialog of ours is drawn with both its classes, `mm-window` and `mm-layer`,
+  which `dialog.mjs` adds as it opens it: without the second, #268's probe had
+  the Resources dialog 449 px wide at every window from 892 to 1,912 px, where
+  it is 688 px at 900.
 - **One iframe is every window width, in one run.** Its width set from the
   page around it, #510's probe laid the grid out at 721 widths, 1200 to 1920
   px, and the fault showed at 60 of them: at a few widths picked by hand it

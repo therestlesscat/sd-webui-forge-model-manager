@@ -295,6 +295,12 @@ before taking it, and `image_galleries_test` checks it now (#382).
 
 - **Stamp what SQL filters on.** A per-image check is cheap in the browser, on
   a page of images; across the grid's queries it was 2.7 s against 4 ms.
+- **`library_files` asked for models and versions at once scans `files`.**
+  Each alone is found through its index; the two in one `OR` are not
+  (`EXPLAIN QUERY PLAN`: `SCAN f`): 3 to 6 ms on a library of 3,504 files,
+  against 0.01 for either alone. The Civitai Browser's ownership and the
+  Resources dialog's MM ask so. #268's posted plan called it "one indexed
+  read", unmeasured (2026-12-26).
 - **Choose the page, then look up its details.** Filter, group, sort and limit
   first; per-row lookups after. With an index in the order the lookups read.
 - **SQLite reads a row's whole page, whatever column is asked for.** Every
