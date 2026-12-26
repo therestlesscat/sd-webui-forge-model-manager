@@ -755,6 +755,10 @@ class ModelsDatabase:
         """How many images the search cannot compare; see GenerationsOps.images_left_out()."""
         return self._generations.images_left_out()
 
+    def any_generation_naming_no_image(self) -> bool:
+        """Whether the search has anything to look for, and through; see GenerationsOps.any_naming_no_image()."""
+        return self._generations.any_naming_no_image()
+
     def name_sent_images(self, named) -> List[int]:
         """What the search found; see GenerationsOps.name_sent_images()."""
         return self._generations.name_sent_images(named)

@@ -7,9 +7,11 @@ A generation made before 0.113.1 names no image: what it was sent from was
 not kept. This looks for it among the stored Civitai images uploaded before
 the generation was made. What the two have in common is worth points, the
 prompt the most, and the image with the most is taken where it has LINE or
-more. It is a likeness, not a record. What it finds is written as
-a Send's own is; a generation that names an image already is never touched,
-nor one recorded since 0.113.1: the page knew then, and none means none.
+more. It is a likeness, not a record, and its window
+(javascript/repairs/sent_from_match.mjs) says so before the press. What it
+finds is written as a Send's own is; a generation that names an image already
+is never touched, nor one recorded since 0.113.1: the page knew then, and
+none means none.
 
 How alike two prompts are is the cosine of their words, LoRA tags out, each
 weighed by how few of the Civitai prompts have it (TF-IDF): a shared "girl"
@@ -22,6 +24,7 @@ It is one of the long jobs (jobs.py). It can be cancelled, which writes
 nothing, and it waits while a generation of the person's runs.
 """
 import bisect
+import json
 import math
 import re
 import threading
@@ -35,7 +38,10 @@ from ..console import say
 from ..forge_host import current_job
 from ..jobs import jobs
 
+# Its tab, and where it keeps when it last ran to its end, and how many images it named.
+AREA = "generations"
 KIND = "sent_from_match"
+SEARCHED_KEY = "sent_from_searched"
 # What an image and a generation have in common, in points of 100. Weighed on
 # 1,656 prompts of one library whose image was known, as it had the same long
 # seed, each against the likest images that were not it: the same steps, say,
@@ -65,6 +71,21 @@ _NUMBER = re.compile(r"[\d.]+")
 def words(prompt: Optional[str]) -> set:
     """A prompt's different words, in lower case: no LoRA tag, bracket or weight."""
     return {w for w in _WORD.findall(_TAG.sub(" ", prompt or "").lower()) if not _NUMBER.fullmatch(w)}
+
+
+def needed(db) -> int:
+    """1 while there are generations to look for and Civitai images to look
+    through, else 0 - after a run too: more images may be stored since."""
+    return int(db.any_generation_naming_no_image())
+
+
+def searched(db) -> Optional[Dict[str, Any]]:
+    """When it last ran to its end, and how many of your images then named one: {at, images}; None if never."""
+    try:
+        found = json.loads(db.get_info(SEARCHED_KEY) or "null")
+        return {"at": str(found["at"]), "images": found.get("images")}
+    except (TypeError, KeyError, ValueError):
+        return None
 
 
 class Matcher(object):
@@ -386,6 +407,7 @@ def run(search: Search, db) -> None:
         return
     for start in range(0, len(named), WRITE):
         progress.named += sum(held[generation] for generation in db.name_sent_images(named[start:start + WRITE]))
+    db.set_info(SEARCHED_KEY, json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "images": progress.named}))
     say(f"The images older generations were sent from: looked through {progress.done} Civitai images; "
         f"{progress.named} of your {progress.images} older images now name one")
     progress.end("done")
@@ -407,3 +429,48 @@ def cancel() -> Dict[str, Any]:
     """Ask the run under way to stop: its progress, which says so once it has."""
     jobs.cancel(KIND)
     return progress()
+
+
+def state(db) -> Dict[str, Any]:
+    """What the window opens on: whether there is anything to look for, when it
+    last ran, and the latest run - read first: one that has ended has written
+    the other two."""
+    run_now = progress()
+    return {"needed": bool(needed(db)), "searched": searched(db), "search": run_now}
+
+
+def register(app, common) -> None:
+    """Its three routes, under the Generations tab's switch: `common` is the
+    API's (gate, failed), handed in - the repairs import nothing of the API."""
+    from fastapi.responses import JSONResponse
+    from ..db import get_models_db
+
+    @app.get("/model-manager/repairs/sent-from-match")
+    @common.gate(AREA)
+    def get_sent_from_match():
+        """Whether there is anything to look for, and the latest run's progress."""
+        try:
+            return JSONResponse({"success": True, **state(get_models_db())})
+        except Exception as e:
+            return common.failed(e, "Reading where the search for sent images is")
+
+    @app.post("/model-manager/repairs/sent-from-match/start")
+    @common.gate(AREA)
+    def start_sent_from_match():
+        """Find and update pressed: started, or joined if it runs."""
+        try:
+            db = get_models_db()
+            start(db)
+            return JSONResponse({"success": True, **state(db)})
+        except Exception as e:
+            return common.failed(e, "Starting the search for sent images")
+
+    @app.post("/model-manager/repairs/sent-from-match/cancel")
+    @common.gate(AREA)
+    def cancel_sent_from_match():
+        """Cancel pressed: the run under way is asked to stop, which it does within a part."""
+        try:
+            cancel()
+            return JSONResponse({"success": True, **state(get_models_db())})
+        except Exception as e:
+            return common.failed(e, "Cancelling the search for sent images")

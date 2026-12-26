@@ -53,7 +53,7 @@ SHARED_MODULES.forEach((name) => shared(name).catch(() => {}));
 const { TIMING, apiCall, escapeHtml, saveFile, setText } = await shared('core.mjs');
 const { ready, call } = await shared('calls.mjs');
 const { tabWork, available, open, unavailableReason } = await shared('loading.mjs');
-const { showTab } = await shared('tabs.mjs');
+const { showTab, tabShowing } = await shared('tabs.mjs');
 const { sendInfotext, generationResourcesLine, generationSendRefusal, IMG2IMG_SENDS } = await shared('send.mjs');
 const { showImageResources, resourceButtonLabel, resourcesMenuItem } = await shared('resources.mjs');
 const {
@@ -1090,6 +1090,17 @@ async function reloadKeepingPlace() {
     }
     setStatus(tiles.length ? '' : emptyText());
     window.scrollTo?.(0, y);
+}
+
+// Whether the search named images since the grid was asked for (#108): it shows none of them.
+let sourcesFound = false;
+
+/** The grid asked again where it is, for what the search named: once this tab shows, with no viewer open over it. */
+async function showSources() {
+    while (sourcesFound && viewerIsOpen()) await tabScope.sleep(300);
+    if (!sourcesFound || !tabShowing('generations')) return;
+    sourcesFound = false;
+    await reloadKeepingPlace();
 }
 
 /**
@@ -2334,6 +2345,8 @@ export async function start(scope) {
         }
     };
     tabScope.listen(window, 'mm-settings-saved', (event) => followGrid(event.detail?.changed || []));
+    tabScope.listen(window, 'mm-sent-from-found', () => { sourcesFound = true; showSources(); });
+    tabScope.tabChange(showSources);
     tabScope.listen(window, 'mm-settings-page-applied', (event) => followGrid(event.detail?.changed || []));
     watchEnd();
     tabScope.listen(document, 'keydown', escapeGroupMenu, true);

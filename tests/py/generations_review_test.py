@@ -102,8 +102,9 @@ def repairs():
 
 # ------------------------------------------------------------------ the list
 opts.model_manager_generations_hide_nsfw = False
+# This library's generations can be searched for the image they were sent from too (#108).
 check('the list of repairs names this one, with how many early copies: the pair\'s and the chain\'s first two',
-      repairs(), {'recorded_twice': 3})
+      repairs(), {'recorded_twice': 3, 'sent_from_match': 1})
 listed = client.get('/model-manager/repairs/recorded-twice').json()
 early = {row['id']: row for row in listed.get('early') or []}
 check('each early copy listed, newest first - not the Override pair, not the synced one',
@@ -174,7 +175,7 @@ check('its kept generation deleted meanwhile: skipped, said why, nothing of it d
 check('nothing ticked: nothing removed',
       client.post('/model-manager/repairs/recorded-twice/remove', data={'ids': ''}).json(),
       {'success': True, 'removed': [], 'skipped': []})
-check('none left: the list of repairs names nothing', repairs(), {})
+check('none left: the list of repairs names this one no more', repairs(), {'sent_from_match': 1})
 check('and the note is gone', 'recorded-twice-0-70-5' in [n['id'] for n in rn.notes_for(db, 'generations')], False)
 check('the Override pair and the synced one untouched',
       [count('generations', 'id = %d' % i) for i in override + [synced, beside_synced]], [1, 1, 1, 1])
@@ -182,9 +183,9 @@ check('the Override pair and the synced one untouched',
 # ------------------------------------------------- the Generations tab off
 record('2026-10-22T15:00:00', ['t0.png'])
 record('2026-10-22T15:00:00', ['t0.png', 't1.png'])
-check('a new early copy is named', repairs(), {'recorded_twice': 1})
+check('a new early copy is named', repairs(), {'recorded_twice': 1, 'sent_from_match': 1})
 opts.model_manager_record_generations = False
-check('with the Generations tab off, the repair is not named', repairs(), {})
+check('with the Generations tab off, neither is named', repairs(), {})
 check('and its routes refuse',
       [client.get('/model-manager/repairs/recorded-twice').status_code,
        client.post('/model-manager/repairs/recorded-twice/remove', data={'ids': '1'}).status_code], [403, 403])

@@ -12,12 +12,12 @@ no database. A repair's check does, and a slow disk would hold every tab.
 from typing import Any, Dict
 
 from ..tabs import SERVICES, on
-from . import comfy_fill, lora_weights, recorded_twice
+from . import comfy_fill, lora_weights, recorded_twice, sent_from_match
 
 # Each repair, by the name the page knows it by: its script is
 # javascript/repairs/<name>.mjs.
 REPAIRS: Dict[str, Any] = {"recorded_twice": recorded_twice, "lora_weights": lora_weights,
-                            "comfy_fill": comfy_fill}
+                            "comfy_fill": comfy_fill, "sent_from_match": sent_from_match}
 
 
 def tabs_of(area: str) -> list:

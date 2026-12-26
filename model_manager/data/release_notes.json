@@ -1,5 +1,22 @@
 [
     {
+        "id": "sent-from-search-0-113-4",
+        "version": "0.113.4",
+        "kind": "action",
+        "audience": "everyone",
+        "when": "unsearched_generations",
+        "tabs": [
+            "generations"
+        ],
+        "title": "Find the images older generations were sent from",
+        "text": "A generation now says which image it was sent from, in the image viewer and in its ⋯ menu. Those made before version 0.113.1, and those Sync images added, do not. Review opens a search that finds the likely one among your stored Civitai images, by prompt, seed and settings. Some of what it finds will be wrong, so nothing is searched or changed until you press Find and update. It is also in the settings window, under the database file.",
+        "action": {
+            "id": "repair",
+            "label": "Review",
+            "repair": "sent_from_match"
+        }
+    },
+    {
         "id": "shared-database-0-113-1",
         "version": "0.113.1",
         "kind": "warning",

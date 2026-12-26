@@ -246,8 +246,12 @@ SPEC = {
     # showing stored Civitai images.
     ('GET', '/model-manager/repairs/comfy-fill'): 'comfy_fill',
     ('POST', '/model-manager/repairs/comfy-fill/start'): 'comfy_fill',
+    # The images older generations were sent from (#108).
+    ('GET', '/model-manager/repairs/sent-from-match'): 'generations',
+    ('POST', '/model-manager/repairs/sent-from-match/start'): 'generations',
+    ('POST', '/model-manager/repairs/sent-from-match/cancel'): 'generations',
 }
-check('the spec holds 116 routes', len(SPEC), 116)
+check('the spec holds 119 routes', len(SPEC), 119)
 
 app = FastAPI()
 api.setup_api(app)

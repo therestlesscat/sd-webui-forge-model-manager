@@ -1540,6 +1540,17 @@ class GenerationsOps:
                 WHERE g.prompt_id IS NULL AND g.sent_from IS NULL AND (g.source_id IS NOT NULL OR g.id <= COALESCE(
                     (SELECT CAST(value AS INTEGER) FROM schema_info WHERE key = 'sent_from_since'), 0))""").fetchone()[0]
 
+    def any_naming_no_image(self) -> bool:
+        """Whether naming_no_image() has any, and there is a Civitai image with a prompt to look
+        through. Asked many times a page load: each part ends at the first row it finds."""
+        with self._cursor() as cursor:
+            return bool(cursor.execute("""
+                SELECT EXISTS (SELECT 1 FROM images WHERE prompt_id IS NOT NULL) AND (
+                    EXISTS (SELECT 1 FROM generations WHERE sent_from IS NULL AND prompt_id IS NOT NULL
+                            AND id <= (SELECT CAST(value AS INTEGER) FROM schema_info WHERE key = 'sent_from_since'))
+                    OR EXISTS (SELECT 1 FROM generations WHERE source_id IS NOT NULL AND sent_from IS NULL
+                               AND prompt_id IS NOT NULL))""").fetchone()[0])
+
     def name_sent_images(self, named: Sequence[Tuple[int, int]]) -> List[int]:
         """Each (Civitai image, generation) found by its prompt, written where the generation still names none: which."""
         written = []

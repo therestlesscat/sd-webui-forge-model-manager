@@ -259,6 +259,10 @@ check('what neither side says is nothing in common', [worth_of(p, **mine(None, N
 check('all of them, the prompt apart: 40, no match', choose([(1, LATE, 'a')], {'a': [(.24, 1)]}, {1: [image(50, seed=777, steps=20, cfg=7, width=64, height=96)]}, {1: {777}},
       **both({(8, 4)}, {(8, 4)}), **mine(20, 7, 64, 96), **unwanted('one', 'one')), {})
 
+window = ' '.join(open(os.path.join(ROOT, 'javascript', 'repairs', 'sent_from_match.mjs'), encoding='utf-8').read().split())
+check('the window tells the same points', [part for part in (f'if it has {match.LINE} or more', f'up to {match.PROMPT}:', f'same seed gives {match.SEED}, the same model {match.MODEL}, and {match.VERSION} more for the same version',
+      f'Steps, size and negative prompt give {match.STEPS} each, and CFG {match.CFG}.', f'that gives {match.NEAR} more') if part not in window] + [match.STEPS == match.SIZE == match.NEGATIVE, match.NEAR_SECONDS], [True, 1800])
+
 IMAGES = {1: [image(50, day(5), 111), image(60, day(2), 222)], 2: [image(70, day(1), 333)], 5: [image(90, day(9))]}
 pick = lambda likes, made=LATE, seeds=(), images=IMAGES: choose([(1, made, 'a')], {'a': likes}, images, {1: set(seeds)}).get(1)
 check('the most points, though another is newer', pick([(.95, 5), (1.0, 1)]), 50)
@@ -380,10 +384,10 @@ parts = {0: [(1, 'a red door', 1), (2, 'b', 1)], 2: [(3, 'a red door', 1)], 3: [
 stand_in = types.SimpleNamespace(generations_naming_no_image=lambda: [(5, '2026-02-01T10:00:00', 'a red door', 1)], civitai_images_with_prompt=lambda: 3, generation_images_left_out=lambda: 0,
     civitai_prompts_after=lambda last, n: asked.append(('part', last)) or parts[last], name_sent_images=lambda named: asked.append(named) or [g for _, g in named],
     images_of_prompts=lambda ids: asked.append(('images', list(ids))) or {i: [('2026-01-01T00:00:00Z', 100 + i, None, None, None, None, None)] for i in ids},
-    generations_naming_civitai_images=lambda: [], **{name: lambda ids: {} for name in ['seeds_of_generations', *KNOWN]})
+    generations_naming_civitai_images=lambda: [], **{name: lambda ids: {} for name in ['seeds_of_generations', *KNOWN]}, set_info=lambda key, value: asked.append(key))
 match.run(match.Search(), stand_in)
-check('read through once for its words, then again to compare, each part\'s images asked for before the next is read', asked,
-      [('part', 0), ('part', 2), ('part', 3), ('part', 0), ('images', [1, 2]), ('part', 2), ('images', [3]), ('part', 3), [(103, 5)]])
+check('read through once for its words, then again to compare, each part\'s images asked for before the next is read; that it ran is kept last', asked,
+      [('part', 0), ('part', 2), ('part', 3), ('part', 0), ('images', [1, 2]), ('part', 2), ('images', [3]), ('part', 3), [(103, 5)], 'sent_from_searched'])
 
 # A word's rarity is counted over the prompts, once each however many images have it. And a
 # prompt under half alike is still compared where an image of it has the generation's seed.
@@ -399,7 +403,7 @@ match.run(match.Search(), seeded)
 match.Matcher = real_matcher
 check('how rare each word is: over the prompts, once each', told, [({'blue': 1, 'door': 1, 'kite': 2, 'red': 2}, 3)])
 SEEN, TOTAL = told[0]
-check('a prompt under half alike is taken with its seed, model and settings; with another seed it is not', ([c for c in (cosine('red sea', 'red kite'), cosine('blue sky', 'blue kite')) if not .29 < c < .5], asked), ([], [[(102, 5)]]))
+check('a prompt under half alike is taken with its seed, model and settings; with another seed it is not', ([c for c in (cosine('red sea', 'red kite'), cosine('blue sky', 'blue kite')) if not .29 < c < .5], asked), ([], [[(102, 5)], 'sent_from_searched']))
 
 
 # To its end: what it reads part by part, the choice, then the writing. A
@@ -417,7 +421,7 @@ def walk(at, does):
         'images_of_prompts': lambda ids: {i: [('2026-01-01T00:00:00Z', 100 + i, None, None, None, None, None)] for i in ids}, 'settings_of_generations': lambda ids: reach('choosing', {}),
         'name_sent_images': lambda named: asked.append('written') or [g for _, g in named]})
     match.run(search, walked)
-    return list(asked), search.progress.state
+    return [step for step in asked if step != 'sent_from_searched'], search.progress.state
 
 
 check('a cancel at any step before it writes: nothing written',
@@ -472,6 +476,66 @@ match.start(stand_in)
 jobs.join(20)
 check('one that fails says why', [match.progress().get(k) for k in ('state', 'error', 'named')], ['failed', 'division by zero', 0])
 jobs.reset()
+
+# ------------------------------------------------- where it is offered
+from model_manager import release_notes, repairs         # noqa: E402
+import model_manager.db.database as dbmod                # noqa: E402
+with contextlib.redirect_stdout(io.StringIO()):
+    small = ModelsDatabase(WORK, custom_db_path=os.path.join(WORK, 'small.db'))
+bare = small._get_connection()
+asks = lambda: (match.needed(small), 'sent_from_match' in repairs.needed(small), release_notes._holds('unsearched_generations'))
+dbmod._db_instance = small
+check('a new library: offered nowhere', asks(), (0, False, False))
+small.record_generations([generation(['7.png'], 'a red door, night sky')])
+check('generations Sync images added, and no Civitai images: nowhere', (asks(), 'sent-from-search-0-113-4' in [n['id'] for n in release_notes.notes_for(small, 'generations')]), ((0, False, False), False))
+bare.execute("INSERT INTO image_prompts (id, text, grouped_as, length) VALUES (1, 'a red door, night sky', 1, 21)")
+bare.execute("INSERT INTO images (id, prompt_id, created_at) VALUES (900, 1, '2026-01-01T00:00:00.000Z')")
+bare.commit()
+check('with one to look through: the line and the note', asks(), (1, True, True))
+noted = lambda: 'sent-from-search-0-113-4' in [n['id'] for n in release_notes.notes_for(small, 'generations')]
+check('    the note in the Generations tab', noted(), True)
+from modules import shared                               # noqa: E402
+shared.opts.model_manager_record_generations = False
+check('    the Generations tab off: neither', (asks()[1:], noted()), ((False, False), False))
+shared.opts.model_manager_record_generations = True
+bare.execute("UPDATE generations SET source_id = NULL")
+bare.commit()
+check('one recorded since: nowhere', asks(), (0, False, False))
+bare.execute("INSERT INTO schema_info (key, value) VALUES ('sent_from_since', '1')")
+bare.commit()
+check('    one recorded before: both', asks(), (1, True, True))
+small.record_generations([generation(['8.png'], 'nothing like it at all')])
+app = FastAPI()
+repairs.sent_from_match.register(app, __import__('model_manager.api.common', fromlist=['common']))
+client = TestClient(app)
+ROUTE = '/model-manager/repairs/sent-from-match'
+check('asked first: something to look for, never run', client.get(ROUTE).json(), {'success': True, 'needed': True, 'searched': None, 'search': {'state': 'idle'}})
+pressed = client.post(ROUTE + '/start').json()
+jobs.join(20)
+after = client.get(ROUTE).json()
+check('Find pressed: it runs, and says what it named and when', (pressed['success'], after['search']['state'], after['search'].get('named'), (after['searched'] or {}).get('images'), bool(re.match(r'20\d\d-\d\d-\d\dT[\d:]+\+00:00$', (after['searched'] or {}).get('at', '')))),
+      (True, 'done', 1, 1, True))
+check('    run once, one left unmatched: the line stays, the note does not', asks(), (1, True, False))
+check('    nor in the Generations tab', noted(), False)
+gate.clear(); reading.clear()
+held_read, small.civitai_prompts_after = small.civitai_prompts_after, lambda last, n: reading.set() or gate.wait(20) and []
+client.post(ROUTE + '/start')
+running_now = (reading.wait(20), client.get(ROUTE).json()['search']['state'])
+client.post(ROUTE + '/cancel')
+small.civitai_prompts_after = lambda last, n: [(1, 'a red door, night sky', 1)]
+gate.set()
+jobs.join(20)
+check('Cancel pressed: the run asked to stop', (running_now, jobs.service(match.KIND).cancelled()), ((True, 'running'), True))
+small.civitai_prompts_after = held_read
+bare.execute("UPDATE generations SET sent_from = 'civitai_image', sent_image_id = 1")
+bare.commit()
+check('    with every one named: nowhere', asks(), (0, False, False))
+small.set_info(match.SEARCHED_KEY, 'not what it writes')
+check('what it cannot read of its last run: never run', client.get(ROUTE).json().get('searched', 'no answer'), None)
+small.set_info(match.SEARCHED_KEY, None)
+check('    none at all: the same', client.get(ROUTE).json().get('searched', 'no answer'), None)
+jobs.reset()
+small.close()
 
 for library in (db, lib):
     library.close()

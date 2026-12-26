@@ -35,7 +35,9 @@ A note is:
               "synced_before_workflow", that or a synced image whose prompts
               were read before ComfyUI's workflow could be;
               "newer_presets", this WebUI has the UI preset of Qwen-Image 2.1
-              or MOSS-Image, as the original Forge has not - or
+              or MOSS-Image, as the original Forge has not;
+              "unsearched_generations", generations whose sent image was never
+              looked for (repairs/sent_from_match.py) - or
               "repair:<name>", while that repair has work here (repairs/)
     important optional true: shown first, headed [Important] - for what
               everyone should read, not only what needs doing
@@ -133,11 +135,25 @@ def _newer_presets() -> bool:
     return bool({"qwen21", "moss"} & set(available_presets() or []))
 
 
+def _unsearched_generations() -> bool:
+    """
+    Whether the search for the images older generations were sent from (#108)
+    has something to look for here, and never ran to its end: run once, only
+    its line in the settings offers it again.
+    """
+    from .db import get_models_db
+    from .repairs import sent_from_match
+    from .tabs import on
+    db = get_models_db()
+    return on(sent_from_match.AREA) and bool(sent_from_match.needed(db)) and sent_from_match.searched(db) is None
+
+
 # Conditions a note can be for, by the name its "when" gives.
 CONDITIONS = {"custom_database": _custom_database, "twin_files": _twin_files,
               "synced_without_prompt": _synced_without_prompt,
               "synced_before_workflow": _synced_before_workflow,
-              "newer_presets": _newer_presets}
+              "newer_presets": _newer_presets,
+              "unsearched_generations": _unsearched_generations}
 
 
 def _holds(when: str) -> bool:
