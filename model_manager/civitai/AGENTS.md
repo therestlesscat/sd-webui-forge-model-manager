@@ -30,6 +30,15 @@ because that would mean the assumption no longer holds.
   35 KB and a 431. Civitai's own filters apply to the ids; a text query
   ignores them. More than 100 matches come back as the first 100 by the sort,
   with a cursor: a draw that kept only those favoured the most downloaded.
+- **Civitai's search ignores a tag that does not exist**, and does not say
+  so: each of four made-up tags brought the same 20 models in the same order
+  as no tag (2026-12-25). The answer tells: every model of a search whose tag
+  counted holds it in its own `tags` (100 of 100 for `anime`, 4 of 4 for a
+  misspelling some models carry), and none did for a made-up one (0 of 100).
+  The tag list (`/tags?query=`) does not: its first 200 names held neither
+  that misspelling nor `anim`, and the search takes both. A check that needs a
+  search with no match uses filters that count: Base model PixArt a with
+  Period Day matched nothing (#275).
 - **A search answers every version of a model**, in Civitai's order: 139 of
   139 and 58 of 58 versions on two models, the same as `/models/{id}` and as
   a sync's stored list (2026-10-16). A card can be judged from the search

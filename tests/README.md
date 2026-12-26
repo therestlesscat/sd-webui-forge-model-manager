@@ -411,6 +411,10 @@ git-ignored: a probe is local, and written again when needed.
   headless Edge the page has no focus, and the focus event `focus()` fires
   comes after it returns - about 4 ms, before a 0 ms timer - so read at
   once, it looked as if none came (#493).
+  And a style a probe adds is not read at once on an element with a
+  `transition`: every probe of `.mm-page-num`, which has `transition: all`,
+  said its margin was still 4 px, one of them 600 ms after the rule went in.
+  With `transition: none` beside it, the margin read 0 (#275).
 - **A dialog's markup comes from its module, not by hand.** A Node script
   beside the suite, using the suite's harness and fetch stand-ins, opens the
   dialog and writes `modal().closest('dialog').outerHTML` to a file - run once

@@ -92,6 +92,21 @@ groups above it to be asked again on Back, and not the grid it was pressed on;
 a group opened meanwhile, then Back, brought the old groups back (its build
 review, 2026-12-17).
 
+**What a press sets before its answer is in is wrong when the answer fails,
+finds nothing or is called off.** Four faults of #275 were this one. The drawn
+pages were forgotten as Draw was pressed, so a draw under other filters that
+found nothing lost them (its plan review). The ticks' filters were set at the
+press, so ticks made on the page put back went at the next draw (its build
+review). A search said at its press that there were more pages, long before
+#275, and once it failed it could leave a Next that did nothing. And a draw
+called off cleaned up, in its `finally`, a grid a newer draw had begun, which
+said "No models found." while that one ran. What the answer decides is set
+where it lands; what a press changed is put back where it brings nothing; and a
+`finally` asks first whether its request is still the latest (`drawModels`,
+`javascript/tabs/civitai_browser.mjs`). A plan that keeps something over a
+request goes through its ends: an answer, an empty one, an error, and called
+off by each other press.
+
 **A job that changes rows a tab has drawn tells that tab.** The Generations
 tab asks for its tiles as the page starts. #108's search then named 49,225
 images, and the tab showed none of it: its window said "Press Refresh in the
@@ -321,13 +336,14 @@ does not yet look at `gen-` rules.
   that opens a page is a `<button data-open-url>` (`core.mjs`), not an `<a>`:
   `link_buttons_test.py` fails on any `<a>` with `mm-btn` or `cb-btn`. A
   button opens on a click alone: no middle click, no "Copy link".
-- **theme.10** **It gives an input a bottom margin**
-  (`.gradio-container-4-40-0 .prose input`, 4px), which only a last child
-  escapes (`.prose :last-child`): a box with something after it says `margin:
-  0` (`.queue-select-switch > input[type="checkbox"]`). The same rule,
-  `.prose :last-child { margin-bottom: 0 !important }`, takes the bottom
-  margin of any last child in a tab, at any depth: room under one is its
-  parent's padding.
+- **theme.10** **It gives an input and a button a bottom margin**
+  (`.gradio-container-4-40-0 .prose input` and `button`, 4px), which only a
+  last child escapes (`.prose :last-child`): a box with something after it
+  says `margin: 0` (`.queue-select-switch > input[type="checkbox"]`), and so
+  do buttons centred in a row (`.mm-page-num`), or the last sits 2px lower
+  than the rest. The same rule, `.prose :last-child { margin-bottom: 0
+  !important }`, takes the bottom margin of any last child in a tab, at any
+  depth: room under one is its parent's padding.
 - **theme.11** **It sizes a text input itself** (`.gradio-container-4-40-0
   [type="text"]`: 16px text, 8px 12px padding, a white box), beating one
   class: its type and element name under a parent class win (`.gen-sync-add >

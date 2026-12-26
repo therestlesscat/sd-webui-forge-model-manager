@@ -290,6 +290,19 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   downloads cancelled before check 8, the later landings went alone and the
   break failed check 8 and guards 4 and 7 (a build review, 2026-12-19). A
   check names the state its path needs, and sets it.
+  And on the old code it can make a guard look like a check that fails first.
+  #275's "a search refused leaves the drawn page" failed there only because
+  the step before it had left the grid empty, and the plan was posted calling
+  it "fails first"; with that step rewritten, it passed. A check's kind is
+  read from its own steps on the old code, not from its line in a whole
+  suite's list (2026-12-25).
+- **A suite that puts back by hand what the code changed hides it.** #275's
+  suite jumped to a model from another tab, unticked Include NSFW models, drew
+  again, and passed its check that the pages drawn before were still there.
+  The jump ticks that box itself, so a user's next draw is under other filters
+  and starts afresh: a plan review left the box alone and saw it. Before a
+  suite resets a control after a press, ask whether the press set it; where it
+  did, the state as the press leaves it gets a check of its own (2026-12-25).
 - **A download's check reads the finished file.** Its SHA-256 is of the bytes
   as they came: a resume that wrote over what was kept, and a new download
   added after a leftover's bytes, both had the right SHA-256 and a wrong file

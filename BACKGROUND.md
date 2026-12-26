@@ -348,6 +348,8 @@ ticked checkboxes that looked empty.
 - In the prototype of 0.106.3, the notice under More options touched the
   border of the buttons' row, its own 16px margin dropped. `.mm-sync-every`
   has 12px of padding instead (2026-12-16).
+- The page strip's last number sat 2px under the others, in the Model Manager
+  and the Civitai Browser, until 0.113.5 (#275).
 
 **theme.11**
 
