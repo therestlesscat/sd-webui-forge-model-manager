@@ -516,6 +516,15 @@ the previous stylesheet.
   expected to say." The first notice now names the files selected, or says
   none are (2026-11-15).
 
+**conv.9**
+
+- **What a job counts as it runs is what its end counts.** #108's search
+  counted Civitai's prompts as it ran and generations at its end, "8,365 of
+  13,103 older generations"; the owner: "both should be same". It counts
+  images throughout now. Its button said Find and also wrote what it found.
+  And 93,092 images searched beside 105,969 in the tab read as a fault until
+  the window said that the other 12,877 have no prompt (2026-12-25).
+
 ## Versions
 
 **ver.1**
@@ -1290,3 +1299,8 @@ minute. And #444's (2026-12-03): 0.92.5's runner, 16 runs of 6 suites under a
 590 s limit, unasked, passed the 120 s call limit and went to the background;
 the build review's four breaks were then run against the 3 suites that read
 them alone.
+And #108's (2026-12-25): a new search was first tried on the whole live
+library, with `| tr -d '\r'` after it, under a 400 s limit. After 6 min 38 s
+nothing had been printed, and the owner asked what was running. Every 40th
+prompt, timed after that in under a minute, gave 994 s for the whole; compared
+another way it took 132 s.

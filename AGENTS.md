@@ -322,6 +322,9 @@ Where they differ, and what the extension does about it - on the server in
   base model SDXL 1.0 becoming the folder SDXL_1.0.
 - **conv.8** **A notice says what happened, whole, and never points at
   another** ("as the next notice says"): it names what it is about itself.
+- **conv.9** **What a job counts as it runs is what its end counts**, and a
+  button is named for all it does: "Find and update", not "Find", where it
+  also writes. What a count leaves out is said beside it.
 
 ## Versions
 
@@ -606,3 +609,8 @@ choice is made, and how to write one.
   minute - asked for first, as any run. A break runner's length is estimated
   before it starts - its breaks times the suites' times; past a minute it
   runs one break per call, or is asked for with the estimate.
+  A trial of new code on the live library is a run too. Small made-up cases
+  with known answers come first, then a slice of the library, such as every
+  40th row, whose time says the whole's; the whole library is run once, on the
+  finished code. Its output goes where it can be read as it comes: a filter
+  after it (`| tr`, `| grep`) holds the lines until the end.

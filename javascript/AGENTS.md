@@ -92,6 +92,14 @@ groups above it to be asked again on Back, and not the grid it was pressed on;
 a group opened meanwhile, then Back, brought the old groups back (its build
 review, 2026-12-17).
 
+**A job that changes rows a tab has drawn tells that tab.** The Generations
+tab asks for its tiles as the page starts. #108's search then named 49,225
+images, and the tab showed none of it: its window said "Press Refresh in the
+Generations tab to see them", and the owner took the rows and menu items for
+missing. It sends `mm-sent-from-found` at its end now, and the tab asks again
+where it is, once it shows and no viewer is open over its tiles
+(`showSources`, `javascript/tabs/generations.mjs`).
+
 ## The WebUI's rules, which are not obvious
 
 - **Both WebUIs tell their page to send no Referer**

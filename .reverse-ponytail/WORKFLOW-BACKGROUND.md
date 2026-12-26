@@ -130,6 +130,15 @@ A bullet that opens with a rule's key alone is from reverse-ponytail's draft of 
 - **[localrule.31.latecode](WORKFLOW.md#localrule.31.latecode): a fallback no agent had read.** #492's second commit had its build review, and then got the owner's fallback and a longer wait for a busy server: 1,179 lines added where 937 were. The ask said that no agent had read them, and the commit was made. The third commit's review (2026-12-16; 218,458 tokens, 8 min 38 s) was asked to read the fallback too and found that a line down for a minute left its empty part files behind, so every later resume went the old way; that a stray part file was read as one of its parts; and that a Cancel pressed while it tried was lost. It also found a wrong file marked Complete, in code the second commit's own review had read.
 - **[localrule.53.unreadparts](WORKFLOW.md#localrule.53.unreadparts): parts no agent had read.** #221's second commit was changed after its build review, by the review's fixes and by one addition the owner folded in. The third commit's reviewer was handed those parts by name. It found three faults in them, and beside them an older one that could end a download as complete with a wrong file (2026-12-24).
 - **[localrule.39.textsays](WORKFLOW.md#localrule.39.textsays): the note did not say it.** #466's plan made Never synced the Sync dialog's first choice, and said under its costs that New version badges would no longer update by default: "The new note says so once." The note's text, quoted whole in the same plan, had no word of the badges. The plan review and the third commit's build review both passed it; a side agent told the owner after that commit (2026-12-16), and the fourth commit added the sentence.
+- **[localrule.56.ownreview](WORKFLOW.md#localrule.56.ownreview): five commits, one build review.** #108's owner said to go on with all five commits without their review, and to review them at once at the end. The agent took that for the build reviews too: one agent read all five together, and the owner was told, not asked. They noticed later: five commits planned, so five build reviews (2026-12-25).
+
+<a id="background.ownersreview"></a>
+
+## 8. The owner's review
+
+### Where these come from
+
+- **[localrule.57.ownuse](WORKFLOW.md#localrule.57.ownuse): what only use showed.** #108's five commits had passed the full test run, 182 deliberate breaks, a build review and a live check on both WebUIs. The owner then asked to have them on their own WebUI before reviewing, and an evening's use changed five things: a window that counted one thing as it ran and another at its end; a button that said Find and also wrote; images left out with no word of it; a tab that showed nothing new until Refresh; and the rule of the search itself (2026-12-25).
 
 <a id="background.afterlastcommit"></a>
 

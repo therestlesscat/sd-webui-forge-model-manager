@@ -541,6 +541,9 @@ read verbatim instead, and only then.
   (`newer_versions._order_key_sql`). And 3.37.2's parser runs out of stack
   ("parser stack overflow") on a deeply nested expression 3.50.4 parses:
   each step a subquery of its own.
+  3.37.2 also refuses a `HAVING` with no `GROUP BY`, which 3.50.4 takes: #108's
+  migration failed there, and no suite showed it. A suite with new SQL is run
+  under both Pythons.
 - **two.3** **PIL 9.5.0 in the original Forge**, 12.3.0 in Neo's venv. Under 9.5, a
   value set in `Image.Exif().get_ifd(0x8769)` is not written out by
   `tobytes()`: `image_sync_test`'s JPEG fixture comes out with no text there
@@ -554,6 +557,10 @@ read verbatim instead, and only then.
   1,500 too; 3,000 fails in both: a record Neo stored that deep fails its
   reader there. #232's Fill passes such a record over (`fill_stored`); the
   restamp's `json.loads` does not.
+- **A Gradio request argument has no default.** With `request: gr.Request =
+  None`, the original Forge's Python 3.10.6 hands the function None and Neo's
+  3.13 the request, both on Gradio 4.40.0. Put first, with no default, it
+  arrives in both (#108).
 
 **A shared library holds the other WebUI's files.** Its sync files them in
 the same `files`; this WebUI may not have been given their folders and

@@ -207,6 +207,9 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   it is, which would have shown every known permission as Unknown. Such a
   check compares `repr(value)`, and holds an allowed case as well as a
   refused one (2026-12-10).
+  A `repr` holds the order too: a dict or list built from a set comes in
+  another order at each run, so it is sorted first. A new check of
+  `sent_from_test` passed alone and failed in the next `--all` (2026-12-25).
 - **A break of the settings registry reaches the browser suites only
   through a regenerated `settings_answer.json`.** `settings_window_test.mjs`
   reads that file (line 23), not the registry; left as it was, a registry
@@ -589,6 +592,15 @@ one; the root `AGENTS.md` says how a change is proven beyond a check.
   `powershell.exe` - and stop only those (`taskkill.exe /F /PID`) before the
   next run: `download_test`, started while a cut run's copy of it still ran,
   failed at once with `FileExistsError` on its own folder (2026-12-25).
+- **An `--all` that shows a few lines is slow, not stuck.** Its results print
+  in the list's order, and the slowest suites start first: a run cut at 60 s
+  showed 7 lines, and some 90 had written their file in `tests/work/trace`.
+  Read those files' times, and look for another session's tests in WSL
+  (`ps -eo args`): beside them, runs of 48 s passed the minute (2026-12-25).
+- **Suites run in groups by name are listed once, first.** Each run rewrites
+  `tests/work/test_times.json`: five groups sorted by it, one run after
+  another, each passed, and together had run 248 of 362 suites. Compare what
+  ran with the whole list (2026-12-25).
 - **Windows' Node wakes an idle timer on its clock's tick, 15.5 ms apart.**
   Measured with `node.exe`: 0, 1 or 10 ms take 15.2-15.5 ms, 16 ms takes
   29.7, 50 ms takes 62.2. A look every 50 ms slept 62; a 20 ms sleep, 31.
