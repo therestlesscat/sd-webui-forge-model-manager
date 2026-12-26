@@ -136,7 +136,7 @@ document.dispatchEvent(new window.Event('DOMContentLoaded', { bubbles: true }));
 const panel = () => document.querySelector('.mm-resources-modal');
 const row = (versionId) => panel()?.querySelector(`[data-res-name="${versionId}"]`)?.closest('.mm-res-row') || null;
 const view = (versionId) => row(versionId)?.querySelector('[data-action="resources.view"]') || null;
-// View's own button, in the cell after the Download cell (#377, R4); the name above does the same.
+// View's own button, CB (#268), in the cell after the Download cell (#377, R4); the name above does the same.
 const viewButton = (versionId) => row(versionId)?.querySelector('.mm-res-open [data-action="resources.view"]') || null;
 const actions = (versionId) => row(versionId)?.querySelector('.mm-res-actions')?.textContent.replace(/\s+/g, ' ').trim();
 // A row's status line, fact by fact (#451): its kind, and its words without the mark.
@@ -165,10 +165,10 @@ check('the dialog asks the server about every row, once, each with the model id 
                { version_id: 6005, model_id: 605 }, { version_id: 6006, model_id: null },
                { version_id: VERSION_ID, model_id: 4001 }]]);
 check('View says where it goes: the Civitai Browser', view(6001)?.title, 'Show this model in the Civitai Browser tab');
-check('View is a button again, in a cell of its own at the row\'s right, after the Download cell (#377, R4)',
+check('View is a button again, CB since #268, in a cell of its own at the row\'s right, after the Download cell (#377, R4)',
       [viewButton(6001)?.textContent.trim(), viewButton(6001)?.title,
        Array.from(row(6001)?.children || []).map((cell) => cell.className)],
-      ['View', 'Show this model in the Civitai Browser tab', ['mm-res-name', 'mm-res-actions', 'mm-res-open']]);
+      ['CB', 'Show this model in the Civitai Browser tab', ['mm-res-name', 'mm-res-actions', 'mm-res-open']]);
 
 // ------------------------------------------------------------ pressed before the answer
 const viewing = pressView(6002);
@@ -178,7 +178,7 @@ check('a row with no model id, pressed before the answer: "Looking up..." under 
       [looking(6002), view(6002)?.disabled], ['Looking up...', true]);
 // "Looking up..." in it would widen View's column under the reader.
 check('    and its View button disabled too, keeping its word',
-      [viewButton(6002)?.textContent.trim(), viewButton(6002)?.disabled], ['View', true]);
+      [viewButton(6002)?.textContent.trim(), viewButton(6002)?.disabled], ['CB', true]);
 release();
 hold = null;
 await opening;

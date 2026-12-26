@@ -2414,7 +2414,7 @@ body.mm-modal-open {
     background: none;
 }
 
-/* The Download cell and View, each a column of fixed width, so nothing moves
+/* The Download cell, and MM and CB, each a column of fixed width, so nothing moves
    while the dialog fills or a download runs (#377, R4). The cell holds one-line
    states and buttons only - "Download newest" is 127 px against its 144
    in headless Edge; what takes a sentence goes on the row's status line (#451). */
@@ -2424,10 +2424,30 @@ body.mm-modal-open {
     text-align: right;
 }
 
+/* Room for MM and View, 98 px: View stands for CB with the Civitai Browser off (#268). */
 .mm-res-open {
     flex: none;
-    width: 3.25em;
-    text-align: right;
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    width: 6.25em;
+}
+
+/* In a narrow window, a phone's, the name has a line of its own, the buttons the one under it (#268):
+   beside them it had 20 px at a 500 px window, and 68 with one button. */
+@media (max-width: 640px) {
+    .mm-res-row {
+        flex-wrap: wrap;
+        row-gap: 4px;
+    }
+
+    .mm-res-name {
+        flex-basis: 100%;
+    }
+
+    .mm-res-actions {
+        margin-left: auto;
+    }
 }
 
 /* With the list of your checkpoints, the dialog stands at its 80% cap whatever it holds. The

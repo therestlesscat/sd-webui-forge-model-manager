@@ -104,6 +104,11 @@ export function available(name) {
     return Boolean(now && now.on !== false && now.started && now.scope?.live);
 }
 
+/** Whether a tab is the one showing, for a shared module whose link would lead to where the page is (#268). */
+export function showing(name) {
+    return tabShowing(name);
+}
+
 /** Why a tab is not available, as a link to it says. */
 export function unavailableReason(name) {
     const now = state[name];

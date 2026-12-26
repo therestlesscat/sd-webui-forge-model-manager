@@ -930,7 +930,7 @@ def register(app: FastAPI):
 
     @app.get("/model-manager/image-resources")
     @gate("send")
-    def image_resources(version_ids: str = "", hashes: str = "", names: str = ""):
+    def image_resources(version_ids: str = "", hashes: str = "", names: str = "", model_ids: Optional[str] = None):
         """
         Which local file each of an image's resources is, for the resource
         chips a send puts under the prompts.
@@ -947,12 +947,17 @@ def register(app: FastAPI):
                 Civitai does not know - and the LoRAs its prompts name in
                 a <lora:...> tag alone, with no hash (#179). `hash`, if the
                 image gives one, has to be the file's.
+            model_ids: Comma-separated Civitai model ids of the resources:
+                the Resources dialog's, which asks what to open in the
+                Model Manager (#268). Not sent: `listed` is not answered.
 
         Returns:
             versions: version id -> file; hashes: hash (lower case) -> file;
             names: name (lower case) -> file, found by its file name;
             embeddings: every embedding this WebUI loads, for the page to
-            find a prompt naming one no resource lists (#179).
+            find a prompt naming one no resource lists (#179);
+            listed: {versions, models}, the ids among those asked that the
+            library has a file of, one this WebUI does not load included.
             A file is {version_id, file_stem, file_type, architecture}:
             file_stem is the name Forge knows it by in a prompt, file_type
             what the file itself is (file_identity.py), or null before a sync
@@ -962,8 +967,11 @@ def register(app: FastAPI):
             return [v.strip() for v in (values or "").split(",") if v.strip()]
 
         try:
-            answer = resources.image_files(get_models_db(), [int(v) for v in split(version_ids) if v.isdigit()],
-                                           split(hashes), json.loads(names) if names else [])
+            def ids(values):
+                return [int(v) for v in split(values) if v.isdigit()]
+            answer = resources.image_files(get_models_db(), ids(version_ids), split(hashes),
+                                           json.loads(names) if names else [],
+                                           None if model_ids is None else ids(model_ids))
             return JSONResponse({"success": True, **answer})
         except Exception as e:
             say(f"Image resources error: {e}")

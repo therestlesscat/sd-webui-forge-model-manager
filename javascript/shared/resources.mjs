@@ -27,7 +27,7 @@ const shared = (name) => {
 const { TIMING, apiCall, escapeHtml, dataAttributes, formatBytes, formatDay, formatNumber, safeId, safeUrl, withStandIn } = await shared('core.mjs');
 const { ON_ITS_WAY, downloadControl, downloads, downloadState, onItsWay, whenDownloading } = await shared('downloads.mjs');
 const { openMetaModal, closeMetaModal, closeViewer } = await shared('viewer.mjs');
-const { available, open } = await shared('loading.mjs');
+const { available, linkTo, open, showing } = await shared('loading.mjs');
 const { familyName, fetchUiOptions } = await shared('ui_options.mjs');
 const { afterRefreshes, refreshWebUiModelLists } = await shared('forge.mjs');
 const { USUAL_NAMES, askRuns, dropAsk, newAsk, runsHtml, shownValue } = await shared('several_runs.mjs');
@@ -449,8 +449,8 @@ export async function learnResourceHashes(images) {
 // What the open dialog says above its list, if anything: why a send opened it.
 let resourcesNote = '';
 
-// What the opener does before View takes the page to another tab: note its
-// Previous Position (#250, #260). Replaced with each dialog.
+// What the opener does before CB or MM takes the page to another tab: note its
+// Previous Position (#250, #260, #268). Replaced with each dialog.
 let resourcesLeaving = null;
 // The version whose gallery the dialog was opened from, if any: drawn first among the others (#479).
 let resourcesOwn = null;
@@ -506,8 +506,8 @@ const reaskedVersions = new Set();
  * library lacks opens it, to download it there (#134). `send` adds the Send
  * line at the bottom (#377): a box that shows your checkpoints to pick from,
  * and Send. `recheck` asks at once whether the image's own can be loaded,
- * as a download landing does. `leaving`, if given, is called as View leaves
- * for the Civitai Browser: the opener notes its place. `gallery`: the
+ * as a download landing does. `leaving`, if given, is called as CB or MM leaves
+ * for another tab: the opener notes its place. `gallery`: the
  * gallery's own model as a row, listed where the image's data does not name
  * it (withGalleryRow) - by the tabs whose Send uses that model.
  *
@@ -751,7 +751,7 @@ function renderResourcesModal(resources, pending = 0) {
             <div class="mm-res-row">
                 <div class="mm-res-name" data-res-name="${safeId(resource.versionId)}">${resourceNameHtml(resource)}</div>
                 <div class="mm-res-actions" data-res-download="${safeId(resource.versionId)}">${resourceDownloadCell(resource)}</div>
-                <div class="mm-res-open" data-res-open="${safeId(resource.versionId)}">${viewButton(resource)}</div>
+                <div class="mm-res-open" data-res-open="${safeId(resource.versionId)}">${openButtons(resource)}</div>
             </div>`;
     const unknownRow = (resource) => `
             <div class="mm-res-row mm-res-unresolved">
@@ -1752,7 +1752,7 @@ async function sendSeveral(send) {
     return send.pickSeveral(names, model, { source, labels, listParams });
 }
 
-// ------------------------------------------- View, in the Civitai Browser
+// ------------------------------------------- CB: View, in the Civitai Browser
 // View showed the version on civitai.com, out of the WebUI. It shows the
 // model in the Civitai Browser (#260), by its model id - asked of the server
 // where the image's list leaves it out - and says a model Civitai answers
@@ -1858,7 +1858,7 @@ function askCivitaiModels(resources) {
 }
 
 /**
- * What View does, as a row's name and as its View button (#377, R4): the model in the Civitai
+ * What View does, as a row's name and as its CB button (#377, R4): the model in the Civitai
  * Browser, or the website. Its model deleted from Civitai, neither - the red words go on the
  * row's second line.
  */
@@ -1876,12 +1876,100 @@ function nameButton(resource) {
 }
 
 /**
- * View, in a column of its own at the row's right. It keeps its word while it looks a model up -
- * the second line says "Looking up..." - as "Looking up..." in it would widen the column.
+ * View, in a column of its own at the row's right: CB, or View where it opens the website, no tab
+ * (#268). It keeps its word while it looks a model up - the second line says "Looking up..." - as
+ * "Looking up..." in it would widen the column.
  */
 function viewButton(resource) {
     if (civitaiModels.get(resource.versionId)?.gone) return '';
-    return `<button type="button" class="mm-btn secondary mm-btn-small"${viewAttributes(resource)}>View</button>`;
+    return `<button type="button" class="mm-btn secondary mm-btn-small"${viewAttributes(resource)}>${
+        available('civitaiBrowser') ? 'CB' : 'View'}</button>`;
+}
+
+// ------------------------------------------- MM: the library's own, in the Model Manager (#268)
+// The versions and the models of the dialogs' rows that the Model Manager lists: any the library has
+// a file of, one not Installed here included (resources.listed_here). By the ids a row has, never a
+// file's hash. Set by each answer for the rows it was asked about.
+const libraryVersions = new Set();
+const libraryModels = new Set();
+
+// The model id the image gives; the library is asked about no other.
+const rowModel = (resource) => safeId(resource?.modelId);
+
+/** The library's answer for these rows: a file deleted since the last one takes its button with it. */
+function keepListed(resources, listed) {
+    const keep = (set, id, has) => (has ? set.add(id) : set.delete(id));
+    for (const { versionId, modelId } of resources) {
+        keep(libraryVersions, safeId(versionId), listed.versions.includes(safeId(versionId)));
+        if (modelId) keep(libraryModels, safeId(modelId), listed.models.includes(safeId(modelId)));
+    }
+}
+
+/**
+ * What a row's MM opens: { versionId }, its version, or { modelId }, where the library has another
+ * version of its model alone. Null for neither, and for where the Model Manager is already: the
+ * version whose gallery the dialog was opened from there, or that version's model.
+ */
+function libraryTarget(resource) {
+    const version = safeId(resource.versionId);
+    const model = rowModel(resource);
+    const own = showing('modelManager') ? safeId(resourcesOwn) : null;
+    if (libraryVersions.has(version)) return version === own ? null : { versionId: version };
+    if (!model || !libraryModels.has(model)) return null;
+    const ownModel = own && rowModel(resourcesRows.find((r) => safeId(r.versionId) === own));
+    return model === ownModel ? null : { modelId: model };
+}
+
+function libraryButton(resource) {
+    const target = libraryTarget(resource);
+    if (!target) return '';
+    const title = target.versionId ? 'Show this version in the Model Manager tab'
+        : 'You have another version of this model: show the model in the Model Manager tab';
+    return `<button type="button" class="mm-btn secondary mm-btn-small" data-action="resources.library"${
+        dataAttributes(target)}${linkTo('modelManager', title)}>MM</button>`;
+}
+
+/** The buttons at a row's right, each to a tab that shows its model. */
+function openButtons(resource) {
+    return libraryButton(resource) + viewButton(resource);
+}
+
+/**
+ * A row's buttons again, as the dialog showing has the row: an answer can be a closed dialog's. Written
+ * only where they differ, as a click on a button replaced between its press and its release is lost.
+ */
+function redrawOpen(versionId) {
+    const row = resourcesRows.find((r) => String(r.versionId) === String(versionId));
+    const cell = document.querySelector(`.mm-resources-modal [data-res-open="${versionId}"]`);
+    if (!row || !cell) return;
+    const drawn = document.createElement('div');
+    drawn.innerHTML = openButtons(row);
+    if (cell.innerHTML !== drawn.innerHTML) cell.innerHTML = drawn.innerHTML;
+}
+
+/**
+ * MM: the dialog closed, and the viewer under it, the opener's place noted first - but from the Model
+ * Manager itself, where the place noted would be in the gallery this replaces.
+ */
+function showInLibrary(versionId, modelId) {
+    const leaving = showing('modelManager') ? null : resourcesLeaving;
+    closeMetaModal();
+    closeViewer();
+    leaving?.();
+    return versionId ? open('modelManager', 'showVersion', versionId)
+        : open('modelManager', 'showModel', `model:${modelId}`);
+}
+
+/**
+ * A row's download in the library: the Model Manager lists it from now on - its version, or for a
+ * deleted version's newest, its model - which another version's row can name too. The next dialog
+ * asks the library again.
+ */
+function listDownloaded(versionId) {
+    const row = resourcesRows.find((r) => safeId(r.versionId) === safeId(versionId));
+    if (!resourceDownloads[versionId].substituted) libraryVersions.add(safeId(versionId));
+    libraryModels.add(rowModel(row));
+    for (const { versionId: id } of resourcesRows) redrawOpen(id);
 }
 
 /**
@@ -1917,8 +2005,7 @@ function redrawView(versionId, resource) {
     withKnownNames(row);
     const cell = document.querySelector(`.mm-resources-modal [data-res-name="${versionId}"]`);
     if (cell) cell.innerHTML = resourceNameHtml(row);
-    const open = document.querySelector(`.mm-resources-modal [data-res-open="${versionId}"]`);
-    if (open) open.innerHTML = viewButton(row);
+    redrawOpen(versionId);
 }
 
 /**
@@ -2461,7 +2548,10 @@ async function checkInstalledResources(resources, unresolved = []) {
     if (ids.length || hashes.length) {
         try {
             const data = await apiCall({ endpoint: '/model-manager/image-resources',
-                                         params: { version_ids: ids.join(','), hashes: hashes.join(',') } });
+                                         params: { version_ids: ids.join(','), hashes: hashes.join(','),
+                                                   // One for each row, 0 where it names none: an empty list is not sent.
+                                                   model_ids: resources.map((r) => safeId(r.modelId) || 0).join(',') } });
+            if (data?.listed) keepListed(resources, data.listed);
             for (const id of Object.keys((data && data.versions) || {})) installedResourceVersions.add(Number(id));
             ids.forEach((id) => awayResourceVersions.delete(Number(id)));
             hashes.forEach((hash) => awayResourceHashes.delete(hash.toLowerCase()));
@@ -2487,7 +2577,10 @@ async function checkInstalledResources(resources, unresolved = []) {
         installedAsked = true;
         ids.forEach((id) => answeredVersions.add(Number(id)));
     }
-    for (const resource of resources) redrawResourceDownload(resource.versionId, resource);
+    for (const resource of resources) {
+        redrawResourceDownload(resource.versionId, resource);
+        redrawOpen(resource.versionId);
+    }
     startBox();
     await labelImageFiles(resources);
 }
@@ -2582,6 +2675,7 @@ export async function downloadResource(versionId, modelId, hash = '', { chip = f
             // Nothing landed: Forge lists it already, so nothing to set up (#504).
             Object.assign(job, { held: true, ready: true });
             finishResourceDownload(versionId);
+            listDownloaded(versionId);
         }
     }
     redrawResourceDownload(versionId, { versionId, modelId });
@@ -2625,7 +2719,10 @@ async function settle(ids, refresh = null) {
         console.warn('[ModelManager] Could not wait for Forge after a download:', error);
     } finally {
         for (const id of ids) {
-            if (resourceDownloads[id]) resourceDownloads[id].ready = true;
+            if (resourceDownloads[id]) {
+                resourceDownloads[id].ready = true;
+                listDownloaded(id);
+            }
             redrawResourceDownload(Number(id));
         }
     }
@@ -2700,6 +2797,7 @@ export function start(scope) {
     scope.provide('resources.sendAgain', () => sendAgain());
     scope.provide('resources.checkAgain', () => recheckSend());
     scope.provide('resources.view', ({ versionId, modelId }) => viewResource(safeId(versionId), safeId(modelId)));
+    scope.provide('resources.library', ({ versionId, modelId }) => showInLibrary(safeId(versionId), safeId(modelId)));
     scope.provide('resources.download', ({ versionId, modelId, hash, newest }) =>
         downloadResource(safeId(versionId), safeId(modelId), String(hash || '').toLowerCase(),
                          { newest: Boolean(newest) }));

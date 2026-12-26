@@ -88,7 +88,7 @@ const STARTED = {
     // The viewer's panel (#495): Show JSON's action.
     'image_info.mjs': ['provide imageInfo.showJson'],
     'image_card.mjs': ['document listener: input', 'provide resources.checkAgain', 'provide resources.chooseTick',
-                       'provide resources.download', 'provide resources.downloadAll', 'provide resources.pickAll', 'provide resources.pickRow', 'provide resources.pickSort',
+                       'provide resources.download', 'provide resources.downloadAll', 'provide resources.library', 'provide resources.pickAll', 'provide resources.pickRow', 'provide resources.pickSort',
                        'provide resources.pickTab',
                        'provide resources.sendAgain', 'provide resources.severalTick', 'provide resources.untickAll',
                        'provide resources.usualTick',

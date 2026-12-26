@@ -202,6 +202,24 @@ held_file(os.path.join(other_webui, 'VAE', 'their_vae.safetensors'), 80004, 'VAE
 held_file(os.path.join(facts['models_dir'], 'Stable-diffusion', 'deleted.safetensors'), 80005, 'Checkpoint', on_disk=False)
 check('17. a checkpoint and a VAE held here are Installed; the other WebUI\'s, and one gone from disk, are not',
       sorted(ask(version_ids='80001,80002,80003,80004,80005')[1]['versions']), ['80001', '80003'])
+
+# ------------------------------- what the Model Manager lists (#268)
+# The Resources dialog's MM opens the library's own copy in the Model Manager:
+# offered for any file on record - the other WebUI's, one gone from disk - as
+# the Model Manager lists those too, by the ids asked about alone.
+listed_of = lambda **params: ask(**params)[1].get('listed')
+check('18. a version on record is listed with its model; one that is not, and its model, are left out',
+      listed_of(version_ids='77001,999999', model_ids='77000,999'), {'versions': [77001], 'models': [77000]})
+check('19. a model on record in another version alone: the model, not the version',
+      listed_of(version_ids='88888', model_ids='77000'), {'versions': [], 'models': [77000]})
+check('20. the other WebUI\'s file, and one gone from disk: listed, though not Installed',
+      (listed_of(version_ids='80002,80005', model_ids='161002,161005'), ask(version_ids='80002,80005')[1]['versions']),
+      ({'versions': [80002, 80005], 'models': [161002, 161005]}, {}))
+check('21. an image naming no model id (0): the version, and no model it did not ask about',
+      listed_of(version_ids='77001', model_ids='0'), {'versions': [77001], 'models': []})
+check('22. nothing on record: both empty', listed_of(version_ids='999999', model_ids='999'), {'versions': [], 'models': []})
+check('23. no model ids sent, the chips\' request: nothing said of it, the rest as before',
+      ('listed' in ask(version_ids='77001')[1], sorted(ask(version_ids='77001')[1]['versions'])), (False, ['77001']))
 paths_module.models_path = ''
 
 print('\n'.join('FAIL ' + f for f in fails) or 'All checks passed.')

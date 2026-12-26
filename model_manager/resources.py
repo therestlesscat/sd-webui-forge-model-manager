@@ -151,8 +151,21 @@ def _loadable_here(folders: Optional[List[str]],
     return loadable
 
 
+def listed_here(db, version_ids: List[int], model_ids: List[int]) -> Dict[str, List[int]]:
+    """
+    Which of these versions, and of these models, the library has a file of:
+    what the Resources dialog's MM button opens in the Model Manager (#268).
+    Any file on record, as the Civitai Browser's Show in Model Manager goes by
+    (annotations.ownership, `listed`): the Model Manager lists one whose drive
+    is away and the other WebUI's too, which are not Installed here.
+    """
+    rows = db.library_files(model_ids=model_ids, version_ids=version_ids)
+    return {"versions": sorted({row["version_id"] for row in rows} & set(version_ids)),
+            "models": sorted({row["model_id"] for row in rows} & set(model_ids))}
+
+
 def image_files(db, version_ids: List[int], hashes: List[str],
-                named: List[Dict[str, Any]]) -> Dict[str, Dict[str, Dict[str, Any]]]:
+                named: List[Dict[str, Any]], model_ids: Optional[List[int]] = None) -> Dict[str, Any]:
     """
     Which local file each of an image's resources is, from the library alone:
     {versions: version id -> file, hashes: hash (lower case) -> file,
@@ -165,6 +178,8 @@ def image_files(db, version_ids: List[int], hashes: List[str],
     this WebUI's folders but not there - "unseen", its drive or folder away,
     or "gone" - so their row offers no Download: the file is there again
     once its drive is. Other kinds keep their row as before.
+    With `model_ids`, the resources' models, also {listed: {versions, models}}
+    (listed_here): the Resources dialog's question, not the chips'.
     """
     from .hashing import hash_key
     from .model_dirs import absences, held_here, loads_here
@@ -215,7 +230,8 @@ def image_files(db, version_ids: List[int], hashes: List[str],
             "embeddings": [_as_file(row) for row in embeddings],
             "other_files": other_files(db, hashes, by_hash),
             "away": {str(k): why[v["file_path"]] for k, v in away_by_id.items() if v.get("file_path") in why},
-            "away_hashes": {k: why[v["file_path"]] for k, v in away_by_hash.items() if v.get("file_path") in why}}
+            "away_hashes": {k: why[v["file_path"]] for k, v in away_by_hash.items() if v.get("file_path") in why},
+            **({} if model_ids is None else {"listed": listed_here(db, version_ids, model_ids)})}
 
 
 def other_files(db, hashes: List[str], by_hash: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
