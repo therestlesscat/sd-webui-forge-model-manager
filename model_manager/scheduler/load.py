@@ -63,7 +63,7 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .. import generation_inputs, image_text
+from .. import generation_inputs, image_text, sent_from
 from ..civitai.images import is_image_address
 from ..console import say
 from ..db import get_models_db
@@ -1047,6 +1047,8 @@ def _loader(tab: str, kept: List[int], extras: List[Any] = (), names: List[Optio
                 from ..usual_settings import chosen
                 source = without_renames(request["source"])
                 generation_id = int(source["generation"]) if source.get("kind") == "generation" else None
+                # Which image fills the tab, for the presses that follow (#108): the page notes it once it has.
+                answer["sent_from"] = sent_from.source_of(get_models_db(), source)
                 # The pick's usual settings, where the person ticked them (#378).
                 usual = chosen(get_models_db(), source)
                 found = settings(get_models_db(), source, bool(into), usual)

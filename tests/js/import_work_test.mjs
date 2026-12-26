@@ -96,6 +96,8 @@ const STARTED = {
     // A checkpoint picked in the top bar (#489): its boxes, drawn after each update, and their settings followed.
     'checkpoint_pick.mjs': ['onAfterUiUpdate', 'provide checkpointPick.tick', 'window listener: mm-settings-page-applied',
                             'window listener: mm-settings-saved'],
+    // Which image a tab was sent from (#108): the prompt box's changes, and a press asking.
+    'sent_from.mjs': ['document listener: beforeinput', 'document listener: input', 'window listener: mm-sent-from'],
     'send.mjs': ['onAfterUiUpdate', 'window listener: mm-resource-downloads'],
     'downloads.mjs': ['fetch /model-manager/civitai/download/progress', 'onAfterUiUpdate',
                       'provide downloads.cancel', 'provide downloads.control', 'provide downloads.dismiss',

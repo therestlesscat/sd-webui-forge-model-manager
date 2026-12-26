@@ -46,6 +46,7 @@ const { refreshWebUiModelList, forgeCalls, eventsOf, stepsAfter, idle, answered 
 const { ask, showProgress } = await shared('dialog.mjs');
 const { ready, call } = await shared('calls.mjs');
 const { showNotice } = await shared('notices.mjs');
+const { noteSent } = await shared('sent_from.mjs');
 
 // The highest Clip skip Send takes from an image (#339), which its notice links to (#320).
 const CLIP_SKIP_MAX_SETTING = 'model_manager_send_clip_skip_max';
@@ -67,7 +68,8 @@ export const IMG2IMG_SENDS = IMG2IMG_NAMES.slice(0, 5).map((name, mode) => ({ mo
  * the downloads list: that runs with the tabs that download. The loading
  * module starts these.
  */
-export const STARTS = ['chips.mjs', 'resources.mjs', 'forge.mjs', 'notices.mjs', 'checkpoint_pick.mjs'];
+export const STARTS = ['chips.mjs', 'resources.mjs', 'forge.mjs', 'notices.mjs', 'checkpoint_pick.mjs',
+                       'sent_from.mjs'];
 
 /** Where a generation's settings go: back to the tab it was made in. */
 export function sendTab(card) {
@@ -1368,6 +1370,7 @@ export async function loadTask(taskId) {
         turnFailed(turn);
         return answer;
     }
+    noteSent(tab, answer.sent_from);
     await applyModules(plan, { what: `Task #${Number(taskId)} was queued with`, sends: false, turn, pressed });
     if (plan.checkpoint_missing) {
         showNotice(`Task #${Number(taskId)} was queued with ${plan.checkpoint_missing}, which this WebUI does not `
@@ -2058,6 +2061,7 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             }
             ({ scheduler, hires: hasHiresFix } = pasting);
             if (!await pasteWithButton(tab, promptTextarea, pasting.text)) return false;
+            noteSent(tab, answer.sent_from);
             if (usual) showNotice(usualNotice(usual, pasting.usual), { info: true });
             const used = namesNotice({ stand_ins: pasting.stand_ins });
             if (used.length) showNotice(null, { info: true, html: used.join(' ') });
@@ -2069,13 +2073,16 @@ function pasteInfotext(tab, { source, afterPaste, into = null, whenReplayed = nu
             showNotice(`Could not send: ${answer.error}.`);
             return false;
         } else if (answer.replayed && whenReplayed) {
+            noteSent(tab, answer.sent_from);
             if (usual) showNotice(usualNotice(usual, answer.usual), { info: true });
             const names = namesNotice({ ...answer, kept: true });
             if (names.length) showNotice(null, { info: true, html: names.join(' ') });
             await whenReplayed(answer);
             return true;
         } else {
-            if (into) await underPopup(progress, () => putPicture(into));
+            const put = into ? await underPopup(progress, () => putPicture(into)) : null;
+            // Nothing pasted and no picture in: nothing of the image is in the tab.
+            if (answer.pasted || (put && !put.error)) noteSent(tab, answer.sent_from);
             // What the paste button's own click does after it: the prompts' token counts.
             const recount = window[`recalculate_prompts_${tab}`];
             if (typeof recount === 'function') recount();

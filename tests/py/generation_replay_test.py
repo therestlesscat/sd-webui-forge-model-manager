@@ -749,7 +749,8 @@ answer = attempt(lambda: load._loader('txt2img', list(range(generate_count)), ex
     json.dumps({'source': {'kind': 'generation', 'generation': generation_id, 'image': second['id']}, 'nonce': 'g1'})))
 check('a generation\'s image is answered as a task is',
       attempt(lambda: json.loads(answer[-1])),
-      {'nonce': 'g1', 'replayed': True, 'generation': generation_id, 'skipped': [], 'notes': []})
+      {'nonce': 'g1', 'replayed': True, 'generation': generation_id, 'skipped': [], 'notes': [],
+       'sent_from': {'sent_from': 'generation_image', 'sent_image_id': second['id']}})
 
 
 # The same two answers with a stand-in chosen (#507): the notice's words, to the page.
@@ -1085,6 +1086,27 @@ held_values = ['DPM++ 2M', 'Karras', 31, 6.0, 2.5]
 check('pressed for a checkpoint with no usual settings: each control handed back its own value, in order',
       attempt(lambda: usual_wired['fn'](json.dumps({'checkpoint': 'none.safetensors', 'nonce': 'u1'}),
                                         *held_values)[:-1]), held_values)
+
+# ============================================= the image a tab was sent from (#108)
+from model_manager import send as send_module                          # noqa: E402
+PASTE.fn = paste_func
+PAGE.fns[1] = PASTE
+real_settings = send_module.settings
+send_module.settings = lambda db, source, into=False, usual=None: (
+    {'text': 'x\nSteps: 1', 'scheduler': None, 'hires': False} if source.get('kind') == 'civitai'
+    else real_settings(db, source, into, usual))
+
+
+def told_from(source):
+    return attempt(lambda: json.loads(ask_loader(source, 's')[-1]).get('sent_from', 'no word'))
+
+
+SENT = {'sent_from': 'civitai_image', 'sent_image_id': 4101}
+own = {'sent_from': 'generation_image', 'sent_image_id': second['id']}
+check('a Civitai image fills the tab: the answer names it', told_from({'kind': 'civitai', 'image': 4101}), SENT)
+check('one of your images: the one asked for, not the first',
+      told_from({'kind': 'generation', 'generation': generation_id, 'image': second['id']}), own)
+send_module.settings = real_settings
 
 # ============================================================ migration v36
 memory = sqlite3.connect(':memory:')

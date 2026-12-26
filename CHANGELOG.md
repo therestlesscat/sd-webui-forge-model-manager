@@ -6,6 +6,14 @@ can see, up to the next minor version, and the build is the commit's place in th
 repository's history. A change that only touches tests, documentation or the code's
 structure keeps its version and moves the build on, and is not listed here.
 
+## 0.113 - Your generations say which image they were sent from
+
+*25 December 2026*
+
+Send puts an image's settings in txt2img or img2img, and until now nothing tied what you then generated to that image. A generation now keeps which image it was sent from, through changes of the prompt and through the Queue, until none of that image's text is left in the prompt box. The image viewer says it, with links back.
+
+- **0.113.0** (build 1082) - The page remembers which image Send filled txt2img or img2img from. It forgets it once none of that image's text is left in the prompt box, however it went. Nothing shows it yet.
+
 ## 0.112 - Downloads look at the disk first, and a paused one is resumed where you see it
 
 *24 December 2026*
