@@ -2,6 +2,20 @@
 
 From 0.2.0 on, a version's section has one line for each rule, setting or adapter it touches: `Added`, `Changed`, `Retired` or `Background` first, then the key as the line's first link, then what changed and the issue it came from, as `assent#N`. A session's start reads the `Added`, `Changed` and `Retired` lines newer than a project's local workflow, and lists the local rules that name their keys ([rule.coreupdate](WORKFLOW.md#rule.coreupdate)). `Background` is for a change to a rule's background, to its closing pointer, or to text no rule holds, such as this opening: it lists nothing. A change to a rule's own words, even one that asks nothing new, is a `Changed` line with the rule as its first key, so that the update check lists the local rules that name it. A `Background` line may name every rule of one step, when a change touches them all alike, as a move of a step's backgrounds does.
 
+## 0.28.4.169
+
+A lesson stays in the project unless its owner asks for it to be proposed for the core.
+
+- Changed [rule.proposecore](WORKFLOW.md#rule.proposecore): a lesson is proposed for the core only when the owner asks, and the agent does not offer it; a local rule already there gets the closing line that names the issue.
+- Changed [rule.learnings](WORKFLOW.md#rule.learnings): a learnings round no longer drafts an issue for the core unasked.
+- Changed [rule.ownfinding](WORKFLOW.md#rule.ownfinding): a lesson of the loop is not named to the owner as another repository's finding; it goes into the local workflow.
+
+## 0.28.3.167
+
+A correction to the version before: a trial that could pass with the fault there.
+
+- Changed [rule.movesearch](WORKFLOW.md#rule.movesearch): the move is tried in clones that hold the ignored file, as a fresh clone has none, and only where the ignore rule names the file's path or moves with it. From assent#102.
+
 ## 0.28.1.165
 
 A lesson of moving a project's folder: a file git ignores moves with it, and can come out as new somewhere else.

@@ -1,4 +1,4 @@
-<!-- assent core 0.28.1.165 -->
+<!-- assent core 0.28.4.169 -->
 # The loop: from an issue to a commit
 Every change goes through these steps, in this order. This file is what a session always holds: the steps, and the rules that hold at any moment. Each step's own rules are in `WORKFLOW.md`, beside this file, which no session loads. A number in a rule is a default: the local workflow may set another. The plan doc is a Claude Doc in Claude Code and a ChatGPT Page in Codex, which does what a rule says of a tab, a revision or an export by its own means.
 
